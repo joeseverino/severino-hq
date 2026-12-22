@@ -8,11 +8,12 @@ answer on the showcase data to its type. A part in its source's own shape is
 
 from typing import Annotated, Any, TypedDict
 
+from ..checks import Standing
 from ..describe import Describe, listed
 from ..entity_links import EntityLink
 from ..json_schemas import Written
 from ..path_model import HopSource
-from ..standards import INTENDED, Standing
+from ..standards import INTENDED
 from ..tone import Tone
 from ..ui import ended
 

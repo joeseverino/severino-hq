@@ -22,7 +22,7 @@ from hq.platform.application.references import Referable, Target, referenced_by_
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.tests.writers import keyed
-from hq.platform.core import secrets, seeds
+from hq.platform.core import seeds
 from hq.platform.core.attribution import outside_every_door
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
@@ -77,13 +77,6 @@ class SubscribeTests(TestCase):
                 result = subscribe(address=address)
 
                 self.assertEqual(result["error"]["code"], "invalid_input", result)
-        self.assertFalse(ManagedResource.objects.exists())
-
-    @override_settings(SEVERINO_SEAL_PUBLIC_KEY="")
-    def test_nothing_is_held_without_the_controllers_key(self):
-        result = subscribe()
-
-        self.assertEqual(result["error"], {"code": "precondition", "message": secrets.NO_SEAL_KEY})
         self.assertFalse(ManagedResource.objects.exists())
 
     def test_removing_it_forgets_its_address_and_its_events(self):

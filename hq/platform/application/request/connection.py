@@ -14,9 +14,10 @@ from hq.platform.core.network import split_host_port
 
 from .. import tailnet
 from ..absence import NotRead
+from ..checks import Standing
 from ..labels import Listed, dotted, human_bytes
 from ..reach import network_of, on_link_networks
-from ..standards import CheckResult, Measurement, Standing
+from ..standards import CheckResult, Measurement
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .channel import Channel, encryption, forwarding_of

@@ -5,13 +5,12 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.tests.consent import consented
+from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import connection, declare, operator
 
-from ..adoption import AdoptCommand, adopt, unmanaged
+from ..adoption import ADOPT, unmanaged
 from ..infrastructure import managed
-from ..record_errors import PolicyError
 from ..report_testing import bridged, report_connections
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
@@ -66,14 +65,6 @@ class ObservingConnectionTests(TestCase):
         self.assertEqual(zone.adopt_token, "")
         self.assertEqual(len(zone.records), 1)
         self.assertTrue(all(item.observed_only for item in unmanaged()))
-
-    def test_adopting_by_hand_is_refused(self):
-        swept()
-        (item,) = [item for item in unmanaged() if item.kind == ZONE_KIND]
-
-        with self.assertRaises(PolicyError):
-            adopt(AdoptCommand(kind=ZONE_KIND, token=item.token), principal=cli_principal())
-        self.assertFalse(ManagedResource.objects.exists())
 
     def test_the_domain_page_offers_no_manage_button(self):
         swept()
@@ -233,7 +224,7 @@ class StopManagingAnyKindTests(TestCase):
 
         self.assertFalse(ManagedResource.objects.filter(kind="portainer.container").exists())
         (item,) = unmanaged()
-        adopt(AdoptCommand(kind=item.kind, token=item.token), principal=cli_principal())
+        pressed(ADOPT, kind=item.kind, token=item.token)
         self.assertTrue(ManagedResource.objects.filter(kind="portainer.container").exists())
         self.assertFalse(NotManaged.objects.exists())
 
@@ -286,15 +277,6 @@ class OperatorOwnedRouteTests(TestCase):
             ["*.example.dev", "example.dev", "status.example.com"],
         )
         self.assertTrue(all(item.observed_only and not item.adoptable for item in found))
-
-    def test_adopting_one_by_hand_is_refused_and_says_whose_it_is(self):
-        self.sweep()
-
-        for item in [item for item in unmanaged() if item.kind == self.KIND]:
-            with self.subTest(hostname=item.hostname), self.assertRaises(PolicyError) as refused:
-                adopt(AdoptCommand(kind=item.kind, token=item.token), principal=cli_principal())
-            self.assertIn("edge's own Caddyfile", str(refused.exception))
-        self.assertFalse(ManagedResource.objects.filter(kind=self.KIND).exists())
 
     def test_the_file_hq_writes_names_only_what_it_declares(self):
         from ..infrastructure import resolved_spec

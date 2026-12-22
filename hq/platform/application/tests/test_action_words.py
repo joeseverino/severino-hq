@@ -26,7 +26,7 @@ from .source import template_files
 # Constructors of a control a person presses, and where their label sits.
 LABEL_POSITION = {"Ask": 0, "PageAction": 0, "ActionLink": 1, "TopologyAction": 1}
 # Calls that name a command and one of its declared variants.
-VARIANT_CALLS = ("capability_words", "command_action", "capability_action_link", "Does")
+VARIANT_CALLS = ("capability_words", "Press")
 # What a control says (a constructor's label or intent, a confirmation's
 # button) and the calls that name a variant, found by ast-grep: each match is
 # read as the one expression it is.
@@ -170,7 +170,7 @@ class CallSiteWordsTests(SimpleTestCase):
                 'confirm = {"url": url, "label": "Stop tracking in HQ" if forget else "Remove", "cancel_url": back}\n'
                 'row = {"label": "Remove", "value": 1}\n'
                 'PageAction(capability_words("infrastructure.resource.remove"), url)\n'
-                'Does("example.fix", subject, intent="Remove")\n',
+                'Press("example.fix", subject, intent="Remove")\n',
                 encoding="utf-8",
             )
             found = sorted(

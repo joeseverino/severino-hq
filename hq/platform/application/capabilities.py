@@ -1,9 +1,12 @@
 """Deterministic JSON capability registry for every HQ adapter."""
 
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, fields as dataclass_fields, is_dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
 
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, ConfigDict, with_config
 from pydantic_core import to_json
 
@@ -18,12 +21,14 @@ from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide, permit
+from .checks import broken
 from .command_target import CURRENT, TARGET_KINDS
 from .contracts import DOTTED_NAME, Effect
 from .default_hold import kind_waits
 from .describe import Describe, listed
 from .held_answer import HeldCall
 from .integration_specs import (
+    CHANGE_KEYWORD,
     CONSENT_KEYWORD,
     IDEMPOTENCY_FIELD,
     IDEMPOTENCY_HEADER,
@@ -37,8 +42,8 @@ from .integration_specs import (
 )
 from .integrations import held_graph
 from .labels import human_label
-from .projection import QueryRefusal, read_once, serialized_reads, shared_until_written
-from .record_errors import HostRefusal, PolicyError, StaleRecord
+from .projection import QueryRefusal, projection_scope, read_once, serialized_reads, shared_until_written
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, StaleRecord
 from .refusal_codes import Code
 from .refusal_status import Refusal, RefusalEnvelope, next_call, refusal_of, refuse, refused
 from .sealing import Sealed, sealer
@@ -52,8 +57,10 @@ from .security import (
     is_interactive,
 )
 lazy from . import agent_registry, automation_runs, history
+lazy from .automation_verdict import held_words
 lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
+lazy from .record_needs import declaring
 
 if TYPE_CHECKING:
     from .sequence_steps import Flow
@@ -96,12 +103,12 @@ def refusal(
 ) -> Refused | None:
     """Why a press of the command ``name`` on ``target``, its address
     carrying ``query``, would be refused now, in the words a person reads;
-    None where it would run or the command declares nothing (``refused_when``).
+    None where it would run or the command declares nothing (``needs``).
     What every press asks before it is drawn, once per request however many
     rows draw it."""
 
     spec = capability_spec(name)
-    if spec is None or (spec.refused_when is None and taken_by(name) is None):
+    if spec is None or not (spec.addressed or spec.needs or spec.change or taken_by(name)):
         return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
@@ -113,36 +120,65 @@ def refusal(
     key = sorted(named.items()) if isinstance(named, Mapping) else named
 
     def answer() -> Refused | None:
-        declared = _declared(spec, named, None)
-        return Refused(declared[0].said, settles=declared[1]) if declared is not None else None
+        found = refused_now(spec, named, cli_principal(), drawn=True)
+        # A run in the way is named as a page names it.
+        held = held_words(found.details) if found is not None else None
+        return replace(found, said=held.sentence) if found is not None and held is not None else found
 
     return read_once(f"capabilities.refusal:{name}:{key}", answer)
 
 
-def declared_refusal(spec: CapabilitySpec, named: Named, asker: Principal) -> Refusal | None:
-    """The refusal ``spec``'s ``refused_when`` gives a call ``asker`` makes
-    that names ``named`` now: the one its handler would raise, its own
-    sentence as a precondition, or None where it would run."""
-
-    declared = _declared(spec, named, asker)
-    return declared[0] if declared is not None else None
+class UndeclaredRefusal(ImproperlyConfigured):
+    """A handler refused its record for what its command never declared, so no
+    press, hold or Approve could say so first. Raised only where
+    ``SEVERINO_STRICT_READS`` is on."""
 
 
-def _declared(spec: CapabilitySpec, named: Named, asker: Principal | None) -> tuple[Refusal, bool] | None:
-    """``declared_refusal``, and whether it settles by itself (``Refused.settles``):
-    the command's own, else its workflow's, where a step takes it and no
-    instance offers it now (``instances.unoffered``)."""
+def refused_now(
+    spec: CapabilitySpec, named: Named, asker: Principal, command: Any = None, *, drawn: bool = False
+) -> Refused | None:
+    """Why the call ``command`` that ``asker`` makes of ``spec``, naming
+    ``named``, would be refused now: what keeps it (``unmet``), else its
+    workflow's own, where a step takes it and no instance offers it
+    (``instances.unoffered``). None where it would run."""
 
-    try:
-        refused = spec.refused_when(named, asker) if spec.refused_when is not None else None
-    except HostRefusal as exc:
-        # The handler's own refusal of what it is named (a record not there), which nothing settles.
-        return Refusal(exc.code, exc.reason, exc.details), False
-    if refused is None:
-        refused = unoffered(spec.name, named, asker or cli_principal())
-    if refused is None:
+    return unmet(spec, named, None if drawn else asker, command) or unoffered(spec.name, named, asker)
+
+
+def unmet(spec: CapabilitySpec, named: Named, asker: Principal | None = None, command: Any = None) -> Refused | None:
+    """What keeps a call of ``spec`` on what ``named`` names from running: that
+    HQ holds nothing its fields name, then the first of its ``needs`` the
+    record does not meet, then of what each declaration it would write must,
+    then that it would change nothing. None where nothing does, or HQ holds no
+    such record by a target, which the target answers."""
+
+    if not (spec.addressed or spec.needs or spec.change):
         return None
-    return Refusal(Code.PRECONDITION, refused.said, refused.details), refused.settles
+    current = None
+    if spec.target is not None:
+        if not isinstance(named, str) or (current := spec.target.find(named)) is None:
+            return None
+    elif spec.addressed is not None:
+        if not isinstance(named, Mapping) or (command is None and not all(map(named.get, spec.addressed.by))):
+            return None
+        if (current := spec.addressed.record(named, asker)) is None:
+            return Refused(spec.addressed.missing, settles=False, code=Code.NOT_FOUND)
+    found = broken(spec.needs, current)
+    try:
+        change = spec.change(command, current) if found is None and spec.change is not None else None
+    except HostRefusal as refused:
+        if command is not None and not isinstance(refused, PolicyError):
+            raise
+        return Refused(refused.reason, settles=refused.settles, details=refused.details)
+    if isinstance(change, Refused):
+        return change
+    for each in change.declares if change is not None else ():
+        found = found or broken(declaring(each), each)
+    if found is not None:
+        return Refused(found.said, settles=found.reading.settles, details=found.reading.details)
+    if change is not None and change.already:
+        return Refused(f"{f'The {spec.target.noun}' if spec.target else 'It'} is already set this way.", settles=False)
+    return None
 
 
 def named_by(spec: CapabilitySpec, command: Any, target: str | int | None) -> Named:
@@ -164,14 +200,15 @@ def _fields_of(value: object) -> dict[str, Any] | None:
 
 
 def _spelled(sent: Mapping[str, Any], *under: str) -> Iterator[tuple[str, str | tuple[str, ...]]]:
-    """Each field of ``sent`` as an address carries it: text, or a list of text."""
+    """Each field of ``sent`` as an address carries it: text, or a list of
+    text; none for one left out."""
 
     for name, value in sent.items():
         if (nested := _fields_of(value)) is not None:
             yield from _spelled(nested, *under, name)
         elif isinstance(value, list | tuple | frozenset | set):
             yield ".".join((*under, name)), tuple(str(each) for each in value)
-        else:
+        elif value is not None:
             yield ".".join((*under, name)), str(value)
 
 
@@ -306,10 +343,17 @@ def describe_capabilities(
     return {"schema_version": CAPABILITIES_SCHEMA_VERSION, "capabilities": described}
 
 
-def _acted_on(spec: CapabilitySpec, target: str | int | None) -> dict[str, Any]:
-    """The record a call names, as its handler takes it, refused as not found where HQ holds none."""
+def acted_on(spec: CapabilitySpec, command: Any, target: str | int | None, asker: Principal | None = None) -> Any:
+    """The record a call acts on, by its target or its own fields, refused as
+    not found where HQ holds none; None for a command about none."""
 
-    return {} if spec.target is None or target is None else {CURRENT: spec.target.record(target)}
+    if spec.target is not None:
+        return spec.target.record(target) if target is not None else None
+    if spec.addressed is None:
+        return None
+    if (found := spec.addressed.record(dict(_spelled(_fields_of(command) or {})), asker)) is None:
+        raise RecordNotFound(spec.addressed.missing)
+    return found
 
 
 def execute_capability(
@@ -424,6 +468,8 @@ def _named_run(
         )
     except idempotency.InvalidIdempotencyKey as exc:
         return Ran(refuse(Code.INVALID_IDEMPOTENCY_KEY, exc.reason))
+    except UndeclaredRefusal:
+        raise
     except Exception as exc:  # noqa: BLE001 - every other failure is answered in the one refusal shape
         return Ran(adapter_refusal(name, exc, principal=principal))
 
@@ -455,7 +501,7 @@ def _authorized_run(
     # run it at all, its authority and the operator's rule for it, so one who
     # may not learns nothing of what it named. Then the call's shape. Then the
     # record it names, and only of one HQ holds, whether HQ can act on it now
-    # (``refused_when``): both as the call is held and as it runs.
+    # (``needs``): both as the call is held and as it runs.
     permit(spec, principal)
     refused = _target_refusal(spec, target, expected_updated_at, instance)
     if refused is not None:
@@ -474,16 +520,22 @@ def _authorized_run(
         )
     command = validate_command(spec, payload, target)
     principal.require(*(needed for flag, needed in spec.also_takes.items() if getattr(command, flag)))
-    # A held request has acted on nothing, so it is answered afresh each
-    # time: the same key runs the command once a person has agreed.
-    # A retry of a call that ran is answered as it was (``_once``), whatever
-    # its workflow's instance offers since: the work it started may be what moves it.
-    replay = bool(key) and first_answer(principal, key) is not None
+    # A retry of a call that ran is answered as it was, whatever its record and
+    # its workflow's instance say since: the call may be what moved them. A
+    # held request has acted on nothing, so it is answered afresh each time.
+    actor = agent_subject(principal)
+    asked_as = {"command": payload, "target": target, "expected_updated_at": expected_updated_at}
+    request = idempotency.request_fingerprint(spec.name, asked_as)
+    try:
+        if key and (first := idempotency.answered(actor=actor, key=key, request_sha256=request)) is not None:
+            return Ran(first, replayed=True)
+    except idempotency.IdempotencyConflict as exc:
+        return Ran(refuse(Code.IDEMPOTENCY_CONFLICT, exc.reason))
 
     def filed() -> Flow | None:
-        return None if replay else filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
+        return filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
 
-    consented = _consent(spec, payload, command, target, principal, filed)
+    consented = _consent(spec, payload, command, target, principal, filed, {key: request} if key else {})
     if not isinstance(consented, Consented):
         return Ran({**consented})
 
@@ -504,13 +556,7 @@ def _authorized_run(
         return Ran(serialized_reads(act))
     try:
         return serialized_reads(
-            lambda: _once(
-                spec,
-                key,
-                {"command": payload, "target": target, "expected_updated_at": expected_updated_at},
-                act,
-                actor=agent_subject(principal),
-            )
+            lambda: Ran(*idempotency.execute_once(actor=actor, key=key, request_sha256=request, operation=act))
         )
     except idempotency.IdempotencyConflict as exc:
         return Ran(refuse(Code.IDEMPOTENCY_CONFLICT, exc.reason))
@@ -566,31 +612,6 @@ def _valid_key(given: object) -> str:
     return idempotency.validate_key(given)
 
 
-def _once(
-    spec: CapabilitySpec,
-    key: str,
-    request: dict[str, Any],
-    act: Callable[[], dict[str, Any]],
-    *,
-    actor: str,
-) -> Ran:
-    """Run ``act`` under the caller's key, or return what it returned the first time.
-
-    The key belongs to the actor and to one request: the same key with another
-    capability, target or payload is a conflict. A call that raises, or answers
-    with a refusal of its own, keeps nothing, so its key is free for the
-    corrected request.
-    """
-
-    result, replayed = idempotency.execute_once(
-        actor=actor,
-        key=key,
-        request_sha256=idempotency.request_fingerprint(spec.name, request),
-        operation=act,
-    )
-    return Ran(result, replayed)
-
-
 def _target_refusal(
     spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None = None
 ) -> dict[str, Any] | None:
@@ -628,8 +649,10 @@ def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str 
     """
 
     kept = spec.keeps
-    if kept is not None and (target is not None or not spec.target):
-        payload = {**kept.read(*_acted_on(spec, target).values()), **payload}
+    if kept is not None and spec.target is None:
+        payload = {**kept.read(), **payload}
+    elif kept is not None and spec.target is not None and target is not None:
+        payload = {**kept.read(spec.target.record(target)), **payload}
     # Read as JSON in strict mode, the form every door's payload holds: the
     # published schema's types are the only ones taken, so ``0`` is never
     # false nor ``"3"`` a number, and a day or a UUID is its text.
@@ -712,6 +735,7 @@ def _consent(
     target: str | int | None,
     principal: Principal,
     filed: Callable[[], Flow | None],
+    asked_under: Mapping[str, str],
 ) -> HeldCall | RefusalEnvelope | Consented:
     """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
 
@@ -724,7 +748,9 @@ def _consent(
     decision = decide(spec, principal, command, target)
     # A deny set since ``permit`` asked waits for a person as an approval does.
     if decision.rule != Rule.ALLOW:
-        held = hold_for_approval(spec, payload, command, target, principal=principal, filed=filed)
+        held = hold_for_approval(
+            spec, payload, command, target, principal=principal, filed=filed, asked_under=asked_under
+        )
         if held is not None:
             return held
     if decision.overrides_a_hold:
@@ -757,16 +783,21 @@ def _run(
     # The decision every press of it was drawn by, asked again of the call
     # itself, so access or state that changed since the page drew refuses it.
     principal = consent(consented).principal
-    acted_on = _acted_on(spec, target)
-    if (refused := declared_refusal(spec, named_by(spec, command, target), principal)) is not None:
-        return refused.answer()
+    current = acted_on(spec, command, target, principal)
+    if (refused := refused_now(spec, named_by(spec, command, target), principal, command)) is not None:
+        return {**refused.answer()}
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,
         STALE_WRITE_KEYWORD: expected_updated_at,
         SENT_KEYWORD: sent,
     }
-    arguments = acted_on | {keyword: given[keyword] for keyword in spec.takes}
+    if spec.change is not None and CHANGE_KEYWORD in spec.takes:
+        # Worked out from the record, which it is handed in place of.
+        acted = {CHANGE_KEYWORD: spec.change(command, current)}
+    else:
+        acted = {CURRENT: current} if current is not None else {}
+    arguments = acted | {keyword: given[keyword] for keyword in spec.takes & given.keys()}
     with (
         bindings.audit_operation(operation=spec.name, principal=principal),
         audit_connection(getattr(command, "connection_ref", "") or ""),
@@ -780,6 +811,15 @@ def _run(
             if spec.target is None:
                 raise
             raise StaleRecord(f"That {spec.target.noun} changed after it was read.") from exc
+        except (PolicyError, RecordNotFound) as said:
+            # What it needs was met as it began. Asked again, a record that
+            # moved since says so; met still, nothing it declares says this. A
+            # read has no press, hold or Approve to say it first.
+            if spec.effect.changes and settings.SEVERINO_STRICT_READS:
+                with suppress(HostRefusal), projection_scope(apart=True):
+                    if refused_now(spec, named_by(spec, command, target), principal, command) is None:
+                        raise UndeclaredRefusal(f"{spec.name} refuses for what it does not declare: {said}") from said
+            raise
         if spec.effect.changes and not written:
             # A write whose handler recorded no row still leaves its act: what
             # ran, under the row's operation, and how it ended. An ask for a
@@ -810,8 +850,9 @@ def _run(
     return dict(result)
 
 
-def execute_approved(approved: Approved) -> dict[str, Any]:
-    """Run the change a person has just approved, held payload and all.
+def execute_approved(approved: Approved, *, asked_under: Mapping[str, str] = frozendict()) -> dict[str, Any]:
+    """Run the change a person has just approved, held payload and all, its
+    answer kept for a retry of each key it was asked under.
 
     The approval gate is not consulted again: the ``Approved`` only a
     person's approval makes is its proof, and ``approval`` refuses anything
@@ -821,7 +862,7 @@ def execute_approved(approved: Approved) -> dict[str, Any]:
 
     change = approval(approved)
     consented = _seal(Consent(change.acting, approved=True, filed=change.filed))
-    return _run(
+    result = _run(
         change.spec,
         change.command,
         consented=consented,
@@ -829,3 +870,6 @@ def execute_approved(approved: Approved) -> dict[str, Any]:
         expected_updated_at=None,
         sent=change.sent,
     )
+    for key, request in asked_under.items():
+        idempotency.keep(actor=agent_subject(change.acting), key=key, request_sha256=request, response=result)
+    return result

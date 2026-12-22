@@ -198,13 +198,14 @@ class TransportTests(SentinelMixin, TestCase):
             defaults={"rule": rule},
         )
 
-    def test_the_same_key_after_an_approval_is_answered_afresh_and_runs_nothing_twice(self):
+    def test_the_same_key_after_an_approval_is_answered_as_it_ran_and_runs_nothing_twice(self):
         from django.contrib.auth import get_user_model
 
         from hq.domains.control_plane.models import CapabilityRule
         from hq.domains.projects.models import Project
-        from hq.platform.application.approvals import ApproveCommand, approve
+        from hq.platform.application.approvals import ApproveCommand
         from hq.platform.application.security import web_principal
+        from hq.platform.application.tests.decisions import approve
 
         body = {"payload": {"name": "Approved", "slug": "approved", "status": "active"}}
         operator = web_principal(get_user_model().objects.create_user("example-operator", password="x" * 20))
@@ -213,7 +214,8 @@ class TransportTests(SentinelMixin, TestCase):
             held = self._post("project.create", body, token=_token(scope="write_projects"), idempotency_key="k3")
             approve(ApproveCommand(held.json()["data"]["approval"]["id"]), principal=operator)
             again = self._post("project.create", body, token=_token(scope="write_projects"), idempotency_key="k3")
-        self.assertNotIn("Idempotency-Replayed", again)
+        self.assertIn("Idempotency-Replayed", again)
+        self.assertEqual(again.json()["data"]["project"]["slug"], "approved")
         self.assertEqual(Project.objects.filter(slug="approved").count(), 1)
 
     def test_the_audit_trail_names_the_client_not_the_operator(self):

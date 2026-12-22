@@ -13,7 +13,6 @@ from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import managing_everything
 
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..record_errors import RecordNotFound
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
@@ -51,5 +50,4 @@ class RemovedZoneRecordTests(TestCase):
         removed(RECORD_KIND)
 
     def test_adopting_the_domain_records_finds_nothing_to_adopt(self):
-        with self.assertRaises(RecordNotFound):
-            adopt_zone_records("example.com", principal=cli_principal())
+        self.assertEqual(adopt_zone_records("example.com", principal=cli_principal()), [])

@@ -5,11 +5,12 @@ lazy from collections.abc import Iterable
 from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL, Channel
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application.checks import Check, Reading
 lazy from hq.platform.application.request.connection import Connection, Peering
 lazy from hq.platform.application.request.headers import RESPONSE_CHECKS
 lazy from hq.platform.application.request.identity import Identity
 lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
-lazy from hq.platform.application.standards import Check, Measurement, Reading, measure
+lazy from hq.platform.application.standards import Measurement, measure
 lazy from hq.platform.application.tailnet import Device
 lazy from hq.platform.application.tailnet_presence import Presence
 

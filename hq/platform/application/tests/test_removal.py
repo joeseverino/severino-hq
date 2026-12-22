@@ -12,13 +12,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.tests.consent import consented
-from hq.platform.core.testing import connection, declare, managing_everything
-
-from ..infrastructure import managed
-from ..record_errors import PolicyError
-from ..resource_operations import OperationCommand, request_removal
-from ..security import cli_principal
+from hq.platform.core.testing import connection
 
 REWRITE = {"domain": "app.example.com", "answer": "10.0.0.10"}
 
@@ -30,35 +24,6 @@ def a_rewrite(**overrides) -> ManagedResource:
         spec=REWRITE,
         **overrides,
     )
-
-
-class RemovalRequestTests(TestCase):
-    def setUp(self):
-        managing_everything()
-
-    def test_removal_is_refused_where_the_controller_cannot_do_it(self):
-        """A certificate declares no delete, so nothing may queue one.
-
-        The rule is not about any particular provider: a resource whose kind
-        declares no such action must be refused here rather than queued for a
-        worker that would find no handler for it.
-
-        A domain needs no delete: removing it ends a responsibility rather than
-        destroying anything.
-        """
-
-        declare(
-            "a-certificate",
-            "tls.certificate",
-            {"certificate_name": "example", "domains": ["example.com"], "install_on": ["a-target"]},
-        )
-
-        with self.assertRaises(PolicyError):
-            request_removal(
-                OperationCommand(),
-                consented=consented(cli_principal()),
-                current=managed().record("a-certificate"),
-            )
 
 
 class RemovalWebTests(TestCase):

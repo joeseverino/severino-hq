@@ -30,11 +30,12 @@ lazy from hq.platform.core import bindings
 lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
+from .checks import Need, broken, require
 from .command_target import Target
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
 from .freshness import READ_AGAIN
-from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, declared, requested
+from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import read_once
 from .record_errors import RecordConflict
@@ -87,10 +88,9 @@ class OutboundWork:
     target: Target[Any] | None = None
     # The resource it writes to, where that is not its target's.
     subject_resource: str | None = None
-    # Why the work cannot be asked for a subject now, from what HQ holds ("" when
-    # it can): the control is drawn unusable with it, and an ask is refused with
-    # it before any job is recorded.
-    refuse: Callable[[str], str] | None = None
+    # What HQ must hold for it to be asked, each of its record's name, None for
+    # work about none (``CapabilitySpec.needs``).
+    needs: tuple[Need, ...] = ()
     # A change somewhere else, never a read of HQ; given as its value's string too.
     effect: Effect = Effect.REMOTE_WRITE
     execution_notes: tuple[str, ...] = ()
@@ -147,8 +147,6 @@ def validate(work: object) -> OutboundWork:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} reads only, so it is no outbound work.")
     if work.reads and work.offered:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered, so no ask of a reading starts it.")
-    if work.refuse is not None and not callable(work.refuse):
-        raise ImproperlyConfigured(f"Outbound work {work.name!r} refuse is not callable.")
     # Checked as what was given: a declaration does not have to respect the annotation.
     every: object = work.every
     if every is not None:
@@ -271,7 +269,7 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         # A job holds the name of what it is about, never the record.
         work.target and replace(work.target, find=partial(_name_held, work.target)),
         work.subject_resource,
-        refused_when=_refused(work) if work.refuse else None,
+        needs=work.needs,
         execution_notes=(
             *work.execution_notes,
             "Runs in the background, one at a time.",
@@ -283,24 +281,6 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
 
 def _name_held(target: Target[Any], name: str | int) -> str | None:
     return None if target.find(name) is None else str(name)
-
-
-def _refusal(work: OutboundWork, subject: str) -> str:
-    return (work.refuse(subject) if work.refuse else "") or ""
-
-
-def _refused(work: OutboundWork) -> RefusedWhen:
-    """The work's ``refuse`` as its capability declares it (``refused_when``),
-    which says what HQ holds that its reader changes, so never settles by
-    itself: None for work about one record asked of none, whose link chooses
-    its record, and the choice is answered when it is made."""
-
-    def why(named: Named, _asker: object) -> Refused | None:
-        subject = named if isinstance(named, str) else ""
-        said = "" if work.takes_subject and not subject else _refusal(work, subject)
-        return Refused(said, settles=False) if said else None
-
-    return why
 
 
 class WorkRequested(AskedAnswer):
@@ -328,7 +308,7 @@ def request_work(work: OutboundWork, subject: str, *, principal: Principal) -> W
     A caller with a request to answer gets a job on its own thread. A command
     line has no thread that outlives it, so there the work runs to its end
     before the answer. Reached only as a capability, which has authorized the
-    caller and asked its refusal (``refused_when``).
+    caller and asked what it needs.
     """
 
     waited = principal.interface in WAITING_INTERFACES
@@ -365,9 +345,7 @@ def run_now(name: str, subject: str = "", *, principal: Principal) -> Job:
     work = _named(name)
     if work.offered:
         principal.require(work.required_capability)
-    reason = _refusal(work, subject)
-    if reason:
-        raise ValueError(reason)
+    require(work.needs, subject or None)
     return run(
         work.name,
         work.label,
@@ -446,7 +424,7 @@ def _start(work: OutboundWork) -> bool:
     principal = _scheduler()
     if work.offered:
         principal.require(work.required_capability)
-    if _refusal(work, ""):
+    if broken(work.needs, None) is not None:
         return False
     try:
         start(
@@ -541,7 +519,7 @@ def ask(
     standing = standing_of(job_run(job)) if job is not None else Standing()
     if job is not None and not standing.live and standing.state != FAILED:
         standing = Standing()
-    reason = "" if standing.live else _refusal(work, subject)
+    unmet = None if standing.live else broken(work.needs, subject or None)
     return Ask(
         work.words,
         reverse("jobs:ask", args=[name]),
@@ -553,7 +531,7 @@ def ask(
         title=title,
         primary=primary,
         compact=compact,
-        refusal=reason,
+        refusal=unmet.said if unmet is not None else "",
     )
 
 

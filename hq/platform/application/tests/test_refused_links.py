@@ -7,22 +7,18 @@ server.
 """
 
 from dataclasses import replace
-from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.urls import reverse
 
-from hq.domains.jobs.models import Job
 from hq.platform.application.connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from hq.platform.application.markup_testing import within
-from hq.platform.application.plugin_testing import form_keyed, offering
-from hq_sdk.testing import held_jobs
-from tests.fixtures.example_hq_plugin import outbound as example, plugin as example_plugin
+from hq.platform.application.plugin_testing import offering
+from tests.fixtures.example_hq_plugin import outbound as example
 
 from ..entity_links import connection_anchor
-from .test_outbound_work import SCRIPT, ComposedExample
+from .test_outbound_work import ComposedExample
 
-CLOSED = "The registry is closed for the night."
 ARCHIVED_SAID = "An archived note is not looked up."
 
 
@@ -48,19 +44,6 @@ def _notes_spec(*notes: str) -> ConnectionSpec:
     )
 
 
-DECLARED = example.work
-
-
-def _closed_registry() -> tuple:
-    """The example's work, with Refresh refused by a read of the database."""
-
-    def refuse(subject):
-        Job.objects.exists()
-        return CLOSED
-
-    return tuple(replace(work, refuse=refuse) if work.name == example.REFRESH else work for work in DECLARED())
-
-
 def on_rows(page, *notes: str) -> list:
     """The elements on the rows of ``notes``, so what another installed
     extension offers on the same page is not counted."""
@@ -82,14 +65,6 @@ class ConnectionsPage(ComposedExample):
         with offering(spec):
             return self.client.get(reverse("control_plane:connections"))
 
-    def close_the_registry(self):
-        integration = example_plugin.integration
-        patch = mock.patch.object(
-            example_plugin, "integration", lambda: replace(integration(), outbound=_closed_registry)
-        )
-        patch.start()
-        self.addCleanup(patch.stop)
-
 
 class ARefusedCommandIsDrawnUnusableTests(ConnectionsPage):
     def test_a_row_offering_refused_work_says_why_and_cannot_be_pressed(self):
@@ -106,12 +81,3 @@ class ARefusedCommandIsDrawnUnusableTests(ConnectionsPage):
             element for element in on_rows(page, "first-note") if "href" in element.attrs and element.words == "Look up"
         )
         self.assertEqual(parse_qs(urlsplit(live.attrs["href"]).query)["target"], ["first-note"])
-
-    def test_a_press_on_refused_work_is_still_refused_before_any_job(self):
-        self.close_the_registry()
-
-        with held_jobs() as held:
-            response = self.client.post(reverse("jobs:ask", args=[example.REFRESH]), form_keyed(), headers=SCRIPT)
-
-        self.assertEqual((response.status_code, response.text), (409, CLOSED))
-        self.assertEqual((Job.objects.count(), held.waiting), (0, []))

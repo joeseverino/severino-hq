@@ -345,22 +345,6 @@ class DashboardGlanceTests(TestCase):
         shown = AuditLog.objects.get(object_type="Dashboard", metadata__subject=other.key)
         self.assertEqual((shown.metadata["actor"], shown.metadata["operation"]), ("operator", DASHBOARD_MACHINE))
 
-    def test_a_machine_switched_off_is_a_precondition_and_a_key_naming_no_machine_is_not_found(self):
-        declare("off-machine", "machine", {"name": "off"}, enabled=False)
-        declare("example-zone", "cloudflare.zone", {"name": "example.com"})
-        for key, code in (
-            ("off-machine", "precondition"),
-            ("nothing-by-this-name", "not_found"),
-            ("example-zone", "not_found"),
-        ):
-            with self.subTest(key=key):
-                result = execute_capability(
-                    DASHBOARD_MACHINE, keyed({"selected": True}), principal=AN_OPERATOR, target=key
-                )
-
-                self.assertEqual(result["error"]["code"], code, result)
-        self.assertEqual(DashboardMachine.objects.count(), 1)
-
     def test_weather_settings_validate_and_normalize_coordinates(self):
         answer = execute_capability(
             DASHBOARD_SETTINGS,

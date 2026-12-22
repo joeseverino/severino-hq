@@ -80,12 +80,6 @@ class DependencyUpdatesTests(TestCase):
         self.project.refresh_from_db()
         self.assertFalse(self.project.dependency_updates)
 
-    def test_a_project_with_no_repository_is_refused(self):
-        Project.objects.create(name="Notes", slug="notes")
-
-        for enabled in (True, False):
-            self.assertEqual(switch("notes", {"dependency_updates": enabled})["error"]["code"], "precondition")
-
     def test_a_stale_read_is_a_conflict(self):
         store(access=kept(), **WORKFLOWS)
 

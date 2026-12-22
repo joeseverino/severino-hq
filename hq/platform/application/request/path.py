@@ -19,11 +19,12 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
+from ..checks import Check, Reading, Standing
 from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
 from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
-from ..standards import Check, CheckResult, Reading, Standing
+from ..standards import CheckResult
 from ..tone import Phrase, Tone
 from ..ui import ended
 from .addresses import Address, addresses_of, addresses_of_hq

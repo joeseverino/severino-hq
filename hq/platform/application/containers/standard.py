@@ -13,9 +13,10 @@ from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
+from ..checks import Check, Reading
 from ..findings.steps import Do
 from ..projection import projected
-from ..standards import Check, Measurement, Reading, measure
+from ..standards import Measurement, measure
 lazy from ..exposure import listening_ports
 lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources

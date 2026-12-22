@@ -1,10 +1,10 @@
 """Which route runs which command: the one whose view declares it ``runs``
 the command, where every control for that command is addressed."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from weakref import WeakKeyDictionary
 
 from django.core.exceptions import ImproperlyConfigured
@@ -18,7 +18,7 @@ lazy from .routes import reverse, routed
 COMMAND_ROUTE = "command"
 
 
-def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **query: str | tuple[str, ...]) -> str:
+def command_url(name: str, target: str = "", **query: str | tuple[str, ...]) -> str:
     """The one way to link to a command's form: its page, its target, encoded.
 
     So a target is encoded as the form reads it back, and an unmounted command
@@ -30,7 +30,6 @@ def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **que
     except NoReverseMatch:
         return ""
     params = [("target", target)] if target else []
-    params += [("kind", kind) for kind in kinds]
     params += [
         (key, each)
         for key, value in query.items()
@@ -171,20 +170,6 @@ def _commands_routed() -> dict[tuple[str, str], CommandRoute]:
                     f"{command!r} is run at {kept.name!r} and at {route.name!r}; a command's control reaches one route."
                 )
     return found
-
-
-def named_at(url: str) -> dict[str, Any]:
-    """What the address ``url`` names of the command its route runs: its
-    query, each name's values as a tuple, under the route's own arguments and
-    what its view fixes; the query's alone for an address no route answers."""
-
-    parts = urlsplit(url)
-    query = {name: tuple(values) for name, values in parse_qs(parts.query).items()}
-    try:
-        match = resolve(parts.path)
-    except Resolver404:
-        return query
-    return {**query, **match.kwargs, **getattr(_built_view(match.func), "fixed", {})}
 
 
 def runs_at(url: str | Promise) -> str | None:

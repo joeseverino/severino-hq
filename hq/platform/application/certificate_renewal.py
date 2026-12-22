@@ -17,12 +17,13 @@ from django.db.models import OuterRef, Subquery
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND
 
+from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
 from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
-from .findings.steps import Do, Does, Yours
+from .findings.steps import Do, Yours
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment
 from .projection import projected
@@ -166,7 +167,7 @@ RENEWALS = SequenceSpec(
     record=CERTIFICATE_KIND,
     finds=DUE,
     explains=frozenset({"ExpiringSoon"}),
-    press=lambda _certificate: Does(RENEW),
+    press=lambda _certificate: Press(RENEW),
     examples={
         "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),

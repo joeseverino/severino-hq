@@ -1,6 +1,6 @@
 """What a command acts on, declared once beside the kind of record it is."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -13,7 +13,7 @@ from .record_errors import RecordNotFound, Sentence, worded
 lazy from .ui import ended
 
 if TYPE_CHECKING:
-    from .security import Capability
+    from .security import Capability, Principal
 
 # What every handler takes the record it acts on as.
 CURRENT = "current"
@@ -83,6 +83,29 @@ class Target[Record]:
 
         if (found := self.find(name)) is None:
             raise RecordNotFound(f"HQ holds no {self.noun} by that {self.named_by}.")
+        return found
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Addressed[Record]:
+    """What a command with no target acts on, which its own fields name (a
+    pull request by its repository and number): ``find`` reads it from them as
+    an address spells them, or None, refused in ``missing``.
+
+    Its handler takes it as ``current``, as one takes a target's record.
+    """
+
+    find: Callable[[Mapping[str, Any]], Record | None]
+    missing: Sentence = worded("")
+    # The fields that name it: a press that leaves one to its form is judged on nothing yet.
+    by: tuple[str, ...] = ()
+    # Whether a caller may act on it; one who may not is told it is missing.
+    may: Callable[[Record, Principal], bool] | None = None
+
+    def record(self, fields: Mapping[str, Any], asker: Principal | None = None) -> Record | None:
+        found = self.find(fields)
+        if found is None or (asker is not None and self.may is not None and not self.may(found, asker)):
+            return None
         return found
 
 

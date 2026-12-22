@@ -16,6 +16,7 @@ from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived
 from hq_sdk.testing import plain
 
+from ..checks import Standing
 from ..path_model import Hop
 from ..projection import projection_scope
 from ..request.path import (
@@ -24,7 +25,6 @@ from ..request.path import (
     request_path,
     serialize_request_path,
 )
-from ..standards import Standing
 from .people import someone
 
 HQ = "hq.example.test"

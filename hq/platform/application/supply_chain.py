@@ -13,10 +13,11 @@ from typing import Any
 
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
+from .checks import Check, Examples, Reading
 from .containers.findings import UPDATE
 from .containers.image_findings import Aim
 from .findings.steps import Do
-from .standards import Check, Examples, Measurement, Reading, measure
+from .standards import Measurement, measure
 from .ui import counted
 lazy from .containers.running import example
 

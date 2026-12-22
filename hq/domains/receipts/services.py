@@ -34,7 +34,7 @@ from hq.platform.application.command_fields import (
 from hq.platform.application.describe import listed
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.projection import listing
-from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.fields import Notes, RecordId
 from hq.platform.application.records.saves import Created, held, row, written
 from hq.platform.application.references import Kind
@@ -172,7 +172,7 @@ def _relations(command: ReceiptMetadataCommand):
         expense = Expense.objects.get(pk=command.related_expense) if command.related_expense is not None else None
         asset = Asset.objects.get(slug=command.related_asset) if command.related_asset else None
     except (Expense.DoesNotExist, Asset.DoesNotExist) as exc:
-        raise RecordNotFound("A related expense or asset was not found.") from exc
+        raise InputError("A related expense or asset was not found.") from exc
     return expense, asset
 
 

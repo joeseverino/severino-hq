@@ -35,7 +35,6 @@ from .labels import dotted, human_bytes
 from .machines import machine_catalog
 from .moments import Span, clock
 from .projection import projected
-from .record_errors import PolicyError
 from .records.saves import as_sent, written
 from .security import Capability
 from .tone import Phrase, Severity, Tone
@@ -253,8 +252,6 @@ class DashboardMachineSet(TypedDict):
 @transaction.atomic
 def select_dashboard_machine(command: DashboardMachineCommand, *, current: ManagedResource) -> DashboardMachineSet:
     resource = current
-    if not resource.enabled:
-        raise PolicyError("Dashboard telemetry requires an enabled machine record.")
     shown = DashboardMachine.objects.filter(machine=resource).exists()
     if command.selected == shown:
         return {"ok": True, "machine": resource.key if shown else ""}

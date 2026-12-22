@@ -14,7 +14,7 @@ from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
@@ -1142,13 +1142,12 @@ def _glance() -> dict[str, Any]:
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
     first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
-    blocked = Refusal(RUN_IN_THE_WAY, now=True)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
             "actions": [
-                asdict(_decision_link(behind, each, blocked if each == APPROVE else None)) for each in DECISIONS
+                asdict(_decision_link(behind, each, RUN_IN_THE_WAY if each == APPROVE else "")) for each in DECISIONS
             ],
         },
         *rest,

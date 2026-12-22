@@ -6,6 +6,7 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.tests.forwarding import arrived
 
+from ..checks import Reading, Standing
 from ..connections.catalog import ConnectionAbilityState, ConnectionGroup, ConnectionView
 from ..connections.reachable import (
     ConnectionAbility,
@@ -17,7 +18,6 @@ from ..connections.security import connection_security_posture
 from ..posture import Inputs, posture
 from ..request.connection import connection
 from ..security import Capability
-from ..standards import Reading, Standing
 
 
 # The readings are imported where they are read, so this module imports at a

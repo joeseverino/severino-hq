@@ -14,12 +14,12 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.network import IGNORED, JUDGED
 
+from .checks import Standing
 from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
 from .labels import Listed, capfirst, dotted, lower_first, say
-from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when

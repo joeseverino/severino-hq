@@ -3,7 +3,7 @@ the host firewall and the tailnet policy by.
 
 The catalog emits the facts once. Each reading here is taken from what a
 provider last reported, never from a probe, a vault or a guessed firewall
-guarantee, and each is judged by the one ``standards.Check`` that states it
+guarantee, and each is judged by the one ``checks.Check`` that states it
 (``posture``), which the request standard and this page read alike.
 """
 
@@ -26,13 +26,14 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 
 from ..absence import NotRead
+from ..checks import Check, Examples, Reading, Standing
 from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..labels import say
 from ..posture import SCOPE, STANDARD, Inputs, advanced
 from ..reach import TAILNET
 from ..request.standard import ADMISSION
-from ..standards import Check, CheckResult, Examples, Measurement, Reading, Standing, measure
+from ..standards import CheckResult, Measurement, measure
 from ..tone import Tally, Tone
 from ..ui import counted, ended
 from .lifecycle import Lifecycle

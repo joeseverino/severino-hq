@@ -6,23 +6,20 @@ decides it, so a handler, a policy and a card read them without loading the
 gate.
 """
 
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 
 from django.utils.crypto import salted_hmac
 
 from hq.platform.core.digests import canonical
 
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ManagedResource
+
+    from .integration_specs import Refused
+
 DECLARATIONS = "infrastructure"
-
-
-@dataclass(frozen=True, slots=True)
-class ApprovalSubject:
-    """What a held request is about, and what it would be measured against."""
-
-    kind: str
-    resource_key: str
-    baseline: dict[str, Any]
 
 
 def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline: dict[str, Any]) -> str:
@@ -50,13 +47,106 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
 
 
 # The key of a measured baseline that holds the comparison a person decides
-# on, as ``{"before": ..., "after": ...}``, with the ``kind`` whose schema words
-# them where they are a kind's settings (``approval_review.preview``).
+# on, as ``{"before": ..., "after": ..., "label": ...}``, with the ``kind`` whose
+# schema words them where they are a kind's settings (``approval_review.preview``).
 COMPARED = "compared"
 # The key of a measured baseline that holds what the change reaches that a
 # person should weigh before approving it, each a sentence the card warns with
 # (``approval_review.review``).
 WARNINGS = "warnings"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Declaration:
+    """One declaration a change writes, and the record it writes over, None
+    for a new one or where the write finds it by what it says."""
+
+    spec: Mapping[str, Any]
+    kind: str = ""
+    key: str = ""
+    enabled: bool = True
+    was: ManagedResource | None = None
+
+    @property
+    def already(self) -> bool:
+        """Whether the record it writes over says this now."""
+
+        was = self.was
+        return was is not None and (was.key, was.kind, was.spec, was.enabled) == (
+            self.key,
+            self.kind,
+            self.spec,
+            self.enabled,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Change:
+    """What a call would write, worked out before it is held or runs: what a
+    held request is measured against, what its card compares, and whether
+    anything would change at all are each read off it."""
+
+    # The thing it changes, by its kind and key.
+    kind: str
+    key: str
+    # What it moves, as it stands and as it would, where the one declaration
+    # it writes does not say it, what heads the comparison, and the kind whose
+    # schema words them.
+    before: Mapping[str, Any] | None = None
+    after: Mapping[str, Any] | None = None
+    label: str = "Would change"
+    worded_by: str = ""
+    # What it reaches that a person should weigh, a sentence each.
+    warnings: tuple[str, ...] = ()
+    # What else it was worked out from: moved, a held request is stale.
+    read: Mapping[str, Any] = frozendict()
+    declares: tuple[Declaration, ...] = ()
+    # Whether it is worth asking for where nothing it compares moves: work
+    # done over again (an apply, a run).
+    again: bool = False
+
+    @property
+    def already(self) -> bool:
+        """Whether everything stands as it would leave it."""
+
+        if self.again:
+            return False
+        if self.before is not None:
+            return self.before == self.after
+        return bool(self.declares) and all(each.already for each in self.declares)
+
+    @property
+    def baseline(self) -> dict[str, Any]:
+        """What a request held for it is measured against and drawn from."""
+
+        baseline = dict(self.read)
+        before, after, kind = self.before, self.after, self.worded_by
+        if before is None and len(self.declares) == 1:
+            (each,) = self.declares
+            before, after = each.was.spec if each.was else {}, each.spec
+            kind = kind or each.kind
+        if before is not None:
+            worded = {"kind": kind} if kind else {}
+            baseline[COMPARED] = {"before": before, "after": after, "label": self.label, **worded}
+        if self.warnings:
+            baseline[WARNINGS] = list(self.warnings)
+        return baseline
+
+
+@dataclass(frozen=True, slots=True)
+class Declares:
+    """``CapabilitySpec.change`` for a command that writes declarations of one
+    ``kind``, worked out from its record alone (``of``): the kind decides who
+    waits for a person, and ``resource_operations.declare`` writes them."""
+
+    kind: str
+    of: Callable[[Any], Change | Refused]
+
+    def __call__(self, _command: Any, current: Any) -> Change | Refused:
+        change = self.of(current)
+        if not isinstance(change, Change):
+            return change
+        return replace(change, declares=tuple(replace(each, kind=self.kind) for each in change.declares))
 
 
 def every_call(_command: Any) -> bool:

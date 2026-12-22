@@ -55,13 +55,6 @@ class SavingADeclarationAppliesItTests(TestCase):
         self.assertEqual(result["applying"]["id"], str(operation.id))
         doorbell.assert_called_once_with("controller")
 
-    def test_a_save_that_changes_nothing_queues_nothing(self):
-        result = self._update()
-
-        self.assertTrue(result["ok"], result)
-        self.assertIsNone(result["applying"])
-        self.assertFalse(OperationRequest.objects.exists())
-
     def test_a_record_switched_off_is_not_applied(self):
         save_managed_resource(
             ManagedResourceCommand(key="example-proxy", kind="npm.proxy_host", spec=dict(PROXY), enabled=False),

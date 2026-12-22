@@ -19,9 +19,10 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import BOOT_KIND, EDGE_REBOOT_KIND, PROVIDER as HOST, REBOOT_KIND
 
+from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
 from .findings.model import Finding, FindingEstate, opens
-from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
+from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .integration_specs import Offer
 from .labels import dotted, lower_first, say
 from .moments import moment, since_when, when_at
@@ -523,11 +524,11 @@ def _said(restart: Restart, finding: Finding) -> Finding:
     return replace(finding, remedy=_UNDER_WAY, fixes=())
 
 
-def _again(restart: Restart, *, boot: bool) -> tuple[Does, ...]:
+def _again(restart: Restart, *, boot: bool) -> tuple[Press, ...]:
     """The press of each check of the step that failed, filed under the restart."""
 
     names = (capability_name(each.id) for each in restart.checkers(boot=boot))
-    return tuple(Does(name, url=RESTART.press_url(restart.key, name, hosts=(restart.host,))) for name in names)
+    return tuple(Press(name, given={"hosts": (restart.host,), **RESTART.naming(restart.key)}) for name in names)
 
 
 def _host_change(host: str) -> ActionLink | None:

@@ -202,15 +202,15 @@ def access_action(paused: bool) -> PageAction | None:
 
 
 def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[PageAction, ...]:
-    """What may be done to one agent from its row: let it back in, or block or
-    remove it. Removal never lifts a block, so a blocked agent offers only that."""
+    """What may be done to one agent from its row: let it back in or block it, and remove it."""
 
     target = {"__target": standing.subject, "next": here}
     if standing.identity.blocked_at:
-        return _offered(_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True))
+        access = (_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True),)
+    else:
+        access = (_grant(standing, here), _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"))
     return _offered(
-        _grant(standing, here),
-        _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"),
+        *access,
         PageAction.command(REMOVE_AGENT, standing.subject, query={"next": here}),
     )
 

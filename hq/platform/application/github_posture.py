@@ -20,11 +20,13 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND, Deploy
 from hq_bridge.secret_words import NAMED
 
 from .answer_clock import reached
+from .checks import Check as _Check, Examples, Reading
 from .findings.steps import Do
 from .github_estate import Repository, repositories
 from .github_public import repository_key
 from .moments import Span
-from .standards import Check as _Check, Examples, Measurement, Reading, measure
+from .record_errors import Sentence
+from .standards import Measurement, measure
 from .ui import ended
 
 BOTH = "both"
@@ -37,11 +39,22 @@ def _public(repo: Repository) -> bool:
     return not repo.private
 
 
-def Check(id: str, label: str, scope: str, test, why: str, fix: Do, *, serious: bool = False, **said: Any) -> _Check:
+def Check(
+    id: str, label: str, scope: str, test, why: str, fix: Do, *, unmet: Sentence, serious: bool = False, **said: Any
+) -> _Check:
     """A repository check: every repository's, or a public one's besides."""
 
     return _Check(
-        id, label, test, why, fix, serious=serious, scope=scope, applies=_public if scope == PUBLIC else None, **said
+        id,
+        label,
+        test,
+        why,
+        fix,
+        serious=serious,
+        scope=scope,
+        applies=_public if scope == PUBLIC else None,
+        unmet=unmet,
+        **said,
     )
 
 

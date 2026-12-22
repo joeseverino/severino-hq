@@ -365,7 +365,7 @@ class WriteTests(TestCase):
         self.assertEqual(chosen["choices"], {"history.deploys": True})
         self.assertEqual((calendar_choices(user), calendar_choices(other)), ({"history.deploys": True}, {}))
         unknown = execute_capability(CHOOSE_SOURCE, keyed({"source": "no.such", "shown": False}), principal=principal)
-        self.assertEqual(unknown["error"]["code"], "not_found")
+        self.assertEqual(unknown["error"]["code"], "invalid_input")
 
 
 class HistorySourceTests(SimpleTestCase):
@@ -521,7 +521,7 @@ class PageTests(SignedInTestCase):
             form_keyed({"shown": "1"}),
             HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
-        self.assertEqual(unknown.status_code, 404)
+        self.assertEqual(unknown.status_code, 400)
 
     def test_the_form_writes_through_the_command(self):
         response = self.client.post(

@@ -11,13 +11,14 @@ from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare
 
-from ..approvals import ApproveCommand, RejectCommand, approve, reject
+from ..approvals import ApproveCommand, RejectCommand
 from ..capabilities import execute_capability
 from ..conditions import DRIFTED, holding
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..report_testing import bridged
 from ..security import mcp_principal
+from .decisions import approve, reject
 from .test_approvals import (
     GATED_KIND,
     POLICY_KEY,

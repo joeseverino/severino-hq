@@ -5,17 +5,15 @@ a record's key, a provider's name, a parse error or a held request's own words,
 answered through the capability runner as every adapter answers it.
 """
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.platform.core.testing import connection, managing_everything
+from hq.platform.core.testing import managing_everything
 
-from ..adoption import ADOPT_SERVICE
 from ..capabilities import execute_capability
 from ..certificates import material_for
 from ..record_errors import CertificateError
 from ..security import cli_principal
-from .test_adoption import swept
 from .test_approvals import POLICY_KEY, an_operator, declare_policy
 from .writers import keyed
 
@@ -56,19 +54,6 @@ class PolicyAmendmentRefusalTests(RefusalCase):
         self.assertEqual(error["code"], "precondition")
         self.assertNotIn("example-unparsed", error["message"])
         self.assertNotIn("line 1", error["message"])
-
-
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-class ReadOnlyAdoptionRefusalTests(RefusalCase):
-    def setUp(self):
-        connection("cloudflare_api", "example-dns", manages=False)
-        swept()
-
-    def test_a_name_read_only_through_read_only_connections_is_refused_without_it(self):
-        error = self.refused(ADOPT_SERVICE, {"hostname": "www.example.com"})
-
-        self.assertEqual(error["code"], "precondition")
-        self.assertNotIn("www.example.com", error["message"])
 
 
 class CertificateMaterialRefusalTests(TestCase):

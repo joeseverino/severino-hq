@@ -176,7 +176,7 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 
 | Step | Holds | Who acts |
 |---|---|---|
-| `Press` (kind `press`) | an `ActionLink` to an HQ capability, resolved once from the finding's `fixes` and its rule's remedy for the reader | HQ, on the reader's press |
+| `Press` (kind `press`) | an HQ capability, the record it is about and what it is given, from the finding's `fixes` and its rule's remedy, and no reader | HQ, on the reader's press |
 | `ByHand` (kind `run`) | a label, a command HQ never runs, why HQ does not, the machine it runs on, notes | the operator, at a shell |
 | `Do` (kind `do`) | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
@@ -187,18 +187,21 @@ How a finding is settled is its rule's `remedy`, one of a closed set
 `Plays`, the adopted playbook that lists the rule among those it `fixes`;
 `Outside`, a step done on a page outside HQ, which it links as the finding's
 primary; `Yours`, a judgment HQ cannot make. A finding that names a command
-itself (a `Does`) is settled as `Runs`. Only `Outside` and `Yours` hold a
+itself (a `Press`) is settled as `Runs`. Only `Outside` and `Yours` hold a
 reason, so a rule HQ settles has nowhere to say it cannot: resolution
-(`findings.derived._resolved`) draws a `Runs` or `Plays` press for every
-reader who may run it, refused with why where it cannot run now (held by a
-run, refused by its record, no playbook adopted on that machine), and
+(`findings.derived._resolved`) gives a `Runs` or `Plays` finding its press,
+refused with why where it cannot run now (held by a run, refused by its
+record, no playbook adopted on that machine). What is derived and stored holds
+presses; `offered_finding` asks `action_links.offer` of each for the reader
+being answered, on a page, the queue, the API and MCP alike. One who may not
+run it is told an operator can, and is never handed the call.
 `no_help_reason` is derived from the remedy and that refusal; `check` is the
 link that reads it again. A group of findings keeps one press where their
 rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
 is read (`plugins.checked_attention`), so the source reads as unreadable. The
 API's findings and MCP's `get_findings` carry the same steps, MCP writing each
-press as the tool call that runs it.
+press as the tool call that runs it, `held` where that call waits for a person.
 
 Every item also says why it is as urgent as it is, in one sentence on what HQ
 read and what makes that this urgent. The panel behind a card's
@@ -1935,7 +1938,7 @@ runs in the request, and the controller never claims one. How the worker
 holds its lease and reports: [The controller](#the-controller).
 
 Whether a run can be made now is one verdict,
-`automation_verdict.run_verdict`, the run command's `refused_when`: its
+`automation_verdict.run_verdict`, asked by the run command's `change`: its
 machines and the logins that reach them, the playbook as adopted and switched
 on, a worker that will take it, and the run in its way. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
@@ -1983,7 +1986,7 @@ refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`CapabilitySpec.measured`). So a
+validated and its hosts as they resolve then (`CapabilitySpec.change`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
 (`playbook_about.run_preview`, its command's `shown`): the
@@ -2030,8 +2033,8 @@ that:
   agent asks, as the apply does, since its `check_mode: false` tasks act with
   the apply's access; a read previews on the grant alone.
 - An approval of a preview applies only a preview. `check` is part of what a
-  held run is measured against (`run_subject`), so approving it never queues
-  a run that acts.
+  held run is measured against (`automation_runs.running`), so approving
+  it never queues a run that acts.
 - What a preview changes on a machine is bounded by its reviewed playbook: only
   the tasks its author marked `check_mode: false`, in the files an adoption
   reviewed. Nothing a caller sends adds one.
@@ -2142,7 +2145,7 @@ reason as its one step: a machine the playbook does not run on, or whose last
 pull named the apps it releases there and not this one (another playbook
 releases it), is refused by Approve and Apply at their own boundary
 (`applied_on`), which their presses ask before they are drawn
-(`refused_when`). The update's way from
+(their `change`). The update's way from
 its pull request to its health check is one declared sequence
 (`app_update_flow.UPDATE`, through `sequences.SequenceSpec`), each step read
 from the one record that holds it; the card's steps, the line it leads with

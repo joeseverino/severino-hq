@@ -21,11 +21,12 @@ from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, tr
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 
 from .. import tailnet
+from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
 from ..freshness import PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
 from ..posture import EDGE, FIREWALL, SIGN_IN, STANDARD, advanced
-from ..standards import Break, Check, Examples, Measurement, Reading, Standing, measure
+from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
     ELSEWHERE_CHANNEL,

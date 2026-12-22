@@ -16,12 +16,13 @@ from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Man
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
-from ..approvals import ApproveCommand, Settled, approve
+from ..approvals import ApproveCommand, Settled
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..resource_operations import serialize_operation
 from ..security import Capability, PolicyDenied, Principal
+from .decisions import approve
 from .procedures import APPROVER, Supply, manifest
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store

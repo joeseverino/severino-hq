@@ -25,7 +25,7 @@ from .freshness import RETRY_AFTER, freshness
 from .integration_specs import CapabilitySpec
 from .linked_accounts import GITHUB
 from .quoted import Quoted
-from .record_errors import RecordNotFound
+from .record_errors import InputError
 from .security import Capability
 lazy from .cadence import CONTROLLER_REFRESH, ask
 lazy from .capabilities import command_spec
@@ -151,7 +151,7 @@ def request_read(command: ProfileReadCommand) -> ProfileReadRequested:
     """
 
     if command.login not in accounts():
-        raise RecordNotFound("No sign-in names that GitHub account.")
+        raise InputError("No sign-in names that GitHub account.")
     at = ask(reads=(KIND,), activity=True)
     said = command_spec(READ_NOW).requested(f"@{command.login}")
     return {**asked_read((KIND,), at, message=said).answer(), "login": command.login}

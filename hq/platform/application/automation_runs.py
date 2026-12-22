@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, make_dataclass
 from datetime import timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, NotRequired, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
@@ -35,6 +35,7 @@ lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
+from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
 from .process_caches import kept
@@ -43,15 +44,15 @@ from .record_errors import HostRefusal
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .approval_subjects import ApprovalSubject, every_call
+lazy from .approval_subjects import Change, every_call
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
 lazy from .automation_verdict import (
+    APPLICABLE,
     adopted_record,
-    applicable,
-    apply_refused,
+    asked_on,
     held_words,
+    preview_of,
     run_in_way,
-    run_refused,
     runnable,
 )
 lazy from .cadence import ask
@@ -305,11 +306,14 @@ def run_profile(operation: OperationRequest) -> str:
     return claimant((operation.resource.spec or {}).get("privilege"))
 
 
-def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
-    """What a run of ``command`` binds to: the procedure, its parameters as
-    validated, and its hosts as resolved."""
+# What a run binds to (``_bound``).
+_BOUND: Final = ("operation", "revision", "parameters", "hosts", "correlation")
 
-    hosts = resolved_hosts(manifest, command.hosts)
+
+def _bound(manifest: OperationManifest, command: RunCommand, hosts: tuple[str, ...]) -> dict[str, Any]:
+    """What a run of ``command`` binds to: the procedure, its parameters as
+    validated, and its ``hosts`` as resolved."""
+
     return {
         "operation": manifest.id,
         "revision": manifest.revision,
@@ -319,38 +323,42 @@ def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
     }
 
 
-def run_subject(manifest: OperationManifest, command: RunCommand, _target: object = None) -> ApprovalSubject:
-    """What a held run is about and measured against: the procedure as the
-    catalog adopted now pins it, the parameters as validated and the hosts as
-    they resolve now. Read from the catalog rather than the procedure's record,
-    which a run writes only when it is asked for, so an approval of one
-    revision never applies another and a new adoption stales it. A preview's
-    approval never runs one that acts, since ``check`` is measured too."""
+def running(manifest: OperationManifest, command: RunCommand | None, hosts: tuple[str, ...]) -> Change | None:
+    """What a run is about and measured against: the procedure as the catalog
+    adopted now pins it, the parameters as validated and the hosts as they
+    resolve now, refused where it could not run now (``run_verdict``). Read
+    from the catalog, so an approval of one revision never applies another
+    and a new adoption stales it. A preview's approval never runs one that
+    acts, since ``check`` is measured too."""
 
-    bound = _bound(manifest, command)
-    return ApprovalSubject(
-        OPERATION_KIND,
-        resource_key(manifest.id),
-        {"spec": pinned(manifest), "parameters": bound["parameters"], "hosts": bound["hosts"], CHECK: command.check},
-    )
+    if hosts:
+        runnable(manifest, hosts)
+    if command is None:
+        return None
+    read = {
+        "spec": pinned(manifest),
+        **_bound(manifest, command, resolved_hosts(manifest, command.hosts)),
+        CHECK: command.check,
+    }
+    return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True)
 
 
 def run_ends(manifest: OperationManifest, _held: object = None) -> str:
     """What ends a held run of ``manifest`` before a person decides it:
     adopting the scan that waits, where it changes the playbook, which
-    stales the run (``run_subject``)."""
+    stales the run (``running``)."""
 
     return ADOPTING if manifest.id in waiting_changes() else ""
 
 
-def request_run(manifest: OperationManifest, command: RunCommand, *, consented: Consented) -> RunAsked:
+def request_run(manifest: OperationManifest, command: RunCommand, *, consented: Consented, change: Change) -> RunAsked:
     """Queue one run of ``manifest`` for the automation worker.
 
     A read takes no retry key, so asking twice queues twice, and the
     procedure's one active run refuses the second.
     """
 
-    bound = _bound(manifest, command)
+    bound = {name: change.read[name] for name in _BOUND}
     return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check)
 
 
@@ -409,7 +417,7 @@ def queue_read(
     if not hosts:
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
         return say(t"“{title}” reaches no machine now.")
-    bound = _bound(manifest, command_type(manifest)(hosts=hosts))
+    bound = _bound(manifest, command_type(manifest)(hosts=hosts), hosts)
     return queue_own(manifest, bound, principal=principal, once=once, flow=flow)
 
 
@@ -504,20 +512,17 @@ class ApplyPreviewCommand:
 
 
 @transaction.atomic
-def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunAsked:
+def apply_preview(_command: ApplyPreviewCommand, *, consented: Consented, current: OperationRequest) -> RunAsked:
     """Queue the run a passed preview showed: its playbook as adopted then,
     on the same machines with the same inputs, acting, filed where the
     preview was, once for the preview, as AWX runs a check job's template."""
 
-    preview = applicable(command.operation_id)
-    asked = preview.input or {}
+    asked = current.input or {}
     manifest = operation_registry()[str(asked["operation"])]
     may_run(manifest, consent(consented).principal)
-    bound = {
-        name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
-    }
-    flow, once = flow_of(preview), applying(preview)
-    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=flow, once=once)
+    bound = {name: asked[name] for name in _BOUND if name in asked}
+    flow, once = flow_of(current), applying(current)
+    return queue_run(manifest, bound, reason=current.reason, consented=consented, flow=flow, once=once)
 
 
 def applying(preview: OperationRequest) -> str:
@@ -543,12 +548,11 @@ def _apply_spec() -> CapabilitySpec:
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
         apply_preview,
-        refused_when=apply_refused,
+        addressed=Addressed(find=preview_of, missing="No preview has that id.", by=("operation_id",)),
+        needs=APPLICABLE,
         waits=every_call,
         execution_notes=(
-            "Refuse a run that is no preview, or one that did not pass.",
-            "Refuse once the playbook changed after the preview, or you may not run it.",
-            "Refuse while another run waits or works on its playbook or on one of its machines.",
+            "Refuse one whose playbook you may not run.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
             WAITS_FOR_APPROVAL,
         ),
@@ -558,12 +562,6 @@ def _apply_spec() -> CapabilitySpec:
         reached_from="jobs:list",
         home=PLAYBOOKS,
     )
-
-
-def run_here_url(operation_id: str, hosts: tuple[str, ...]) -> str:
-    """The Run page of the playbook ``operation_id`` with ``hosts`` chosen."""
-
-    return command_url(capability_name(operation_id), hosts=hosts)
 
 
 class PlaybookHere(NamedTuple):
@@ -585,7 +583,7 @@ def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]
         PlaybookHere(
             run_title(manifest.id, titles),
             capability_name(manifest.id),
-            run_here_url(manifest.id, (machine,)),
+            command_url(capability_name(manifest.id), hosts=(machine,)),
             run_in_way(manifest, (machine,)),
         )
         for manifest in operation_registry().values()
@@ -707,18 +705,16 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         run_authority(manifest.effect),
         command_type(manifest),
         partial(request_run, manifest),
-        refused_when=partial(run_refused, manifest),
+        addressed=Addressed(find=partial(asked_on, manifest)),
+        change=partial(running, manifest),
         # A procedure that changes a machine is a person's to approve each time
         # an agent asks; a person's own click is their consent.
         waits=every_call if manifest.effect.changes else None,
-        measured=partial(run_subject, manifest),
         shown=partial(run_preview, manifest),
         said=partial(run_said, manifest),
         ends=partial(run_ends, manifest),
         execution_notes=(
-            "Find each machine named, and refuse one the playbook is not written for.",
-            "Refuse it before anyone is asked to approve it while the playbook is off or no worker takes it.",
-            "Refuse while another run waits or works on this playbook or on one of those machines.",
+            "Find each machine named.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
             # What ``waits`` above holds, for an agent to read before it asks.
             *((WAITS_FOR_APPROVAL,) if manifest.effect.changes else (asked_again,)),

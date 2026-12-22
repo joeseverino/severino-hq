@@ -24,14 +24,14 @@ from hq.domains.control_plane.provider_adapters.cloudflare import (
     SubmissionStatus,
 )
 from hq.domains.control_plane.providers import validate_spec
-from hq.platform.application.adoption import WriteGap, require_writable, write_gap
+from hq.platform.application.adoption import WriteGap, write_gap
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.cadence import ask
+from hq.platform.application.checks import Need, Reading
 from hq.platform.application.command_fields import Describe, confirm
 from hq.platform.application.command_target import Target
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.projection import page_of
-from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.records.saves import written
 from hq.platform.application.resource_operations import queue_reconcile
 from hq.platform.application.ui import ended
@@ -82,9 +82,20 @@ def find_submission(identifier: int, current: inbox.Inbox | None = None) -> dict
     return next((row for row in rows if int(row["id"]) == identifier), None)
 
 
+def numbered(identifier: str) -> int | None:
+    """The number a message is filed under, or None for text that is not one."""
+
+    return int(identifier) if str(identifier).isdecimal() else None
+
+
+def _message(identifier: str) -> dict[str, Any] | None:
+    number = numbered(identifier)
+    return None if number is None else find_submission(number)
+
+
 MESSAGE = Target(
     noun="message",
-    find=lambda identifier: find_submission(int(identifier)),
+    find=_message,
     sent_as="integer",
     resource="contact.submissions",
 )
@@ -98,7 +109,7 @@ def change_gap(current: inbox.Inbox | None = None) -> WriteGap | None:
     """Why HQ cannot change a message now, or None when it can.
 
     Asked of the connection the messages were read through, the one a change
-    is made through, by the rule ``_declare`` refuses by; a page offers its
+    is made through, by the rule ``CHANGEABLE`` refuses by; a page offers its
     review and delete controls only when this is None.
     """
 
@@ -119,27 +130,54 @@ def _unconfirmed(spec: dict[str, Any], current: inbox.Inbox) -> dict[str, Any]:
     return {**spec, "reviews": reviews, "deletions": deletions}
 
 
+def _backlog(current: inbox.Inbox) -> dict[str, Any]:
+    """The changes the inbox has yet to apply, none for a database read since."""
+
+    resource = inbox.declaration()
+    previous = resource.spec if resource is not None else {}
+    return _unconfirmed(previous, current) if inbox.Database(**_ids(previous)) == current.database else {}
+
+
+def _acts(subject: Any) -> bool:
+    """Whether a change of ``subject`` asks anything: a delete of a message already gone asks nothing."""
+
+    return not isinstance(subject, int) or find_submission(subject, inbox.current()) is not None
+
+
+def _through(_subject: Any) -> Reading:
+    gap = change_gap()
+    return Reading.met() if gap is None else Reading.unmet(gap.reason, detail=gap.refusal, fix_url=gap.setup_url)
+
+
+def _room(_subject: Any) -> bool:
+    waiting = _backlog(inbox.current())
+    return max(len(waiting.get(name) or ()) for name in ("reviews", "deletions")) < CONTACT_CHANGES_LIMIT
+
+
+# What HQ must hold for a message to be changed.
+CHANGEABLE = (
+    Need("inbox-writes", _through, "The connection for this change only lets HQ read", applies=_acts),
+    Need(
+        "backlog-room",
+        _room,
+        "Too many changes are waiting to be applied. Try again once HQ has applied them",
+        applies=_acts,
+    ),
+)
+
+
 def _change(current: inbox.Inbox, change: dict[str, Any]) -> dict[str, Any]:
     """The declaration's next spec: the unconfirmed changes plus this one."""
 
-    database = current.database
-    if database is None:
-        raise PolicyError("No contact messages have been read yet.")
-    resource = inbox.declaration()
-    previous = resource.spec if resource is not None else {}
-    spec = _unconfirmed(previous, current) if inbox.Database(**_ids(previous)) == database else {}
+    spec = _backlog(current)
     reviews = [review for review in spec.get("reviews") or () if int(review["id"]) != change.get("id")]
     deletions = [identifier for identifier in spec.get("deletions") or () if int(identifier) != change.get("delete")]
     if "delete" in change:
         deletions.append(change["delete"])
     else:
         reviews.append(change)
-    if len(reviews) > CONTACT_CHANGES_LIMIT or len(deletions) > CONTACT_CHANGES_LIMIT:
-        raise PolicyError("Too many changes are waiting to be applied. Try again once HQ has applied them.")
     return {
-        "connection_ref": database.connection_ref,
-        "account_id": database.account_id,
-        "database_id": database.database_id,
+        **{name: getattr(current.database, name) for name in ("connection_ref", "account_id", "database_id")},
         "reviews": reviews,
         "deletions": deletions,
     }
@@ -154,7 +192,6 @@ def _declare(spec: dict[str, Any], *, consented: Consented, said: str) -> None:
 
     consent(consented).require(inbox.DECLARATION)
     validated = validate_spec(inbox.DECLARATION, spec)
-    require_writable(inbox.DECLARATION, validated)
     resource = ManagedResource.objects.select_for_update().filter(key=inbox.DECLARATION_KEY).first()
     if resource is None:
         resource = ManagedResource(key=inbox.DECLARATION_KEY, kind=inbox.DECLARATION)

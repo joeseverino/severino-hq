@@ -806,7 +806,7 @@ def started(owner, ended: str) -> None:
 
     key, capability = "log-viewer-container", "infrastructure.resource.start"
     found = estate_findings(principal=web_principal(owner), rule="route-to-stopped-container")
-    link = next(link for finding in found for link in finding.presses if link.capability == capability)
+    link = next(link for finding in found for link in finding.offered if link.capability == capability)
     with doors.page("dashboard"):
         answer = run_capability(
             capability,

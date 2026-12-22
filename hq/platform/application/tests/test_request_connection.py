@@ -77,11 +77,12 @@ class VerdictTests(SimpleTestCase):
         """``layers`` as (holds, conclusive) pairs; each index in ``quiet`` a
         check of HQ's standard, left open quietly."""
 
+        from ..checks import Check, Reading
         from ..request.channel import TAILNET_CHANNEL
         from ..request.connection import Connection
         from ..request.identity import Identity
         from ..request.standard import RequestFacts
-        from ..standards import Check, Reading, measure
+        from ..standards import measure
 
         def check(index, held, sure):
             reading = Reading.judged(held) if sure else Reading.unavailable("")

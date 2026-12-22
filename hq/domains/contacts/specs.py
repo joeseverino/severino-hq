@@ -87,6 +87,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execute_contact_review,
             contact_submissions.MESSAGE,
             keeps=Kept(contact_submissions.review_of),
+            needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Read the selected submission and validate its new review state.",
                 "Queue the review fields for HQ to write through the Cloudflare API connection.",
@@ -103,7 +104,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             DeleteCommand,
             execute_contact_delete,
             # One already gone is what a delete asks for, so its id is all it takes.
-            replace(contact_submissions.MESSAGE, find=int),
+            replace(contact_submissions.MESSAGE, find=contact_submissions.numbered),
+            needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Require confirmation that exactly matches the selected submission ID.",
                 "Queue the deletion for HQ to apply through the Cloudflare API connection.",

@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Final, Literal, TypedDict
+from typing import Annotated, Any, Final, Literal, NamedTuple, TypedDict
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
@@ -39,7 +39,9 @@ from .answer_fields import CallMessage
 from .automation_inputs import INPUT_NAME, AdoptedInput, input_type, procedure_inputs
 from .automation_manifest import AUTHORED, PLAYBOOK, REVISION, OperationManifest, ProcedureTerms, Statement, selects
 from .automation_sources import ProcedureDeclaration
+from .checks import Need, asks
 from .command_fields import Describe, RequiredText
+from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec
 from .projection import projected, projection_scope, read_once
@@ -754,7 +756,7 @@ def _everyone(_principal: Principal) -> bool:
 
 def _decided(planned: AdoptionPlan, playbook: str | None) -> tuple[PlaybookChange, ...]:
     """The changes a decision on ``playbook`` takes, or every one that waits
-    when it names none; RecordNotFound for a playbook the scan neither holds
+    when it names none; a refusal for a playbook the scan neither holds
     nor removes, and a refusal for one a person rejected."""
 
     if playbook is None:
@@ -765,28 +767,31 @@ def _decided(planned: AdoptionPlan, playbook: str | None) -> tuple[PlaybookChang
     if playbook in planned.proposal.rejected_playbooks:
         raise PolicyError("That playbook's change was rejected.")
     if playbook not in planned.procedures and playbook not in planned.before:
-        raise RecordNotFound("No playbook of this scan result has that id.")
+        raise PolicyError("No playbook of this scan result has that id.")
     return ()
 
 
-@transaction.atomic
-def adopt(command: AdoptProposal, *, principal: Principal) -> Adopted:
-    """Adopt the change the proposal makes to one playbook, or every change
-    that waits and HQ can adopt, so each runs from the proposal's commit;
-    every other playbook stays as it was adopted, and one HQ can't adopt
-    still waits."""
+class Decided(NamedTuple):
+    """A scan result, and the one playbook of it a decision is on, None for all of it."""
 
-    planned = plan(command.proposal, command.playbook or "")
-    chosen = tuple(change for change in _decided(planned, command.playbook) if not change.problems)
-    current = adopted()
-    if not chosen:
-        return {
-            "ok": True,
-            "adopted": False,
-            "digest": current.digest if current else "",
-            "widened": [],
-            "message": "Already adopted.",
-        }
+    proposal: SourceProposal
+    playbook: str | None
+
+
+def _named(named: Mapping[str, Any]) -> Decided | None:
+    pk = str(named.get("proposal", ""))
+    proposal = scan_result(int(pk)) if pk.isdecimal() else None
+    return Decided(proposal, named.get("playbook") or None) if proposal is not None else None
+
+
+SCAN = Addressed(find=_named, missing="No scan result has that ID.", by=("proposal",))
+
+
+def _weighed(on: Decided) -> tuple[AdoptionPlan, tuple[PlaybookChange, ...], dict[str, AdoptedProcedure]]:
+    """What adopting takes, the changes it chooses and the catalog it leaves, or HQ's refusal of it."""
+
+    planned = plan(on.proposal.pk, on.playbook or "")
+    chosen = tuple(change for change in _decided(planned, on.playbook) if not change.problems)
     catalog = dict(planned.before)
     for change in chosen:
         if change.procedure is None:
@@ -796,6 +801,47 @@ def adopt(command: AdoptProposal, *, principal: Principal) -> Adopted:
     # A playbook adopted from another commit may hold the name a chosen one would.
     if alike := _alike(catalog):
         raise PolicyError(REFUSED, details={"refused": [_alike_words(key, other) for key, other in alike.items()]})
+    return planned, chosen, catalog
+
+
+ADOPTS = Need("change-adoptable", asks(_weighed), "HQ can't adopt it")
+
+
+def _rejected(on: Decided) -> bool:
+    return on.proposal.rejected_at is not None or on.playbook in on.proposal.rejected_playbooks
+
+
+def _waits(on: Decided) -> None:
+    if not _decided(judged(on.proposal.pk), on.playbook):
+        raise PolicyError("This scan result has no change waiting to be adopted.")
+
+
+# One rejected already is answered so, and asks nothing.
+REJECTS = Need(
+    "change-waits",
+    asks(_waits),
+    "This scan result has no change waiting to be adopted",
+    applies=lambda on: not _rejected(on),
+)
+
+
+@transaction.atomic
+def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) -> Adopted:
+    """Adopt the change the proposal makes to one playbook, or every change
+    that waits and HQ can adopt, so each runs from the proposal's commit;
+    every other playbook stays as it was adopted, and one HQ can't adopt
+    still waits."""
+
+    planned, chosen, catalog = _weighed(current)
+    held_now = adopted()
+    if not chosen:
+        return {
+            "ok": True,
+            "adopted": False,
+            "digest": held_now.digest if held_now else "",
+            "widened": [],
+            "message": "Already adopted.",
+        }
     ordered = [catalog[key] for key in sorted(catalog)]
     proposal = planned.proposal
     row = AdoptedCatalog.objects.create(
@@ -894,19 +940,14 @@ class RejectProposal:
 
 
 @transaction.atomic
-def reject(command: RejectProposal, *, principal: Principal) -> Rejected:
+def reject(command: RejectProposal, *, principal: Principal, current: Decided) -> Rejected:
     """Set aside the change a scan result makes to one playbook, which stays
     as adopted, or the whole scan result, so nothing of it waits to be
     adopted until the next scan reads another commit."""
 
-    proposal = SourceProposal.objects.select_for_update().filter(pk=command.proposal).first()
-    if proposal is None:
-        raise RecordNotFound("No scan result has that ID.")
-    if proposal.rejected_at is not None or command.playbook in proposal.rejected_playbooks:
+    proposal = SourceProposal.objects.select_for_update().get(pk=current.proposal.pk)
+    if _rejected(Decided(proposal, current.playbook)):
         return {"ok": True, "rejected": False, "message": "Already rejected."}
-    chosen = _decided(judged(proposal.pk), command.playbook)
-    if not chosen:
-        raise PolicyError("This scan result has no change waiting to be adopted.")
     if command.playbook is not None:
         proposal.rejected_playbooks = [*proposal.rejected_playbooks, command.playbook]
         proposal.save(update_fields=("rejected_playbooks", "updated_at"))
@@ -949,9 +990,10 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             Capability.ADOPT_PLAYBOOKS,
             AdoptProposal,
             adopt,
+            addressed=SCAN,
+            needs=(ADOPTS,),
             execution_notes=(
-                "Refuse a commit GitHub did not verify or one carrying an ansible.cfg or a plugins directory.",
-                "Refuse a playbook HQ can't run; every change at once leaves it waiting.",
+                "Every change at once leaves a playbook HQ can't run waiting.",
                 "Compare it, playbook by playbook, with the adopted playbooks.",
                 "Adopted playbooks run from this commit; the others stay as they were.",
                 "A run of a changed playbook that waits for approval can no longer be approved.",
@@ -971,10 +1013,9 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             Capability.ADOPT_PLAYBOOKS,
             RejectProposal,
             reject,
-            execution_notes=(
-                "Refuse a scan result with nothing waiting to be adopted.",
-                "Mark the playbook's change or the scan result rejected, recorded under your name.",
-            ),
+            addressed=SCAN,
+            needs=(REJECTS,),
+            execution_notes=("Mark the playbook's change or the scan result rejected, recorded under your name.",),
             label="Reject a scanned commit",
             verb="Reject",
             variants=(("all", "Reject all"),),

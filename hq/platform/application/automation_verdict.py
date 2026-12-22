@@ -7,7 +7,7 @@ a run's own for Run again."""
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.text import get_text_list
@@ -15,9 +15,10 @@ from django.utils.text import get_text_list
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
-from .integration_specs import Named, Refused
+from .checks import Need, asks
+from .integration_specs import Refused
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound, worded
+from .record_errors import PolicyError, worded
 from .security import Principal
 lazy from . import automation_adoption, automation_runs
 lazy from .automation_manifest import OperationManifest
@@ -87,7 +88,7 @@ def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
     """``run_verdict`` raised whole, as a handler asks it again under its transaction."""
 
     if (in_way := run_verdict(manifest, hosts)) is not None:
-        raise PolicyError(IN_WAY, details=in_way.details)
+        raise PolicyError(IN_WAY, details=in_way.details, settles=True)
 
 
 def adopted_record(manifest: OperationManifest) -> ManagedResource:
@@ -172,22 +173,14 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     }
 
 
-def run_refused(manifest: OperationManifest, named: Named, asker: Principal | None) -> Refused | None:
-    """``run_verdict`` of a call of ``manifest``'s run (``refused_when``): on
-    the machines it names, or those of the run it asks again (``AGAIN``'s
-    press); None for a press that names none yet, whose form chooses them."""
+def asked_on(manifest: OperationManifest, named: Mapping[str, Any]) -> tuple[str, ...]:
+    """The machines a run of ``manifest`` names, or those of the run it asks
+    again (``AGAIN``'s press); none for a press whose form chooses them."""
 
-    if not isinstance(named, Mapping):
-        return None
-    again = named.get(AGAIN)
-    hosts = (
-        tuple(run_again(capability_name(manifest.id), str(again)).get("hosts", ()))
-        if again
-        else named.get("hosts") or ()
-    )
-    if not hosts:
-        return None
-    return run_verdict(manifest, hosts if isinstance(hosts, tuple) else (hosts,))
+    if again := named.get(AGAIN):
+        return tuple(run_again(capability_name(manifest.id), str(again)).get("hosts", ()))
+    hosts = named.get("hosts") or ()
+    return hosts if isinstance(hosts, tuple) else (hosts,)
 
 
 def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> HeldWords | None:
@@ -245,18 +238,15 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     )
 
 
-def applicable(operation_id: str) -> OperationRequest:
-    """The preview ``operation_id`` names, refused unless it passed and is still its playbook's (``outdated``)."""
+def preview_of(named: Mapping[str, Any]) -> OperationRequest | None:
+    """The preview ``named`` names, or None."""
 
     with suppress(ValueError, DjangoValidationError):
-        found = OperationRequest.objects.filter(pk=operation_id, action=OperationRequest.Action.RUN).first()
-        if found is not None and (asked := found.input or {}).get(CHECK) is True:
-            if found.state != OperationRequest.State.SUCCEEDED:
-                raise PolicyError("Only a preview that passed is applied.")
-            if outdated(asked):
-                raise PolicyError(OUTDATED)
-            return found
-    raise RecordNotFound("No preview has that id.")
+        found = OperationRequest.objects.filter(
+            pk=named.get("operation_id"), action=OperationRequest.Action.RUN
+        ).first()
+        return found if found is not None and (found.input or {}).get(CHECK) is True else None
+    return None
 
 
 def outdated(asked: Mapping[str, Any]) -> bool:
@@ -269,15 +259,21 @@ def outdated(asked: Mapping[str, Any]) -> bool:
     return manifest is None or manifest.revision != asked.get("revision")
 
 
-def apply_refused(named: Named, asker: Principal | None) -> Refused | None:
-    """Why applying the preview ``named`` names would be refused now
-    (``applicable``, then its run's ``run_verdict``)."""
+def _applies(preview: OperationRequest) -> None:
+    asked = preview.input or {}
+    runnable(operation_registry()[str(asked["operation"])], asked.get("hosts") or ())
 
-    operation = named.get("operation_id") if isinstance(named, Mapping) else None
-    if not operation:
-        return None
-    asked = applicable(str(operation)).input or {}
-    return run_verdict(operation_registry()[str(asked["operation"])], asked.get("hosts") or ())
+
+# What a preview must be to be applied, in the order it is refused.
+APPLICABLE: Final = (
+    Need(
+        "preview-passed",
+        lambda preview: preview.state == OperationRequest.State.SUCCEEDED,
+        "Only a preview that passed is applied",
+    ),
+    Need("preview-current", lambda preview: not outdated(preview.input or {}), OUTDATED),
+    Need("run-free", asks(_applies), "Its playbook cannot run now"),
+)
 
 
 def run_again(capability: str, run_id: str) -> dict[str, Any]:

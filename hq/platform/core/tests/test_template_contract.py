@@ -9,7 +9,7 @@ from unittest import mock
 
 from django.template import engines
 from django.template.loader import render_to_string
-from django.test import RequestFactory, SimpleTestCase, tag
+from django.test import RequestFactory, SimpleTestCase, TestCase, tag
 
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation as validation, template_contract
@@ -134,7 +134,7 @@ class ClassWordsTests(SimpleTestCase):
 
 
 @tag("source")
-class PublicClassTests(SimpleTestCase):
+class PublicClassTests(TestCase):
     def test_every_class_an_extension_may_write_the_host_writes_too(self):
         """A public class only an extension writes is the host styling, or
         declaring, what it may not know: each is written by a host template, a

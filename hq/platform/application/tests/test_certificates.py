@@ -21,7 +21,6 @@ from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import readout_rows
 from hq.platform.application.markup_testing import all_elements
 from hq.platform.application.tests.writers import keyed
-from hq.platform.core import secrets
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare
@@ -36,7 +35,7 @@ from ..certificates import (
     store_certificate,
 )
 from ..infrastructure import serialize_resource
-from ..record_errors import CertificateError, PolicyError
+from ..record_errors import CertificateError
 from ..security import OPERATOR_CAPABILITIES, Capability, Principal, cli_principal, internal_principal, mcp_principal
 
 # A controller's seed for these tests, and the public half HQ seals to.
@@ -249,33 +248,6 @@ class StorageTests(TestCase):
         self.assertFalse(self.resource.sealed_secrets.exists())
 
 
-class FailClosedTests(TestCase):
-    """No key to seal to means no storage, not quiet plaintext."""
-
-    def test_no_seal_key_refuses_the_upload(self):
-        resource = declare(
-            "newhost-cert", "tls.uploaded_certificate", {"certificate_name": "n", "install_on": ["example-npm"]}
-        )
-        fullchain, private_key = a_certificate()
-
-        for value in ("", "not a key"):
-            with (
-                self.subTest(key=value),
-                override_settings(SEVERINO_SEAL_PUBLIC_KEY=value),
-                self.assertRaisesMessage(PolicyError, secrets.NO_SEAL_KEY),
-            ):
-                store_certificate(
-                    UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
-                    principal=cli_principal(),
-                    current=resource,
-                )
-
-        self.assertFalse(CertificateMaterial.objects.exists())
-        self.assertFalse(resource.sealed_secrets.exists())
-        resource.refresh_from_db()
-        self.assertEqual(resource.generation, 1)
-
-
 @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
 class CoverageTests(TestCase):
     """A certificate HQ was given covers the names it carries.
@@ -480,11 +452,4 @@ class UploadCapabilityTests(TestCase):
 
         self.assertEqual(missing["error"]["code"], "not_found")
         self.assertEqual(elsewhere["error"]["code"], "not_found")
-        self.assertFalse(CertificateMaterial.objects.exists())
-
-    @override_settings(SEVERINO_SEAL_PUBLIC_KEY="")
-    def test_nowhere_safe_to_put_it_is_said(self):
-        result = self.upload(cli_principal())
-
-        self.assertEqual(result["error"], {"code": "precondition", "message": secrets.NO_SEAL_KEY})
         self.assertFalse(CertificateMaterial.objects.exists())

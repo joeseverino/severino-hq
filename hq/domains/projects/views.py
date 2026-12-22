@@ -22,7 +22,7 @@ from hq.domains.projects.services import (
 )
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, Unreadable
-from hq.platform.application.action_links import capability_action_link
+from hq.platform.application.action_links import Press, offer
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import (
@@ -167,7 +167,7 @@ def run_now_ask(slug: str, principal, asked) -> Ask | None:
     """The page's Update dependencies control, standing as the ask made at
     ``asked`` does. None for a principal the capability does not permit."""
 
-    if capability_action_link(RUN_NOW, principal=principal) is None:
+    if offer(Press(RUN_NOW, slug), principal) is None:
         return None
     return Ask(
         capability_words(RUN_NOW),

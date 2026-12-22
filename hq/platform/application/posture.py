@@ -16,10 +16,11 @@ lazy from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILN
 lazy from hq.domains.control_plane.providers import registry_label
 
 from .action_links import ActionLink
+from .checks import Check, Counted, Reading, Standing, tallied
 from .findings.model import opens
 from .findings.standard import Measured, Per, Standard
 from .findings.steps import Do, Yours
-from .standards import Check, Counted, Measurement, Reading, Standing, measure, tallied
+from .standards import Measurement, measure
 from .tone import Tone
 from .ui import counted
 from .url_query import with_query

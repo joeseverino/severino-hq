@@ -1,9 +1,8 @@
 """Which operations may be asked for, and the order the controller claims them in."""
 
 from datetime import timedelta
-from unittest.mock import patch
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,7 +11,6 @@ from hq.platform.application.controller import claim_next_operation, schedule_au
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_operations import (
     OperationCommand,
@@ -25,7 +23,6 @@ from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything, operator
 
 from ..models import ManagedResource, OperationRequest
-from ..providers import PROVIDERS
 from . import bridge_client
 from .certificate_cases import certificate_spec, declare_targets
 
@@ -164,38 +161,7 @@ class OperationPolicyTests(TestCase):
         self.assertTrue(result["queued"])
         self.assertEqual(result["operation"]["action"], "renew")
 
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-    def test_locked_reconcile_capability_cannot_queue_work(self):
-        """A domain is the locked capability; its DNS records are what apply.
-
-        Declaring one records which zones HQ is responsible for. It carries no
-        settings, so there is nothing for a reconcile to converge toward, and
-        asking for one must be refused rather than queued for a worker that
-        could only fail.
-        """
-
-        save_managed_resource(
-            ManagedResourceCommand(
-                key="a-domain",
-                kind="cloudflare.zone",
-                spec={"zone": "example.com"},
-            ),
-            consented=consented(cli_principal()),
-        )
-
-        with self.assertRaisesMessage(PolicyError, PROVIDERS["cloudflare.zone"].actions["reconcile"].reason):
-            request_reconcile(
-                OperationCommand(),
-                consented=consented(cli_principal()),
-                current=managed().record("a-domain"),
-            )
-        self.assertFalse(OperationRequest.objects.exists())
-
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_a_renewal_asked_twice_is_queued_once(self, _policy):
+    def test_a_renewal_asked_twice_is_queued_once(self):
         first = request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),
@@ -210,11 +176,7 @@ class OperationPolicyTests(TestCase):
         self.assertFalse(second["queued"])
         self.assertEqual(OperationRequest.objects.count(), 1)
 
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_a_finished_operations_key_replays_it_and_refuses_another_resource(self, _policy):
+    def test_a_finished_operations_key_replays_it_and_refuses_another_resource(self):
         first = self.reconcile(self.resource.key, "finished-once")
         OperationRequest.objects.filter(pk=first["operation"]["id"]).update(
             state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now()
@@ -233,11 +195,7 @@ class OperationPolicyTests(TestCase):
         self.assertEqual(other["error"]["code"], "idempotency_conflict")
         self.assertEqual(OperationRequest.objects.count(), 1)
 
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_an_operation_answers_how_it_stands_as_every_ask_does(self, _policy):
+    def test_an_operation_answers_how_it_stands_as_every_ask_does(self):
         from hq.platform.application.asks import Asked
 
         answer = request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
@@ -247,27 +205,7 @@ class OperationPolicyTests(TestCase):
         self.assertEqual(answer["operation"]["state"], OperationRequest.State.QUEUED)
         self.assertTrue(asked.message)
 
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_a_retry_answers_what_its_first_call_queued_however_the_record_stands_now(self, _policy):
-        """A client that lost the first answer learns what it did, and nothing is asked twice."""
-
-        first = self.reconcile(self.resource.key, "asked-once")
-        ManagedResource.objects.filter(pk=self.resource.pk).update(enabled=False)
-
-        again = self.reconcile(self.resource.key, "asked-once")
-
-        self.assertTrue(first["queued"])
-        self.assertEqual(again, first)
-        self.assertEqual(OperationRequest.objects.count(), 1)
-
-    @patch(
-        "hq.platform.application.resource_operations.controller_action_policy",
-        return_value=(True, "active"),
-    )
-    def test_controller_claim_and_report_updates_observed_state(self, _policy):
+    def test_controller_claim_and_report_updates_observed_state(self):
         queued = request_reconcile(
             OperationCommand(),
             consented=consented(cli_principal()),

@@ -19,25 +19,18 @@ from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
 from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
-from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy
+from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.core.attribution import own_operation
 
-from .adoption import (
-    NOTHING_LIVE_CHANGED,
-    found_live,
-    keep_out_declaration,
-    keeping,
-    observes_only,
-    require_writable,
-)
+from .adoption import NOTHING_LIVE_CHANGED, Live, found_live, keep_out_declaration, keeping, live_read
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
-from .approval_subjects import COMPARED, ApprovalSubject
+from .approval_subjects import Change, Declaration
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
+from .checks import require
 from .command_fields import Describe, stored_in
-from .conditions import DRIFTED, holding
+from .conditions import holding
 from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
@@ -47,7 +40,7 @@ from .infrastructure import (
     save_managed_resource,
     suggest_key,
 )
-from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import HostRefusal, PolicyError
 from .records.saves import Created, held
 from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
@@ -64,7 +57,7 @@ lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
-lazy from .resource_capabilities import public_dns_enabled
+lazy from .record_needs import acting, forgotten
 lazy from .sequence_steps import Flow
 lazy from .sequences import after
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -140,12 +133,6 @@ class DeclarationForgotten(TypedDict):
 
 class ObservedAccepted(ResourceSaved):
     """The record as saved from what its provider holds, and why that was asked."""
-
-    reason: OperationReason
-
-
-class UploadsAllowed(ResourceSaved):
-    """The proxy as saved letting through the largest request HQ takes, and why that was asked."""
 
     reason: OperationReason
 
@@ -230,19 +217,6 @@ def resource_history(resource: ManagedResource, *beside: Acts) -> list[Operation
     """One record's history as every answer says it (``history_runs``)."""
 
     return [serialize_operation(operation, run) for run, operation in history_runs(resource, *beside)]
-
-
-def refuse_while_drifted(resource: ManagedResource) -> None:
-    """Refuse to amend a declaration the provider no longer matches.
-
-    A remedy that edits a declaration edits HQ's copy, and applying it pushes
-    that whole copy. While the live record differs, whatever changed there
-    would be overwritten along with the one intended change, so the operator
-    decides first: keep the live version, or restore HQ's.
-    """
-
-    if holding(resource.conditions, DRIFTED):
-        raise PolicyError("This record differs from what is live. Keep the live version or restore HQ's first.")
 
 
 # The key of a reconcile's input holding the copy of a declaration an apply by
@@ -445,18 +419,13 @@ def _prepared(
     reason: str,
     carries: dict[str, Any] | None = None,
 ) -> Prepared:
-    if _switched_off(resource, action):
-        raise PolicyError("This record is switched off in HQ.")
-    require_writable(resource.kind, resource.spec)
+    require(acting(action), resource)
     # Nothing enters the queue for a gated kind without a person behind
     # it. The controller's own automatic work does not pass through here
     # (it queues as itself, converging toward a declaration somebody has
     # already agreed to) so this refuses exactly the case it is about: a
     # credential asking for the world to be changed.
     granted.require(resource.kind)
-    allowed, explanation = controller_action_policy(resource.kind, action)
-    if not allowed:
-        raise PolicyError(explanation)
     return resource, asked_fields(granted.principal, reason=reason, generation=resource.generation, **(carries or {}))
 
 
@@ -540,9 +509,6 @@ def request_reconcile(
     current: ManagedResource,
 ) -> OperationAsked:
     resource = held(current, None)
-
-    if PROVIDERS[resource.kind].public_effect and not public_dns_enabled():
-        raise PolicyError("Public DNS changes are off on this server.")
     return _queue_operation(
         resource,
         command,
@@ -581,6 +547,23 @@ def declare_applied(
 
 
 @transaction.atomic
+def declare(command: OperationCommand, *, consented: Consented, change: Change) -> ResourceSaved | OperationAsked:
+    """Write each declaration the command's change makes, over the record it
+    was worked out from where it names one, and apply it."""
+
+    def write(each: Declaration) -> ResourceSaved | OperationAsked:
+        if each.was is None:
+            return declare_applied(each.kind, dict(each.spec), command, consented=consented)
+        return save_managed_resource(
+            ManagedResourceCommand(key=each.key, kind=each.kind, spec=dict(each.spec), enabled=each.enabled),
+            consented=consented,
+            current=each.was,
+            sent=frozenset({"spec"}),
+        )
+
+    return [write(each) for each in change.declares][-1]
+
+
 def _contained_keys(resource: ManagedResource) -> list[str]:
     """The declarations this one holds, as the provider describes the tie.
 
@@ -658,9 +641,6 @@ def request_lifecycle(
     """
 
     resource = held(current, None)
-    gap = unit_gap(resource)
-    if gap:
-        raise PolicyError(gap)
     # Which verbs exist is the capability registry's to say, so a verb the
     # controller does not implement is refused here rather than queued for
     # work nothing will claim.
@@ -672,11 +652,6 @@ def request_lifecycle(
     if result["queued"] and swept(resource.kind):
         ask(reads=(resource.kind,))
     return result
-
-
-# Why a container its unit runs is not stopped, started or restarted from HQ:
-# the controller asks a unit only through root's socket on its own machine.
-UNIT_OUT_OF_REACH: Final = "A systemd unit runs this container, and HQ asks a unit only on the machine HQ runs on."
 
 
 @dataclass(frozen=True, slots=True)
@@ -700,16 +675,9 @@ def supervision(resource: ManagedResource) -> Supervision | None:
     return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)
 
 
-def unit_gap(resource: ManagedResource) -> Sentence:
-    """Why a lifecycle verb cannot be asked of this container, or ""."""
-
-    found = supervision(resource)
-    return worded(UNIT_OUT_OF_REACH if found is not None and not found.reachable else "")
-
-
 # The variant of reconcile that a record only reporting on itself offers: reading it again.
 READS_AGAIN = "reads_again"
-# Sets a proxy's body limit to the largest request HQ takes (``allow_uploads``).
+# Sets a proxy's body limit to the largest request HQ takes (``lets_uploads_through``).
 ALLOW_UPLOADS = "infrastructure.resource.uploads.allow"
 
 # The capability that asks for each verb, so a page asks for one by its verb
@@ -749,6 +717,32 @@ def read_since_change(resource: ManagedResource) -> bool:
     return changed is None or read_after(resource.kind, changed)
 
 
+def _live_version(resource: ManagedResource) -> Live:
+    """What ``resource``'s provider holds for it, copied as adopting it does,
+    so the next sweep finds the two agreeing."""
+
+    found = found_live(resource.kind, resource.spec)
+    if found is None:
+        raise PolicyError("No live record was last seen for this one, so there is nothing to accept.")
+    # Keeping an earlier read would declare the value HQ just undid.
+    if not read_since_change(resource):
+        raise PolicyError("HQ changed this record after its last read. Keep it once the next read lists it.")
+    # A field no sweep can observe (hidden, on demand) stays as it was declared.
+    return keeping(found, resource.spec)
+
+
+def kept_live(_command: object, current: ManagedResource) -> Change:
+    """What keeping the live version of a record changes in HQ's copy."""
+
+    return Change(
+        kind=current.kind,
+        key=current.key,
+        before=current.spec,
+        after=live_read(_live_version(current)).spec,
+        read=baseline_of(current),
+    )
+
+
 @transaction.atomic
 def accept_observed(
     command: OperationCommand,
@@ -767,17 +761,8 @@ def accept_observed(
 
     resource = held(current, None)
     consent(consented).require(resource.kind)
-    # Copied from the live record, the same way adopting does, so the next
-    # sweep finds the two agreeing.
-    found = found_live(resource.kind, resource.spec)
-    if found is None:
-        raise RecordNotFound("No live record was last seen for this one, so there is nothing to accept.")
-    # Keeping an earlier read would declare the value HQ just undid.
-    if not read_since_change(resource):
-        raise RecordNotFound("HQ changed this record after its last read. Keep it once the next read lists it.")
-    # A field no sweep can observe (hidden, on demand) stays as it was declared.
     result = save_adopted(
-        keeping(found, resource.spec),
+        _live_version(resource),
         key=resource.key,
         enabled=resource.enabled,
         principal=consent(consented).principal,
@@ -786,50 +771,20 @@ def accept_observed(
     return {**result, "reason": command.reason}
 
 
-def _let_through(resource: ManagedResource) -> dict[str, Any]:
-    """The setting of ``resource``, a proxy in front of HQ, that lets the largest request HQ takes through."""
+def lets_uploads_through(_command: object, current: ManagedResource) -> Change:
+    """The body limit of a proxy in front of HQ as the largest request HQ
+    takes, derived from every file field composed (``uploads``), so an upload
+    HQ accepts is never refused by the proxy in front of it."""
 
-    field = PROVIDERS[resource.kind].body_limit
-    if not field or resource.key not in uploads.proxies_in_front():
+    field = PROVIDERS[current.kind].body_limit
+    if not field or current.key not in uploads.proxies_in_front():
         raise PolicyError("This record is no proxy in front of HQ.")
-    return {field: uploads.proxy_body_mib()}
-
-
-def uploads_measured(_command: OperationCommand, resource: ManagedResource) -> ApprovalSubject:
-    """What a held change of the limit is measured against: the proxy's
-    declaration, and the limit it holds beside the one it is given."""
-
-    baseline = baseline_of(resource)
-    try:
-        after = _let_through(resource)
-    except PolicyError:
-        return ApprovalSubject(resource.kind, resource.key, baseline)
-    before = {field: resource.spec.get(field) for field in after}
-    limit = {"before": before, "after": after, "kind": resource.kind}
-    return ApprovalSubject(resource.kind, resource.key, {**baseline, COMPARED: limit})
-
-
-def allow_uploads(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-) -> UploadsAllowed:
-    """Set a proxy's body limit to the largest request HQ takes, and apply it.
-
-    The limit is derived from every file field composed (``uploads``), so
-    an upload HQ accepts is never refused by the proxy in front of it.
-    """
-
-    resource = held(current, None)
-    spec = {**resource.spec, **_let_through(resource)}
-    saved = save_managed_resource(
-        ManagedResourceCommand(key=resource.key, kind=resource.kind, spec=spec, enabled=resource.enabled),
-        consented=consented,
-        current=resource,
-        sent=frozenset({"spec"}),
+    spec = {**current.spec, field: uploads.proxy_body_mib()}
+    return Change(
+        kind=current.kind,
+        key=current.key,
+        declares=(Declaration(kind=current.kind, key=current.key, spec=spec, enabled=current.enabled, was=current),),
     )
-    return {**saved, "reason": command.reason}
 
 
 def request_removal(
@@ -846,24 +801,9 @@ def request_removal(
     """
 
     resource = held(current, None)
-    # HQ deletes at the provider only through a connection that manages.
-    if PROVIDERS[resource.kind].declaration_only or observes_only(resource.kind, resource.spec):
+    if forgotten(resource):
         return _forget_declaration(resource, command, principal=consent(consented).principal)
-    allowed, explanation = controller_action_policy(resource.kind, OperationRequest.Action.DELETE)
-    if not allowed:
-        raise PolicyError(explanation)
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.DELETE)
-
-
-def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Sentence]:
-    """Whether HQ can renew ``resource`` at all; whether a person's press of
-    it is offered now is its renewal's (``instances.unoffered``)."""
-
-    if resource.kind != CERTIFICATE_KIND:
-        return False, worded("Only a certificate HQ issues can be renewed.")
-    if not resource.enabled:
-        return False, worded("The certificate is switched off in HQ.")
-    return controller_action_policy(resource.kind, OperationRequest.Action.RENEW)
 
 
 @transaction.atomic
@@ -913,9 +853,6 @@ def request_certificate_renewal(
     current: ManagedResource,
 ) -> OperationAsked:
     resource = held(current, None)
-    allowed, explanation = certificate_renewal_allowed(resource)
-    if not allowed:
-        raise PolicyError(explanation)
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 

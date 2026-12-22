@@ -1,0 +1,606 @@
+"""Each command that names what its record must meet, shown at work: a record
+it runs on, and what breaks each thing it needs.
+
+Walked by ``test_command_needs``, which a command with no example here fails.
+"""
+
+import json
+from collections.abc import Mapping
+from contextlib import AbstractContextManager
+from datetime import timedelta
+from functools import partial
+from typing import Any
+from unittest import mock
+
+from django.db.models import Model
+from django.test import override_settings
+from django.utils import timezone
+
+from hq.domains.calendars.feeds import ADD as SUBSCRIBE, SUBSCRIPTION_KIND, SUBSCRIPTIONS
+from hq.domains.contacts import inbox
+from hq.domains.contacts.services import CONTACT_CHANGES_LIMIT, REVIEW
+from hq.domains.contacts.tests.test_contacts import ACCOUNT, REF, _read, _row
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    CapabilityRule,
+    ManagedResource,
+    OperationRequest,
+    ProviderConnection,
+)
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.playbook_models import SourceProposal
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.providers import PROVIDERS, validate_spec
+from hq.domains.projects.models import Project
+from hq.platform.core.models import AgentIdentity
+from hq.platform.core.testing import connection, declare, managing_everything, operator
+
+from ..adoption import Unmanaged, unmanaged
+from ..agent_access import AgentAccessCommand, set_agents_paused
+from ..automation_sources import propose
+from ..capabilities import execute_capability
+from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
+from ..command_testing import ALREADY, MISSING, Broke, CommandExample
+from ..infrastructure import AUTHORED_KINDS, DECLARABLE
+from ..inventory_testing import store
+from ..report_testing import certificate_served
+from ..resource_operations import ACTION_CAPABILITY
+from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
+from ..tailnet import POLICY_KIND
+from ..uploads import proxy_body_mib
+from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
+from .finding_examples.connections.findings import TAILNET
+from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
+from .procedures import RESTART_RUN, run_payload
+from .test_app_update_approval import APP as UPDATED, HEAD
+from .test_app_update_open import HELD, ran
+from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
+from .test_approvals import POLICY_KEY, declare_policy
+from .test_automation_adoption import catalog, procedure
+from .test_cloudflare_fixes import APPLICATION, worker
+from .test_container_standard import KEPT, runtime
+from .test_github_estate import store as github
+from .test_paths import record as dns_record
+from .test_zone_fixes import renewing
+from .writers import keyed
+
+KEY = "example-record"
+RESTART_CONTAINER = ACTION_CAPABILITY[OperationRequest.Action.RESTART]
+DNS = {
+    "zone": "example.com",
+    "name": "app.example.com",
+    "record_type": "A",
+    "content": "192.0.2.10",
+}
+MOVED = {**DNS, "content": "192.0.2.20"}
+# Changed from its own page alone, and written by its source alone.
+WITHHELD = next(kind for kind, provider in PROVIDERS.items() if provider.withheld)
+SOURCED = next(kind for kind in DECLARABLE if kind not in AUTHORED_KINDS)
+
+public_dns = partial(override_settings, SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
+
+
+def record(kind: str, spec: Mapping[str, Any], **fields: Any) -> str:
+    managing_everything(("cloudflare_api", "example-dns"))
+    declare(KEY, kind, validate_spec(kind, dict(spec)), **fields)
+    return KEY
+
+
+def changed(model: type[Model], **fields: Any) -> Broke:
+    """The one record stored, as something else changed it."""
+
+    return partial(model.objects.update, **fields)
+
+
+def gone(model: type[Model]) -> Broke:
+    return lambda: model.objects.all().delete()
+
+
+def only_read() -> None:
+    ProviderConnection.objects.update(manages=False)
+
+
+def being_removed() -> None:
+    OperationRequest.objects.create(
+        resource=ManagedResource.objects.get(key=KEY), action=OperationRequest.Action.DELETE
+    )
+
+
+def container(**running: Any) -> None:
+    store(CONTAINER_KIND, {"name": "example-web", "host": "example-edge", "state": "running", "ports": [], **running})
+
+
+def example_container() -> str:
+    container()
+    return record(
+        CONTAINER_KIND, {"connection_ref": "example-portainer", "host": "example-edge", "name": "example-web"}
+    )
+
+
+def example_worker() -> str:
+    managing_everything(("cloudflare_api", "example-dns"))
+    store(WORKER_KIND, worker(on=True))
+    return "example-worker"
+
+
+def a_person() -> Principal:
+    return Principal("example-owner", "web", frozenset(Capability))
+
+
+# A person's own decision, which no agent's call of it waits for.
+person_decides = partial(CommandExample, alone=a_person)
+
+
+def held_request(asker: Principal | None = None) -> dict[str, str]:
+    """A restart an agent asked for, which waits for a person."""
+
+    asker = asker or mcp_principal()
+    CapabilityRule.objects.create(
+        subject=agent_subject(asker), capability=RESTART_CONTAINER, rule=CapabilityRule.Rule.APPROVE
+    )
+    asked = execute_capability(RESTART_CONTAINER, keyed(), principal=asker, target=example_container())
+    return {"approval_id": asked["approval"]["id"]}
+
+
+def agents_paused() -> None:
+    set_agents_paused(AgentAccessCommand(paused=True), principal=web_principal(operator()))
+
+
+def waiting_run() -> dict[str, str]:
+    """Work an agent asked for that no worker has claimed."""
+
+    record(DNS_RECORD_KIND, DNS)
+    asker = mcp_principal()
+    operation = OperationRequest.objects.create(
+        resource=ManagedResource.objects.get(key=KEY),
+        action=OperationRequest.Action.RECONCILE,
+        requested_actor=asker.actor,
+        requested_interface=asker.interface,
+        requested_person_key=asker.person_key,
+    )
+    return {"operation_id": str(operation.pk)}
+
+
+CLAIMED = {
+    "state": OperationRequest.State.CLAIMED,
+    "claimed_by": "example-worker",
+    "claimed_at": timezone.now(),
+    "lease_expires_at": timezone.now() + timedelta(days=1),
+}
+PASSED = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
+
+
+def passed_preview() -> dict[str, str]:
+    asked = execute_capability(RESTART_RUN, keyed(run_payload(check=True)), principal=a_person())
+    OperationRequest.objects.update(**PASSED)
+    return {"operation_id": asked["operation"]["id"]}
+
+
+def previewed_at(revision: str) -> Broke:
+    def broke() -> None:
+        for operation in OperationRequest.objects.all():
+            operation.input = {**operation.input, "revision": revision}
+            operation.save(update_fields=["input"])
+
+    return broke
+
+
+def run_waiting() -> None:
+    asked = execute_capability(RESTART_RUN, keyed(run_payload()), principal=a_person())
+    if not asked["ok"]:
+        raise AssertionError(asked)
+
+
+def scanned() -> dict[str, int]:
+    """A scan of the playbooks that found one HQ has not adopted."""
+
+    declare("example-source", OPERATION_KIND, {})
+    operation = OperationRequest.objects.create(
+        resource=ManagedResource.objects.get(key="example-source"), action=OperationRequest.Action.SCAN
+    )
+    return {"proposal": propose(operation, catalog(procedure("logs"))).pk}
+
+
+def example_agent() -> str:
+    AgentIdentity.objects.create(client_id="example-agent", interfaces=["mcp"], granted=["read"])
+    return "example-agent"
+
+
+def message() -> int:
+    connection("cloudflare_api", REF, manages=True)
+    _read(_row(1))
+    return 1
+
+
+def full_backlog() -> None:
+    others = range(2, 2 + CONTACT_CHANGES_LIMIT)
+    _read(*map(_row, (1, *others)))
+    declare(
+        inbox.DECLARATION_KEY,
+        inbox.DECLARATION,
+        {
+            "connection_ref": REF,
+            "account_id": ACCOUNT,
+            "database_id": "uuid-1",
+            "database": "contacts",
+            "reviews": [
+                {"id": at, "status": "read", "assigned_to": "", "admin_notes": "", "updated_at": "2026-07-19 12:00:00"}
+                for at in others
+            ],
+        },
+    )
+
+
+no_seal = partial(override_settings, SEVERINO_SEAL_PUBLIC_KEY="")
+
+
+def every_calendar() -> None:
+    for at in range(SUBSCRIPTIONS):
+        declare(f"example-calendar-{at}", SUBSCRIPTION_KIND, {"name": f"Example {at}"})
+
+
+def opted_in() -> str:
+    Project.objects.create(
+        name="Example", slug="example", repository_url="https://github.com/example/app", dependency_updates=True
+    )
+    return ""
+
+
+def found_live(kind: str = DNS_RECORD_KIND, *, manages: bool = True) -> Unmanaged:
+    managing_everything(("cloudflare_api", "example-dns"))
+    store("cloudflare.zone", {"zone": "example.com", "connection_ref": "example-dns"})
+    store(DNS_RECORD_KIND, dns_record("app.example.com", "A", "192.0.2.10"))
+    return next(item for item in unmanaged() if item.kind == kind)
+
+
+def one_found() -> dict[str, str]:
+    found = found_live()
+    return {"kind": found.kind, "hostname": found.hostname, "token": found.token}
+
+
+def domain_found() -> dict[str, str]:
+    found = found_live("cloudflare.zone")
+    return {"zone": "example.com", "token": found.token}
+
+
+def service_found() -> dict[str, str]:
+    return {"hostname": found_live().hostname}
+
+
+def not_taken_on() -> AbstractContextManager[Any]:
+    """The type of record as HQ is before it manages it."""
+
+    return mock.patch.object(type(PROVIDERS[DNS_RECORD_KIND]), "adoption_gap", "Example gap.")
+
+
+FOUND_LIVE: Mapping[str, Broke] = {
+    "kind-taken-on": not_taken_on,
+    "read-to-manage": only_read,
+    MISSING: gone(ProviderInventory),
+}
+
+
+def changed_live() -> str:
+    store("tailscale.device", {"name": "a-box", "key_expires": "", "tags": []})
+    return record("tailscale.device", {"connection_ref": "", "name": "a-box", "key_expiry_disabled": False})
+
+
+def proxy(mib: int = 1) -> str:
+    managing_everything()
+    spec = {"domain_names": ["hq.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.10"}
+    declare(KEY, "npm.proxy_host", {**spec, "forward_port": 8000, "force_ssl": False, "client_max_body_size": mib})
+    return KEY
+
+
+def takes_every_upload() -> None:
+    ManagedResource.objects.all().delete()
+    proxy(proxy_body_mib())
+
+
+def postures(mine: str, other: str) -> None:
+    """The encryption mode of the domain and of another, as the sweep read them."""
+
+    store(
+        "cloudflare.zone",
+        *(
+            {"connection_ref": "example-dns", "zone": zone, "posture": {"ssl": mode, "min_tls_version": "1.2"}}
+            for zone, mode in (("example.com", mine), ("example.net", other))
+        ),
+    )
+
+
+def domain() -> str:
+    managing_everything(("cloudflare_api", "example-dns"))
+    postures("full", "strict")
+    store(DNS_RECORD_KIND, dns_record("_acme-challenge.example.com", "TXT", '"example-token"', proxied=False))
+    declare(KEY, "cloudflare.zone", {"zone": "example.com"})
+    return KEY
+
+
+def gone_name() -> str:
+    managing_everything(("cloudflare_api", "example-dns"))
+    store(ACCESS_APP_KIND, APPLICATION)
+    return "gone.example.com"
+
+
+def answered_again() -> None:
+    store(DNS_RECORD_KIND, dns_record("*.example.com", "A", "198.51.100.20"))
+
+
+def tailnet_policy(**parts: Any) -> str:
+    managing_everything()
+    written = {
+        "groups": {"group:empty": []},
+        "grants": [{"src": ["group:empty"], "dst": ["tag:server"], "ip": ["tcp:22"]}],
+        **parts,
+    }
+    declare_policy(json.dumps(written))
+    return POLICY_KEY
+
+
+DRIFTED = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "differs"}]
+
+
+def drifted() -> None:
+    ManagedResource.objects.filter(key=POLICY_KEY).update(conditions=DRIFTED)
+
+
+def policy_reads(document: Mapping[str, Any]) -> Broke:
+    return lambda: ManagedResource.objects.filter(key=POLICY_KEY).update(spec={"document": json.dumps(document)})
+
+
+def loopback_grant() -> str:
+    """A grant to a port its machine binds to loopback alone."""
+
+    granted = {"src": ["example-mac"], "dst": ["example-host"], "ip": ["tcp:443", "tcp:5432"]}
+    readings = loopback(PROXY, ("example-db", bound("127.0.0.1")), grants=(granted,)).readings
+    (read,) = readings[POLICY_KIND]
+    managing_everything()
+    declare_policy(read["document"])
+    a_machine()
+    for kind, records in readings.items():
+        store(kind, *records)
+    return POLICY_KEY
+
+
+def shut_path() -> str:
+    tailnet_policy()
+    connection("tailscale", "example-tailnet")
+    for kind, devices in TAILNET.items():
+        store(kind, *devices)
+    consumer = {"domain": "app.example.com", "endpoint": "100.64.0.2", "port": "443"}
+    declare(KEY, CERTIFICATE_KIND, status=certificate_served(unreachable=[consumer]))
+    return KEY
+
+
+def update_open(**changed: Any) -> dict[str, Any]:
+    """The open pull request of an app's update, by the fields that name it."""
+
+    managing_everything()
+    arranged({**pull(moves=[moved()]), **changed})
+    return {"repository": "example/alpha", "number": 7}
+
+
+def update_merged() -> dict[str, Any]:
+    """An app that runs a pin from before the one its default branch holds."""
+
+    managing_everything()
+    arranged()
+    path = "compose/app/compose.yaml"
+    head = {"head": {"sha": HEAD}, "compose_images": [{"path": path, "service": "app", "image": PINNED}]}
+    github(compose=[path], updater=UPDATER, **head)
+    return {"repository": "example/alpha", "app": "app"}
+
+
+def update_held() -> dict[str, Any]:
+    """An app whose update Renovate holds a branch for."""
+
+    Project.objects.create(
+        name="Example", slug="example", repository_url="https://github.com/example/alpha", dependency_updates=True
+    )
+    managing_everything()
+    arranged()
+    github(compose=["compose/app/compose.yaml"])
+    ran(HELD)
+    return {"repository": "example/alpha", "app": "app"}
+
+
+def runs_as_root(user: str = "") -> dict[str, Any]:
+    """A container that fails a hardening check, whose Compose file is in a repository HQ reads."""
+
+    managing_everything()
+    arranged()
+    store("portainer.runtime", runtime("app", service="app", **{**KEPT, "user": user}))
+    github(compose=["compose/app/compose.yaml"], updater=UPDATER)
+    return {"address": f"{UPDATED}:app", "check": "not-root"}
+
+
+CHECKS_FAILED = {"state": "failure", "total": 1, "failing": ["test"], "running": 0}
+
+
+EXAMPLES = (
+    CommandExample(
+        command="infrastructure.resource.update",
+        kept=partial(record, DNS_RECORD_KIND, DNS),
+        payload={"key": KEY, "kind": DNS_RECORD_KIND, "spec": MOVED},
+        breaks={
+            "edited-here": changed(ManagedResource, kind=WITHHELD),
+            "public-dns": public_dns,
+            "connection-writes": only_read,
+            "of-its-source": changed(ManagedResource, kind=SOURCED),
+            ALREADY: changed(ManagedResource, spec=validate_spec(DNS_RECORD_KIND, MOVED)),
+        },
+        sent=frozenset({"public-dns", "connection-writes", "of-its-source", ALREADY}),
+    ),
+    CommandExample(
+        command=ACTION_CAPABILITY[OperationRequest.Action.RECONCILE],
+        kept=partial(record, DNS_RECORD_KIND, DNS),
+        breaks={
+            "stays": being_removed,
+            "switched-on": changed(ManagedResource, enabled=False),
+            "connection-writes": only_read,
+            "public-dns": public_dns,
+            "takes-verb": changed(ManagedResource, kind="cloudflare.zone"),
+        },
+    ),
+    CommandExample(
+        command=RESTART_CONTAINER,
+        kept=example_container,
+        breaks={"unit-in-reach": partial(container, unit="example-web.service")},
+    ),
+    CommandExample(
+        command=CLOSE_WORKERS_DEV,
+        kept=example_worker,
+        breaks={
+            "worker-account": partial(store, WORKER_KIND, {**worker(on=True), "account_id": ""}),
+            "worker-custom-domain": partial(store, WORKER_KIND, worker(on=True, domains=())),
+            "public-dns": public_dns,
+            ALREADY: partial(store, WORKER_KIND, worker(on=False)),
+        },
+    ),
+    CommandExample(
+        command="infrastructure.resource.remove",
+        kept=partial(record, DNS_RECORD_KIND, DNS),
+        breaks={"takes-verb": changed(ManagedResource, kind="caddy.route")},
+    ),
+    CommandExample(
+        command="infrastructure.resource.accept_observed",
+        kept=changed_live,
+        breaks={"nothing seen": gone(ProviderInventory)},
+    ),
+    CommandExample(command="infrastructure.resource.uploads.allow", kept=proxy, breaks={ALREADY: takes_every_upload}),
+    CommandExample(command="infrastructure.resource.adopt", kept=one_found, breaks=FOUND_LIVE),
+    CommandExample(command="infrastructure.zone.adopt", kept=domain_found, breaks={MISSING: gone(ProviderInventory)}),
+    CommandExample(
+        command="infrastructure.service.adopt",
+        kept=service_found,
+        breaks={"service-managed": only_read, MISSING: gone(ProviderInventory)},
+    ),
+    CommandExample(command=RAISE_TLS, kept=domain, breaks={"none stronger": partial(postures, "strict", "full")}),
+    CommandExample(command=CLEAR_CHALLENGES, kept=domain, breaks={"being issued": renewing}),
+    CommandExample(command=REMOVE_ACCESS_NAME, kept=gone_name, breaks={"answered again": answered_again}),
+    CommandExample(
+        command="tailnet.policy.remove_empty_groups",
+        kept=tailnet_policy,
+        breaks={"drifted": drifted, "no empty group": policy_reads({"grants": []})},
+    ),
+    CommandExample(
+        command="tailnet.policy.loopback_ports.remove",
+        kept=loopback_grant,
+        breaks={"no such port": policy_reads({"grants": []})},
+    ),
+    CommandExample(command="tailnet.reach.allow", kept=shut_path, breaks={"drifted": drifted}),
+    person_decides(
+        command="approval.approve",
+        kept=held_request,
+        breaks={
+            "request-undecided": changed(
+                ApprovalRequest, state=ApprovalRequest.State.REJECTED, decided_at=timezone.now()
+            ),
+            "request-live": changed(ApprovalRequest, expires_at=timezone.now() - timedelta(days=1)),
+            "asker-unstopped": agents_paused,
+            MISSING: gone(ApprovalRequest),
+        },
+    ),
+    CommandExample(
+        command="approval.withdraw", kept=held_request, breaks={MISSING: gone(ApprovalRequest)}, alone=mcp_principal
+    ),
+    CommandExample(
+        command="automation.run.cancel",
+        kept=waiting_run,
+        breaks={
+            "run-unclaimed": changed(OperationRequest, **CLAIMED),
+            "run-unended": changed(OperationRequest, **PASSED),
+            MISSING: gone(OperationRequest),
+        },
+    ),
+    CommandExample(command=RESTART_RUN, kept=str, payload=run_payload(), breaks={}),
+    CommandExample(
+        command="automation.run.apply",
+        kept=passed_preview,
+        breaks={
+            "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
+            "preview-current": previewed_at("1" * 40),
+            "run-free": run_waiting,
+            MISSING: gone(OperationRequest),
+        },
+    ),
+    person_decides(
+        command="automation.source.adopt",
+        kept=scanned,
+        breaks={"change-adoptable": changed(SourceProposal, verified=False), MISSING: gone(SourceProposal)},
+    ),
+    person_decides(
+        command="automation.source.reject",
+        kept=scanned,
+        breaks={"change-waits": changed(SourceProposal, procedures=[])},
+    ),
+    person_decides(
+        command="agent.remove",
+        kept=example_agent,
+        alone=lambda: web_principal(operator()),
+        breaks={"agent-unblocked": changed(AgentIdentity, blocked_at=timezone.now())},
+    ),
+    person_decides(
+        command="agent.grant.set",
+        kept=example_agent,
+        payload={"machine": ["read"]},
+        breaks={"api-declared": partial(override_settings, OIDC_ISSUER="")},
+    ),
+    CommandExample(
+        command=REVIEW,
+        kept=message,
+        payload={"status": "read"},
+        breaks={"inbox-writes": only_read, "backlog-room": full_backlog},
+    ),
+    CommandExample(
+        command=SUBSCRIBE,
+        kept=lambda: "",
+        payload={"name": "Example school", "address": "https://feeds.example.com/user/42.ics"},
+        breaks={"seals": no_seal, "subscription-room": every_calendar},
+    ),
+    CommandExample(
+        command="app_update.approve",
+        kept=update_open,
+        payload={"head_sha": HEAD},
+        breaks={
+            MISSING: arranged,
+            "checks failed": lambda: update_open(checks=CHECKS_FAILED),
+        },
+    ),
+    CommandExample(
+        command="app_update.apply",
+        kept=update_merged,
+        payload={"head_sha": HEAD},
+        breaks={MISSING: lambda: github(compose=["compose/app/compose.yaml"], updater=UPDATER)},
+    ),
+    CommandExample(
+        command="app_update.open",
+        kept=update_held,
+        breaks={MISSING: ran, "opted-in": changed(Project, dependency_updates=False)},
+    ),
+    CommandExample(
+        command="container.hardening.apply",
+        kept=runs_as_root,
+        breaks={MISSING: gone(ProviderInventory), "met already": lambda: runs_as_root("1000")},
+    ),
+    CommandExample(
+        command="project.dependency_updates.run",
+        kept=opted_in,
+        breaks={"any-opted-in": changed(Project, dependency_updates=False)},
+    ),
+    CommandExample(
+        command="project.dependency_updates.set",
+        kept=lambda: opted_in() or "example",
+        payload={"dependency_updates": False},
+        breaks={
+            "names-repository": changed(Project, repository_url=""),
+            ALREADY: changed(Project, dependency_updates=False),
+        },
+        sent=frozenset({ALREADY}),
+    ),
+)

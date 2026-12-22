@@ -870,6 +870,9 @@ class ApprovalRequest(TimestampedModel):
     # What the replayed call answered, so the queue can say what approving it
     # actually did without the reader having to go and find the operation.
     result = models.JSONField(default=dict, blank=True)
+    # Each retry key it was asked under and the request that key named, so a
+    # retry once its call ran is answered as it ran (``idempotency.keep``).
+    asked_under = models.JSONField(default=dict, blank=True, editable=False)
     # The time through a workflow it is work of, null for none. HQ writes it,
     # never an asker: it is what HQ finds offering the call (``instances.filed_for``), and it grants nothing.
     instance = models.ForeignKey(

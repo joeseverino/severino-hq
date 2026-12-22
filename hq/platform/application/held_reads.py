@@ -142,7 +142,7 @@ def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
     held = held_answer.own_held_request(approval_id, principal=principal)
     if held is None:
         # The same answer for another caller's request as for none at all.
-        raise RecordNotFound(approvals.NOT_YOURS)
+        raise RecordNotFound(approvals.OWN_REQUEST.missing)
     now = standing(held)
     return {
         **_item(held, principal),
@@ -182,9 +182,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.DECIDE_APPROVALS,
             approvals.ApproveCommand,
             approvals.answered(approvals.approve),
+            addressed=approvals.HELD_REQUEST,
+            needs=approvals.APPROVABLE,
             approves=True,
             execution_notes=(
-                "Refuse a request already decided or expired, and one you asked for yourself.",
+                "Refuse one you asked for yourself.",
                 "Refuse when what it changes moved on after it was asked for.",
                 "Run the held call once, recorded under both the asker and the approver.",
             ),
@@ -199,6 +201,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.DECIDE_APPROVALS,
             approvals.RejectCommand,
             approvals.answered(approvals.reject),
+            addressed=approvals.HELD_REQUEST,
+            needs=approvals.DECIDABLE,
             execution_notes=("Record the refusal, who made it and the note, and apply nothing.",),
             label="Reject a held change",
             verb="Reject",
@@ -214,9 +218,10 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.READ,
             approvals.WithdrawCommand,
             approvals.answered(approvals.withdraw),
+            addressed=approvals.OWN_REQUEST,
+            needs=approvals.DECIDABLE,
             execution_notes=(
                 "Find the request among the ones you asked for, and refuse any other.",
-                "Refuse a request already decided or expired.",
                 "Mark it withdrawn, apply nothing, and stop counting it against how many you may hold.",
             ),
             label="Withdraw a held change",

@@ -15,9 +15,10 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.consoles import tailscale_machine
 from hq.domains.control_plane.names import normalized_hostname
 
+from .action_links import Press
 from .expiry import days_until
 from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
-from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
+from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
 from .projection import projected
@@ -385,7 +386,7 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
                 *((("Exit node", "not usable until its route is approved"),) if row.exit_unapproved else ()),
             ),
             # The approval the machine's own page offers.
-            fixes=(Does("tailnet.routes.approve", declared, url=node.url),)
+            fixes=(Press("tailnet.routes.approve", declared),)
             if node.url and (declared := declared_device(node.label))
             else (),
         )

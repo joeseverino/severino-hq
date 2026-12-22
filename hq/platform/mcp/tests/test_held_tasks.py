@@ -22,11 +22,12 @@ from pydantic import Field, TypeAdapter
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
 from hq.platform.application.approval_review import asked
-from hq.platform.application.approvals import ApproveCommand, RejectCommand, approve, reject
+from hq.platform.application.approvals import ApproveCommand, RejectCommand
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, mcp_principal, web_principal
 from hq.platform.application.site import site_url
+from hq.platform.application.tests.decisions import approve, reject
 from hq.platform.core.testing import declare, operator
 
 from ..identity import set_principal

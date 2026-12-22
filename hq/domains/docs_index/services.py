@@ -32,7 +32,7 @@ from hq.platform.application.contracts import pascal
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.labels import plural
 from hq.platform.application.projection import listing
-from hq.platform.application.record_errors import PolicyError, RecordNotFound
+from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.fields import Notes, PublishedAt, RecordId, one_of
 from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
@@ -447,14 +447,14 @@ def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced
 
     manifest = command.manifest
     if len(manifest) > MAX_MANIFEST_ITEMS:
-        raise PolicyError(f"Manifest exceeds the {MAX_MANIFEST_ITEMS}-record safety limit.")
+        raise InputError(f"Manifest exceeds the {MAX_MANIFEST_ITEMS}-record safety limit.")
     if any(not isinstance(entry, dict) for entry in manifest):
-        raise PolicyError("Every manifest record must be a JSON object.")
+        raise InputError("Every manifest record must be a JSON object.")
     problems = validate_manifest_data(manifest)
     if problems:
         return refuse(Code.INVALID_INPUT, f"{counted(len(problems), 'record')} refused. Nothing was synced.", problems)
     if command.prune_orphans and not command.confirm_prune:
-        raise PolicyError("confirm_prune must be true when prune_orphans is true")
+        raise InputError("confirm_prune must be true when prune_orphans is true")
 
     stats = import_manifest_data(
         manifest,

@@ -241,13 +241,11 @@ class AWriteStartsAPassAtOnceTests(_Estate):
 
     def test_a_call_rings_exactly_when_it_leaves_something_to_apply(self):
         self.proxy()
-        keeps = {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)}
         update = "infrastructure.resource.update"
 
         # Each row: what is asked, whether a pass is already due when it is, and whether it rings. The row
         # that moves a certificate target comes last, since a certificate is due on its own schedule.
         for name, capability, payload, on, due, rings in (
-            ("leaves nothing to apply", update, keeps, "example-proxy", False, False),
             ("a read, with a pass due", "lookup.name.read", {"name": "example.test"}, None, True, False),
             ("moves another record's generation", update, None, "edge-certificate-target", False, True),
         ):
