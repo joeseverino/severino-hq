@@ -132,7 +132,7 @@ SECTION_STATES = {
     # and the link the line after.
     "more-sentence": Example(
         '{% section "An example agent wants to run an example playbook" edge="attention"'
-        ' more_label="Apply a merged example update on its host" more_url="/example/" %}'
+        ' more_label="Apply the merged example update" more_url="/example/" %}'
         "<p>An example line of prose in the frame.</p>"
         "{% aside %}Asked over MCP 15 minutes ago{% dot %}expires in 23 hours{% endsection %}"
     ),
@@ -196,11 +196,5 @@ SECTION_STATES = {
         '{% section "Example readings" %}{% section "Example reading" fold=True open=True %}'
         '<pre tabindex="0">{"example_key_with_a_long_name": "an-example-value-long-enough-to-wrap-at-a-phone-width",'
         ' "another_example_key": "another-example-value"}</pre>{% endsection %}{% endsection %}'
-    ),
-    # A link onward whose words wrap at a phone's width: its arrow stays with
-    # its last word.
-    "more-wrapped": Example(
-        '{% section "Example request 2" more_label="example-service-with-a-deliberately-long-name.example.com"'
-        ' more_url="/example/" %}<p>An example line of prose in the frame.</p>{% endsection %}'
     ),
 }
