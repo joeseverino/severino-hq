@@ -290,12 +290,12 @@ func TestNPMProxyHostRecordIsTyped(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("%v %v", found, err)
 	}
-	record := found[0].(NPMProxyHostRecord)
-	if !record.BlockExploits || !record.HTTP2Support || record.SSLForced || record.Enabled || record.ForwardPort != 8000 {
+	record := found[0]
+	if !record.BlockExploits || !record.Http2Support || record.SslForced || record.Enabled || record.ForwardPort != 8000 {
 		t.Errorf("%+v", record)
 	}
-	if got := asJSON(record).(map[string]any)["certificate"]; len(got.(map[string]any)) != 0 {
-		t.Errorf("a host without a certificate reports {}, got %v", got)
+	if record.Certificate != nil {
+		t.Errorf("a host without a certificate names none, got %v", record.Certificate)
 	}
 }
 

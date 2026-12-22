@@ -75,7 +75,7 @@ func TestAReadingNotTakenIsNeverAnEmptyOne(t *testing.T) {
 		})
 	}
 	unnamed := filesystemInventory(t, "")
-	if unnamed.Connected == nil || *unnamed.Connected || len(unnamed.Records) != 0 {
+	if !unnamed.Unconnected || len(unnamed.Records) != 0 {
 		t.Errorf("a run handed no filesystem reading: %+v", unnamed)
 	}
 }

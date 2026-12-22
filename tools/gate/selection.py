@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Container, Iterable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import grimp
@@ -315,8 +315,10 @@ def string_attributes(node: ast.ClassDef) -> dict[str, str]:
     }
 
 
-def affected(changed: list[str], deleted: list[str], files: list[Path], base: str) -> tuple[set[str], set[str]]:
-    """(modules the change reaches, the apps whose models it reaches).
+def affected(
+    changed: list[str], deleted: list[str], files: list[Path], base: str
+) -> tuple[set[str], set[str], set[str]]:
+    """(modules the change reaches, the apps whose models it reaches, the walks that alone hold what it edits).
 
     It reaches the modules that refer to what it changed (``reached``), those that name a file it touched,
     and those that name a route whose view it reaches, by its name or its path: a test that drives a view
@@ -326,7 +328,7 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     paths = [*changed, *deleted]
     started = seeds(paths)
     every = routes(chain.ROOT, tuple(files))
-    names, loading = reached(started, changed, deleted, files, base, {route.urls for route in every})
+    names, loading, held = reached(started, changed, deleted, files, base, {route.urls for route in every})
     # A route name gone since the base reaches what still reverses it: a template as a change to it would, and a
     # module with what imports it, one hop out, as a module that names a changed file does.
     gone = gone_routes(changed, deleted, every, base)
@@ -352,26 +354,50 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     callers = {module_name(Path(path)) for name in gone for path in Naming(index)((name,))}
     by_path = {path for parts, paths in requested(index, every).items() if parts in hit for path in paths}
     touched = {label for prefix, label in django_apps(files).items() if f"{prefix.replace('/', '.')}.models" in near}
-    timed = started_tests(files) if started and started & starting(files) else set()
+    timed = tagged(files, STARTUP) if started and started & starting(files) else set()
     reversing = import_reach(callers, importers(files), 1)
-    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched
+    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched, held
 
 
-def started_tests(files: list[Path]) -> set[str]:
-    """The test modules tagged ``STARTUP``."""
+def tagged(files: list[Path], tag: str) -> set[str]:
+    """The test modules that hold a test whose first tag is ``tag``."""
 
     return {
         module_name(path)
         for path in files
-        if is_test(path) and f'@tag("{STARTUP}"' in (chain.ROOT / path).read_text(encoding="utf-8")
+        if is_test(path) and f'@tag("{tag}"' in (chain.ROOT / path).read_text(encoding="utf-8")
     }
+
+
+def walks(files: list[Path]) -> dict[str, bool]:
+    """Each test module that holds a walk, and whether it holds nothing else."""
+
+    def walk(node: ast.stmt) -> bool:
+        return any(ast.unparse(each) == f"tag('{WALK}')" for each in getattr(node, "decorator_list", ()))
+
+    marked = tagged(files, WALK)
+    found = {}
+    for path in (path for path in files if module_name(path) in marked):
+        classes = [
+            n for n in ast.parse((chain.ROOT / path).read_text(encoding="utf-8")).body if isinstance(n, ast.ClassDef)
+        ]
+        tests = [
+            (cls, n)
+            for cls in classes
+            for n in cls.body
+            if isinstance(n, ast.FunctionDef) and n.name.startswith("test")
+        ]
+        left = [walk(cls) or walk(test) for cls, test in tests]
+        if any(left):
+            found[module_name(path)] = all(left)
+    return found
 
 
 def reached(
     started: set[str], changed: list[str], deleted: list[str], files: list[Path], base: str, urls: set[str]
-) -> tuple[dict[str, set[str]], set[str]]:
+) -> tuple[dict[str, set[str]], set[str], set[str]]:
     """(each module the change reaches through the names it changed since ``base``, with the names it
-    changes there; the modules it reaches as they load).
+    changes there; the modules it reaches as they load; the walks that alone ran a body it edits).
 
     A test depends on what it runs, pytest-testmon's model: an edited function body reaches the tests the
     record says ran it (tools/gate/ran.py), and a definition edited as its module loads (a constant, a
@@ -383,11 +409,12 @@ def reached(
     """
 
     if not started:
-        return {}, set()
+        return {}, set(), set()
     changed_tests = {module_name(p) for p in map(Path, changed) if "tests" in p.parts[:-1] and is_test(p)}
     if started <= changed_tests and all(importers(files).get(module) == set() for module in started):
-        return {}, started
+        return {}, started, set()
     every = outlines(files)
+    held: set[str] = set()
     found_record = ran.recorded(base, sent=os.environ.get(ran.SENT_RECORD) if os.environ.get(chain.SENT) else None)
     record = found_record.record
     tests = {module_name(path) for path in files if is_test(path)}
@@ -402,14 +429,15 @@ def reached(
         # A test the record does not describe takes the reach read from the source: one it does not hold, one
         # that ran a body changed since, which may run something else now, and a source test, which reads the
         # repository's files that the record's run leaves out.
-        sourced = {module_name(p) for p in files if is_test(p) and '@tag("source"' in (chain.ROOT / p).read_text()}
-        described = record.tests - sourced - record.changed(every)
+        described = record.tests - tagged(files, SOURCE) - record.changed(every)
         print(f"[fast] {ran.said(found_record, len(described & tests), len(tests))}")
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
         names = names | {test: set() for test in record.ran(found.ran) | static}
+        walking = frozenset(module for module, whole in walks(files).items() if whole)
+        held = record.alone({module: edit.units for module, edit in seeded.items()}, walking)
     start = (started - seeded.keys()) | found.dynamic
     names |= {test: set() for module in found.checked for test in nearest_loader(module, tests, files)}
-    return names, importing(start, reverse, files)
+    return names, importing(start, reverse, files), held
 
 
 def python(paths: Iterable[str], every: Container[str]) -> list[str]:
@@ -473,6 +501,11 @@ ROUTE_CALLS = ("path", "re_path")
 ROOT_URLCONF = "ROOT_URLCONF"
 # The calls that start Django for a web server, which the module it imports makes as it loads.
 WEB_STARTS = ("get_asgi_application", "get_wsgi_application")
+# A test that reads the repository's files.
+SOURCE = "source"
+# A test that walks the whole estate: every page, seed, rule or kind, or every order of a workflow. Most changes
+# reach one, so fast leaves it to CI's Test job unless it alone holds what changed (``selection``).
+WALK = "walk"
 # A test that measures what a fresh process loads as HQ starts, which it imports nothing of: a change to a module
 # starting HQ loads (``starting``) selects it.
 STARTUP = "startup"
@@ -692,6 +725,7 @@ def reading(paths: list[str], files: list[Path]) -> set[str]:
     changes."""
 
     index = Naming(named(chain.ROOT, tuple(files)))
+    walking = walkers(paths, files)
     paths = rendering(paths)
     # A module that names a file, and a test that imports it, one hop out: two reach much of the suite.
     near: set[str] = set()
@@ -704,7 +738,20 @@ def reading(paths: list[str], files: list[Path]) -> set[str]:
         else:
             near |= index.file(parts)
     as_modules = {module_name(Path(path)) for path in near}
-    return import_reach(as_modules, importers(files), 1) | {module_name(Path(path)) for path in alone}
+    return walking | import_reach(as_modules, importers(files), 1) | {module_name(Path(path)) for path in alone}
+
+
+def walkers(paths: list[str], files: list[Path]) -> set[str]:
+    """The tests tagged ``SOURCE`` that spell a glob one of ``paths`` matches, or are near a module that does:
+    a check that walks the checkout names what it reads by the pattern it walks for."""
+
+    walked = {
+        module
+        for pattern, modules in patterns(chain.ROOT, tuple(files)).items()
+        if any(PurePosixPath(path).full_match(pattern) for path in paths)
+        for module in modules
+    }
+    return import_reach(walked, importers(files)) & tagged(files, SOURCE)
 
 
 def rendering(paths: list[str]) -> list[str]:
@@ -807,6 +854,21 @@ def named(root: Path, files: tuple[Path, ...]) -> dict[tuple[tuple[str, ...], bo
             for parts in spelled(literals):
                 index.setdefault((parts, bool(joined)), set()).add(path.as_posix())
     return index
+
+
+# A string that is a glob, after git's pathspec magic. A star alone names no file: a host list spells it too.
+PATTERN = re.compile(r"""["'](?::\(glob\))?((?=[^"'\n]*\*)[\w.*/-]+\w|\*\*/\*)["']""")
+
+
+@functools.cache
+def patterns(root: Path, files: tuple[Path, ...]) -> dict[str, set[str]]:
+    """Each glob a module spells, from any directory, and the modules that spell it."""
+
+    found: dict[str, set[str]] = {}
+    for path in files:
+        for pattern in PATTERN.findall((root / path).read_text(encoding="utf-8")):
+            found.setdefault(f"**/{pattern}", set()).add(module_name(path))
+    return found
 
 
 def spelled(literals: str) -> list[tuple[str, ...]]:
@@ -912,22 +974,34 @@ def chosen(modules: dict[str, Path], reached: set[str], touched: set[str]) -> se
     return picked
 
 
-# The module every test that reads each of the browser gate's modules goes
-# through. Such a test is a source check that starts no browser (the probe
-# check among them), so those selected run ahead of the rest, in fast:source,
-# and a refusal there is printed before the suite starts.
-BROWSER_MODULES = "tools.tests.browser_modules"
+class Selected(NamedTuple):
+    """The test modules to run, those of them whose walks run too, the modules whose walks are left to CI, and how
+    many test modules there are."""
+
+    labels: list[str]
+    walks: list[str]
+    left: list[str]
+    total: int
+
+    @property
+    def every(self) -> bool:
+        """Whether the change reaches every test module, the walks it leaves to CI among them."""
+
+        return len({*self.labels, *self.left}) == self.total > 0
 
 
-def source_first(labels: list[str], files: list[Path]) -> tuple[list[str], list[str]]:
-    """(the labels of the tests that read each browser module, the rest)."""
+def selection(changed: list[str], deleted: list[str], files: list[Path], base: str) -> Selected:
+    """What fast runs of the tests the change reaches: all but the walks, which CI's Test job runs. A walk runs
+    when the change edits its module, a module or package it is named for (``test_seeds`` and ``seeds``), or a
+    body no other test ran."""
 
-    readers = importers(files).get(BROWSER_MODULES, set())
-    first = [label for label in labels if any(label == m or label.startswith(m + ".") for m in readers)]
-    return first, [label for label in labels if label not in first]
-
-
-def selection(changed: list[str], deleted: list[str], files: list[Path], base: str) -> tuple[list[str], int]:
-    """(the test modules to run, how many there are)."""
-
-    return test_labels(files, *affected(changed, deleted, files, base))
+    paths = [Path(path).with_suffix("") for path in (*changed, *deleted) if path.endswith(".py")]
+    edited = {part for path in paths for part in path.parts}
+    reach, touched, held = affected(changed, deleted, files, base)
+    labels, total = test_labels(files, reach, touched)
+    walking = walks(files)
+    names = {module: module.rpartition(".")[2] for module in walking}
+    run = held | {module for module, name in names.items() if {name, name.removeprefix("test_")} & edited}
+    left = (walking.keys() & set(labels)) - run
+    kept = {label for label in labels if label not in left or not walking[label]}
+    return Selected(sorted(kept | run), sorted(run), sorted(left), total)

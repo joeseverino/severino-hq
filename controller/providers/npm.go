@@ -23,12 +23,12 @@ import (
 func (r *Registry) admitNPM() {
 	act(r, runtime.ResourceKindNPMProxyHost, "reconcile", r.npmReconcile)
 	act(r, runtime.ResourceKindNPMProxyHost, "delete", r.npmDelete)
-	r.reader(runtime.ResourceKindNPMProxyHost, r.npmInventory)
-	r.reader(runtime.ResourceKindNPMCertificate, npmEachConnection(r, r.npmCertificates, func(rec *NPMCertificateRecord, ref *string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMRedirect, npmEachConnection(r, r.npmRedirects, func(rec *NPMRedirectRecord, ref *string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMDeadHost, npmEachConnection(r, r.npmDeadHosts, func(rec *NPMDeadHostRecord, ref *string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMStream, npmEachConnection(r, r.npmStreams, func(rec *NPMStreamRecord, ref *string) { rec.ConnectionRef = ref }))
-	r.reader(runtime.ResourceKindNPMAccessList, npmEachConnection(r, r.npmAccessLists, func(rec *NPMAccessListRecord, ref *string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMProxyHost, r.npmInventory)
+	read(r, runtime.ResourceKindNPMCertificate, npmEachConnection(r, r.npmCertificates, func(rec *runtime.NPMCertificateRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMRedirect, npmEachConnection(r, r.npmRedirects, func(rec *runtime.NPMRedirectRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMDeadHost, npmEachConnection(r, r.npmDeadHosts, func(rec *runtime.NPMDeadHostRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMStream, npmEachConnection(r, r.npmStreams, func(rec *runtime.NPMStreamRecord, ref string) { rec.ConnectionRef = ref }))
+	read(r, runtime.ResourceKindNPMAccessList, npmEachConnection(r, r.npmAccessLists, func(rec *runtime.NPMAccessListRecord, ref string) { rec.ConnectionRef = ref }))
 	r.probe(runtime.ConnectionProviderNPM, func(ctx context.Context, ref string) (ProbeResult, error) {
 		if _, _, _, err := r.npmSession(ctx, ref); err != nil {
 			return ProbeResult{}, err
@@ -39,19 +39,18 @@ func (r *Registry) admitNPM() {
 
 // npmEachConnection gathers one kind across every NPM connection, stamping
 // each record with the connection it came from.
-func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, *string)) Reader {
-	return func(ctx context.Context) ([]any, error) {
-		found := []any{}
+func npmEachConnection[T any](r *Registry, read func(context.Context, string) ([]T, error), stamp func(*T, string)) func(context.Context) ([]T, error) {
+	return func(ctx context.Context) ([]T, error) {
+		found := []T{}
 		for _, ref := range r.refs(runtime.ConnectionProviderNPM) {
 			records, err := read(ctx, ref)
 			if err != nil {
 				return nil, err
 			}
 			for i := range records {
-				connection := ref
-				stamp(&records[i], &connection)
-				found = append(found, records[i])
+				stamp(&records[i], ref)
 			}
+			found = append(found, records...)
 		}
 		return found, nil
 	}
@@ -417,12 +416,12 @@ func (r *Registry) npmDelete(ctx context.Context, spec NPMProxyHostSpec, _ struc
 	return result(true, status, "Removed", "NPM proxy host was removed.", "NPM proxy host removed."), nil
 }
 
-func npmClients(list npmapi.AccessListObject) []NPMAccessRule {
-	clients := []NPMAccessRule{}
+func npmClients(list npmapi.AccessListObject) []runtime.AccessRule {
+	clients := []runtime.AccessRule{}
 	for _, rule := range deref(list.Clients) {
 		directive, address := string(deref(rule.Directive)), deref(rule.Address)
 		if directive != "" && address != "" {
-			clients = append(clients, NPMAccessRule{Directive: directive, Address: address})
+			clients = append(clients, runtime.AccessRule{Directive: directive, Address: address})
 		}
 	}
 	return clients
@@ -442,7 +441,7 @@ func npmEnrichment[T any](ctx context.Context, r *Registry, src npmSource[T]) ([
 	return items, nil
 }
 
-func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) npmInventory(ctx context.Context) ([]runtime.NPMProxyHostRecord, error) {
 	hosts, err := npmProxyHostList(ctx, r.npm(ctx, ""))
 	if err != nil {
 		return nil, err
@@ -451,14 +450,14 @@ func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	policies := map[int]*NPMAccessPolicy{}
+	policies := map[int]*runtime.NPMAccessPolicy{}
 	for _, list := range lists {
 		id, err := npmID(list.Id, "access list")
 		if err != nil {
 			return nil, err
 		}
 		clients := npmClients(list)
-		policies[id] = &NPMAccessPolicy{
+		policies[id] = &runtime.NPMAccessPolicy{
 			Name:               list.Name,
 			SatisfyAny:         bool(list.SatisfyAny),
 			PassAuth:           bool(list.PassAuth),
@@ -471,38 +470,38 @@ func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	certificates := map[int]*NPMCertificateSummary{}
+	certificates := map[int]*runtime.NPMCertificateSummary{}
 	for _, cert := range certs {
 		id, err := npmID(cert.Id, "certificate")
 		if err != nil {
 			return nil, err
 		}
-		certificates[id] = &NPMCertificateSummary{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
+		certificates[id] = &runtime.NPMCertificateSummary{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
 	}
-	found := []any{}
+	found := []runtime.NPMProxyHostRecord{}
 	for _, host := range hosts {
 		if len(host.DomainNames) == 0 {
 			continue
 		}
 		bodyLimit, advanced := npmSplitAdvanced(host.AdvancedConfig)
-		found = append(found, NPMProxyHostRecord{
+		found = append(found, runtime.NPMProxyHostRecord{
 			DomainNames:           host.DomainNames,
 			ForwardScheme:         string(host.ForwardScheme),
 			ForwardHost:           host.ForwardHost,
 			ForwardPort:           host.ForwardPort,
-			SSLForced:             bool(host.SslForced),
-			HTTP2Support:          bool(host.Http2Support),
+			SslForced:             bool(host.SslForced),
+			Http2Support:          bool(host.Http2Support),
 			AllowWebsocketUpgrade: bool(host.AllowWebsocketUpgrade),
 			CachingEnabled:        bool(host.CachingEnabled),
 			BlockExploits:         bool(host.BlockExploits),
 			AccessListID:          int(host.AccessListId),
 			AdvancedConfig:        advanced,
 			ClientMaxBodySize:     bodyLimit,
-			HSTSEnabled:           bool(host.HstsEnabled),
-			HSTSSubdomains:        bool(host.HstsSubdomains),
+			HstsEnabled:           bool(host.HstsEnabled),
+			HstsSubdomains:        bool(host.HstsSubdomains),
 			TrustForwardedProto:   bool(host.TrustForwardedProto),
 			Enabled:               bool(host.Enabled),
-			Certificate:           npmCertificateRef{certificates[int(host.CertificateId)]},
+			Certificate:           certificates[int(host.CertificateId)],
 			AccessPolicy:          policies[int(host.AccessListId)],
 		})
 	}
@@ -558,15 +557,15 @@ func (r *Registry) npmServes(ctx context.Context, ref string) map[int][]string {
 	return serves
 }
 
-func (r *Registry) npmCertificates(ctx context.Context, ref string) ([]NPMCertificateRecord, error) {
+func (r *Registry) npmCertificates(ctx context.Context, ref string) ([]runtime.NPMCertificateRecord, error) {
 	certs, err := npmRead(ctx, r, ref, npmCertificatesSource)
 	if err != nil {
 		return nil, err
 	}
 	serves := r.npmServes(ctx, ref)
-	return recordsOf(certs, func(cert npmapi.CertificateObject) (NPMCertificateRecord, error) {
+	return recordsOf(certs, func(cert npmapi.CertificateObject) (runtime.NPMCertificateRecord, error) {
 		id, err := npmID(cert.Id, "certificate")
-		return NPMCertificateRecord{
+		return runtime.NPMCertificateRecord{
 			ID:        id,
 			Name:      cert.NiceName,
 			Provider:  cert.Provider,
@@ -587,14 +586,6 @@ func npmTarget(scheme, host string) string {
 	return host
 }
 
-// optionalPort is a port or status code, nil when NPM gave none.
-func optionalPort(value int) *int {
-	if value == 0 {
-		return nil
-	}
-	return &value
-}
-
 // npmHostRecords is one host list as its records. record gets each host and
 // base, which resolves what every host kind shows the same way and fails on a
 // malformed host.
@@ -604,53 +595,56 @@ func npmHostRecords[T, R any](ctx context.Context, r *Registry, ref string, src 
 	if err != nil {
 		return nil, err
 	}
-	base := func(id *npmapi.Id, domains []string, certificate npmapi.CertificateId, sslForced, enabled npmapi.Flag) (NPMHostRecord, error) {
+	base := func(id *npmapi.Id, domains []string, certificate npmapi.CertificateId, sslForced, enabled npmapi.Flag) (runtime.NPMDeadHostRecord, error) {
 		resolved, err := npmID(id, what)
-		return NPMHostRecord{
+		return runtime.NPMDeadHostRecord{
 			ID:          resolved,
 			Hostnames:   distinctNames(domains, hostname),
 			Certificate: names[int(certificate)],
-			SSLForced:   bool(sslForced),
+			SslForced:   bool(sslForced),
 			Enabled:     bool(enabled),
 		}, err
 	}
 	return recordsOf(hosts, func(host T) (R, error) { return record(host, base) })
 }
 
-type npmHostBase func(id *npmapi.Id, domains []string, certificate npmapi.CertificateId, sslForced, enabled npmapi.Flag) (NPMHostRecord, error)
+type npmHostBase func(id *npmapi.Id, domains []string, certificate npmapi.CertificateId, sslForced, enabled npmapi.Flag) (runtime.NPMDeadHostRecord, error)
 
-func (r *Registry) npmRedirects(ctx context.Context, ref string) ([]NPMRedirectRecord, error) {
-	return npmHostRecords(ctx, r, ref, npmRedirectionHosts, "redirection host", func(host npmapi.RedirectionHostObject, base npmHostBase) (NPMRedirectRecord, error) {
+func (r *Registry) npmRedirects(ctx context.Context, ref string) ([]runtime.NPMRedirectRecord, error) {
+	return npmHostRecords(ctx, r, ref, npmRedirectionHosts, "redirection host", func(host npmapi.RedirectionHostObject, base npmHostBase) (runtime.NPMRedirectRecord, error) {
 		shared, err := base(host.Id, host.DomainNames, host.CertificateId, host.SslForced, host.Enabled)
-		return NPMRedirectRecord{
-			NPMHostRecord: shared,
-			Target:        npmTarget(string(host.ForwardScheme), host.ForwardDomainName),
-			TargetHost:    hostname(host.ForwardDomainName),
-			StatusCode:    optionalPort(host.ForwardHttpCode),
-			PreservePath:  bool(host.PreservePath),
+		return runtime.NPMRedirectRecord{
+			ID:           shared.ID,
+			Hostnames:    shared.Hostnames,
+			Certificate:  shared.Certificate,
+			SslForced:    shared.SslForced,
+			Enabled:      shared.Enabled,
+			Target:       npmTarget(string(host.ForwardScheme), host.ForwardDomainName),
+			TargetHost:   hostname(host.ForwardDomainName),
+			StatusCode:   said(host.ForwardHttpCode),
+			PreservePath: bool(host.PreservePath),
 		}, err
 	})
 }
 
-func (r *Registry) npmDeadHosts(ctx context.Context, ref string) ([]NPMDeadHostRecord, error) {
-	return npmHostRecords(ctx, r, ref, npmDeadHostsSource, "404 host", func(host npmapi.DeadHostObject, base npmHostBase) (NPMDeadHostRecord, error) {
-		shared, err := base(host.Id, host.DomainNames, host.CertificateId, host.SslForced, host.Enabled)
-		return NPMDeadHostRecord{shared}, err
+func (r *Registry) npmDeadHosts(ctx context.Context, ref string) ([]runtime.NPMDeadHostRecord, error) {
+	return npmHostRecords(ctx, r, ref, npmDeadHostsSource, "404 host", func(host npmapi.DeadHostObject, base npmHostBase) (runtime.NPMDeadHostRecord, error) {
+		return base(host.Id, host.DomainNames, host.CertificateId, host.SslForced, host.Enabled)
 	})
 }
 
-func (r *Registry) npmStreams(ctx context.Context, ref string) ([]NPMStreamRecord, error) {
+func (r *Registry) npmStreams(ctx context.Context, ref string) ([]runtime.NPMStreamRecord, error) {
 	streams, err := npmRead(ctx, r, ref, npmStreamsSource)
 	if err != nil {
 		return nil, err
 	}
-	return recordsOf(streams, func(stream npmapi.StreamObject) (NPMStreamRecord, error) {
+	return recordsOf(streams, func(stream npmapi.StreamObject) (runtime.NPMStreamRecord, error) {
 		id, err := npmID(stream.Id, "stream")
-		return NPMStreamRecord{
+		return runtime.NPMStreamRecord{
 			ID:             id,
 			IncomingPort:   stream.IncomingPort,
 			ForwardingHost: stream.ForwardingHost,
-			ForwardingPort: optionalPort(stream.ForwardingPort),
+			ForwardingPort: said(stream.ForwardingPort),
 			TCP:            bool(stream.TcpForwarding),
 			UDP:            bool(stream.UdpForwarding),
 			Enabled:        bool(stream.Enabled),
@@ -658,7 +652,7 @@ func (r *Registry) npmStreams(ctx context.Context, ref string) ([]NPMStreamRecor
 	})
 }
 
-func (r *Registry) npmAccessLists(ctx context.Context, ref string) ([]NPMAccessListRecord, error) {
+func (r *Registry) npmAccessLists(ctx context.Context, ref string) ([]runtime.NPMAccessListRecord, error) {
 	lists, err := npmRead(ctx, r, ref, npmAccessListsSource)
 	if err != nil {
 		return nil, err
@@ -673,7 +667,7 @@ func (r *Registry) npmAccessLists(ctx context.Context, ref string) ([]NPMAccessL
 			}
 		}
 	}
-	return recordsOf(lists, func(list npmapi.AccessListObject) (NPMAccessListRecord, error) {
+	return recordsOf(lists, func(list npmapi.AccessListObject) (runtime.NPMAccessListRecord, error) {
 		id, err := npmID(list.Id, "access list")
 		logins := []string{}
 		for _, login := range deref(list.Items) {
@@ -681,7 +675,7 @@ func (r *Registry) npmAccessLists(ctx context.Context, ref string) ([]NPMAccessL
 				logins = append(logins, name)
 			}
 		}
-		return NPMAccessListRecord{
+		return runtime.NPMAccessListRecord{
 			ID:         id,
 			Name:       list.Name,
 			SatisfyAny: bool(list.SatisfyAny),

@@ -69,6 +69,7 @@ from tools.look.asked import (
     _shown,
     catalog_pages,
     declared_flags,
+    entries_named,
     refuse,
     this_run,
 )
@@ -357,11 +358,7 @@ class Look(States):
         cls.dealt = [name for name in cls.dealt if name not in alike]
         cls.asked = shares.mine(cls.dealt, cls.share_at)
         # Beside the entries kept, each word asked that names none (estate/all), as asked.
-        named = [
-            word
-            for word in _asked().repeated(_ASKED)
-            if not any(entry == word or entry.startswith((f"{word}/", f"{word}-")) for entry in catalog.CATALOG)
-        ]
+        named = [word for word in _asked().repeated(_ASKED) if not entries_named(word)]
         cls.pages_asked = shlex.join([*(name for name in cls.dealt if name in catalog.CATALOG), *named])
         return cls.pages_asked
 

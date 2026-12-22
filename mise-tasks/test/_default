@@ -50,7 +50,8 @@ if [ -n "${usage_arguments:-}" ] || [ -n "${usage_at+set}" ] || [ "${usage_go:-}
 fi
 
 # Every gate, each suite and the Go tests in a heavy turn of their own. A
-# pipeline leg names its one interpreter in TEST_PYTHONS. Each interpreter's
+# pipeline leg names its one interpreter in TEST_PYTHONS and its part of the
+# gates in TEST_GATES. Each interpreter's
 # run is a step of one verdict, headed by its Python; the composed suite and
 # the Go tests stay out of the loop, and Go runs once after it. The project's
 # own interpreter, the first of PYTHON_VERSIONS, runs in the project's
@@ -62,6 +63,6 @@ for version in ${TEST_PYTHONS:-$PYTHON_VERSIONS}; do
     [ "$version" = "${PYTHON_VERSIONS%% *}" ] || environment="$environment-$version"
     set -- "$@" --step "Python $version" \
         env MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}test:composed,test:controller" \
-        UV_PYTHON="$version" UV_PROJECT_ENVIRONMENT="$environment" mise run -c 'test:*'
+        UV_PYTHON="$version" UV_PROJECT_ENVIRONMENT="$environment" mise run -c "${TEST_GATES:-test:*}"
 done
 exec uv run python -m tools.gate.verdict test "$@" --step "Go controller" mise run test:controller

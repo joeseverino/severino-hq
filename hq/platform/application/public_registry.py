@@ -22,6 +22,7 @@ from hq.domains.control_plane.dns_lookup import (
     domain_registry,
     registry,
 )
+from hq.domains.control_plane.names import is_hostname
 from hq.domains.control_plane.observations.public_registry import (
     ADDRESS_KIND,
     DIGEST_KIND,
@@ -36,7 +37,7 @@ lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND,
 from .facts import Subject, inventory_records, readings, record_read_at, stored_snapshot
 from .freshness import RETRY_AFTER, freshness
 from .locate import host_of
-from .lookup import HOSTNAME, allocation_of, entity_name
+from .lookup import allocation_of, entity_name
 from .moments import moment
 from .reach import is_public, public_label
 from .security import Capability, Principal
@@ -128,7 +129,7 @@ def public_endpoints(addresses) -> tuple[tuple[str, str], ...]:
 
 
 def wanted_domains() -> tuple[str, ...]:
-    return tuple(name for name in zones.zone_names() if HOSTNAME.match(name))
+    return tuple(name for name in zones.zone_names() if is_hostname(name))
 
 
 def read_address(address: str, allocations: Callable[..., dict] = registry) -> dict[str, Any]:
@@ -626,7 +627,7 @@ def refresh(
     if _configured():
         payload.update(_registries(addresses, domains, allocations, registrations, now, force))
     else:
-        payload.update({kind: {"ok": True, "records": [], "connected": False} for kind in kinds})
+        payload.update({kind: {"ok": True, "records": [], "unconnected": True} for kind in kinds})
     recorded = _images(now, force=force)
     if not payload:
         return {"ok": True, "recorded": recorded}

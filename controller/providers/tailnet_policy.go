@@ -51,22 +51,23 @@ func (d tailnetPolicyDocument) view() (tsapi.ACL, error) {
 }
 
 // tests is the document's tests verbatim, or [] when it has none.
-func (d tailnetPolicyDocument) tests() json.RawMessage {
+func (d tailnetPolicyDocument) tests() []runtime.PolicyTest {
 	var document struct {
-		Tests json.RawMessage `json:"tests"`
+		Tests []runtime.PolicyTest `json:"tests"`
 	}
-	if json.Unmarshal(d, &document) != nil || !hasTests(document.Tests) {
-		return json.RawMessage("[]")
+	if json.Unmarshal(d, &document) != nil {
+		return nil
 	}
 	return document.Tests
 }
 
-// tested is whether the document carries at least one test.
-func (d tailnetPolicyDocument) tested() bool { return hasTests(d.tests()) }
-
-func hasTests(raw json.RawMessage) bool {
-	var tests []json.RawMessage
-	return json.Unmarshal(raw, &tests) == nil && len(tests) > 0
+// tested is whether the document carries at least one test, one HQ cannot
+// read among them.
+func (d tailnetPolicyDocument) tested() bool {
+	var document struct {
+		Tests []json.RawMessage `json:"tests"`
+	}
+	return json.Unmarshal(d, &document) == nil && len(document.Tests) > 0
 }
 
 // pretty is the document as HQ stores it: keys sorted, two-space indent.
@@ -246,56 +247,6 @@ func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec TailnetPolic
 	}, nil
 }
 
-type TailnetGroup struct {
-	Name    string   `json:"name"`
-	Members []string `json:"members"`
-}
-type TailnetTag struct {
-	Name   string   `json:"name"`
-	Owners []string `json:"owners"`
-}
-type TailnetGrant struct {
-	Src []string `json:"src"`
-	Dst []string `json:"dst"`
-	IP  []string `json:"ip"`
-}
-type TailnetService struct {
-	Name      string   `json:"name"`
-	Addresses []string `json:"addresses"`
-	Comment   string   `json:"comment"`
-	Ports     []string `json:"ports"`
-}
-type TailnetSSHRule struct {
-	Action string   `json:"action"`
-	Src    []string `json:"src"`
-	Dst    []string `json:"dst"`
-	Users  []string `json:"users"`
-}
-type TailnetAppConnector struct {
-	Name       string   `json:"name"`
-	Connectors []string `json:"connectors"`
-	Domains    []string `json:"domains"`
-}
-
-// TailscalePolicyRecord is the policy as a sweep reports it. Settings and DNS
-// carry Tailscale's answers verbatim; a refused one is {}.
-type TailscalePolicyRecord struct {
-	Record        string                `json:"record"`
-	Document      string                `json:"document"`
-	Hosts         map[string]string     `json:"hosts"`
-	Settings      json.RawMessage       `json:"settings"`
-	DNS           json.RawMessage       `json:"dns"`
-	Groups        []TailnetGroup        `json:"groups"`
-	Tags          []TailnetTag          `json:"tags"`
-	Grants        []TailnetGrant        `json:"grants"`
-	Tests         json.RawMessage       `json:"tests"`
-	Services      []TailnetService      `json:"services"`
-	AppConnectors []TailnetAppConnector `json:"app_connectors"`
-	SSHRules      []TailnetSSHRule      `json:"ssh_rules"`
-	// Funnel is each node attribute target holding funnel; [] when none does.
-	Funnel []string `json:"funnel"`
-}
-
 type tailnetServices struct {
 	VIPServices []struct {
 		Name    string   `json:"name"`
@@ -318,14 +269,28 @@ func (c tailnetClient) tailnetPart(ctx context.Context, path string) (map[string
 	return decodeTailnet[map[string]json.RawMessage](raw, "/"+path)
 }
 
-func appConnectors(policy tsapi.ACL) []TailnetAppConnector {
-	found := []TailnetAppConnector{}
+// policyPart is one part of the policy record as its type, nil when it
+// was refused; an answer of another shape is the part refused.
+func policyPart[T any](ctx context.Context, part runtime.ReadingPartName, read map[runtime.ReadingPartName]map[string]json.RawMessage) *T {
+	if len(read[part]) == 0 {
+		return nil
+	}
+	found, err := recast[T](read[part])
+	if err != nil {
+		refuse(ctx, part, "", "", &ProviderError{Message: "the " + string(part) + " answer is unreadable", Err: err})
+		return nil
+	}
+	return &found
+}
+
+func appConnectors(policy tsapi.ACL) []runtime.PolicyAppConnector {
+	found := []runtime.PolicyAppConnector{}
 	for _, attr := range policy.NodeAttrs {
 		for _, declared := range attr.App[appConnectorsAttr] {
 			if declared == nil {
 				continue
 			}
-			found = append(found, TailnetAppConnector{Name: declared.Name, Connectors: sortedCopy(declared.Connectors), Domains: sortedCopy(declared.Domains)})
+			found = append(found, runtime.PolicyAppConnector{Name: declared.Name, Connectors: sortedCopy(declared.Connectors), Domains: sortedCopy(declared.Domains)})
 		}
 	}
 	return found
@@ -355,7 +320,7 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]any, error) {
+func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.TailscalePolicyRecord, error) {
 	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
 		return nil, err
@@ -390,44 +355,35 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]any, error) {
 		}
 		read[part.name] = merged
 	}
-	settings, _ := json.Marshal(read["settings"])
-	dnsPart, _ := json.Marshal(read["dns"])
-	var services tailnetServices
-	if raw, ok := read["services"]["vipServices"]; ok {
-		if err := json.Unmarshal(raw, &services.VIPServices); err != nil {
-			refuse(ctx, runtime.PartServices, "", "", &ProviderError{Message: "the services answer is unreadable", Err: err})
-		}
-	}
-
 	hosts := map[string]string{}
 	maps.Copy(hosts, policy.Hosts)
-	groups := []TailnetGroup{}
+	groups := []runtime.PolicyGroup{}
 	for _, name := range sortedKeys(policy.Groups) {
-		groups = append(groups, TailnetGroup{Name: name, Members: sortedCopy(policy.Groups[name])})
+		groups = append(groups, runtime.PolicyGroup{Name: name, Members: sortedCopy(policy.Groups[name])})
 	}
-	tags := []TailnetTag{}
+	tags := []runtime.PolicyTag{}
 	for _, name := range sortedKeys(policy.TagOwners) {
-		tags = append(tags, TailnetTag{Name: name, Owners: sortedCopy(policy.TagOwners[name])})
+		tags = append(tags, runtime.PolicyTag{Name: name, Owners: sortedCopy(policy.TagOwners[name])})
 	}
-	grants := []TailnetGrant{}
+	grants := []runtime.PolicyGrant{}
 	for _, grant := range policy.Grants {
-		grants = append(grants, TailnetGrant{Src: sortedCopy(grant.Source), Dst: sortedCopy(grant.Destination), IP: sortedCopy(grant.IP)})
+		grants = append(grants, runtime.PolicyGrant{Src: sortedCopy(grant.Source), Dst: sortedCopy(grant.Destination), IP: sortedCopy(grant.IP)})
 	}
-	serviceRecords := []TailnetService{}
-	for _, service := range services.VIPServices {
-		serviceRecords = append(serviceRecords, TailnetService{Name: service.Name, Addresses: sortedCopy(service.Addrs), Comment: service.Comment, Ports: sortedCopy(service.Ports)})
+	serviceRecords := []runtime.PolicyService{}
+	for _, service := range deref(policyPart[tailnetServices](ctx, runtime.PartServices, read)).VIPServices {
+		serviceRecords = append(serviceRecords, runtime.PolicyService{Name: service.Name, Addresses: sortedCopy(service.Addrs), Comment: service.Comment, Ports: sortedCopy(service.Ports)})
 	}
-	sshRules := []TailnetSSHRule{}
+	sshRules := []runtime.PolicySSHRule{}
 	for _, rule := range policy.SSH {
-		sshRules = append(sshRules, TailnetSSHRule{Action: rule.Action, Src: sortedCopy(rule.Source), Dst: sortedCopy(rule.Destination), Users: sortedCopy(rule.Users)})
+		sshRules = append(sshRules, runtime.PolicySSHRule{Action: rule.Action, Src: sortedCopy(rule.Source), Dst: sortedCopy(rule.Destination), Users: sortedCopy(rule.Users)})
 	}
 
-	return []any{TailscalePolicyRecord{
+	return []runtime.TailscalePolicyRecord{{
 		Record:        "policy",
 		Document:      document.pretty(),
 		Hosts:         hosts,
-		Settings:      settings,
-		DNS:           dnsPart,
+		Settings:      policyPart[runtime.PolicySettings](ctx, runtime.PartSettings, read),
+		DNS:           policyPart[runtime.PolicyDNS](ctx, runtime.PartDNS, read),
 		Groups:        groups,
 		Tags:          tags,
 		Grants:        grants,
@@ -435,7 +391,7 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]any, error) {
 		Services:      serviceRecords,
 		AppConnectors: appConnectors(policy),
 		SSHRules:      sshRules,
-		Funnel:        funnelTargets(policy),
+		Funnel:        new(funnelTargets(policy)),
 	}}, nil
 }
 
@@ -449,18 +405,18 @@ type tailnetPreview struct {
 
 // reachByDevice asks Tailscale who may reach each device's IPv4 address on
 // the ports worth asking about under the live policy.
-func (r *Registry) reachByDevice(ctx context.Context, devices []TailscaleDeviceRecord) map[string][]TailnetReach {
+func (r *Registry) reachByDevice(ctx context.Context, devices []runtime.TailscaleDeviceRecord) map[string][]runtime.TailnetReach {
 	client, err := r.tailnetClient(ctx, "")
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	document, err := client.tailnetPolicy(ctx)
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	view, err := document.view()
 	if err != nil {
-		return map[string][]TailnetReach{}
+		return nil
 	}
 	members := view.Groups
 	flatten := func(names []string) []string {
@@ -478,7 +434,7 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []TailscaleDeviceR
 	}
 
 	asking := r.portsWorthAsking(ctx)
-	found := map[string][]TailnetReach{}
+	found := map[string][]runtime.TailnetReach{}
 	for _, device := range devices {
 		address := ""
 		for _, candidate := range device.Addresses {
@@ -501,15 +457,15 @@ func (r *Registry) reachByDevice(ctx context.Context, devices []TailscaleDeviceR
 				continue
 			}
 			who := map[string]bool{}
-			rules := []TailnetReachRule{}
+			rules := []runtime.TailnetReachRule{}
 			for _, match := range preview.Matches {
 				for _, user := range match.Users {
 					who[user] = true
 				}
-				rules = append(rules, TailnetReachRule{Who: sortedCopy(match.Users), To: sortedCopy(match.Ports), Line: match.LineNumber})
+				rules = append(rules, runtime.TailnetReachRule{Who: sortedCopy(match.Users), To: sortedCopy(match.Ports), Line: match.LineNumber})
 			}
 			if len(who) > 0 {
-				found[device.Name] = append(found[device.Name], TailnetReach{Port: port, Who: flatten(sortedKeys(who)), Rules: rules})
+				found[device.Name] = append(found[device.Name], runtime.TailnetReach{Port: port, Who: flatten(sortedKeys(who)), Rules: rules})
 			}
 		}
 	}

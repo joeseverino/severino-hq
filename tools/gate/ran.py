@@ -6,7 +6,7 @@ record keeps, for each function body a test ran a line of, its module, its name 
 (names.py ``fingerprint``), pytest-testmon's model: a body whose fingerprint differs in the tree now, or
 that is gone, selects the tests that ran it, so the record answers on any tree. CI keeps it as an artifact
 named by the tree it ran on (mise-tasks/test/suite), the way testmon's data file is shared from CI; fast
-fetches the one of the newest commit at or before its fork from the branch it lands on, keeping it under
+fetches the one of the newest commit GitHub has of its base's history, keeping it under
 the repository's common git directory, so every worktree reads one download.
 """
 
@@ -28,7 +28,6 @@ from typing import NamedTuple
 from coverage import CoverageData
 
 from tools.gate import chain, turn
-from tools.gate.landing import landing
 from tools.gate.names import Statement, at_base, fingerprint, functions, module_name
 from tools.gate.tree import working_tree
 
@@ -39,7 +38,7 @@ RECORDS = "test-records"
 SENT_RECORD = "HQ_GATE_RECORD"
 # How many fetched records are kept there, the newest fetched.
 KEPT = 8
-# How many commits back from the fork a record is looked for: a commit whose pull request left Test out
+# How many of the commits GitHub has a record is looked for in: a commit whose pull request left Test out
 # (a change to docs alone) has none.
 REACH = 10
 # How long GitHub has to answer each ask before the run goes on without it.
@@ -71,6 +70,12 @@ class Record:
 
         held = self.bodies
         return set().union(*(held[m][n][1] for m, names in bodies.items() if m in held for n in names if n in held[m]))
+
+    def alone(self, bodies: Mapping[str, Iterable[str]], tests: frozenset[str]) -> set[str]:
+        """Those of ``tests`` that ran one of ``bodies`` no other test module ran."""
+
+        each = (self.ran({module: [name]}) - {""} for module, names in bodies.items() for name in names)
+        return set().union(*(by for by in each if by <= tests))
 
     def changed(self, every: Mapping[str, tuple[Statement, ...]]) -> set[str]:
         """The test modules that ran a body whose fingerprint differs in ``every`` (the tree now), or that is
@@ -121,9 +126,9 @@ class Found(NamedTuple):
 
 
 def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> Found:
-    """The record CI kept for the newest commit within REACH back on first-parent history from where
-    ``base`` forks from the branch it lands on, fetched once for every worktree. A commit kept here is read
-    without asking GitHub; once GitHub fails to answer, only those are."""
+    """The record CI kept for the newest of the REACH commits on ``base``'s first-parent history that a
+    remote branch holds, fetched once for every worktree: CI never ran a commit landed here alone. A commit
+    kept here is read without asking GitHub; once GitHub fails to answer, only those are."""
 
     folder = kept(root)
     # A detached runner has different branches and may have no GitHub credentials.
@@ -131,18 +136,21 @@ def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> 
         if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sent) and (record := opened(folder / f"{sent}.json")):
             return Found(record, f"the sent CI record of tree {sent[:9]}")
         return Found(None, "no matching CI record arrived from the sender")
-    start = fork(base, root)
-    trees = chain.answered("log", "--first-parent", f"--max-count={REACH}", "--format=%T", start, root=root)
+    ours = chain.answered("rev-list", "--first-parent", base, "--not", "--remotes", root=root)
+    reach = (f"--skip={len(ours)}", f"--max-count={REACH}")
+    trees = chain.answered("log", "--first-parent", *reach, "--format=%T", base, root=root)
     asking: str | None = None
     for back, tree in enumerate(trees):
         path = folder / f"{tree}.json"
         if not path.is_file() and asking is None:
             asking = fill(tree, path, root)
         if record := opened(path):
-            return Found(record, f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
+            return Found(
+                record, f"the record CI kept of tree {tree[:9]}, {back} back from what GitHub has of {base[:9]}"
+            )
     if asking:
         return Found(None, asking)
-    return Found(None, f"CI kept none for the {len(trees)} commits back from {start[:9]}")
+    return Found(None, f"CI kept none for the newest {len(trees)} commits GitHub has of {base[:9]}")
 
 
 def opened(path: Path) -> Record | None:
@@ -158,17 +166,6 @@ def kept(root: Path = chain.ROOT) -> Path:
     """The folder of the records fetched from CI."""
 
     return chain.passes(root).parent / RECORDS
-
-
-def fork(base: str, root: Path) -> str:
-    """Where ``base`` forks from the branch the checkout lands on, or else from the default branch: the
-    commits CI ran on."""
-
-    lands = landing(root)
-    for ref in (*([lands.ref] if lands else []), *chain.RELEASED):
-        if found := chain.answered("merge-base", base, ref, root=root):
-            return found[0]
-    return base
 
 
 def fill(tree: str, path: Path, root: Path) -> str | None:

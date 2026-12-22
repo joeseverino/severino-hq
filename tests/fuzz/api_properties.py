@@ -3,29 +3,37 @@
 Every operation the document declares is generated valid and invalid, called
 with the authority it declares, and judged by Schemathesis's own checks: a
 valid request is accepted, an invalid one refused with a declared refusal,
-and a request without a good token refused.
+and a request without a good token refused. A read of the record the document
+gives as its example finds it, and a token without a scope the document lists
+is refused that call, told which to ask for.
 """
 
 import re
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
+from socket import gaierror
 from typing import Annotated
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
 from django.db import transaction
 from django.test import override_settings
+from django.urls import reverse
 from hypothesis import HealthCheck, settings, strategies as st
 from schemathesis.config import SchemathesisConfig
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode, create_test
+from schemathesis.generation.hypothesis.examples import generate_one
 from schemathesis.generation.meta import TestPhase
 from schemathesis.hook_specs import flatmap_case, map_case
+from schemathesis.specs.openapi.checks import ignored_auth, positive_data_acceptance
+from werkzeug.datastructures import WWWAuthenticate
 from werkzeug.test import Client
 
-from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.models import ApprovalRequest, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
@@ -34,6 +42,7 @@ from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import CapabilitySpec
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import records_of
+from hq.platform.application.held_answer import HELD
 from hq.platform.application.host_sections import load
 from hq.platform.application.input_errors import takes
 from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
@@ -41,13 +50,15 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.outward_links import offered_links
-from hq.platform.application.security import host_capabilities
+from hq.platform.application.refusal_codes import Code
+from hq.platform.application.resources import resource_registry
+from hq.platform.application.security import API_INTERFACE, host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import ROLE_GROUPS, resolving
-from hq.platform.core.tests.shards import runs_here
+from hq.platform.core.tests.shards import share
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
 
@@ -62,10 +73,13 @@ AGENT = "example-properties"
 PERSON = "5b1e8c2a-7d3f-4a6e-9b0c-1f2e3d4c5b6a"
 # The document's one security scheme, whose requirement lists what a call needs.
 BEARER = "bearer"
+# How long a signed token is sent again: less than the five minutes it stands.
+TOKEN_SECONDS = 240
 # What generates and what judges: the configuration Schemathesis reads.
 SETTINGS = Path(__file__).with_name("schemathesis.toml")
-# How many shares the live operations are exercised in, side by side, each by a worker of its own.
-SHARES = 4
+# How many shares the live operations are exercised in, side by side, each by a worker of its own. With the
+# links walk they are four runs of like length, one for each core of the machine CI gives them.
+SHARES = 3
 
 
 def _needs(operation: dict) -> tuple[str, ...]:
@@ -76,8 +90,11 @@ def listed(case):
     """The operation the document lists for ``case``'s concrete path, if any:
     the path itself, else the template with the fewest parameters that matches
     it, as a router prefers ``/resources/calendar/{identifier}/`` to
-    ``/resources/{name}/{identifier}/``."""
+    ``/resources/{name}/{identifier}/``. Only a route that takes a ``{name}``
+    stands for others."""
 
+    if "{name}" not in case.operation.path:
+        return case.operation
     schema, method = case.operation.schema, case.method.lower()
     matching = [
         path
@@ -102,16 +119,16 @@ def required(case) -> tuple[str, ...]:
 
 
 def bearer(scope) -> str:
-    """A token an agent holds for the estate's owner, granting ``scope`` and the read every call needs."""
+    """A token an agent holds for the estate's owner, granting ``scope``."""
 
-    return _token(AGENT, sub=PERSON, scope=" ".join(sorted({"read", *scope})), **resolving())
+    return _token(AGENT, sub=PERSON, scope=" ".join(sorted(scope)), **resolving())
 
 
 class Grant:
     """Schemathesis's auth for each case: the authority its operation declares."""
 
     def get(self, case, context):
-        return bearer(required(case))
+        return bearer({"read", *required(case)})
 
     def set(self, case, data, context):
         case.headers = {**(case.headers or {}), "Authorization": f"Bearer {data}"}
@@ -119,11 +136,17 @@ class Grant:
 
 def _resolved(root: dict, node: dict) -> dict:
     while "$ref" in node:
-        node = {
-            **root["components"]["schemas"][node["$ref"].rsplit("/", 1)[-1]],
-            **{k: v for k, v in node.items() if k != "$ref"},
-        }
+        _, _, kind, name = node["$ref"].split("/")
+        node = {**root["components"][kind][name], **{k: v for k, v in node.items() if k != "$ref"}}
     return node
+
+
+def example(operation) -> dict[str, str]:
+    """The path of the record the document gives as ``operation``'s example, by parameter; none for one it cannot
+    name: a route by any ``{name}`` stands for every kind."""
+
+    stated = [_resolved(operation.schema.raw_schema, each) for each in operation.definition.raw.get("parameters", ())]
+    return {each["name"]: str(each["example"]) for each in stated if each["in"] == "path" and "example" in each}
 
 
 def ruled(operation) -> frozenset[str]:
@@ -251,14 +274,24 @@ class APIProperties(InProcessAPITestCase):
     def setUpTestData(cls):
         with throwaway_media(), seeds.built("showcase") as owner:
             bind_sign_in(owner, sign_in_subject(ISSUER, PERSON))
+        # A held request is read by the agent that asked, so this run's asked for the one the document names.
+        asked = resource_registry()[HELD].detail.example
+        waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
+        waiting.filter(pk=asked).update(
+            requested_actor=AGENT,
+            requested_interface=API_INTERFACE,
+            requested_person_key=sign_in_subject(ISSUER, PERSON),
+        )
+        cls.others = [str(pk) for pk in waiting.exclude(pk=asked).values_list("pk", flat=True)]
 
     def setUp(self):
         super().setUp()
-        # No connection leaves the process: a provider is unreachable, as a
-        # network that is down answers.
+        # No connection or name lookup leaves the process: a provider is
+        # unreachable, as a network that is down answers.
         self.enterContext(
             patch("socket.socket.connect", side_effect=ConnectionRefusedError("No network in API property test"))
         )
+        self.enterContext(patch("socket.getaddrinfo", side_effect=gaierror("No network in API property test")))
         self.enterContext(throwaway_media())
         self.enterContext(_serving())
         self.enterContext(patch("hq.platform.application.agent_access.paused_interfaces", return_value=frozenset()))
@@ -267,20 +300,31 @@ class APIProperties(InProcessAPITestCase):
         schema = schemathesis.openapi.from_wsgi(
             DOCUMENT,
             get_wsgi_application(),
-            headers={"Authorization": f"Bearer {bearer(())}"},
+            headers={"Authorization": f"Bearer {bearer({'read'})}"},
             environ_overrides=LOOPBACK,
             config=SchemathesisConfig.from_path(SETTINGS),
         )
-        schema.auth(refresh_interval=None)(Grant)
+        # Signed once for each authority while it stands, as a client holds its token.
+        schema.auth(refresh_interval=TOKEN_SECONDS, cache_by_key=lambda case, _context: " ".join(required(case)))(Grant)
         # Each shapes a valid call alone. Named from its spec, which reading it loads: hooks.py's own
         # import of the specs is lazy here.
         for name, hook in ((map_case.__name__, as_issued), (flatmap_case.__name__, by_name)):
             schema.hooks.hook(name).apply_to(generation_mode=GenerationMode.POSITIVE)(hook)
         return schema
 
+    def get(self, path, *, scope=()):
+        """What HQ answers the agent at ``path``, asked under ``scope`` and the read every call needs."""
+
+        headers = {"Authorization": f"Bearer {bearer({'read', *scope})}", **UNCOMPRESSED}
+        answer = Client(get_wsgi_application()).get(path, headers=headers, environ_overrides=LOOPBACK)
+        self.assertEqual(answer.status_code, HTTPStatus.OK)
+        return answer
+
     def exercise(self, operation, *, examples=None, after=None):
         config = operation.schema.config
         examples = examples or config.generation_for(operation=operation, phase=FUZZING).max_examples
+        # What a read leaves is its derived answers, which the next case finds as the next request does.
+        reads = operation.method.upper() == "GET"
         kwargs = {"headers": UNCOMPRESSED, "environ_overrides": LOOPBACK}
 
         @settings(
@@ -298,10 +342,67 @@ class APIProperties(InProcessAPITestCase):
                 case.validate_response(response, transport_kwargs=kwargs)
                 if after is not None:
                     after(case, response)
-                transaction.set_rollback(True)
+                transaction.set_rollback(not reads)
 
+        # The agent has called before under this authority, as any agent past its first call has, so no
+        # case writes who it is.
+        self.get(reverse("hq_api:root"), scope=_needs(operation.definition.raw))
         modes = [mode for mode in PHASES if operation.is_testable_in(mode)]
         create_test(operation=operation, test_func=run, config=HypothesisTestConfig(project=config, modes=modes))()
+
+    def reads(self, operation):
+        """Holds each answer of a read: it tells of no request another agent waits on, and the read of the record
+        the document gives as its example finds it."""
+
+        record = example(operation)
+        if not record and "{identifier}" in operation.path and "{name}" not in operation.path:
+            self.finds_the_first(operation)
+        found = []
+
+        def judged(case, response):
+            # The audit log is a permission of its own, which tells its holder of every caller's acts.
+            if response.status_code == HTTPStatus.OK and set(_needs(operation.definition.raw)) <= {"read"}:
+                told = response.text
+                self.assertEqual([pk for pk in self.others if pk in told], [])
+            asked = {name: unquote(str(value)) for name, value in (case.path_parameters or {}).items()}
+            if record and case.generation_mode.is_positive and asked == record:
+                self.assertEqual(response.status_code, HTTPStatus.OK, response.text)
+                found.append(record)
+
+        self.exercise(operation, after=judged)
+        self.assertEqual(bool(found), bool(record))
+
+    def finds_the_first(self, operation):
+        """Holds the read of a kind whose records the host may not name (a playbook is its catalog's) to the first
+        one its list holds."""
+
+        spec = resource_registry()[operation.definition.raw["x-hq-resource"]]
+        first = self.get(operation.path.replace("{identifier}/", ""), scope=_needs(operation.definition.raw))
+        case = operation.Case(path_parameters={"identifier": first.json["data"]["items"][0][spec.identifier]})
+        headers = {"Authorization": f"Bearer {bearer({'read', *_needs(operation.definition.raw)})}", **UNCOMPRESSED}
+        response = case.call(headers=headers, environ_overrides=LOOPBACK)
+        case.validate_response(response, excluded_checks=[ignored_auth])
+        self.assertEqual(response.status_code, HTTPStatus.OK, response.text)
+
+    def refuses_without(self, operation, scopes):
+        """A valid call by a token of every other one of ``scopes`` is refused for each one ``operation`` lists,
+        naming it in the refusal and in the challenge a client signs in again by (RFC 6750 section 3.1)."""
+
+        for lacked in _needs(operation.definition.raw):
+            case = generate_one(operation.as_strategy(generation_mode=GenerationMode.POSITIVE))
+            case.headers = {**(case.headers or {}), "Authorization": f"Bearer {bearer(scopes - {lacked})}"}
+            with transaction.atomic():
+                response = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)
+                transaction.set_rollback(True)
+            case.validate_response(response, excluded_checks=[positive_data_acceptance, ignored_auth])
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN, response.text)
+            error = response.json()["error"]
+            self.assertEqual((error["code"], error["details"]), (Code.INSUFFICIENT_SCOPE, {"scope": lacked}))
+            (sent,) = response.headers["www-authenticate"]
+            challenge = WWWAuthenticate.from_header(sent)
+            self.assertEqual(challenge.type, "bearer")
+            self.assertEqual(challenge.parameters["error"], Code.INSUFFICIENT_SCOPE)
+            self.assertEqual(challenge.parameters["scope"], lacked)
 
 
 class APIPropertyTests(APIProperties):
@@ -374,18 +475,18 @@ class _LiveOperations(APIProperties):
             if method in {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
         }
         # Schemathesis excludes the schema-serving operation itself.
-        live = Client(schema.app).get(
-            DOCUMENT, headers={"Authorization": f"Bearer {bearer(())}", **UNCOMPRESSED}, environ_overrides=LOOPBACK
-        )
-        self.assertEqual(live.status_code, 200)
-        self.assertEqual(live.json, schema.raw_schema)
+        self.assertEqual(self.get(DOCUMENT).json, schema.raw_schema)
         covered = {schema.raw_schema["paths"][DOCUMENT]["get"]["operationId"]}
-        for result in schema.get_all_operations():
-            operation = result.ok()
-            if runs_here(operation.label, self.share):
-                with self.subTest(operation=operation.label):
-                    self.exercise(operation)
-            covered.add(operation.definition.raw["operationId"])
+        self.assertTrue(self.others)
+        scopes = {
+            scope for path in schema.raw_schema["paths"].values() for each in path.values() for scope in _needs(each)
+        }
+        operations = [result.ok() for result in schema.get_all_operations()]
+        for operation in share(operations, __name__, self.share):
+            with self.subTest(operation=operation.label):
+                self.reads(operation) if operation.method.upper() == "GET" else self.exercise(operation)
+                self.refuses_without(operation, scopes)
+        covered |= {operation.definition.raw["operationId"] for operation in operations}
         self.assertEqual(covered, expected)
 
 

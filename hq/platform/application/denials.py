@@ -136,6 +136,13 @@ def record_limited(*, interface: str, reason: Code, actor: str, source: str = ""
         opened.row, opened.written = (row.pk, 1) if row is not None else (None, 0)
 
 
+def forget() -> None:
+    """Hold no window, as a database built anew holds no row for one to count on."""
+
+    with _windows_lock:
+        _windows.clear()
+
+
 def settle(actor: str) -> None:
     """Write the count of each of ``actor``'s closed windows and forget them; asked as it is
     admitted, so a window nothing refuses after still gets its count."""

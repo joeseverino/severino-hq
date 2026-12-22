@@ -85,7 +85,7 @@ def container_query_faults(css: str) -> tuple[list[str], list[str]]:
     return unnamed, undeclared
 
 
-@tag("source", "tree")
+@tag("source")
 class SheetTests(SimpleTestCase):
     def test_every_size_query_names_a_container_the_stylesheets_declare(self):
         """An unnamed size query is asked of whichever size container happens

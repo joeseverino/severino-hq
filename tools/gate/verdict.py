@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
@@ -81,6 +81,11 @@ OWN_FRAME = re.compile(r'^  File "(?![^"]*/unittest/)')
 # A failed task's last lines kept in the file, and shown above the verdict, so
 # why it failed is read there rather than by running it again.
 TAIL_KEPT = 20
+# How many error annotations GitHub shows of one step, how many of a failed task's last lines one holds, and
+# where a line is cut, so the whole stays under the 4,096 characters the runner keeps of a message.
+ANNOTATED = 10
+ANNOTATED_LINES = 12
+ANNOTATED_WIDTH = 250
 # Whether a command's output is shown as it runs: "all" shows it, "short"
 # keeps it to the gate's log. Unset, a terminal and a CI job are shown it all,
 # since a CI job's own log is the one kept there; anything else reading the
@@ -411,6 +416,44 @@ def rerun(name: str, steps: list[Step], tests: str = "") -> str:
     return "; ".join(others)
 
 
+def by_gate(name: str, step: Step) -> dict[str, Step]:
+    """A failed step cut to each gate that failed in it: a task with its own last lines, or the failed tests
+    of the task that ran them. One that names neither is the gate itself."""
+
+    gates = {task: replace(step, tasks=[task], tests=[]) for task in step.tasks if task not in step.under.values()}
+    for failed in step.tests:
+        ran = step.under.get(test_label(failed.test), name)
+        gates.setdefault(ran, replace(step, tasks=[], tests=[])).tests.append(failed)
+    return gates or {name if step.label == name else f"{name} {step.label}": step}
+
+
+def annotations(name: str, steps: list[Step], tests: str = "") -> list[str]:
+    """GitHub's error for each gate that failed: the command that reruns it, then its failed tests or its last
+    lines. Past ANNOTATED the last one names the rest."""
+
+    gates = [each for step in steps if not step.ok for each in by_gate(name, step).items()]
+    shown = gates if len(gates) <= ANNOTATED else gates[: ANNOTATED - 1]
+    said = []
+    for gate, step in shown:
+        lines = [line for tail in step.tails().values() for line in tail[-ANNOTATED_LINES:]]
+        if step.tests:
+            lines = step.everything_failed()[:SHOWN]
+            lines += [f"and {len(step.tests) - SHOWN} more"] * (len(step.tests) > SHOWN)
+        command = rerun(name, [step], tests)
+        said.append(annotation(gate, [*([f"Rerun: {command}"] if command else []), *lines]))
+    if left := [gate for gate, _ in gates[len(shown) :]]:
+        said.append(annotation(f"{len(left)} more gates failed", [", ".join(left)]))
+    return said
+
+
+def annotation(title: str, lines: list[str]) -> str:
+    """GitHub's workflow command for an error, its marks escaped as the runner reads them back."""
+
+    said = "\n".join(line if len(line) <= ANNOTATED_WIDTH else f"{line[:ANNOTATED_WIDTH]}..." for line in lines)
+    title, said = (text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A") for text in (title, said))
+    return f"::error title={title.replace(':', '%3A').replace(',', '%2C')}::{said}"
+
+
 def timings(steps: list[Step]) -> list[str]:
     """How long each task took, slowest first, and each step's whole time when there are several."""
 
@@ -520,6 +563,9 @@ class Gate:
             line += failed + (f"; rerun: {command}" if (command := rerun(name, steps, tests)) else "")
         tails = {task: said for step in steps for task, said in step.tails().items()}
         self.keep(steps, line, named, tails)
+        # A gate under another leaves them to it, which names what failed in both.
+        if named and os.environ.get("GITHUB_ACTIONS") and not os.environ.get(REPORTS):
+            path.with_suffix(".annotations").write_text("\n".join(annotations(name, steps, tests)) + "\n")
         for task, said in tails.items():
             print(f"[{name}] {task} ended on:", *(f"[{name}]   {said_line}" for said_line in said), sep="\n")
         if not self.shows_all:

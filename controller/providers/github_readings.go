@@ -3,7 +3,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -67,151 +66,10 @@ var (
 	githubRunning = map[string]bool{"queued": true, "in_progress": true, "requested": true, "pending": true, "waiting": true}
 )
 
-// GitHubRepositoryRecord is one repository as the app's read-only token sees it.
-// A nil part is one refused; HQ's record says which.
-type GitHubRepositoryRecord struct {
-	ConnectionRef string       `json:"connection_ref"`
-	Repository    string       `json:"repository"`
-	Private       bool         `json:"private"`
-	Archived      bool         `json:"archived"`
-	URL           string       `json:"url"`
-	DefaultBranch string       `json:"default_branch"`
-	PushedAt      string       `json:"pushed_at"`
-	Head          GitHubHead   `json:"head"`
-	Checks        GitHubChecks `json:"checks"`
-	// PullRequestChecks is the check names the newest pull request runs.
-	PullRequestChecks []string                                   `json:"pull_request_checks"`
-	Waiting           []GitHubWaitingRun                         `json:"waiting"`
-	Release           *GitHubRelease                             `json:"release"`
-	Deployments       []GitHubDeployment                         `json:"deployments"`
-	Alerts            map[runtime.ReadingPartName]map[string]int `json:"alerts"`
-	DependabotAlerts  *[]GitHubDependabotAlert                   `json:"dependabot_alerts"`
-	Artifacts         []GitHubArtifact                           `json:"artifacts"`
-	Rules             *GitHubRules                               `json:"rules"`
-	Environments      []GitHubEnvironment                        `json:"environments"`
-	Runners           []GitHubRunner                             `json:"runners"`
-	Images            []GitHubImage                              `json:"images"`
-	Access            *GitHubAccess                              `json:"access"`
-	Variables         *[]string                                  `json:"variables"`
-	Pins              *[]GitHubPin                               `json:"pins"`
-	CalledWorkflows   *[]string                                  `json:"called_workflows"`
-	// Compose is each app's Compose files on the default branch, read for a
-	// repository opted in to updates (github_compose.go).
-	Compose []string `json:"compose"`
-	// Updater is the login HQ's dependency update run opens its pull
-	// requests as: the App's bot (githubBot).
-	Updater string `json:"updater"`
-	// ComposeImages is each service's image those files pin at the head.
-	ComposeImages []GitHubComposeImage `json:"compose_images"`
-	// Builds is each app built on its host and the revisions that build what
-	// the head does.
-	Builds []GitHubBuild `json:"builds"`
-	// Fingerprint is what GitHub's change query answered before the read,
-	// hashed, and ReadAt when the read was made: what HQ's plan sends back.
-	Fingerprint string `json:"fingerprint"`
-	ReadAt      string `json:"read_at"`
-	// Carried is false on a record read; a carried repository is sent as
-	// githubCarried, which names only itself.
-	Carried bool `json:"carried"`
-}
-
-type GitHubHead struct {
-	SHA     string `json:"sha"`
-	Message string `json:"message"`
-	Author  string `json:"author"`
-	Date    string `json:"date"`
-	URL     string `json:"url"`
-}
-
-// GitHubOpenPullRequestRecord is one open pull request, read in the same
-// pass as its repository and carried with it.
-type GitHubOpenPullRequestRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Repository    string   `json:"repository"`
-	Number        int      `json:"number"`
-	Title         string   `json:"title"`
-	URL           string   `json:"url"`
-	Author        string   `json:"author"`
-	Draft         bool     `json:"draft"`
-	CreatedAt     string   `json:"created_at"`
-	UpdatedAt     string   `json:"updated_at"`
-	Head          string   `json:"head"`
-	Base          string   `json:"base"`
-	Branch        string   `json:"branch"`
-	BaseBranch    string   `json:"base_branch"`
-	Labels        []string `json:"labels"`
-	// HeadRepository is the repository its head branch lives in, as
-	// owner/name: another repository's for a fork, "" once the fork is gone.
-	HeadRepository string `json:"head_repository"`
-	// Checks is the head commit's checks, as CheckRuns are, nil for no head
-	// or where that part is refused. Files is what it
-	// changes (one page of githubPullFilesPage), ChangedFiles how many files
-	// GitHub says it changes, and Apps the images it moves, read for an
-	// update's pull request (its branch an update's, isUpdateBranch) and nil or
-	// 0 for any other; Apps is read in a repository opted in to updates.
-	Checks       *GitHubChecks      `json:"checks"`
-	Files        *[]GitHubPullFile  `json:"files"`
-	ChangedFiles int                `json:"changed_files"`
-	Apps         *[]GitHubAppChange `json:"apps"`
-	// ArtifactProblem is what the updater's run said it could not update
-	// (githubArtifactProblem), read for an update's pull request whose
-	// checks fail.
-	ArtifactProblem []string `json:"artifact_problem,omitempty"`
-	// Alerts is the open code scanning alerts on its merge ref by severity
-	// (pullAlerts), nil where they were not read.
-	Alerts map[runtime.ReadingPartName]map[string]int `json:"alerts,omitempty"`
-	// MergeableState, ReviewState and CheckRuns are what GitHub's GraphQL
-	// says of it (github_pulls.go), left empty where that part is refused.
-	MergeableState string           `json:"mergeable_state"`
-	ReviewState    string           `json:"review_state"`
-	CheckRuns      []GitHubCheckRun `json:"check_runs"`
-	// Carried is false on a record read; a carried repository is sent as
-	// githubCarried.
-	Carried bool `json:"carried"`
-}
-
-// GitHubCheckRun is one check as its last run stands, in GitHub's words,
-// lower-cased: a workflow run's job, another app's check, or a commit status.
-type GitHubCheckRun struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	// When it started and finished, and its page, where GitHub says them.
-	StartedAt   string `json:"started_at,omitempty"`
-	CompletedAt string `json:"completed_at,omitempty"`
-	URL         string `json:"url,omitempty"`
-}
-
-// GitHubWorkflowRunRecord is a github.workflow_run record: one workflow's
-// newest run on one branch, and its jobs, read in the same pass as its
-// repository and carried with it.
-type GitHubWorkflowRunRecord struct {
-	ConnectionRef string `json:"connection_ref"`
-	Repository    string `json:"repository"`
-	GitHubRun
-	Jobs []GitHubCheckRun `json:"jobs"`
-	// Failures is why each failing job failed, by its name (githubFailure).
-	Failures map[string]GitHubFailure `json:"failures,omitempty"`
-	Carried  bool                     `json:"carried"`
-	// Kept is a completed run HQ's plan holds at the same updated_at, sent
-	// without its jobs for HQ to fill from its record.
-	Kept bool `json:"kept,omitempty"`
-}
-
 // githubRunBranchesKept is the most branches besides the default one whose
 // runs a repository's read keeps: the ones run most lately, each a check-runs
 // call for its jobs.
 const githubRunBranchesKept = 10
-
-// GitHubPullFile is one file a pull request changes, and App the app whose
-// directory holds it (appDirectory), "" for a file outside every app's.
-type GitHubPullFile struct {
-	Path      string `json:"path"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	App       string `json:"app"`
-}
 
 // isUpdateBranch is whether a pull request is opened from one of the
 // branches HQ's app updates come from: Renovate's, and HQ's own proposals.
@@ -224,75 +82,44 @@ func isUpdateBranch(branch string) bool {
 // githubPullFilesPage is the one page of files an update's read keeps.
 const githubPullFilesPage = 100
 
-type GitHubRun struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Event      string `json:"event"`
-	Branch     string `json:"branch"`
-	SHA        string `json:"sha"`
-	URL        string `json:"url"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
-}
-
-// GitHubWaitingRun is a run held for a person's approval, and the
-// environments it waits on.
-type GitHubWaitingRun struct {
-	GitHubRun
-	Environments []string `json:"environments"`
-}
-
-type GitHubRelease struct {
-	Tag         string `json:"tag"`
-	URL         string `json:"url"`
-	PublishedAt string `json:"published_at"`
-}
-
-type GitHubArtifact struct {
-	Name      string `json:"name"`
-	ExpiresAt string `json:"expires_at"`
-	SHA       string `json:"sha"`
-}
-
 // githubPass is one read of every repository the installations cover, and
 // the records of each kind it is read as: a sweep reads it once, whichever of
 // the kinds asks first (cached), and each kind reports its share.
 type githubPass struct {
-	repositories, runs, pulls []any
-	refused                   []runtime.RefusedPart
-	err                       error
+	repositories []runtime.GitHubRepositoryRecord
+	runs         []runtime.GitHubWorkflowRunRecord
+	pulls        []runtime.GitHubOpenPullRequestRecord
+	refused      []runtime.RefusedPart
+	err          error
 }
 
 // githubPassReaders are the kinds a repository's read is reported as, each
 // with the refused parts that are its own: a repository refused whole is
 // refused for every kind, and a part for the kind whose records it fills.
 func (r *Registry) githubPassReaders() {
-	share := func(kind runtime.ResourceKind, records func(githubPass) []any, owns func(runtime.ReadingPartName) bool) {
-		r.leftover(kind, func(ctx context.Context) ([]any, error) {
-			pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
-			if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
-				ledger.mu.Lock()
-				for _, refused := range pass.refused {
-					if refused.Part == runtime.PartWhole || owns(refused.Part) {
-						ledger.entries = append(ledger.entries, refused)
-					}
-				}
-				ledger.mu.Unlock()
-			}
-			if pass.err != nil {
-				return nil, pass.err
-			}
-			return records(pass), nil
-		})
-	}
-	share(runtime.ResourceKindGitHubRepository, func(pass githubPass) []any { return pass.repositories },
+	githubShare(r, runtime.ResourceKindGitHubRepository, func(pass githubPass) []runtime.GitHubRepositoryRecord { return pass.repositories },
 		func(part runtime.ReadingPartName) bool { return part != runtime.PartPullStates })
-	share(runtime.ResourceKindGitHubWorkflowRun, func(pass githubPass) []any { return pass.runs },
+	githubShare(r, runtime.ResourceKindGitHubWorkflowRun, func(pass githubPass) []runtime.GitHubWorkflowRunRecord { return pass.runs },
 		func(runtime.ReadingPartName) bool { return false })
-	share(runtime.ResourceKindGitHubOpenPullRequest, func(pass githubPass) []any { return pass.pulls },
+	githubShare(r, runtime.ResourceKindGitHubOpenPullRequest, func(pass githubPass) []runtime.GitHubOpenPullRequestRecord { return pass.pulls },
 		func(part runtime.ReadingPartName) bool { return part == runtime.PartPullStates })
+}
+
+func githubShare[T any](r *Registry, kind runtime.ResourceKind, records func(githubPass) []T, owns func(runtime.ReadingPartName) bool) {
+	read(r, kind, func(ctx context.Context) ([]T, error) {
+		pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
+		if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
+			ledger.mu.Lock()
+			for _, refused := range pass.refused {
+				if refused.Part == runtime.PartWhole || owns(refused.Part) {
+					ledger.entries = append(ledger.entries, refused)
+				}
+			}
+			ledger.mu.Unlock()
+		}
+		return records(pass), pass.err
+	})
+	r.leftover(kind)
 }
 
 // githubRepositories reads every repository the installations cover, a few at
@@ -404,10 +231,12 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	if err := ctx.Err(); err != nil {
 		return githubPass{err: err}
 	}
-	pass := githubPass{repositories: []any{}, runs: []any{}, pulls: []any{}}
+	pass := githubPass{}
+	// A repository carried is sent as a record that names only it: HQ keeps the ones it holds.
 	carry := func(name string) {
-		carried := githubCarried{ConnectionRef: c.ref, Repository: name, Carried: true}
-		pass.repositories, pass.runs, pass.pulls = append(pass.repositories, carried), append(pass.runs, carried), append(pass.pulls, carried)
+		pass.repositories = append(pass.repositories, runtime.GitHubRepositoryRecord{ConnectionRef: c.ref, Repository: name, Carried: true})
+		pass.runs = append(pass.runs, runtime.GitHubWorkflowRunRecord{ConnectionRef: c.ref, Repository: name, Carried: true})
+		pass.pulls = append(pass.pulls, runtime.GitHubOpenPullRequestRecord{ConnectionRef: c.ref, Repository: name, Carried: true})
 	}
 	var refused []error
 	for i, name := range names {
@@ -423,26 +252,14 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 			carry(name)
 		default:
 			pass.repositories = append(pass.repositories, records[i].record)
-			for _, run := range records[i].runs {
-				pass.runs = append(pass.runs, run)
-			}
-			for _, pull := range records[i].pulls {
-				pass.pulls = append(pass.pulls, pull)
-			}
+			pass.runs = append(pass.runs, records[i].runs...)
+			pass.pulls = append(pass.pulls, records[i].pulls...)
 		}
 	}
 	if len(names) > 0 && len(refused) == len(names) {
 		return githubPass{err: fmt.Errorf("every repository refused its reading: %w", refused[0])}
 	}
 	return pass
-}
-
-// githubCarried is a repository sent in place of its record: HQ keeps the one
-// it holds.
-type githubCarried struct {
-	ConnectionRef string `json:"connection_ref"`
-	Repository    string `json:"repository"`
-	Carried       bool   `json:"carried"`
 }
 
 // githubRepository is one repository being read, through a client under a
@@ -471,7 +288,7 @@ type githubRepository struct {
 	// failed is why each failing check run failed, by its id, read once: a
 	// pull request's head and its branch's runs share their jobs, and what
 	// HQ holds is never read again.
-	failed map[int]GitHubFailure
+	failed map[int]runtime.JobFailure
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
@@ -480,7 +297,7 @@ type githubRepository struct {
 	// the head it was read at.
 	ran      map[int]runtime.GitHubRunHeld
 	released map[string]runtime.GitHubReleaseHeld
-	laidOut  runtime.GitHubAppsHeld
+	laidOut  *runtime.GitHubAppsHeld
 }
 
 // holding takes what HQ holds of the repository that a read need not ask
@@ -492,9 +309,8 @@ type githubRepository struct {
 // https://github.com/github/docs/issues/34689), and each pass mints its own,
 // so HQ's own record is what spares a second request.
 func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
-	failures, _ := recast[[]GitHubFailure](held.Failures)
-	g.failed = map[int]GitHubFailure{}
-	for _, failure := range failures {
+	g.failed = map[int]runtime.JobFailure{}
+	for _, failure := range held.Failures {
 		g.failed[failure.Job] = failure
 	}
 	g.ran, g.released, g.laidOut = map[int]runtime.GitHubRunHeld{}, map[string]runtime.GitHubReleaseHeld{}, held.Apps
@@ -512,17 +328,6 @@ func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) 
 	}
 }
 
-// recast is a value of a type the bridge contract generates as the reading's
-// own type that names the same JSON.
-func recast[T any](from any) (T, error) {
-	var found T
-	data, err := json.Marshal(from)
-	if err == nil {
-		err = json.Unmarshal(data, &found)
-	}
-	return found, err
-}
-
 // sameInstant is whether two RFC 3339 times, GitHub's and HQ's spelling of
 // it, name one instant; never for one that does not parse.
 func sameInstant(a, b string) bool {
@@ -531,12 +336,24 @@ func sameInstant(a, b string) bool {
 	return errA == nil && errB == nil && at.Equal(bt)
 }
 
+// sameCheck is whether a check HQ holds stands as the one read, each moment
+// spelled HQ's way or GitHub's.
+func sameCheck(held, read runtime.CheckRun) bool {
+	if sameInstant(held.StartedAt, read.StartedAt) {
+		held.StartedAt = read.StartedAt
+	}
+	if sameInstant(held.CompletedAt, read.CompletedAt) {
+		held.CompletedAt = read.CompletedAt
+	}
+	return held == read
+}
+
 // githubRepositoryRead is what one repository's read reports: its record, its
 // workflows' runs and its open pull requests.
 type githubRepositoryRead struct {
-	record GitHubRepositoryRecord
-	runs   []GitHubWorkflowRunRecord
-	pulls  []GitHubOpenPullRequestRecord
+	record runtime.GitHubRepositoryRecord
+	runs   []runtime.GitHubWorkflowRunRecord
+	pulls  []runtime.GitHubOpenPullRequestRecord
 }
 
 func (r *Registry) githubRepository(ctx context.Context, c githubConnection, name string) *githubRepository {
@@ -605,8 +422,8 @@ func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, erro
 	return found, err
 }
 
-func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord, []GitHubWorkflowRunRecord, []GitHubOpenPullRequestRecord, error) {
-	record, runs, pulls := GitHubRepositoryRecord{}, []GitHubWorkflowRunRecord{}, []GitHubOpenPullRequestRecord{}
+func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositoryRecord, []runtime.GitHubWorkflowRunRecord, []runtime.GitHubOpenPullRequestRecord, error) {
+	record, runs, pulls := runtime.GitHubRepositoryRecord{}, []runtime.GitHubWorkflowRunRecord{}, []runtime.GitHubOpenPullRequestRecord{}
 	reply, err := g.api.ReposGetWithResponse(ctx, g.owner, g.repo)
 	if err != nil {
 		return record, runs, pulls, err
@@ -622,10 +439,10 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	if err != nil {
 		return record, runs, pulls, err
 	}
-	record = GitHubRepositoryRecord{
+	record = runtime.GitHubRepositoryRecord{
 		ConnectionRef: g.c.ref, Repository: g.name, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
 		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: githubHead(commit), Compose: []string{},
-		ComposeImages: []GitHubComposeImage{}, Builds: []GitHubBuild{},
+		ComposeImages: []runtime.ComposeImage{}, Builds: []runtime.HostBuild{},
 	}
 	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
 		record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
@@ -670,7 +487,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	if len(releases) > 0 {
-		record.Release = &GitHubRelease{Tag: releases[0].TagName, URL: releases[0].HTMLURL, PublishedAt: releases[0].PublishedAt}
+		record.Release = &runtime.PublishedRelease{Tag: releases[0].TagName, URL: releases[0].HTMLURL, PublishedAt: releases[0].PublishedAt}
 	}
 	if record.Deployments, err = g.deployments(ctx); err != nil {
 		return record, runs, pulls, err
@@ -684,16 +501,16 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	record.Artifacts = liveArtifacts(artifacts.Artifacts)
-	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (GitHubRules, error) {
+	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
 		found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
 		if err != nil {
-			return GitHubRules{}, err
+			return runtime.BranchRules{}, err
 		}
 		return branchRules(found)
 	}); ok {
 		record.Rules = &rules
 	}
-	record.Environments, _ = part(ctx, g, runtime.PartEnvironments, func() ([]GitHubEnvironment, error) {
+	record.Environments, _ = part(ctx, g, runtime.PartEnvironments, func() ([]runtime.DeployEnvironment, error) {
 		found, err := json200(g.api.ReposGetAllEnvironmentsWithResponse(ctx, g.owner, g.repo))
 		if err != nil {
 			return nil, err
@@ -701,19 +518,19 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return githubEnvironments(found.Environments)
 	})
 	if record.Environments == nil {
-		record.Environments = []GitHubEnvironment{}
+		record.Environments = []runtime.DeployEnvironment{}
 	}
-	record.Runners, _ = part(ctx, g, runtime.PartRunners, func() ([]GitHubRunner, error) {
+	record.Runners, _ = part(ctx, g, runtime.PartRunners, func() ([]runtime.ActionsRunner, error) {
 		found, err := json200(g.api.ActionsListSelfHostedRunnersForRepoWithResponse(ctx, g.owner, g.repo))
 		return githubRunners(found.Runners), err
 	})
 	if record.Runners == nil {
-		record.Runners = []GitHubRunner{}
+		record.Runners = []runtime.ActionsRunner{}
 	}
 	if record.Images, err = g.images(ctx); err != nil {
 		return record, runs, pulls, err
 	}
-	if access, ok := part(ctx, g, runtime.PartAccess, func() (GitHubAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
+	if access, ok := part(ctx, g, runtime.PartAccess, func() (runtime.RepositoryAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
 		record.Access = &access
 	}
 	if names, ok := part(ctx, g, runtime.PartVariables, func() ([]string, error) {
@@ -729,7 +546,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
 }
 
-func githubHead(commit githubapi.Commit) GitHubHead {
+func githubHead(commit githubapi.Commit) runtime.HeadCommit {
 	message, _, _ := strings.Cut(commit.Commit.Message, "\n")
 	author := ""
 	if user, err := commit.Author.AsSimpleUser(); err == nil {
@@ -739,8 +556,8 @@ func githubHead(commit githubapi.Commit) GitHubHead {
 	if date == "" {
 		date = commit.Commit.Author.Date
 	}
-	return GitHubHead{
-		SHA: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author, commit.Commit.Author.Name),
+	return runtime.HeadCommit{
+		Sha: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author, commit.Commit.Author.Name),
 		Date: date, URL: commit.HTMLURL,
 	}
 }
@@ -790,29 +607,22 @@ func (g *githubRepository) branchRuns(ctx context.Context, branch string, workfl
 	return found, page.WorkflowRuns, nil
 }
 
-func githubPulls(ref, repository string, pulls []githubapi.PullRequestSimple) []GitHubOpenPullRequestRecord {
-	found := []GitHubOpenPullRequestRecord{}
+func githubPulls(ref, repository string, pulls []githubapi.PullRequestSimple) []runtime.GitHubOpenPullRequestRecord {
+	found := []runtime.GitHubOpenPullRequestRecord{}
 	for _, pull := range pulls {
 		labels := []string{}
 		for _, label := range pull.Labels {
 			labels = append(labels, label.Name)
 		}
-		found = append(found, GitHubOpenPullRequestRecord{
+		found = append(found, runtime.GitHubOpenPullRequestRecord{
 			ConnectionRef: ref, Repository: repository,
 			Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL, Author: pull.User.Login,
 			Draft: pull.Draft, CreatedAt: pull.CreatedAt, UpdatedAt: pull.UpdatedAt, Head: pull.Head.Sha, Base: pull.Base.Sha,
 			Branch: pull.Head.Ref, BaseBranch: pull.Base.Ref, Labels: labels, HeadRepository: pull.Head.Repo.FullName,
-			CheckRuns: []GitHubCheckRun{},
+			CheckRuns: []runtime.CheckRun{},
 		})
 	}
 	return found
-}
-
-func githubRunOf(run githubapi.WorkflowRun) GitHubRun {
-	return GitHubRun{
-		ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event,
-		Branch: run.HeadBranch, SHA: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
-	}
 }
 
 // workflowRuns is each workflow's newest run on the default branch (onBranch,
@@ -823,7 +633,7 @@ func githubRunOf(run githubapi.WorkflowRun) GitHubRun {
 // name its workflow had when it ran, so runs are grouped by workflow id and
 // named by the repository's active workflows. GitHub's own dynamic runs are
 // named per run and are not the repository's.
-func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBranch, page []githubapi.WorkflowRun, workflows []githubapi.Workflow) ([]GitHubWorkflowRunRecord, error) {
+func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBranch, page []githubapi.WorkflowRun, workflows []githubapi.Workflow) ([]runtime.GitHubWorkflowRunRecord, error) {
 	current := map[string]string{}
 	for _, workflow := range workflows {
 		if workflow.State == githubapi.WorkflowStateActive {
@@ -850,9 +660,12 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 		}
 		chosen = append(chosen, run)
 	}
-	found := []GitHubWorkflowRunRecord{}
+	found := []runtime.GitHubWorkflowRunRecord{}
 	for _, run := range chosen {
-		record := GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: []GitHubCheckRun{}}
+		record := runtime.GitHubWorkflowRunRecord{
+			ConnectionRef: g.c.ref, Repository: g.name, ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event,
+			Branch: run.HeadBranch, Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
+		}
 		var err error
 		if held, ok := g.ran[run.ID]; ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt) {
 			record.Kept = true
@@ -864,8 +677,8 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	return found, nil
 }
 
-func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.WorkflowRun) ([]GitHubWaitingRun, error) {
-	found := []GitHubWaitingRun{}
+func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.WorkflowRun) ([]runtime.WaitingRun, error) {
+	found := []runtime.WaitingRun{}
 	for _, run := range runs {
 		if run.Status != "waiting" {
 			continue
@@ -880,20 +693,23 @@ func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.Workflo
 				environments[deployment.Environment.Name] = true
 			}
 		}
-		found = append(found, GitHubWaitingRun{GitHubRun: githubRunOf(run), Environments: sortedKeys(environments)})
+		found = append(found, runtime.WaitingRun{
+			ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event, Branch: run.HeadBranch,
+			Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, Environments: sortedKeys(environments),
+		})
 	}
 	return found, nil
 }
 
 // liveArtifacts is the artifacts that have not expired, soonest to expire first.
-func liveArtifacts(artifacts []githubapi.Artifact) []GitHubArtifact {
-	live := []GitHubArtifact{}
+func liveArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
+	live := []runtime.RunArtifact{}
 	for _, artifact := range artifacts {
 		if !artifact.Expired && artifact.ExpiresAt != "" {
-			live = append(live, GitHubArtifact{Name: artifact.Name, ExpiresAt: artifact.ExpiresAt, SHA: artifact.WorkflowRun.HeadSha})
+			live = append(live, runtime.RunArtifact{Name: artifact.Name, ExpiresAt: artifact.ExpiresAt, Sha: artifact.WorkflowRun.HeadSha})
 		}
 	}
-	slices.SortStableFunc(live, func(a, b GitHubArtifact) int { return cmp.Compare(a.ExpiresAt, b.ExpiresAt) })
+	slices.SortStableFunc(live, func(a, b runtime.RunArtifact) int { return cmp.Compare(a.ExpiresAt, b.ExpiresAt) })
 	if len(live) > githubArtifactsKept {
 		live = live[:githubArtifactsKept]
 	}

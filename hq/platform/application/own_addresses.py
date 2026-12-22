@@ -70,7 +70,7 @@ def sightings(presences) -> Sightings:
     networks: dict[str, set[str]] = {}
     public: Counter = Counter()
     for presence in presences:
-        for route in presence.advertised_routes:
+        for route in presence.advertised_routes or ():
             try:
                 network = ip_network(route, strict=False)
             except ValueError:  # noqa: S112 - an advertised route that is no network routes nothing

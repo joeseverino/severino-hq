@@ -32,7 +32,7 @@ var (
 // names the file on every run, so one it could not take is a failed read,
 // which leaves the last one standing. A mount whose name the contract does
 // not admit is passed over, never a refusal of the rest.
-func (r *Registry) hostFilesystems(context.Context) ([]any, error) {
+func (r *Registry) hostFilesystems(context.Context) ([]runtime.HostFilesystemRecord, error) {
 	if r.Env.HostFilesystems == "" {
 		return nil, &ProviderError{Message: "no filesystem reading was mounted"}
 	}
@@ -58,7 +58,7 @@ func (r *Registry) hostFilesystems(context.Context) ([]any, error) {
 	if !hostFilesystemInstant.MatchString(reading.ReadAt) {
 		return nil, &ProviderError{Message: "the filesystem reading says no time it was read"}
 	}
-	found := []any{}
+	found := []runtime.HostFilesystemRecord{}
 	for _, filesystem := range reading.Filesystems {
 		if len(filesystem.Mount) > hostFilesystemMountLimit || !hostFilesystemMount.MatchString(filesystem.Mount) ||
 			filesystem.TotalBytes > math.MaxInt64 || filesystem.FreeBytes > filesystem.TotalBytes {

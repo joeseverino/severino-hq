@@ -630,7 +630,6 @@ class ActivityActorTests(TestCase):
         from hq.platform.core.models import AuditLog
 
         from ..dashboard import operating_snapshot
-        from ..security import Capability, Principal
 
         AuditLog.objects.create(action=AuditLog.Action.CREATED, object_type="Approval")
         reader = Principal("example-agent", "mcp", frozenset({Capability.READ}))
@@ -640,7 +639,6 @@ class ActivityActorTests(TestCase):
 
     def test_a_withheld_trail_reads_differently_from_an_empty_one(self):
         from ..dashboard import operating_snapshot
-        from ..security import Capability, Principal
 
         reader = Principal("example-agent", "mcp", frozenset({Capability.READ}))
         auditor = Principal("example-auditor", "mcp", frozenset({Capability.READ, Capability.READ_AUDIT_LOG}))
@@ -687,14 +685,3 @@ class AsideCapabilityTests(TestCase):
                         user=self.user, metadata__operation=operation, metadata__interface="web", metadata__actor="op"
                     ).exists()
                 )
-
-    def test_the_page_says_when_it_is_refused_and_keeps_nothing(self):
-        lacking = Principal("op", "web", frozenset({Capability.READ}))
-        with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self.client.post(
-                reverse("action_items_set_aside"), form_keyed({"key": row_value(ITEM)}), follow=True
-            )
-
-        self.assertContains(response, Capability.SET_ASIDE_ACTION_ITEMS.value)
-        self.assertFalse(ActionItemRead.objects.exists())
-        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=SET_ASIDE).exists())

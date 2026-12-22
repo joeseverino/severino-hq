@@ -14,7 +14,7 @@ from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from . import compiled_graph, idempotency
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
+from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approvals import Approved, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide
@@ -254,14 +254,12 @@ def _reachable(principal: Principal, *, name: str | None = None, resource: str |
 
 # The shape describe_capabilities answers in; it moves when that shape does.
 CAPABILITIES_SCHEMA_VERSION = 2
-# That version as every door declares it: the one number the catalog carries.
-CapabilitiesVersion = Annotated[SchemaVersion, Pinned(CAPABILITIES_SCHEMA_VERSION)]
 
 
 class CapabilityCatalog(TypedDict):
     """What ``describe_capabilities`` answers."""
 
-    schema_version: CapabilitiesVersion
+    schema_version: SchemaVersion
     capabilities: Annotated[list[CapabilityDescription], Describe("Each command asked for that you can run from here.")]
 
 

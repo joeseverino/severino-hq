@@ -12,14 +12,6 @@
 # task runs as root through sudo on the host's own python3, where an apply
 # through nsenter runs it.
 prerun: false
-# The collections the runner image ships, which the playbook applied again
-# by Molecule's own Ansible and the checks after it use, installed for the
-# scenario alone: the playbook's ansible.cfg names the image's path.
-dependency:
-  name: galaxy
-  options:
-    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/../../hq_runner/collections.yml
-    collections-path: ${MOLECULE_EPHEMERAL_DIRECTORY}/collections
 driver:
   name: default
   options:
@@ -27,8 +19,10 @@ driver:
 platforms:
   - name: host
 ansible:
+  # The collections the runner image ships, taken from it: the playbook's
+  # ansible.cfg names the image's path.
   env:
-    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/collections
+    ANSIBLE_COLLECTIONS_PATH: ${HQ_COLLECTIONS}
   # Each module runs on its interpreter's stdin, with no file staged for it;
   # this host's sudo has no requiretty.
   cfg:
@@ -51,7 +45,6 @@ scenario:
     - destroy
   test_sequence:
     - destroy
-    - dependency
     - prepare
     - converge
     - idempotence

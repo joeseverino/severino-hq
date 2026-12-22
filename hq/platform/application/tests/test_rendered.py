@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, override_settings, tag
 from django.urls import resolve
 from django.views.generic.base import TemplateResponseMixin
 
@@ -197,6 +197,7 @@ def _onward(links, seen: set[str]):
         yield parts.path
 
 
+@tag("walk")
 class RenderedPageTests(SignedInTestCase):
     # The failure is the list of what the pages got wrong, said whole.
     maxDiff = None
@@ -309,6 +310,7 @@ def _refused(response: HttpResponse) -> bool:
 
 
 # The machine API configured, so its routes answer as they do when served.
+@tag("walk")
 @override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE)
 class GetHasNoEffectTests(TestCase):
     """A GET to a route that answers only POST is refused and writes nothing, whoever sends it.

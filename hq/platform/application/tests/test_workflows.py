@@ -23,7 +23,7 @@ from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, Filing, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
@@ -851,6 +851,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
+@tag("walk")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):
@@ -873,6 +874,13 @@ class WorkflowTests(TestCase):
         self.person = web_principal(self.user)
         self.agent = AGENT
         self.other_agent = replace(AGENT, actor="example-other-agent")
+        # What the promises read of the estate every example opens on, stored
+        # before any of them writes, so each is served it.
+        forget_this_process()
+        with projection_scope():
+            instances()
+            for reader in (self.person, self.agent, self.other_agent):
+                readable_queue(reader)
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # CI's run is derandomized, so it replays the same orders every time:

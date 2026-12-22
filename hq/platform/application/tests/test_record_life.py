@@ -13,7 +13,7 @@ from datetime import timedelta
 from unittest import skipUnless
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -352,6 +352,7 @@ class RecordLifeTests(TestCase):
         super().setUp()
         managing_everything()
 
+    @tag("walk")
     def test_every_order_of_a_record_s_life_keeps_hqs_promises(self):
         # CI's run is derandomized, so it replays the same 25 orders every time
         # and finds a new one only where those reach it; an order a local run
@@ -385,6 +386,24 @@ class RecordLifeTests(TestCase):
             machine.look_at_findings()
         finally:
             machine.teardown()
+
+    def test_a_record_switched_on_again_is_judged_by_the_last_read(self):
+        """The order CI's run found: the sweeps while it was off never moved when it was seen."""
+
+        for answer in ANSWERS:
+            with self.subTest(live=answer):
+                machine = RecordLife()
+                try:
+                    key = machine.create("app.example.com", "192.0.2.10")
+                    machine.apply(key)
+                    machine.switch_off(key)
+                    machine.changed_at_adguard("app.example.com", answer)
+                    for _ in range(4):
+                        machine.sweep()
+                    machine.switch_on(key)
+                    machine.look_at_findings()
+                finally:
+                    machine.teardown()
 
     def test_a_read_its_removal_overtook_takes_nothing_back(self):
         """The order the machine found: the controller carries a read an act overtook."""

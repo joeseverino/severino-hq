@@ -2,13 +2,15 @@
 
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from functools import cache, lru_cache
 from typing import Any, Literal
 
+from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import human_label
 from hq.platform.application.record_errors import Sentence, worded
+from hq.platform.core.digests import digest
 lazy from hq.platform.application.default_hold import needs_approval
 lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.references import Kind
@@ -16,7 +18,7 @@ lazy from hq.platform.application.references import Kind
 from .attribution import logging_in, unattributed_kinds
 from .connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
 from .observations import OBSERVATIONS
-from .observations.contract import Reader, ReadingPart
+from .observations.contract import ObservationRecord, Reader, ReadingPart, member_names
 from .permissions import Permission
 from .provider_adapters import DECLARATIONS
 from .provider_spec import (
@@ -79,6 +81,10 @@ def _registry() -> dict[str, ProviderSpec]:
     for definition in DECLARATIONS:
         if definition.kind in registry:
             raise ValueError(f"Two modules name {definition.kind!r}.")
+        if (definition.record is not None) + (definition.kind in OBSERVATIONS) != definition.sweeps:
+            raise ValueError(
+                f"{definition.kind!r} names one record when a sweep reads it, its own or its reading's, and none otherwise."
+            )
         registry[definition.kind] = definition
     return registry
 
@@ -305,6 +311,30 @@ def keyless_reads() -> Mapping[str, tuple[Read, ...]]:
 # reading. A snapshot of any other kind is from a reading since removed, and
 # the sweep deletes it (``inventory.record_inventory``).
 STORED_KINDS = frozenset({*PROVIDERS, *OBSERVATIONS})
+
+
+def record_type(kind: str) -> type[ObservationRecord] | None:
+    """The schema of ``kind``'s records, whichever declaration names it: a
+    reading's, or a kind's HQ manages. None for a kind no sweep reads."""
+
+    spec = OBSERVATIONS.get(kind) or PROVIDERS.get(kind)
+    return spec.record if spec is not None else None
+
+
+def record_fingerprint(kind: str, declared: Collection[str]) -> str:
+    """What a stored record of the kind may hold: its schema, and which of
+    its names the bridge's door keeps as the contract's own (``declared``).
+
+    A release that moves it changed what the records HQ holds were let
+    through as, so the boot asks for the kind to be read again.
+    """
+
+    schema = json_schema(record_type(kind))
+    parts = (OBSERVATIONS.get(kind) or PROVIDERS[kind]).parts
+    names = {*member_names(schema), *(part.name for part in parts)}
+    return digest({"schema": schema, "declared": sorted(names & set(declared))})
+
+
 # Every kind read by logging in to a machine (``attribution.logging_in``).
 LOGGING_IN = logging_in(OBSERVATIONS, PROVIDERS.values())
 

@@ -15,14 +15,13 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.utils import timezone
 lazy from django.conf import settings
-lazy from django.contrib.auth import get_user_model
 
 lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import PersonRole
 
 from .role_choices import Role
 lazy from . import agent_registry
-lazy from .linked_accounts import SIGN_IN
+lazy from .linked_accounts import signed_in_as
 lazy from .plugins import plugin_capabilities
 lazy from .security import Capability, operator_capabilities
 
@@ -118,16 +117,10 @@ def held_by(person_key: str, resolution: Resolution | None = None) -> str:
 
     Whichever is newer of ``resolution`` and the one HQ keeps, so a token
     the provider minted after a demotion holds the demotion, and one older
-    than a later sign-in holds what that sign-in resolved. One query, by the
-    subject their sign-in bound (``linked_accounts.bind_sign_in``).
+    than a later sign-in holds what that sign-in resolved.
     """
 
-    person = (
-        get_user_model()
-        ._default_manager.select_related("person_role")
-        .filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=person_key)
-        .first()
-    )
+    person = signed_in_as(person_key)
     if person is None:
         return ""
     kept = getattr(person, "person_role", None)

@@ -12,7 +12,7 @@ from django.apps import apps
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import UUIDField
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -75,6 +75,7 @@ class RegistryTests(SimpleTestCase):
         self.assertEqual(json.loads(loaded.stdout.splitlines()[-1]), [])
 
 
+@tag("walk")
 class BuiltTests(TestCase):
     def test_a_set_is_built_under_the_settings_it_is_shown_under(self):
         shown = seeds.Seed(lambda _owner: None, frozendict(SEVERINO_POSTURE="advanced"))
@@ -309,6 +310,7 @@ def _project() -> Project:
     return Project.objects.create(name="Example demo", slug="example-demo")
 
 
+@tag("walk")
 class DemoTests(TestCase):
     def test_the_showcase_and_standard_sets_write_each_extensions_demo_for_their_owner(self):
         for name in ("showcase", "standard"):

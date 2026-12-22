@@ -109,7 +109,7 @@ func TestPortainerRuntimeCarriesUsage(t *testing.T) {
 	if err != nil || len(found) != 2 {
 		t.Fatalf("%v %v", found, err)
 	}
-	running, stopped := found[0].(PortainerRuntimeRecord), found[1].(PortainerRuntimeRecord)
+	running, stopped := found[0], found[1]
 	if running.MemoryUsage != 153092096 || running.MemoryUsageBasis != memoryAnon ||
 		running.CPUTime != 4815162342 || running.UsageReadAt != "2026-10-31T12:00:00.123456789Z" {
 		t.Errorf("running: %+v", running)

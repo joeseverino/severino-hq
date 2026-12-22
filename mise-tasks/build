@@ -21,7 +21,7 @@ mise run image:docker start
 
 set --
 [ "${usage_cache_write:-}" != true ] || set -- --cache-write
-mise run image:build ${usage_tag:+--tag "${usage_tag}"} ${usage_revision:+--revision "${usage_revision}"} \
+uv run python -m tools.gate.verdict image:build mise run image:build ${usage_tag:+--tag "${usage_tag}"} ${usage_revision:+--revision "${usage_revision}"} \
     ${usage_cache:+--cache "${usage_cache}"} --runner-tag "${usage_runner_tag:?}" "$@"
 [ "${usage_no_verify:-}" != true ] || exit 0
 if [ -z "${IMAGE:-}" ]; then
@@ -33,4 +33,4 @@ if [ -n "${IMAGE:-${usage_tag:-}}" ]; then
     export IMAGE
 fi
 # The image is built: its checks run without building it again.
-exec mise run --skip-deps -c 'image:verify:*'
+exec uv run python -m tools.gate.verdict build mise run --skip-deps -c 'image:verify:*'

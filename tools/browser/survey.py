@@ -107,10 +107,9 @@ def examples() -> dict[str, tuple[str, Example, Any]]:
 
 def survey_checks(path, width, scripted=True):
     """The checks the survey runs on ``path`` at ``width``, with script or
-    without, by name: the probes' and the fills, which the gate reads in both
-    palettes at once."""
+    without, by name."""
 
-    return [*geometry_probes(scripted), *palette_probes(), "fills"]
+    return [*geometry_probes(scripted), *palette_probes()]
 
 
 def declared(check: str) -> Check | None:
@@ -122,8 +121,8 @@ def declared(check: str) -> Check | None:
 
 def reports(check: str) -> bool:
     """Whether a finding of ``check`` is listed as a report, failing nothing
-    (`Check.role`); anything no check declares (a rule of its own, the
-    fills, a catalog entry's premise) is a gate's."""
+    (`Check.role`); anything no check declares (a rule of its own,
+    a catalog entry's premise) is a gate's."""
 
     return (found := declared(check)) is not None and found.role is Role.REPORT
 

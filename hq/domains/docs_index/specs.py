@@ -93,7 +93,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 totals=documentation.list_totals,
             ),
-            detail=DetailRead(documentation.get_documentation, DocumentationItem),
+            detail=DetailRead(documentation.get_documentation, DocumentationItem, example="rb-upgrade-containers"),
             identifier="doc_id",
             pass_principal=True,
             search=DocumentationSearch.of(

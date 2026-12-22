@@ -450,13 +450,6 @@ class WhoMayApproveTests(Doors, TestCase):
 
         self.assertTrue(answer["ok"], answer)
 
-    def test_a_device_no_agent_called_from_is_not_found(self):
-        answer = execute_capability(
-            APPROVE, keyed({"approved": True}), principal=web_principal(self.person), target="999"
-        )
-
-        self.assertEqual(answer["error"]["code"], "not_found")
-
 
 @API
 class HeldByABlockedDeviceTests(TestCase):

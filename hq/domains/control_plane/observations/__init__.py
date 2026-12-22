@@ -22,6 +22,7 @@ from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp, re
 # The registry is gathered from the admitted modules, which import the readings
 # modules here, so it is read from there only when first used.
 lazy from ..provider_adapters import OBSERVATIONS
+lazy from ..providers import record_type
 
 
 def _registered(kind: str) -> ObservationSpec:
@@ -38,10 +39,10 @@ copyreg.pickle(ObservationSpec, lambda spec: (_registered, (spec.kind,)))
 
 def snapshot_records(snapshot: Any) -> tuple[ObservationRecord, ...]:
     """A stored snapshot's records as its kind's schema reads them, refusing
-    one it does not admit; none for a kind no reading declares."""
+    one it does not admit; none for a kind nothing reads."""
 
-    observation = OBSERVATIONS.get(snapshot.kind)
-    return () if observation is None else _records(observation.record).validate_python(snapshot.records)
+    record = record_type(snapshot.kind)
+    return () if record is None else _records(record).validate_python(snapshot.records)
 
 
 def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
@@ -49,10 +50,10 @@ def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
     for a reader that holds it as stored; ``shape`` is the type the reader
     takes, refused where the kind's schema is another."""
 
-    observation = OBSERVATIONS.get(kind)
-    if observation is None:
+    declared = record_type(kind)
+    if declared is None:
         raise TypeError(f"{kind!r} is no declared reading, so it has no record shape.")
-    read = observation.record.model_validate(record)
+    read = declared.model_validate(record)
     if not isinstance(read, shape):
         raise TypeError(f"{kind!r} is read as {type(read).__name__}, not {shape.__name__}.")
     return read

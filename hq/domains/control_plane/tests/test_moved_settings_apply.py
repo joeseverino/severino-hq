@@ -12,7 +12,7 @@ from unittest import mock
 
 from django.db import connection
 from django.db.models import F
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -280,6 +280,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
     """A pass leaves nothing behind that `pass_due` rings for again, so a ring
     with nothing to do cannot loop."""
 
+    @tag("walk")
     def test_every_kind_and_action(self):
         # A kind that rechecks itself is due on its own schedule, applied or not.
         rechecked = {kind for kind, provider in PROVIDERS.items() if provider.rechecked_every}

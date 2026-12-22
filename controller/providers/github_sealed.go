@@ -36,16 +36,9 @@ import (
 // They may name the operator's extensions, which the public log withholds;
 // this is the operator's own HQ, so its pages show them to the operator.
 
-// GitHubWithheld is one log a failed job sealed: its file name and its last
-// lines.
-type GitHubWithheld struct {
-	Name string   `json:"name"`
-	Log  []string `json:"log"`
-}
-
 // githubWithheldKept is the most logs one job's sealed artifact is read for,
 // from the record's schema.
-var githubWithheldKept = api.MustLimit("GitHubOpenPullRequestJobFailure", "properties", "withheld", "maxItems")
+var githubWithheldKept = api.MustLimit("JobFailure", "properties", "withheld", "maxItems")
 
 // The bounds of a sealed read: the bytes of the artifact's zip, and the bytes
 // of logs read out of its tarball.
@@ -63,7 +56,7 @@ func githubSealedName(job int) string { return "failure-logs-" + strconv.Itoa(jo
 // withheld is what a failed job sealed, opened with the connection's
 // identity: none where the connection holds no identity, the job sealed
 // nothing, or the artifact was sealed to other keys alone.
-func (g *githubRepository) withheld(ctx context.Context, job int) ([]GitHubWithheld, error) {
+func (g *githubRepository) withheld(ctx context.Context, job int) ([]runtime.WithheldLog, error) {
 	if g.c.failureLogs.IsZero() {
 		return nil, nil
 	}
@@ -103,7 +96,7 @@ func (g *githubRepository) withheld(ctx context.Context, job int) ([]GitHubWithh
 
 // openWithheld is each log of an artifact's sealed tarball, by name, its last
 // githubLogLines lines: none where no identity opens it.
-func openWithheld(zipped []byte, identities ...age.Identity) ([]GitHubWithheld, error) {
+func openWithheld(zipped []byte, identities ...age.Identity) ([]runtime.WithheldLog, error) {
 	archive, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
 	if err != nil {
 		return nil, &ProviderError{Message: "the sealed failure logs are not a zip archive"}
@@ -128,7 +121,7 @@ func openWithheld(zipped []byte, identities ...age.Identity) ([]GitHubWithheld, 
 	if err != nil {
 		return nil, &ProviderError{Message: "the sealed failure logs are not a tarball"}
 	}
-	logs := []GitHubWithheld{}
+	logs := []runtime.WithheldLog{}
 	read := tar.NewReader(io.LimitReader(unzipped, githubSealedRead))
 	for len(logs) < githubWithheldKept {
 		header, err := read.Next()
@@ -142,9 +135,9 @@ func openWithheld(zipped []byte, identities ...age.Identity) ([]GitHubWithheld, 
 		// A tarball cut at its bound ends its last log: what was read stands.
 		lines, _ := githubLogTail(read, func(line string) (bool, bool) { return strings.TrimSpace(line) != "", false })
 		if len(lines) > 0 {
-			logs = append(logs, GitHubWithheld{Name: runtime.Line(githubLogLine(path.Clean(header.Name))), Log: lines})
+			logs = append(logs, runtime.WithheldLog{Name: runtime.Line(githubLogLine(path.Clean(header.Name))), Log: lines})
 		}
 	}
-	slices.SortFunc(logs, func(a, b GitHubWithheld) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(logs, func(a, b runtime.WithheldLog) int { return strings.Compare(a.Name, b.Name) })
 	return logs, nil
 }

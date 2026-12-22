@@ -1,6 +1,6 @@
 """The contract every reading is registered under."""
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, get_args, override
@@ -10,8 +10,6 @@ from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, Wi
 from hq.platform.application.describe import Describe
 from hq.platform.application.moments import moment
 from hq.platform.application.reasons import Checked, declared_only
-from hq.platform.core.digests import digest
-lazy from hq.platform.application.json_schemas import json_schema
 
 from ..permissions import Permission
 
@@ -31,6 +29,16 @@ Stamp = Annotated[
 ]
 
 
+def _written(value: Any) -> str:
+    return str(value) if moment(value) is not None else ""
+
+
+# An instant in its reader's own spelling, for one a declaration's observation
+# repeats, where another spelling of the same moment would read as a change, and
+# for one a reader takes as text.
+Instant = Annotated[str, Checked(_written, mode="before")]
+
+
 class ObservationRecord(BaseModel):
     """One observed record. Fields not named on the subclass are dropped.
 
@@ -45,6 +53,19 @@ class ObservationRecord(BaseModel):
     @override
     def __pydantic_on_complete__(cls) -> None:
         declared_only(cls.__pydantic_core_schema__, f"Record {cls.__qualname__}")
+
+    @classmethod
+    def clean(cls, records: Iterable[Any]) -> tuple[list[dict[str, Any]], int]:
+        """The records as the schema admits them, and how many it refused."""
+
+        kept: list[dict[str, Any]] = []
+        refused = 0
+        for record in records:
+            try:
+                kept.append(cls.model_validate(record).model_dump(mode="json", exclude_unset=True))
+            except ValidationError:
+                refused += 1
+        return kept, refused
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,31 +310,6 @@ class ObservationSpec:
 
         fields = self.record.model_fields
         return {name: value for name, value in record.items() if name in fields}
-
-    def fingerprint(self, declared: Collection[str]) -> str:
-        """What a stored record of the kind may hold: its schema, and which of
-        its names the bridge's door keeps as the contract's own (``declared``).
-
-        A release that moves it changed what the records HQ holds were let
-        through as, so the boot asks for the kind to be read again.
-        """
-
-        schema = json_schema(self.record)
-        names = {*member_names(schema), *(part.name for part in self.parts)}
-        held = {"schema": schema, "declared": sorted(names & set(declared))}
-        return digest(held)
-
-    def clean(self, records: Iterable[Any]) -> tuple[list[dict[str, Any]], int]:
-        """The records as the schema admits them, and how many it refused."""
-
-        kept: list[dict[str, Any]] = []
-        refused = 0
-        for record in records:
-            try:
-                kept.append(self.record.model_validate(record).model_dump(mode="json", exclude_unset=True))
-            except ValidationError:
-                refused += 1
-        return kept, refused
 
 
 def schema_nodes(node: Any) -> Iterator[dict[str, Any]]:

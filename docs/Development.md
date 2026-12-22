@@ -78,9 +78,8 @@ sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:image`, `audit:mcp`,
-`audit:css-usage` and `audit:refusals` write as they measure, so they run
-outside it.
+directory. `audit:memory` also writes `var/perf`. `audit:mcp` and
+`audit:refusals` write as they measure, so they run outside it.
 
 ### Watching a resource
 
@@ -278,7 +277,8 @@ in `mise-tasks/test.toml` and `browser` in `mise-tasks/browser`. CI's **Legs**
 job runs `tools/pipeline/legs.py`, which asks mise's `--affected` which of
 those tasks the change touches. A changed path that no leg's sources name runs
 every leg, and the job's summary lists it, so a new top-level path is placed in
-the sources of each leg that reads it. Scan,
+the sources of each leg that reads it. Test is two jobs, the suite alone and
+every other `test:*` gate, so none of those waits for the suite's processors. Scan,
 Build, Build verify and Composition run on every pull request.
 
 To see what a change would run, against the base it merges into:
@@ -287,9 +287,10 @@ To see what a change would run, against the base it merges into:
 python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
-A push to `main` runs every leg. One whose pull request proved its tree
-promotes that image, and skips Lint, Test and Browser only when the pull
-request left none of them out ([Checked once](Deployment.md#checked-once)).
+A push to `main` whose pull request proved its tree promotes that image and
+runs no leg; any other runs every leg ([Checked
+once](Deployment.md#checked-once)). So a leg's sources are what keeps a
+change from reaching `main` past a gate that reads it.
 
 Selection by GitHub's `on.pull_request.paths` gates a whole workflow, never a
 job, and a required check whose workflow never starts holds the merge, so it
@@ -359,7 +360,7 @@ On an 8 GB Apple silicon machine:
 | `mise run test <label>` | a few seconds |
 | `mise run lint:prose` | about six seconds; under a second on one file |
 | `mise run lint` | about a minute |
-| `mise run fast` | under a minute |
+| `mise run fast` | under a minute, the walks left to CI |
 
 `mise run fast [BASE]` maps the changed files against a base. One asked for
 (`BASE`, `$CHECK_BASE`) is read as its merge base with HEAD. With none, the
@@ -410,9 +411,9 @@ The tests it selects are:
   events the core turned off), read into the function bodies each test
   module ran, each by its module, its name and a fingerprint of its body as
   it ran, and kept as the artifact `test-record-<tree>`, named by the tree
-  the suite ran on. fast fetches the one of the newest commit within ten
-  back on first-parent history from where its base forks from the branch it
-  lands on, through `gh`, and keeps it under the common git directory for
+  the suite ran on. fast fetches the one of the newest commit among the ten
+  latest a remote branch holds on its base's first-parent history, through
+  `gh`, and keeps it under the common git directory for
   every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
   shared from CI. One worktree fetches at a time. While it downloads, other
   worktrees use a previous record or fall back to source selection.
@@ -521,13 +522,24 @@ The tests it selects are:
   left out. The imports are read as written, a `lazy` one counted when a
   statement reads its name as the module loads, so the set holds what the
   lazy start loads;
-A test tagged `tree` finds its files by walking this checkout, so whatever
-the change, it reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
-CI's `lint:source` runs it. So does the composed suite with the extensions,
-which a pull request's Composition job runs.
+- every module holding a test tagged `source` that spells a glob a changed
+  file matches (`rglob("*.html")`), or is at most two imports from one that
+  does. A check that walks the checkout names what it reads by that pattern, so one that
+  lists every file git tracks spells `":(glob)**/*"`.
+
+A walk is a test class or method tagged `walk`: one that goes over the whole
+estate (every page, seed, rule or kind, or every order of a workflow), so most
+changes reach it. fast leaves it to CI's Test job and says how many modules'
+walks it left, so a pass means every test the change reaches but those. It runs
+a walk when the change edits the walk's module, a module or package the walk
+is named for (`test_seeds` and `seeds`, `test_finding_examples` and
+`finding_examples`), or a function body no other test ran, as the record says.
+`mise run test <label>` runs one by name. A test is tagged when it goes over
+the estate and CI's record shows it slow (about ten seconds or more) and run
+by a wide share of the function bodies.
 
 A run runs its selection however wide it is. `--whole` runs the whole suite
-(the tests tagged `tree` aside) with every quick gate instead, whatever
+with every quick gate instead, whatever
 changed, and its pass records the tree.
 
 Before the tests it runs each quick gate the change affects, as mise's
@@ -547,12 +559,13 @@ shell gate also runs when a path the change touched is one
 the base had it), which no glob can say. The same pass lists scripts for
 ShellCheck and checks temporary file templates and pagination of job
 listings, and a suite with a `/bin/sh` shebang runs under that shell and
-under `/bin/dash` where that is a distinct executable. `mise run --tag fast --affected --affected-base <ref>
+under `/bin/dash` where that is a distinct executable. `lint:sdk-breaking` also runs
+when the change touched a module `hq_sdk` imports what it exports from. `mise run --tag fast --affected --affected-base <ref>
 --affected-json` names each gate it would pick and why, running none. A lint gate that reaches the network, or whose check
 fast makes another way, is left untagged, and so is one whose input is the
 whole tree whatever changed: the `lint:drift-*` gates a Django command
 writes, `lint:deploycheck`, `lint:deptry`,
-`lint:sdk-breaking`, `lint:structural` and `test:migrations`. CI's Lint and
+`lint:structural` and `test:migrations`. CI's Lint and
 Test jobs and `mise run check` run them. `lint:mypy` stays, since mypy's
 cache rechecks only a changed module and those whose imports' interfaces
 changed, and so does `lint:imports`, which reads the import graph in about a
@@ -616,10 +629,7 @@ would outrank both.
 
 Each run goes on past a failure (`--continue-on-error`) until every task it
 holds has ended, so it names every gate and test that failed, and the
-verdict's last line names the rerun of each. The selected tests that read every browser gate module (each
-imports `browser_modules`: the probe check among them) start no browser,
-and run first as `fast:source`, ahead of the tests, which run after them
-whether or not they passed.
+verdict's last line names the rerun of each.
 
 A test run prints its failures, each with what the test printed, and nothing
 of a passing test or of its own progress: the runner sets Django's `--buffer`
@@ -640,7 +650,7 @@ A pass on a checkout that held still through the run records the tree its
 verdict file opens on, as an empty file named by that hash under
 `$(git rev-parse --git-common-dir)/severino/fast-passes/`, which every
 worktree shares and which a re-signed commit keeps. It records one only when
-the run proves the tree: its base's tree has a record, so what the change left
+the run proves the tree but for the walks it left to CI: its base's tree has a record, so what the change left
 unselected had passed, or the run selected every test and quick gate. A base
 with no record here is asked of GitHub once, through `gh`: when CI's last
 completed run of a push of that commit (`ci.yml` on main) passed, its tree is
@@ -708,9 +718,6 @@ outside the modules run through `apart`:
   (`hq/platform/application/tests/apart.py`), in a process that exits; the
   walk takes and answers JSON. `django_printers` is one.
 
-Each walks the tree, an ast-grep command line included, so the test carries
-the `tree` tag.
-
 The wording rules are Vale's, in `tools/lint/vale`: `.vale.ini` there says
 which files each style reads, `styles` holds the rules, and `lint:prose` runs
 them. Each rule swaps one word or character for another; a wording rule that
@@ -718,9 +725,7 @@ would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
 `hq/platform/core/plain_words.py` hands Vale the template attributes and tag
 literals it cannot read. `uv run python -m hq.platform.core.plain_words
 <paths>` prints every finding in those paths at its line, on the text and the
-attributes; `vale --output=line` alone sees only the text. `mise run
-audit:prose-strings` prints every line of text the rules read, at its file
-and line (`--by-file` counts them).
+attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
 one file is turned off for that file in that `.vale.ini`, with the reason
@@ -784,7 +789,7 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp`, `audit:memory` and `audit:registry --composed`)
+`image:compose`, `audit:mcp` and `audit:memory`)
 loads the set as one host tree can load it, picked in one
 place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
@@ -1297,19 +1302,19 @@ host name outside the reserved and shared ranges it names.
 | one browser test | `mise run test <label>`, which installs the engine first |
 | a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 
-`browser:webkit` runs every browser test but the catalog walk in WebKit,
+`browser:webkit` runs every browser test but the catalog's walks in WebKit,
 which judges, since HQ is read in Safari. Chromium is a second opinion,
 `browser:chromium`, which `mise run browser` leaves to CI: the catalog of
-shared parts, the example estate at a phone and a laptop, and the layout
-shifts only Chromium records. Every test it runs is also run in WebKit.
+shared parts as the server drew it, the example estate at a phone and a
+laptop, and the layout shifts only Chromium records.
 
 An engine draws in its system's fonts, and macOS's monospace face is wider
-than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So the
-catalog walk (the classes tagged `catalog`) runs once per engine: in WebKit
-on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE` names
-another), its findings joining the other legs' in Browser verdict, and in
-Chromium on Linux (`browser:chromium`). On a Mac, `mise run browser` runs
-`browser:catalog` in the Mac's own fonts.
+than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So each
+state of the catalog is walked in one engine: once HQ's scripts have run, in
+WebKit on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE`
+names another), its findings joining the other legs' in Browser verdict, and
+before any script, in Chromium on Linux (`browser:chromium`). On a Mac,
+`mise run browser` runs `browser:catalog` in the Mac's own fonts.
 
 CI splits each engine's gate into shares that run side by side, `i/n` in
 the browser jobs' matrices. A sweep marked `@sweep` runs in every share and reads
@@ -1580,9 +1585,9 @@ either side. A change to a script or a face reaches every entry.
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. Nothing waits for it, and it
-fails nothing, since a change may mean to move a layout; a page it could not
-draw is said in its log, and the Browser job judges it. Before
+the `layout-changes` artifact the summary links. Nothing waits for it, and a
+shot that differs fails nothing, since a change may mean to move a layout. A
+page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists
 is opened before and after, and one that got worse (a line wrapped under its
 figure, a card stretched alone across a row, a band stacked one to a row) is
@@ -1711,8 +1716,6 @@ as the change's. Its closing line says why.
 
 With `--base`, one page takes about 40 s (under 30 with the base kept) and
 every page about two and a half minutes (two with the base kept).
-`mise run perf:note <label> <value> [unit]` keeps a measurement made by hand
-for the session log.
 
 ### Debug toolbar
 
@@ -1773,7 +1776,7 @@ hq/
   domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
-hq_bridge/                what HQ and the worker share of the bridge between them, in both images
+hq_bridge/                what HQ and the worker share, in both images
 controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape

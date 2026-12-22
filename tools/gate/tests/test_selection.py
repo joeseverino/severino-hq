@@ -30,26 +30,33 @@ class ReaderSelectionTests(SimpleTestCase):
             (root / other).write_text("from tests.test_example import fixture\ndef test_other(): assert fixture()")
 
             with patch.object(selection.ran, "recorded", side_effect=AssertionError("isolated test read coverage")):
-                labels, _ = selection.selection([str(shared)], [], [shared], "HEAD")
+                labels, *_ = selection.selection([str(shared)], [], [shared], "HEAD")
                 self.assertEqual(labels, ["tests.test_example"])
 
             with (
                 patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
                 patch.object(selection, "at_base", return_value={str(shared): "def fixture(): return 1"}),
             ):
-                labels, _ = selection.selection([str(shared)], [], [shared, other], "HEAD")
+                labels, *_ = selection.selection([str(shared)], [], [shared, other], "HEAD")
                 self.assertEqual(labels, ["tests.test_example", "tests.test_other"])
 
     def test_a_sheet_selects_its_reader_without_consulting_python_coverage(self):
         reader = Path("hq/platform/core/tests/test_part_sheets.py")
         with patch.object(selection.ran, "recorded", side_effect=AssertionError("CSS has no Python edits")):
-            labels, _ = selection.selection(["static/css/app/figures.css"], [], [reader, PROBES], "HEAD")
+            labels, *_ = selection.selection(["static/css/app/figures.css"], [], [reader, PROBES], "HEAD")
         self.assertEqual(labels, [selection.module_name(reader)])
 
-    def test_an_imported_helper_selects_the_checks_that_read_it(self):
-        helper = Path("hq/platform/application/tests/facts.py")
-        reached = selection.import_reach({selection.module_name(helper)}, selection.importers([helper, PROBES]))
-        self.assertIn(selection.module_name(PROBES), reached)
+    def test_a_file_selects_the_source_checks_whose_walk_reads_it(self):
+        tests = Path("hq/platform/application/tests")
+        primitives, docs = tests / "test_architecture_primitives.py", tests / "test_doc_paths.py"
+        for changed, reader, read in (
+            ("templates/example/new.html", primitives, True),
+            ("docs/AI.md", docs, True),
+            ("docs/AI.md", primitives, False),
+        ):
+            with self.subTest(changed, reader=reader.name):
+                labels, *_ = selection.selection([changed], [], [tests / "source.py", reader], "HEAD")
+                self.assertEqual(labels, [selection.module_name(reader)] * read)
 
 
 # Modules across the apps and layers, the host and the SDK.
@@ -64,7 +71,7 @@ SAMPLE = (
 )
 
 
-@tag("source", "tree")
+@tag("source")
 class LoadedImportTests(SimpleTestCase):
     def test_a_change_selects_every_test_module_that_loads_it(self):
         """The walk along the imports a module runs as it loads, which a change no name carries takes, goes all
@@ -139,7 +146,7 @@ class StartupSelectionTests(SimpleTestCase):
                     ("example/console.py", False),
                 ):
                     with self.subTest(changed):
-                        labels, _ = selection.selection([changed], [], files, "base")
+                        labels, *_ = selection.selection([changed], [], files, "base")
                         self.assertEqual("example.tests.test_startup" in labels, measured)
 
 
@@ -202,8 +209,8 @@ class RouteNameSelectionTests(SimpleTestCase):
                 patch.object(sys, "path", [folder, *sys.path]),
                 patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
             ):
-                reached, _ = selection.affected(["example/urls.py"], [], files, "HEAD")
-                labels, _ = selection.selection(["example/urls.py"], [], files, "HEAD")
+                reached, *_ = selection.affected(["example/urls.py"], [], files, "HEAD")
+                labels, *_ = selection.selection(["example/urls.py"], [], files, "HEAD")
 
         self.assertLessEqual({"example.demo.first_glance", "example.browser.agent_devices"}, reached)
         self.assertLessEqual({"example.demo.tests.test_settle", "example.tests.test_devices"}, set(labels))
@@ -383,8 +390,8 @@ RAN = {
 }
 
 
-def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]]):
-    """The record of a coverage run of NAMED that ran ``ran`` (test -> file -> lines), as CI keeps it."""
+def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]], tree: dict[str, str] = NAMED):
+    """The record of a coverage run of ``tree`` that ran ``ran`` (test -> file -> lines), as CI keeps it."""
 
     from coverage import CoverageData
 
@@ -396,8 +403,81 @@ def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]]):
         data.set_context(test)
         data.add_lines(lines)
     data.write()
-    (folder / "record.json").write_text(json.dumps(recorded_from(data, NAMED)))
+    (folder / "record.json").write_text(json.dumps(recorded_from(data, tree)))
     return Record(folder / "record.json")
+
+
+# A tree of its own with a page two test modules draw: one that is nothing but a walk of the estate, and one with a
+# walk beside a test of the page.
+WALKED = {
+    "example/__init__.py": "",
+    "example/estate.py": "ROWS = [1]\n",
+    "example/page.py": "def shown():\n    return 1\n\n\ndef folded():\n    return 2\n",
+    "example/tests/__init__.py": "",
+    "example/tests/test_estate.py": (
+        "from django.test import TestCase, tag\n\nfrom example import estate, page\n\n\n"
+        '@tag("walk")\nclass EveryPageTests(TestCase):\n'
+        "    def test_every_page(self):\n        page.shown(), page.folded(), estate.ROWS\n"
+    ),
+    "example/tests/test_drawn.py": (
+        "from django.test import TestCase, tag\n\nfrom example import page\n\n\n"
+        "class PageTests(TestCase):\n    def test_shown(self):\n        page.shown()\n\n"
+        '    @tag("walk")\n    def test_every_order(self):\n        page.shown()\n'
+    ),
+}
+WALK_RAN = {
+    "example.tests.test_estate": {"example/page.py": {2, 6}},
+    "example.tests.test_drawn": {"example/page.py": {2}},
+}
+
+
+class WalkSelectionTests(SimpleTestCase):
+    def test_a_walk_runs_only_for_a_change_it_alone_holds(self):
+        """Its own module, the one it is named for, or a body no other test ran; the rest is CI's, and said."""
+
+        estate, page = "example.tests.test_estate", "example.tests.test_drawn"
+        shown, folded = "return 1", "return 2"
+        for path, old, new, labels, walks, left in (
+            ("example/page.py", shown, "return 3", [page], [], [page, estate]),
+            ("example/page.py", folded, "return 3", [estate], [estate], []),
+            ("example/estate.py", "[1]", "[2]", [estate], [estate], []),
+            ("example/tests/test_drawn.py", "test_shown", "test_again", [page], [page], []),
+        ):
+            with (
+                self.subTest(path=path, old=old),
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(chain, "ROOT", Path(folder)),
+                patch.object(sys, "path", [folder, *sys.path]),
+            ):
+                root = Path(folder)
+                for each, text in (WALKED | {path: WALKED[path].replace(old, new)}).items():
+                    (root / each).parent.mkdir(parents=True, exist_ok=True)
+                    (root / each).write_text(text)
+                kept = selection.ran.Found(kept_record(root / "record", WALK_RAN, WALKED), "kept")
+                with (
+                    patch.object(selection.ran, "recorded", return_value=kept),
+                    patch.object(selection, "at_base", return_value={path: WALKED[path]}),
+                ):
+                    found = selection.selection([path], [], [Path(each) for each in WALKED], "base")
+
+                self.assertEqual((found.labels, found.walks, found.left), (labels, walks, left))
+
+
+@tag("source")
+class WalkTagTests(SimpleTestCase):
+    def test_the_runner_leaves_out_of_each_module_what_selection_says_is_a_walk(self):
+        """A module selection leaves whole to CI holds no other test, and one it keeps runs some."""
+
+        from hq.platform.core.test_runner import SeverinoTestRunner
+
+        found = selection.walks(selection.python_files())
+        self.assertTrue(found)
+        for module, whole in found.items():
+            with self.subTest(module):
+                kept = SeverinoTestRunner(walks="", verbosity=0).build_suite([module]).countTestCases()
+                every = SeverinoTestRunner(verbosity=0).build_suite([module]).countTestCases()
+                self.assertEqual(kept == 0, whole)
+                self.assertLess(kept, every)
 
 
 class StaleRecordTests(SimpleTestCase):
@@ -441,7 +521,7 @@ class StaleRecordTests(SimpleTestCase):
                     ),
                 ):
                     files = [Path(path) for path in now]
-                    names, _ = selection.reached({"example.limits"}, ["example/limits.py"], [], files, "base", set())
+                    names, *_ = selection.reached({"example.limits"}, ["example/limits.py"], [], files, "base", set())
 
                 expected = {"example.tests.test_registry"} | {f"example.tests.test_{test}" for test in reached}
                 self.assertEqual(names.keys() & TESTS, expected)

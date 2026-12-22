@@ -31,7 +31,7 @@
 # command to; nothing here needs a virtualenv made by hand. uv itself is one of
 # the tools below.
 
-min_version = "2026.12.6"
+min_version = "2026.12.15"
 
 [settings]
 # The runners, which build the images, the machines gates run on by hand, and
@@ -39,6 +39,9 @@ min_version = "2026.12.6"
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # Here, in CI and in the images, nothing installs that mise.lock does not record.
 locked = true
+# A machine whose first DNS server is silent spends 5 seconds on a new name,
+# past mise's default wait for a tool's release list.
+fetch_remote_versions_timeout = "20s"
 
 [settings.task]
 # Gates that run together print one after another, each whole and labeled,
@@ -78,7 +81,7 @@ GOTOOLCHAIN = "local"
 GOFLAGS = "-count=1"
 
 [tools]
-node = "26.15.0"
+node = "26.15.1"
 # The controller's Go is the release go.mod's toolchain line names, its one
 # pin, which Renovate moves; the images install it and uv from mise.lock.
 go = '{{ read_file(path="controller/go.mod") | regex_replace(pattern="(?ms).*^toolchain go([0-9.]+)$.*", rep="$1") }}'
@@ -88,22 +91,21 @@ shellcheck = "0.12.0"
 # Runs the Go tests (test:controller) and renders go test's JSON events, which
 # it also keeps in a file for a reader that decides from them.
 "aqua:gotestyourself/gotestsum" = "1.13.0"
-jactionlint = "2.7.1"
+arbitre = "3.1.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
 # The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:prose).
-vale = "3.31.0"
+vale = "3.32.0"
 # The spelling check, American English, in _typos.toml (lint:spelling).
 typos = "1.53.0"
-# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep), and the
-# counts Ruff has no rule for (audit:ast).
-ast-grep = "0.51.3"
+# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep).
+ast-grep = "0.51.4"
 # Hands the linters that read a file at a time only the files a change touched
 # (hk.pkl, the hk task template).
-"aqua:jdx/hk" = "2.16.0"
-yq = "4.54.3"
+"aqua:jdx/hk" = "2.18.0"
+yq = "4.55.1"
 jq = "1.8.2"
-uv = "0.13.14"
+uv = "0.14.0"
 # The Scorecard the pinned ossf/scorecard-action builds against (its go.mod).
 # Lazy, as age is: only lint:scorecard runs it.
 scorecard = { version = "5.7.0", lazy = true }
@@ -117,20 +119,17 @@ trivy = "0.77.0"
 # The secret scan over a repository's commits (scan:secrets), which CI's scan
 # job and the extensions' plugin checks run from this lock. Lazy, as age is.
 gitleaks = { version = "8.30.1", lazy = true }
-# Each image layer's bytes and the bytes a later layer leaves wasted (audit:image).
-# Lazy, as age is.
-dive = { version = "0.13.1", lazy = true }
 # Times one command against another, by hand or in a scratch script, the same
 # release in every worktree. Lazy, as age is.
 hyperfine = { version = "2.0.0", lazy = true }
 # Signs and verifies the composition, here, in CI, in an extension's admission
 # and on the host, whose verifier is generated from this lock's linux-x64 entry
 # (controller/host/verifier.gen.go). Lazy, as age is.
-cosign = { version = "3.1.6", lazy = true }
+cosign = { version = "3.1.7", lazy = true }
 # Known advisories in the npm tools' lock and the controller's modules, the
 # Go ones judged by whether the controller calls the vulnerable code
 # (lint:audit). Lazy, as age is.
-osv-scanner = { version = "2.7.1", lazy = true }
+osv-scanner = { version = "2.8.0", lazy = true }
 # Reads the names templates, strings and other languages' files hand to Python,
 # which vulture cannot see (audit:dead). Lazy, as age is.
 ripgrep = { version = "16.0.0", lazy = true }
@@ -150,14 +149,6 @@ version = "0.7.6"
 lazy = true
 lazy_bins = ["otel-tui"]
 
-# Each Go binary's bytes by package and module, read from its own symbol and
-# line tables (audit:dependency-weight). Not in mise's registry, so named by its
-# aqua package. Lazy, as age is.
-[tools."aqua:Zxilly/go-size-analyzer"]
-version = "1.14.1"
-lazy = true
-lazy_bins = ["gsa"]
-
 # The code graph the structural bar indexes with. Linux takes the portable
 # (static) build so the runner needs no matching libc. Lazy: only
 # lint:structural runs it, and its first run of the command installs it.
@@ -174,7 +165,7 @@ linux-arm64 = { asset_pattern = "codebase-memory-mcp-linux-arm64-portable.tar.gz
 # src/defaults.json), so the local analysis runs the queries CI runs. Bump with
 # that action. Lazy, as age is: only scan:codeql runs it.
 [tools."github:github/codeql-action"]
-version = "2.27.6"
+version = "2.27.7"
 version_prefix = "codeql-bundle-v"
 bin_path = "codeql"
 lazy = true
@@ -189,7 +180,7 @@ linux-x64 = { asset_pattern = "codeql-bundle-linux64.tar.zst" }
 # against, so Renovate's move to a new release is proved before production
 # takes it. Lazy: only that walk runs it.
 [tools."github:pocket-id/pocket-id"]
-version = "3.0.0"
+version = "3.3.0"
 lazy = true
 lazy_bins = ["pocket-id"]
 
@@ -448,8 +439,8 @@ outputs = []
 
 [tasks.scan]
 description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
-# CI's scan job, by name.
-depends = ["scan:*"]
+# CI's scan job runs this without scan:codeql, since CodeQL's own action analyzes there.
+run = "uv run python -m tools.gate.verdict scan mise run -c 'scan:*'"
 
 # Whether this checkout can compose its extensions: `mise doctor project` names
 # each gap with its fix. A check that needs the set depends on it, so without

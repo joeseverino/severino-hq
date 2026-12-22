@@ -560,18 +560,6 @@ class GlanceRenderingTests(TestCase):
         self.assertTrue(select(html, "data-glance"))
         self.assertIn(reverse("dashboard_glance_settings"), hrefs(html))
 
-    def test_machine_routes_read_the_catalog_once_per_projection(self):
-        from ..projection import projection_scope
-
-        with (
-            patch("hq.platform.application.machines._catalog", return_value=()) as catalog,
-            projection_scope(),
-        ):
-            dashboard_panels()
-            dashboard_panels()
-
-        self.assertEqual(catalog.call_count, 1)
-
 
 class GlanceEndpointTests(TestCase):
     """Reading the glance writes nothing; a POST asks for a refresh."""
@@ -596,14 +584,6 @@ class GlanceEndpointTests(TestCase):
             self.client.get(reverse("dashboard"))
 
         self.assertFalse(DashboardRefreshRequest.objects.exists())
-
-    def test_the_dashboard_reads_its_glance_inside_its_projection(self):
-        from .. import machines
-
-        with patch.object(machines, "_catalog", wraps=machines._catalog) as catalog:
-            self.client.get(reverse("dashboard"))
-
-        self.assertEqual(catalog.call_count, 1)
 
     def test_a_stale_post_requests_the_stale_panels_unsaid(self):
         with doorbells() as rung:

@@ -10,7 +10,7 @@ from typing import Any
 from unittest import mock
 
 from django.db import transaction
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.core import seeds
@@ -93,6 +93,7 @@ def _others(value: Any, schema: dict[str, Any], held: list[Any]) -> list[Any]:
     return others
 
 
+@tag("walk")
 class AKeptUpdateKeepsTheLockedRowTests(TestCase):
     @classmethod
     def setUpClass(cls):

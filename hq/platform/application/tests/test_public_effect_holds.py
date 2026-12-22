@@ -23,6 +23,16 @@ from .writers import keyed
 
 COPIES_LIVE = frozenset({ADOPT, ADOPT_SERVICE, ADOPT_ZONE})
 EVERYTHING = frozenset(str(capability) for capability in Capability)
+# A declaration of each such kind, which a new one adds.
+SPECS = {
+    "cloudflare.dns_record": {
+        "zone": "example.com",
+        "name": "www.example.com",
+        "record_type": "A",
+        "content": "203.0.113.10",
+    },
+    "cloudflare.zone": {"zone": "example.com"},
+}
 _keys = count()
 
 
@@ -42,20 +52,14 @@ def agent(actor: str) -> Principal:
     return Principal(actor, "mcp", EVERYTHING, granted=EVERYTHING, person_key="example")
 
 
-def sample_spec(kind: str) -> dict:
-    """The spec the kind's sample record reproduces."""
-
-    return PROVIDERS[kind].record_spec(PROVIDERS[kind].sample_record or {}) or {}
-
-
 def declared(kind: str) -> ManagedResource:
     key = fresh_key()
-    declare(key, kind, sample_spec(kind))
+    declare(key, kind, SPECS[kind])
     return ManagedResource.objects.get(key=key)
 
 
 def record_payload(key: str, kind: str) -> dict:
-    return {"key": key, "kind": kind, "spec": sample_spec(kind), "enabled": True}
+    return {"key": key, "kind": kind, "spec": SPECS[kind], "enabled": True}
 
 
 def least_payload(spec, fields: set[str]) -> dict:

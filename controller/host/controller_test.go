@@ -9,6 +9,8 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -330,7 +332,7 @@ func TestNothingOfHQsOwnIsGivenToTheController(t *testing.T) {
 		}
 	}
 	for i, arg := range l.args {
-		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell") {
+		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell").String() {
 			t.Errorf("the controller is given HQ's doorbells as %s", l.args[i+1])
 		}
 	}
@@ -450,6 +452,39 @@ func TestReadingsAreNamedWhetherOrNotTheyCouldBeTaken(t *testing.T) {
 	}
 }
 
+// A tailnet reading over its bound is never handed over cut: the pass is told
+// one was due and finds none, and the unit's journal says why.
+func TestATailnetReadingOverItsBoundIsRefusedAloud(t *testing.T) {
+	l := newLaunch(t)
+	// Short, since a socket path is bounded at about a hundred bytes.
+	dir, err := os.MkdirTemp("/tmp", "tailnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	l.controller.Tailscaled = filepath.Join(dir, "tailscaled.sock")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", l.controller.Tailscaled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemon := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, tailnetLimit+1))
+	})}
+	go func() { _ = daemon.Serve(listener) }()
+	t.Cleanup(func() { daemon.Close() })
+	var journal strings.Builder
+	l.controller.Stderr = &journal
+
+	l.run(t, Plan)
+
+	if _, given := l.mounted["/run/severino-hq/tailnet.json"]; given || !slices.Contains(l.envs(), "SEVERINO_TAILNET_STATUS=/run/severino-hq/tailnet.json") {
+		t.Errorf("the pass was handed a cut reading, or not told one was due: %v", l.envs())
+	}
+	if !strings.Contains(journal.String(), "larger than one can be") {
+		t.Errorf("the journal does not say why: %q", journal.String())
+	}
+}
+
 // Root asks each real filesystem its space and hands the container the
 // answer, never the mount table it read it from.
 func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
@@ -528,7 +563,7 @@ func TestOnlyTheNewestArchiveIsLentAndReadOnly(t *testing.T) {
 	l.run(t, Plan)
 
 	target := backupTarget + "/" + newest
-	if !slices.Contains(l.args, readOnly(filepath.Join(dir, newest), target)) || !slices.Contains(l.envs(), "SEVERINO_BACKUP_ARCHIVE="+target) {
+	if !slices.Contains(l.args, readOnly(filepath.Join(dir, newest), target).String()) || !slices.Contains(l.envs(), "SEVERINO_BACKUP_ARCHIVE="+target) {
 		t.Errorf("the newest archive was not lent read-only: %v", l.args)
 	}
 	lent := 0

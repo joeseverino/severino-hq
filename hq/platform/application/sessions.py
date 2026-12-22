@@ -9,14 +9,13 @@ from django.conf import settings
 from django.contrib.auth import SESSION_KEY
 from django.db import transaction
 from django.utils import timezone
-lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.sessions.models import Session
 
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
 from .command_fields import Describe
-from .linked_accounts import SIGN_IN, sign_in_subject
+from .linked_accounts import sign_in_subject, signed_in_as
 from .ui import counted
 lazy from . import tokens
 lazy from .capabilities import run_capability
@@ -52,9 +51,7 @@ def sign_out(command: SignOutCommand) -> SessionsEnded:
     is. The account is untouched, so a break-glass password still works.
     """
 
-    key = sign_in_subject(settings.OIDC_ISSUER, command.subject.strip())
-    users = get_user_model()._default_manager
-    user = users.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
+    user = signed_in_as(sign_in_subject(settings.OIDC_ISSUER, command.subject.strip()))
     if user is None:
         return {"ok": True, "sessions": 0}
     sid = command.sid

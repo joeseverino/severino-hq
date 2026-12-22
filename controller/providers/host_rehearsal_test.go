@@ -46,11 +46,11 @@ func TestTheRehearsalsWalkIsOneRecordOfItsRelease(t *testing.T) {
 		`"/a page": {"status": 200, "queries": 1, "repeated_queries": 0, "rows": 0, "html_bytes": 1, "row_html_bytes": 0}}}`)
 
 	want := []any{runtime.HostRehearsalRecord{Revision: rehearsedRevision, Image: rehearsedImage, Result: runtime.Fail,
-		Checks: []runtime.HostRehearsalRehearsedCheck{{Name: runtime.Migrate, Outcome: "failed,3"}}, Pages: []runtime.HostRehearsalRehearsedPage{
+		Checks: []runtime.RehearsedCheck{{Name: runtime.Migrate, Outcome: "failed,3"}}, Pages: []runtime.RehearsedPage{
 			{Page: "/", Status: 302, Queries: 3},
 			{Page: "/infrastructure/", Status: 200, Queries: 40, RepeatedQueries: 12, Rows: 6, HTMLBytes: 51200, RowHTMLBytes: 3000},
-		}, Extensions: []runtime.HostRehearsalComposedExtension{{ID: "example.notes", Version: "1.2.0"}},
-		MemoryBefore: 104857600, MemoryPeak: 209715200, ReadyMs: 2140}}
+		}, Extensions: []runtime.ComposedExtension{{ID: "example.notes", Version: "1.2.0"}},
+		MemoryBefore: new(104857600), MemoryPeak: new(209715200), ReadyMs: new(2140)}}
 	if !report.OK || !reflect.DeepEqual(report.Records, want) {
 		t.Errorf("%+v, want %+v", report, want)
 	}
@@ -62,7 +62,7 @@ func TestTheRehearsalsWalkIsOneRecordOfItsRelease(t *testing.T) {
 func TestARehearsalNamesItsReleaseOrFails(t *testing.T) {
 	unread := rehearsalInventory(t, `{`+named+`, "pages": {}, "unread": "no active operator to sign in as"}`)
 	want := []any{runtime.HostRehearsalRecord{Revision: rehearsedRevision, Image: rehearsedImage, Result: runtime.Fail,
-		Reason: "no active operator to sign in as", Pages: []runtime.HostRehearsalRehearsedPage{}}}
+		Reason: "no active operator to sign in as", Pages: []runtime.RehearsedPage{}}}
 	if !unread.OK || !reflect.DeepEqual(unread.Records, want) {
 		t.Errorf("%+v", unread)
 	}

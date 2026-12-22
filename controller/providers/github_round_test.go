@@ -64,7 +64,7 @@ func TestWhatTheCeilingStoppedIsReadFirstTheRoundAfter(t *testing.T) {
 	// HQ holds what the first round read; each of those has moved again.
 	held := []runtime.GitHubRepositoryHeld{}
 	for _, record := range first.Records {
-		if read, ok := record.(GitHubRepositoryRecord); ok {
+		if read, ok := record.(runtime.GitHubRepositoryRecord); ok {
 			held = append(held, runtime.GitHubRepositoryHeld{Repository: read.Repository, Fingerprint: read.Fingerprint})
 			h.mu.Lock()
 			h.nodes[read.Repository] = strings.Replace(githubFakeNode, "aaaa0000", "bbbb0000", 1)
@@ -74,7 +74,7 @@ func TestWhatTheCeilingStoppedIsReadFirstTheRoundAfter(t *testing.T) {
 	second, _ := repositorySweep(t, h, held...)
 	read := []string{}
 	for _, record := range second.Records {
-		if found, ok := record.(GitHubRepositoryRecord); ok {
+		if found, ok := record.(runtime.GitHubRepositoryRecord); ok {
 			read = append(read, found.Repository)
 		}
 	}

@@ -270,7 +270,8 @@ def tracked_texts(named: list[str] | None = None) -> list[tuple[str, str]]:
     """Each of ``named`` (by default every file git tracks) that reads as text, by path."""
 
     if not named:
-        listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True)
+        command = ["git", "ls-files", "-z", "--", ":(glob)**/*"]
+        listed = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
         named = listed.stdout.split("\0")
     texts = []
     for name in filter(None, named):

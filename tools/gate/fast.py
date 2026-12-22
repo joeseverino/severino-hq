@@ -21,7 +21,8 @@ from typing import Any
 from tests.mise_tasks import HEAVY_LOCK, locks, mise_tasks
 from tools.gate import chain, shell_sources, turn as gate_turn
 from tools.gate.chain import SENT, fast_base, record_pass
-from tools.gate.selection import python_files, selection, source_first, whole_suite
+from tools.gate.names import module_name
+from tools.gate.selection import importers, python_files, selection, whole_suite
 from tools.gate.turn import ONE, in_share, weighed
 from tools.gate.verdict import Gate, Step, run
 from tools.task import FAST_BASE, Usage, changed_paths, usage
@@ -42,6 +43,8 @@ TURN_BOUND = "30m"
 # a change selects it when the lister names a path it touched: as this tree has
 # it, or as the base had it once deleted.
 SHELL = "lint:shell"
+# The gate on hq_sdk's shape also reads each module hq_sdk exports from, which its imports name.
+SDK = "lint:sdk-breaking"
 # Said when a quick gate failed, which ends the run before any test.
 QUICK_FAILED = "[fast] a quick gate failed, so no test and no gate in the heavy turn started"
 
@@ -164,12 +167,22 @@ def dirty() -> dict[str, str]:
 
 def selected_tasks(paths: list[str], base: str) -> tuple[str, ...]:
     """The quick gates a change can have broken: those whose sources or definition it touches, as mise's
-    --affected reads the change from ``base`` with this checkout's work, and the shell gate when its lister
-    names one of ``paths``. HEAD is named so no CI metadata stands in for it."""
+    --affected reads the change from ``base`` with this checkout's work, the shell gate when its lister
+    names one of ``paths``, and the SDK's when hq_sdk exports from one. HEAD is named so no CI metadata stands in for it."""
 
     affected = ("--affected", "--affected-base", base, "--affected-head", "HEAD", "--affected-json")
     selected = tuple(task["name"] for task in mise_json("run", "--tag", QUICK, *affected)["tasks"])
-    return selected if SHELL in selected or not shell_files(paths, base) else (*selected, SHELL)
+    read = {SHELL: shell_files(paths, base), SDK: exported(paths)}
+    return (*selected, *(task for task, found in read.items() if found and task not in selected))
+
+
+def exported(paths: list[str]) -> list[str]:
+    """The paths of the modules hq_sdk imports what it exports from."""
+
+    if not any(path.endswith(".py") for path in paths):
+        return []
+    graph = importers(python_files())
+    return [path for path in paths if any(i.startswith("hq_sdk.") for i in graph.get(module_name(Path(path)), ()))]
 
 
 def mise_json(*args: str, root: Path | None = None) -> Any:
@@ -197,13 +210,10 @@ def shell_files(paths: list[str], base: str | None = None) -> list[str]:
     return found
 
 
-# fast's test run, the task that runs it after fast:source
-# (mise-tasks/fast/), and the config environment of the one run of mise it shares
-# with the quick gates (mise.fast.toml), whose output is mise's summary.
+# The task that runs fast's tests (mise-tasks/fast/), and the config environment of the one run of mise it
+# shares with the quick gates (mise.fast.toml), whose output is mise's summary.
 TESTS = "fast:tests"
 ENVIRONMENT = "fast"
-# The variable fast:tests reads the labels of fast:source from, its dependency.
-SOURCE = "HQ_FAST_SOURCE"
 
 
 def heavy_gates(tasks: tuple[str, ...]) -> tuple[str, ...]:
@@ -222,27 +232,30 @@ def mise_run(words: list[str], parallel: str) -> list[str]:
     return ["mise", "--env", ENVIRONMENT, "run", "--continue-on-error", *jobs, *words]
 
 
-def quick_command(tasks: tuple[str, ...], parallel: str, paths: list[str]) -> list[str]:
-    """The run of the quick gates, side by side, each that reads a file at a time on ``paths``."""
+def based(base: str, command: list[str]) -> list[str]:
+    """``command`` told the ref the change is read from."""
 
-    return mise_run([word for task in tasks for word in (*handed(task, paths), ":::")][:-1], parallel)
+    return ["env", f"{FAST_BASE}={base}", *command]
 
 
-def stage_tokens(tasks: tuple[str, ...], source: list[str], labels: list[str], parallel: str) -> int:
+def quick_command(tasks: tuple[str, ...], parallel: str, paths: list[str], base: str) -> list[str]:
+    """The run of the quick gates, side by side, told ``base``, each that reads a file at a time on ``paths``."""
+
+    return based(base, mise_run([word for task in tasks for word in (*handed(task, paths), ":::")][:-1], parallel))
+
+
+def stage_tokens(tasks: tuple[str, ...], labels: list[str], parallel: str) -> int:
     """The tokens of the share fast's tests and the gates beside them (``tasks``) take, side by side: what
-    tools/gate/turn.py weighs the tests at (the source checks before them run serially, in one process), and
-    one for each gate tagged HEAVY, whose one process loads the machine. A gate that takes the turn's lock
-    itself needs the whole machine, so beside one the stage takes every token."""
+    tools/gate/turn.py weighs the tests at, and one for each gate tagged HEAVY, whose one process loads the
+    machine. A gate that takes the turn's lock itself needs the whole machine, so beside one the stage takes every token."""
 
     if any(HEAVY_LOCK in locks(task) for task in tasks):
         return gate_turn.CAPACITY
     tests = weighed(["--noinput", "--parallel", parallel, *labels], chain.ROOT) if labels else 0
-    return min(max(tests, ONE if source else 0) + ONE * len(tasks), gate_turn.CAPACITY)
+    return min(tests + ONE * len(tasks), gate_turn.CAPACITY)
 
 
-def run_command(
-    tasks: tuple[str, ...], source: list[str], labels: list[str], parallel: str, paths: list[str], base: str
-) -> list[str]:
+def run_command(tasks: tuple[str, ...], labels: list[str], parallel: str, paths: list[str], base: str) -> list[str]:
     """The run of the tests beside the heavy turn's gates (``tasks``), in one
     run of mise in one share of the turn sized by ``stage_tokens``.
 
@@ -252,12 +265,12 @@ def run_command(
 
     gates = [word for task in tasks for word in (*handed(task, paths), ":::")]
     tests = [TESTS, "--parallel", parallel, *labels]
-    command = ["env", f"{SOURCE}={' '.join(source)}", f"{FAST_BASE}={base}", *mise_run([*gates, *tests], parallel)]
-    tokens = stage_tokens(tasks, source, labels, parallel)
+    command = based(base, mise_run([*gates, *tests], parallel))
+    tokens = stage_tokens(tasks, labels, parallel)
     return [*in_share(tokens, TURN_BOUND), *command] if tokens else command
 
 
-def quick_stage(tasks: tuple[str, ...], parallel: str, paths: list[str], again: str = "") -> list[Step]:
+def quick_stage(tasks: tuple[str, ...], parallel: str, paths: list[str], base: str, again: str = "") -> list[Step]:
     """The run of those of ``tasks`` that are quick, side by side, or none
     when none is, each that reads a file at a time on ``paths``; ``again``
     names a rerun in its label."""
@@ -266,13 +279,12 @@ def quick_stage(tasks: tuple[str, ...], parallel: str, paths: list[str], again: 
     if not quick:
         return []
     print(f"[fast] the quick gates that read what changed: {' '.join(quick)}")
-    return [step(f"quick gates{again}", quick_command(quick, parallel, paths))]
+    return [step(f"quick gates{again}", quick_command(quick, parallel, paths, base))]
 
 
 def gates_and_tests(
     tasks: tuple[str, ...],
     labels: list[str],
-    files: list[Path],
     parallel: str,
     paths: list[str],
     base: str,
@@ -280,22 +292,19 @@ def gates_and_tests(
     again: str = "",
 ) -> list[Step]:
     """The quick gates among ``tasks``, then, once they pass, the tests beside
-    the rest, which run in the heavy turn, each gate that reads a file at a time
-    on ``paths``, those in the turn told ``base``; ``again`` names a rerun in
+    the rest, which run in the heavy turn, each gate told ``base`` and each that
+    reads a file at a time on ``paths``; ``again`` names a rerun in
     its labels."""
 
-    steps = quick_stage(tasks, parallel, paths, again)
+    steps = quick_stage(tasks, parallel, paths, base, again)
     if not all(each.ok for each in steps):
         print(QUICK_FAILED, flush=True)
         return steps
     slow = heavy_gates(tasks)
     if slow:
         print(f"[fast] in the heavy turn, beside the tests: {' '.join(slow)}")
-    source, rest = source_first(labels, files)
-    if source:
-        print(f"[fast] first, the source checks that read the browser gate's modules: {' '.join(source)}")
     label = "tests and the gates in the heavy turn" if slow else "tests"
-    return [*steps, step(f"{label}{again}", run_command(slow, source, rest, parallel, paths, base))]
+    return [*steps, step(f"{label}{again}", run_command(slow, labels, parallel, paths, base))]
 
 
 def step(label: str, cmd: list[str]) -> Step:
@@ -330,11 +339,13 @@ def main(asked: Usage) -> int:
         (changed, deleted), fixed = fixed_first(gate, selected, base, (changed, deleted), whole=whole_asked)
     # Counted before anything runs, so the size of the run is the first thing it says.
     files = python_files()
-    labels, total = selection(changed, deleted, files, base)
-    counts = f"{len(changed)} changed, {len(deleted)} deleted, {len(labels)}/{total} test modules"
+    picked = selection(changed, deleted, files, base)
+    labels, every_test = picked.labels, picked.every
+    counts = f"{len(changed)} changed, {len(deleted)} deleted, {len(labels)}/{picked.total} test modules"
     print(f"[fast] base {base[:9]}, {why}: {counts}", flush=True)
-    every_test = len(labels) == total > 0
-    if not every_test and whole_asked:
+    if picked.left and not whole_asked:
+        print(f"[fast] left to CI's Test job: the walks (tests tagged walk) of {len(picked.left)} test modules")
+    if whole_asked:
         print("[fast] asked for: the whole suite and every quick gate run, so a pass records this tree")
         labels, every_test = whole_suite(files), True
 
@@ -356,7 +367,7 @@ def main(asked: Usage) -> int:
     handing = [] if whole_asked else [*changed, *deleted]
     early = quick_gates() if whole_asked else selected
     early = tuple(task for task in early if task not in heavy_gates(early))
-    first = quick_stage(early, parallel, handing)
+    first = quick_stage(early, parallel, handing, base)
     if not all(each.ok for each in first):
         print(QUICK_FAILED, flush=True)
         steps = [*first, step("patch integrity", ["git", "diff", "--check", base])]
@@ -364,7 +375,10 @@ def main(asked: Usage) -> int:
 
     tasks = quick_gates() if every_test else selected
     rest = tuple(task for task in tasks if task not in early)
-    steps = [*first, *gates_and_tests(rest, labels, files, parallel, handing, base)]
+    # Named to the test run, which leaves out the walks of every other module; the whole suite leaves out none.
+    if labels and not whole_asked:
+        labels = [f"--walks={','.join(picked.walks)}", *labels]
+    steps = [*first, *gates_and_tests(rest, labels, parallel, handing, base)]
     steps.append(step("patch integrity", ["git", "diff", "--check", base]))
     return judge(gate, steps, base, whole=every_test, fixed=fixed)
 

@@ -15,7 +15,6 @@ from hq.platform.core.tests.browser.serving import static_file
 from tools.browser import survey
 from tools.browser.probes import Role, axe, settle
 from tools.browser.probes.audit import AUDIT
-from tools.browser.probes.palette import LINE_CONTRAST, losses, lost_fills
 from tools.browser.survey import palette_probes, survey_checks
 from tools.browser.widths import WIDE
 from tools.tests.browser_modules import browser_modules
@@ -151,44 +150,6 @@ class CheckRegistryTests(SimpleTestCase):
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
         self.assertEqual(sorted(named & set(survey.CHECKS)), [])
-
-
-class LostFillTests(SimpleTestCase):
-    """The palettes are one set of distinctions: a box one sets apart, the
-    other does too."""
-
-    def test_a_fill_one_palette_loses_is_named_with_the_palette_that_loses_it(self):
-        steps = {
-            "light": {"4": [1.15, "code (light)"], "9": [1.02, "tag (light)"]},
-            "dark": {"4": [1.04, "code (dark)"], "9": [1.2, "tag (dark)"]},
-        }
-        found = lost_fills(steps, LINE_CONTRAST)
-        self.assertEqual(len(found), 2)
-        self.assertIn("dark loses code (dark)", found[0])
-        self.assertIn("light loses tag (light)", found[1])
-
-    def test_a_fill_both_show_or_both_keep_faint_passes(self):
-        steps = {
-            "light": {"1": [1.3, "chip"], "2": [1.04, "raised row"]},
-            "dark": {"1": [1.2, "chip"], "2": [1.05, "raised row"]},
-        }
-        self.assertEqual(lost_fills(steps, LINE_CONTRAST), [])
-
-    def test_a_fill_painted_in_one_palette_only_is_lost_in_the_other(self):
-        steps = {"light": {"3": [1.2, "active item"]}, "dark": {}}
-        self.assertEqual(len(lost_fills(steps, LINE_CONTRAST)), 1)
-        self.assertIn("dark loses active item", lost_fills(steps, LINE_CONTRAST)[0])
-
-    def test_a_lost_fill_says_what_paints_it_in_the_palette_that_loses_it(self):
-        steps = {
-            "light": {"4": [1.15, "code (light)"], "9": [1.02, "tag (light)"]},
-            "dark": {"4": [1.04, "code (dark)"], "9": [1.2, "tag (dark)"]},
-        }
-        self.assertEqual(losses(steps, LINE_CONTRAST), [("4", "dark"), ("9", "light")])
-        found = lost_fills(steps, LINE_CONTRAST, {"4": "--code-bg in dark", "9": "no token paints this"})
-        self.assertTrue(found[0].startswith("dark loses code (dark)"), found[0])
-        self.assertTrue(found[0].endswith("--code-bg in dark"), found[0])
-        self.assertTrue(found[1].endswith("no token paints this"), found[1])
 
 
 class StaticFileTests(SimpleTestCase):

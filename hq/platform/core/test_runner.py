@@ -22,7 +22,7 @@ lazy import pdb
 from django.conf import settings
 from django.db import connections
 from django.db.models.signals import post_save
-from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker
+from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker, filter_tests_by_tags
 lazy from django.apps import apps
 lazy from django.contrib.auth import get_user_model
 lazy from django.core.exceptions import ImproperlyConfigured
@@ -413,6 +413,9 @@ def require_tests_from(suite: unittest.TestSuite, modules: list[str]) -> None:
 # they run once, on one (`mise run lint:source`), and never in an image,
 # which ships none of what they read.
 SOURCE = "source"
+# Tests that walk the whole estate (every page, seed, rule or kind, or every
+# order of a workflow), which fast leaves to CI (tools/gate/selection.py).
+WALK = "walk"
 
 
 def excluded_tags(labels: list[str] | None, tags: set[str], exclude: set[str]) -> set[str]:
@@ -430,10 +433,11 @@ class SeverinoTestRunner(DiscoverRunner):
     parallel_test_suite = FileClonedParallelSuite
     test_suite = ClassTimedSuite
 
-    def __init__(self, *args, installed_plugins=False, profile=False, **kwargs):
+    def __init__(self, *args, installed_plugins=False, profile=False, walks=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.installed_plugins = installed_plugins
         self.profile = profile
+        self.walks = None if walks is None else walks.split(",")
 
     @classmethod
     def add_arguments(cls, parser):
@@ -449,6 +453,11 @@ class SeverinoTestRunner(DiscoverRunner):
         parser.set_defaults(buffer=True, verbosity=0)
         parser.add_argument(
             "--no-buffer", dest="buffer", action="store_false", help="Print what passing tests print too."
+        )
+        parser.add_argument(
+            "--walks",
+            metavar="MODULES",
+            help="Of the labels, leave out each test tagged walk but these modules', comma-separated: fast's run.",
         )
         parser.add_argument(
             "--profile",
@@ -479,6 +488,8 @@ class SeverinoTestRunner(DiscoverRunner):
         # across the workers, and a suite rebuilt after that runs in one process.
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
+            if self.walks is not None and label not in self.walks:
+                tests = self.test_suite(filter_tests_by_tags(tests_in(tests), set(), {WALK}))
             return self.test_suite(test for test in tests_in(tests) if in_this_share(test))
         return self.test_suite(test for test in tests_in(tests) if not drives_a_browser(test))
 

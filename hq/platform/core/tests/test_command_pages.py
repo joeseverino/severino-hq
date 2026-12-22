@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
-from django.test import TestCase
+from django.test import TestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 
@@ -72,6 +72,7 @@ def pressed_as_words(spec) -> bool:
     return bool(switch_field(spec))
 
 
+@tag("walk")
 class EveryCommandPageTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -140,6 +141,7 @@ class EveryCommandPageTests(TestCase):
         self.assertNotIn("contact.submission.review", warned)
 
 
+@tag("walk")
 class EveryHeldRequestTests(TestCase):
     """What a person reads when an agent's call waits for them: on its page
     and in the bell, it names the agent and the target."""
