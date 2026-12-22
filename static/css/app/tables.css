@@ -185,7 +185,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row's controls (`{% row_actions %}`, or a cell of a column of kind `control`) stand side by side on one line, so their column is as wide as they are and the words beside them wrap first. They end at the row's end, in every row whatever its set, centered on the row's first line. A control stands taller than a line of words by twice the row's `--control-rise`, which its cell takes out of its padding, so a row holding one is as tall as a row of words. */
 .data-table > tbody > tr { --control-rise: max(0px, (var(--control-compact) - 1lh) / 2); }
 /* The sentence that stands for a control (`_write_gap.html`) has no box to rise, so it stands on its line. */
-.data-table > tbody > tr:has(> [data-kind="control"] > .muted:only-child > [data-write-gap]) { --control-rise: 0px; }
+.data-table > tbody > tr:has(> [data-kind="control"] > [data-write-gap]:only-child) { --control-rise: 0px; }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) {
   white-space: nowrap; text-align: end;
 }
@@ -194,10 +194,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
    what holds it (its form, its ask), which draws none. */
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + *,
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + * > .btn { margin-inline-start: var(--space-4); }
-/* What a control cell says beside its controls wraps as words do, on a line of its own: a note, or the sentence linked to the setup a change needs (`_write_gap.html`). */
-.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p) { display: block; margin: 0; white-space: normal; }
+/* What a control cell says beside its controls wraps as words do, on a line of its own: a note, or the sentence linked to the setup a change needs (`_write_gap.html`), which is a link and no control's label. */
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p, [data-write-gap]) { display: block; margin: 0; white-space: normal; }
 /* That sentence is long, so its cell keeps the measure a long value keeps. */
-.data-table > tbody > tr > [data-kind="control"]:not(.select-column):has([data-write-gap]) { box-sizing: content-box; min-inline-size: min(var(--row-words), var(--share)); }
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(> [data-write-gap]) { box-sizing: content-box; min-inline-size: min(var(--row-words), var(--share)); }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(.btn) { padding-block: calc(var(--row-pad) - var(--control-rise)); }
 /* A control never stands on its frame's edge: the first row of a table with no headings keeps its whole pad above it, and a table's last row shown keeps its whole pad below. The row's words move off that edge by the control's rise too, so they stay level with it and the frame's edges hold the same space. */
 .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="control"] .btn) > [data-kind="control"]:has(.btn) { padding-block-start: var(--row-pad); }
@@ -392,7 +392,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"])) { --controls: icons; }
 .table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not(.glyph)) { --controls: labeled; }
 /* A row of three controls, of any look and kind (each child of its cell but a note), asks a line of their own sooner, as a table of more columns lets them leave sooner (above). */
-.table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] > :not(.muted, p) ~ :not(.muted, p) ~ :not(.muted, p)) { --controls: crowded; }
+.table-scroll:has(> .data-table > tbody > tr > [data-kind="control"] > :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap]) ~ :not(.muted, p, [data-write-gap])) { --controls: crowded; }
 @container table-region ((width < 36rem) and style(--controls: labeled)) or ((width < 48rem) and style(--controls: crowded)) or ((width < 20rem) and style(--controls: icons)) {
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) { --gone-controls: 1; }
   .data-table > tbody > tr > [data-chip] { --shares: 1.5; }

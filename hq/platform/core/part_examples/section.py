@@ -132,7 +132,7 @@ SECTION_STATES = {
     # and the link the line after.
     "more-sentence": Example(
         '{% section "An example agent wants to run an example playbook" edge="attention"'
-        ' more_label="Apply a merged example update on its host" more_url="/example/" %}'
+        ' more_label="Apply the merged example update" more_url="/example/" %}'
         "<p>An example line of prose in the frame.</p>"
         "{% aside %}Asked over MCP 15 minutes ago{% dot %}expires in 23 hours{% endsection %}"
     ),

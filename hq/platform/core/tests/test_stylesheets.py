@@ -138,7 +138,9 @@ class SheetTests(SimpleTestCase):
         ]
 
         wrapped = [
-            f"{name}: {selector}" for name, selector, body in rules if _styles_a_control(selector) and WRAPS.search(body)
+            f"{name}: {selector}"
+            for name, selector, body in rules
+            if _styles_a_control(selector) and WRAPS.search(body)
         ]
 
         self.assertEqual(held, ["page.css"], "the button rule keeps a control's label on one line")
