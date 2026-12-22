@@ -137,13 +137,8 @@ class SheetTests(SimpleTestCase):
             and not CLIPPED.search(body)
         ]
 
-        # A quiet control among words is as wide as its label up to its whole
-        # line, so one longer than that has nothing left to give way and wraps.
-        spans_the_line = {"page.css: .btn.quiet"}
         wrapped = [
-            f"{name}: {selector}"
-            for name, selector, body in rules
-            if _styles_a_control(selector) and WRAPS.search(body) and f"{name}: {selector}" not in spans_the_line
+            f"{name}: {selector}" for name, selector, body in rules if _styles_a_control(selector) and WRAPS.search(body)
         ]
 
         self.assertEqual(held, ["page.css"], "the button rule keeps a control's label on one line")

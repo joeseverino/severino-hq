@@ -28,17 +28,15 @@ CUT_DECISIONS = (
 IDENTIFIER = "code, kbd, samp, time, [data-entity]"
 
 
-# A phrase of words set whole in an inline block (a quiet control, a label, a
-# count with its noun), or in a section aside's link of any box (its link
-# onward, a block or a flex item), keeps them on one line until it is wider
-# than its whole line. Found: one broken across lines while its line holds it whole, and one
-# exactly as wide as its words while its line has room, which WebKit can lay
-# out a fraction of a pixel wider than it measured them and break the last
-# word off: such a phrase is held to its line (`nowrap`), or takes the room it
-# is given. An aside's link has its section head's line, since a phone's
-# aside is sized by what it holds and gives it no room. An identifier (a
-# name, code) breaks where it must, one holding a block lays itself out, and
-# a table's cells share their room by their columns (tables.css).
+# A phrase of words set whole in an inline block (a label, a count with its
+# noun) keeps them on one line until it is wider than its whole line. Found:
+# one broken across lines while its line holds it whole, and one exactly as
+# wide as its words while its line has room, which WebKit can lay out a
+# fraction of a pixel wider than it measured them and break the last word off:
+# such a phrase is held to its line (`nowrap`), as every control's label is
+# (page.css), or takes the room it is given. An identifier (a name, code)
+# breaks where it must, one holding a block lays itself out, and a table's
+# cells share their room by their columns (tables.css).
 PHRASES_BROKEN_WITH_ROOM = (
     "([unseen, identifier]) => {"
     + DESCRIBE
@@ -49,16 +47,13 @@ PHRASES_BROKEN_WITH_ROOM = (
   const flowing = ['inline', 'contents', 'none'];
   const range = document.createRange();
   // The line it lays out in: its nearest box that is not inline, inside its
-  // padding and border, and for an aside's link its section's head.
-  const inside = (home) => {
+  // padding and border.
+  const lineOf = (el) => {
+    let home = el.parentElement;
+    while (home.parentElement && flowing.includes(getComputedStyle(home).display)) home = home.parentElement;
     const css = getComputedStyle(home);
     return home.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
       - parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth);
-  };
-  const lineOf = (el, onward) => {
-    let home = (onward && el.closest('.section-head')) || el.parentElement;
-    while (home.parentElement && flowing.includes(getComputedStyle(home).display)) home = home.parentElement;
-    return inside(home);
   };
   const lines = (el) => {
     range.selectNodeContents(el);
@@ -83,9 +78,7 @@ PHRASES_BROKEN_WITH_ROOM = (
   };
   for (const el of document.querySelectorAll('body *')) {
     const css = getComputedStyle(el);
-    const onward = el.matches('.section-aside a[href]');
-    const boxed = atomic.includes(css.display) || (onward && !flowing.includes(css.display));
-    if (!boxed || el.closest(unseen) || !el.checkVisibility({visibilityProperty: true})) continue;
+    if (!atomic.includes(css.display) || el.closest(unseen) || !el.checkVisibility({visibilityProperty: true})) continue;
     if (css.textWrapMode === 'nowrap' || css.whiteSpace.startsWith('nowrap') || css.whiteSpace === 'pre') continue;
     const words = el.textContent.trim().replace(/\\s+/g, ' ');
     if (!/\\S[ \\t\\n]+\\S/.test(el.textContent.trim()) || el.closest('td, th') || el.matches(identifier)) continue;
@@ -100,7 +93,7 @@ PHRASES_BROKEN_WITH_ROOM = (
     const width = el.getBoundingClientRect().width;
     const most = widest(el);
     // A line no wider than its words: it is as wide as it may be.
-    if (most > lineOf(el, onward) - 1) continue;
+    if (most > lineOf(el) - 1) continue;
     const said = `${describe(el)} "${words.slice(0, 40)}"`;
     if (lines(el) > 1) found.push(`${said} breaks though its line holds it whole`);
     else if (width < most + 0.5) found.push(`${said} is exactly as wide as its words`);
@@ -116,11 +109,9 @@ CHECKS = {
         (PHRASES_BROKEN_WITH_ROOM, [SELECTORS["unseen"], IDENTIFIER]),
         reader_sees="a short phrase (a link's words, a name, a state) broken across lines beside room for it whole",
         # Two words in an inline block of a wide line: one held exactly to
-        # their width, one narrower than they are, both found; and on a phone
-        # a section's link onward held to its longest word, beside the
-        # room its heading leaves. The link
-        # onward as a section draws it passes, and so does a phrase wider
-        # than its whole line, broken at its words.
+        # their width, one narrower than they are, both found. A section's
+        # link onward passes, and so does a phrase wider than its whole line,
+        # broken at its words.
         plants=(
             Plant(
                 '<p style="inline-size: 20rem"><span class="example-exact" style="display: inline-block">'
@@ -128,19 +119,12 @@ CHECKS = {
                 "Example words</span></p>",
                 finds=("example-exact", "example-narrow"),
             ),
-            Plant(
-                '<header class="section-head"><h2>Example</h2><div class="section-aside">'
-                '<a class="btn quiet" href="/example/" style="inline-size: min-content">'
-                "Example onward</a></div></header>",
-                width=390,
-                finds=("Example onward",),
-            ),
         ),
         clear=(
             Example(
                 '{% load part_tags %}{% section "Example" more_label="View example" more_url="/example/" %}'
                 "<p>Example body.</p>{% endsection %}"
-                '<p style="inline-size: 6ch"><a class="btn quiet" href="/example/">Example words wider</a></p>',
+                '<p style="inline-size: 6ch"><span style="display: inline-block">Example words wider</span></p>',
                 width=390,
             ),
         ),

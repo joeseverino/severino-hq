@@ -1,7 +1,7 @@
 {% extends "page.html" %}
 {% block page %}
 {% button_row %}
-  {% if gap %}{% muted element="p" %}{{ gap.reason }} {% include "partials/_write_gap.html" %}{% endmuted %}{% else %}
+  {% if gap %}{% include "partials/_write_gap.html" %}{% else %}
   {% for action in offered %}{% include "partials/_page_action.html" with action=action only %}{% endfor %}
   {% endif %}
 {% endbutton_row %}

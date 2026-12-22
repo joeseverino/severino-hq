@@ -437,7 +437,7 @@ def _gap() -> dict[str, WriteGap]:
         "gap": WriteGap(
             "HQ only reads through Example connection example-main. A change through it also needs Example Write.",
             ONLY_READS,
-            "Needs manages: 1 and Example Write",
+            "Needs manages: 1, Example Apps and Policies Write (account), Example Zone Read (zone) and Example Write",
             "/example/connections/",
         )
     }

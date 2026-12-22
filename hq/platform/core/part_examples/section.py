@@ -197,10 +197,4 @@ SECTION_STATES = {
         '<pre tabindex="0">{"example_key_with_a_long_name": "an-example-value-long-enough-to-wrap-at-a-phone-width",'
         ' "another_example_key": "another-example-value"}</pre>{% endsection %}{% endsection %}'
     ),
-    # A link onward whose words wrap at a phone's width: its arrow stays with
-    # its last word.
-    "more-wrapped": Example(
-        '{% section "Example request 2" more_label="example-service-with-a-deliberately-long-name.example.com"'
-        ' more_url="/example/" %}<p>An example line of prose in the frame.</p>{% endsection %}'
-    ),
 }

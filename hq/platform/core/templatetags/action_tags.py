@@ -704,8 +704,10 @@ slotted(
         The push button is `.btn`, and a `<button>` with no class of its own; a button with a class (a
         menu row, a toggle, a close mark) starts from nothing painted (`base.css`) and draws itself, so no
         rule takes the push button's look back off. A label keeps its line, from the button rule alone
-        (`page.css`); only a tight table lets one wrap. A label too long for a phone is shortened where it
-        is declared. A control drawn smaller than a target asks for its area with `hit=True`. *Gate:*
+        (`page.css`): one too long for the room beside it moves whole to the next line, and one too long
+        for a phone is shortened where it is declared. Words that carry data (the permissions a change
+        needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
+        target asks for its area with `hit=True`. *Gate:*
         `test_a_controls_label_keeps_its_line_from_the_button_rule_alone`, and the
         `action-intent-names-no-value` ast-grep rule.
         """,
