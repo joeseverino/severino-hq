@@ -1259,6 +1259,9 @@ raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`.
 Neither sentence names what the caller sent. Any
 other exception's text stays in the log, and the person reads that the
 capability could not be executed.
+A form that posts beside another on its page takes its fields from its
+command, `hq_sdk.forms.command_fields(Command, *names)`, so each label, help
+and limit is said once, on the command.
 A test that posts a form without opening its page first sends
 `hq_sdk.testing.form_keyed(data)`.
 

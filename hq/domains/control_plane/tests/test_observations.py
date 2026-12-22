@@ -97,12 +97,12 @@ class RenderStatusTests(SimpleTestCase):
             },
         }
 
-        (kept,), _refused = OBSERVATIONS[RENDER_STATUS_KIND].record.clean(
+        kept, _ = OBSERVATIONS[RENDER_STATUS_KIND].record.clean(
             [{"renderer": "example", "state": "read", "status": status}]
         )
 
         self.assertEqual(
-            kept["status"],
+            kept[0]["status"],
             {
                 # A host's instant in nanoseconds is kept to the microsecond.
                 "last_attempt": {"at": "2026-01-01T00:00:00.123456+00:00", "failure": UNREADABLE_WORD},
