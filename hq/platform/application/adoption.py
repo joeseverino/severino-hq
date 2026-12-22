@@ -7,7 +7,7 @@ operator stops managing leaves, are docs/Derived-Facts.md#adoption.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cached_property
@@ -32,10 +32,14 @@ from hq.domains.control_plane.providers import (
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
 from .answer_fields import CallMessage
+from .approval_subjects import Change
+from .checks import Need, Reading
 from .command_fields import Describe, Names, stored_in
+from .command_target import Addressed
 from .conditions import READY, stamped
 from .inventory import live_spec, record_identity, record_token, service_hostnames
-from .record_errors import PolicyError, RecordNotFound, Sentence, worded
+from .labels import prose
+from .record_errors import PolicyError, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
 from .tone import Tone
@@ -97,7 +101,7 @@ class WriteGap:
 
 def manages_through(
     connections: Iterable[ProviderConnection] | None = None,
-) -> Callable[[str, str], bool]:
+) -> _Management:
     """A test of whether a record of ``kind`` read through ``ref`` may be adopted.
 
     A record naming its connection needs that connection to manage. A record
@@ -156,10 +160,10 @@ class _Management:
         permissions = CONNECTION_KINDS[provider].writes
         evidence = _write_evidence(kind, provider, permissions, connection_ref)
         if permissions and evidence not in PROVEN_EVIDENCE:
-            also = ended(f"A change through it also needs {get_text_list(permissions, 'and')}")
+            also = ended(f"A change through it also needs {get_text_list([*permissions], 'and')}")
             said.append(f"{also} {EVIDENCE_DETAILS[evidence]}")
             needs.extend(permissions)
-        return WriteGap(" ".join(said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
+        return WriteGap(prose(*said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
 
     def _every_of_kind_manages(self, kind: str) -> bool:
         provider = PROVIDERS.get(kind)
@@ -206,7 +210,7 @@ def _write_evidence(kind: str, provider: str, permissions: tuple[str, ...], conn
     return grant_evidence(ability, instance)[0]
 
 
-def write_gap(kind: str, spec, manages=None) -> WriteGap | None:
+def write_gap(kind: str, spec, manages: _Management | None = None) -> WriteGap | None:
     """Why a change to a declaration of ``kind`` cannot be made through its
     connection, or None when it can: ``observes_only`` decides, this says
     what is missing and where it is set up."""
@@ -489,7 +493,7 @@ class UnmanagedService:
             (
                 facet_id,
                 label,
-                by_facet.get(facet_id, (("", ""),))[0][1],
+                by_facet[facet_id][0][1] if facet_id in by_facet else "",
             )
             for facet_id, label in service_facets()
         )
@@ -541,11 +545,29 @@ class ServiceAdopted(TypedDict):
     message: CallMessage
 
 
+def _found_service(named: Mapping[str, Any]) -> UnmanagedService | None:
+    wanted = normalized_hostname(named.get("hostname", ""))
+    return next((service for service in unmanaged_services() if service.hostname == wanted), None)
+
+
+FOUND_SERVICE = Addressed(
+    find=_found_service,
+    missing="HQ found nothing new to manage for that name. It may be managed already, or gone.",
+    by=("hostname",),
+)
+SERVICE_MANAGED = Need(
+    "service-managed",
+    lambda found: not found.observed_only,
+    "HQ reads that name only through connections that only read",
+)
+
+
 @transaction.atomic
 def adopt_service(
-    command: AdoptServiceCommand,
+    _command: AdoptServiceCommand,
     *,
     principal: Principal,
+    current: UnmanagedService,
 ) -> ServiceAdopted:
     """Adopt every unmanaged record behind one hostname, or none of them.
 
@@ -556,31 +578,14 @@ def adopt_service(
     would show a gap that is not really there.
     """
 
-    found = next(
-        (service for service in unmanaged_services() if service.hostname == normalized_hostname(command.hostname)),
-        None,
-    )
-    if found is None:
-        raise RecordNotFound("HQ found nothing new to manage for that name. It may be managed already, or gone.")
-
-    writable = [item for item in found.items if not item.observed_only]
-    if not writable:
-        raise PolicyError("HQ reads that name only through connections that only read.")
     adopted = [
-        adopt(
-            # By token, not by hostname: a service may be served by several
-            # records of one kind, and adopting by name would adopt the first
-            # one repeatedly and silently skip the rest.
-            AdoptCommand(kind=item.kind, token=item.token),
-            principal=principal,
-        )["resource"]["key"]
-        for item in writable
+        take_on(item, principal=principal)["resource"]["key"] for item in current.items if not item.observed_only
     ]
     return {
         "ok": True,
-        "hostname": found.hostname,
+        "hostname": current.hostname,
         "adopted": adopted,
-        "message": f"HQ now manages {found.hostname} as {ended(', '.join(adopted))} {NOTHING_LIVE_CHANGED}",
+        "message": f"HQ now manages {current.hostname} as {ended(', '.join(adopted))} {NOTHING_LIVE_CHANGED}",
     }
 
 
@@ -597,38 +602,60 @@ class AdoptCommand:
     token: Annotated[str, Describe("The token HQ gave the one live record when it read it.")] = ""
 
 
-def adopt(
-    command: AdoptCommand,
-    *,
-    principal: Principal,
-) -> ResourceSaved:
+FOUND = Addressed(
+    find=lambda named: find_unmanaged(named.get("kind", ""), named.get("hostname", ""), token=named.get("token", "")),
+    missing="HQ found no new record of that type to manage. It may be managed already, or gone.",
+    by=("kind",),
+)
+
+
+def _taken(found: Unmanaged) -> Reading:
+    provider = PROVIDERS[found.kind]
+    return Reading.unmet(detail=provider.why_not_adoptable()) if provider.adoption_gap else Reading.met()
+
+
+# What a record found live must be for HQ to manage it.
+ADOPTABLE = (
+    Need("kind-taken-on", _taken, "HQ does not manage this type of record"),
+    Need(
+        "read-to-manage",
+        lambda found: not found.observed_only,
+        "This record is read through a connection that only reads. "
+        "Its setup guide says how to let HQ make changes through it, which adopting needs",
+    ),
+)
+
+
+def adopting(command: Any, found: Unmanaged) -> Change:
+    """What managing ``found`` writes down: what is live, so nothing there moves."""
+
+    key = getattr(command, "key", "") or found.hostname
+    return Change(kind=found.kind, key=key, before={}, after=found.spec, label="Would be managed")
+
+
+def adopting_service(_command: object, found: UnmanagedService) -> Change:
+    """Each record of a name that managing it takes on."""
+
+    return Change(kind="", key="", read={"records": [item.token for item in found.items]}, again=True)
+
+
+def adopt(command: AdoptCommand, *, principal: Principal, current: Unmanaged) -> ResourceSaved:
     """Bring a record the provider already holds under HQ's management.
 
-    The spec is the live record, read again here rather than posted by a form
-    that could carry a stale or edited copy, so adopting asserts nothing new:
-    the resource is born in sync and its first reconciliation is a no-op.
+    The spec is the live record, never one posted by a form that could carry
+    a stale or edited copy, so adopting asserts nothing new: the resource is
+    born in sync and its first reconciliation is a no-op.
     """
 
-    return _take_on(command, principal=principal, enabled=True)
+    return take_on(current, principal=principal, key=command.key)
 
 
-def _take_on(command: AdoptCommand, *, principal: Principal, enabled: bool) -> ResourceSaved:
-    """Write down the record ``command`` names as found live, switched on or off."""
+def take_on(found: Unmanaged, *, principal: Principal, key: str = "", enabled: bool = True) -> ResourceSaved:
+    """Write down ``found`` as it is live, switched on or off."""
 
-    found = find_unmanaged(command.kind, command.hostname, token=command.token)
-    if found is None:
-        raise RecordNotFound("HQ found no new record of that type to manage. It may be managed already, or gone.")
-    provider = PROVIDERS[found.kind]
-    if provider.adoption_gap:
-        raise PolicyError(provider.why_not_adoptable())
-    if found.observed_only:
-        raise PolicyError(
-            "This record is read through a connection that only reads. "
-            "Its setup guide says how to let HQ make changes through it, which adopting needs."
-        )
     # Every other write's capability check, spec validation, fingerprint and
     # audit record, rather than a row created here.
-    result = save_adopted(found.live, key=command.key or suggested_key(found), enabled=enabled, principal=principal)
+    result = save_adopted(found.live, key=key or suggested_key(found), enabled=enabled, principal=principal)
     key = result.get("resource", {}).get("key", "")
     _record_as_observed(key, found)
     # Adopting is the operator managing it again.
@@ -695,12 +722,8 @@ def adopt_discovered(kind: str, *, principal) -> dict[str, Any]:
         if (item.kind, item.token) in excluded:
             continue
         try:
-            result = _take_on(
-                AdoptCommand(kind=item.kind, token=item.token),
-                principal=principal,
-                enabled=not PROVIDERS[item.kind].requires_approval,
-            )
-        except (RecordNotFound, PolicyError, ValidationError, ValueError) as error:
+            result = take_on(item, principal=principal, enabled=not PROVIDERS[item.kind].requires_approval)
+        except (ValidationError, ValueError) as error:
             # One record that cannot be adopted must not stop the rest, and the
             # next sweep tries again. A record that never can is said each time.
             logger.warning(

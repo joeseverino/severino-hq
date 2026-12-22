@@ -67,10 +67,7 @@ textarea.code {
 /* ----- This connection -------------------------------------------------- */
 
 /* The panel is the connection region, read in a dialog and on a page of its
-   own, so what it does when it is narrow is asked of the panel, not the
-   screen. */
-[data-fragment-name="connection"] { container: conn / inline-size; }
-/* Its parts a stack gap apart. Margins rather than a grid's gap, so the
+   own, its parts a stack gap apart. Margins rather than a grid's gap, so the
    bottom margin a flow of its sections keeps collapses into the gap instead
    of adding to it. */
 [data-fragment-name="connection"] > * { margin-block: 0 var(--stack-gap); }
@@ -192,9 +189,7 @@ textarea.code {
  -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 .ladder-more { color: var(--muted); font-size: var(--text-2xs); }
-/* The fold's own mark, turned when it opens, as every other disclosure's is (surfaces.css). */
-.ladder-more::after { content: "\203A" / ""; display: inline-block; margin-inline-start: .3em; transition: transform .12s ease; }
-details[open] > summary .ladder-more::after { transform: rotate(90deg); }
+.ladder-more::after { margin-inline-start: .3em; }
 .ladder-body {
   display: grid; gap: var(--space-3);
   margin: 0 var(--space-6) var(--space-4) calc(var(--space-6) + 17px + var(--space-5));

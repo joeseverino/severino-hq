@@ -11,7 +11,7 @@ from typing import Any
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 
-from .adoption import ADOPT, AdoptCommand, adopt
+from .adoption import ADOPT, ADOPTABLE, FOUND, AdoptCommand, adopt, adopting
 from .answers.path import PathRecord
 from .answers.service import (
     AliasRecordPart,
@@ -25,7 +25,9 @@ from .answers.service import (
 from .contracts import Effect
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
+from .entity_links import EntityLink
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
+from .json_schemas import as_written
 from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
 from .resources import EmptyQuery
@@ -176,7 +178,16 @@ def get_service(hostname: str) -> ServiceRecord:
             "url": found.url,
             "listing": listing,
             "path": serialize_path(found.path),
-            "summary": [row(item, SummaryPart) for item in service_summary(found)],
+            "summary": [
+                row(
+                    fact,
+                    SummaryPart,
+                    value=str(fact.value),
+                    link=as_written(fact.value) if isinstance(fact.value, EntityLink) else None,
+                    tone=fact.said.tone,
+                )
+                for fact in service_summary(found)
+            ],
             "exposure": row(
                 exposure,
                 ExposurePart,
@@ -224,9 +235,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptCommand,
             adopt,
             subject_resource="infrastructure",
+            addressed=FOUND,
+            needs=ADOPTABLE,
+            change=adopting,
             copies_live=True,
             execution_notes=(
-                "Read the record again as HQ last found it live, never from the request.",
+                "Read the record as HQ last found it live, never from the request.",
                 "Write HQ's copy equal to it, so applying it changes nothing.",
             ),
             label="Manage a record in HQ",

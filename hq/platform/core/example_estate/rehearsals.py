@@ -247,14 +247,16 @@ def checked(failed: str = "") -> list[dict]:
 
 
 def held(release: Release) -> dict[str, int]:
-    """Its rehearsal's web container: the bytes it held before the walk and
-    at most, and milliseconds from its start to ready."""
+    """Its rehearsal's web container: the bytes it held once warm and at
+    most, and the milliseconds and CPU from its start to ready."""
 
     at = _at(release)
     return {
-        "memory_before": (release.memory_mb + 30) * 1_048_576,
+        "memory_anon": release.memory_mb * 1_048_576,
+        "memory_file": (30 + at % 2) * 1_048_576,
         "memory_peak": (release.memory_mb + 52 + at % 3 * 4) * 1_048_576,
         "ready_ms": 2_400 + at % 4 * 150,
+        "ready_cpu_us": 1_900_000 + at % 3 * 50_000,
     }
 
 

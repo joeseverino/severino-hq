@@ -3,6 +3,8 @@ a part's ``Example``, drawn alone and on the page of its own."""
 
 from unittest import mock
 
+from django.core.exceptions import ImproperlyConfigured
+from django.db import connection
 from django.forms import BaseForm
 from django.template import Context, Engine
 from django.template.loader import render_to_string
@@ -15,10 +17,10 @@ from hq.platform.application import references
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.entity_links import EntityLink
 from hq.platform.application.pages import Page
-from hq.platform.core.part_examples import DRAWN_AT
 from hq.platform.core.template_parts import Example
 from hq.platform.core.templatetags import write_tags
 from hq.platform.core.tests.browser.serving import NONCE
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
 # What names a thing, for {% referenced_by %}: the gallery is built with no
 # database, so the rows a reference is held in are these.
@@ -45,6 +47,10 @@ def drawn(example: Example, name: str) -> str:
     return head + alone(example, name)
 
 
+def _asked(_execute, sql, *_given):
+    raise ImproperlyConfigured(f"An example states what it shows, so it reads no record: {sql}")
+
+
 def alone(example: Example, name: str) -> str:
     """The part alone, as its template draws it."""
 
@@ -53,6 +59,7 @@ def alone(example: Example, name: str) -> str:
         mock.patch.object(write_tags, "new_key", return_value=EXAMPLE_KEY),
         mock.patch.object(write_tags, "csrf_token", return_value=EXAMPLE_KEY),
         frozen(DRAWN_AT),
+        connection.execute_wrapper(_asked),
         mock.patch.object(references, "referenced_by", return_value=EXAMPLE_MENTIONS),
     ):
         given = example.given()
@@ -94,12 +101,13 @@ MAIN = "partials/_page_main.html"
 SCRIPTS = "scripts/page.html"
 
 
-def part_page(name, markup, before="", after="", main=""):
+def part_page(name, markup, before="", after="", main="", live=""):
     """A page titled ``name``, of HQ's stylesheets and scripts, as base.html
     loads them, with ``markup`` alone in the content column base.html draws,
     or ``main`` drawn as that column, and the frame's parts it draws before
-    and after it. A browser with script off has the page as the server drew
-    it, one with script on the page a reader has: one document, both states."""
+    and after it, hearing what commits at ``live``. A browser with script off
+    has the page as the server drew it, one with script on the page a reader
+    has: one document, both states."""
 
     main = main or render_to_string(MAIN, {"content": mark_safe(markup)})  # noqa: S308 - the catalog's own rendered markup
     # The nonce the gates answer a page a test put together with (gate.policy).
@@ -108,5 +116,5 @@ def part_page(name, markup, before="", after="", main=""):
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(name)}</title>{render_to_string(DOCUMENT_HEAD, nonce)}</head>"
-        f"<body>{before}{main}{after}{render_to_string(SCRIPTS, nonce)}</body></html>"
+        f'<body data-live="{escape(live)}">{before}{main}{after}{render_to_string(SCRIPTS, nonce)}</body></html>'
     )

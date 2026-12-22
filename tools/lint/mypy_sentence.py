@@ -9,9 +9,8 @@ An argument for a ``Sentence`` parameter is a sentence when it is a string
 literal, a constant bound to one, a value already typed ``Sentence``, or an
 f-string, ``+``, ``or``, conditional or case change built from those, where an
 f-string may also say a number, a date or a length of time. ``Any`` is not a
-sentence, so an unannotated value is refused too. A module that names
-``Sentence`` is held to ``return-value`` and ``assignment``, so a function
-annotated to return one returns only one.
+sentence, so an unannotated value is refused too. A function annotated to
+return one returns only one, by mypy's own ``return-value``.
 
 A reader's sentence is said through ``labels.say``, whose t-string is written
 at the call. Each value in it is words HQ wrote or a typed piece whose case and
@@ -32,7 +31,6 @@ import re
 from collections.abc import Callable
 from functools import partial
 
-from mypy import errorcodes
 from mypy.errorcodes import ErrorCode
 from mypy.nodes import (
     CallExpr,
@@ -79,7 +77,6 @@ NOT_WRITTEN = (
     "A Sentence is built from literals, constants, Sentence values, numbers and dates. Text a request or "
     "a record carried is shown as data, in the refusal's details, never in its sentence"
 )
-UNHELD = "A module that names Sentence is held to return-value and assignment; name it in tools/lint/mypy-reach.toml"
 # What an f-string may say beside words: a value HQ writes in its own form.
 # A length of time or an age HQ worded (moments.Span, moments.Age) is a sentence of its own.
 WORDED = ("hq.platform.application.moments.Span", "hq.platform.application.moments.Age")
@@ -134,7 +131,6 @@ OPENS_UNTYPED = (
 JOINED = frozenset({"builtins.str.join", *(f"{base}.__add__" for base in OWN_CASE)})
 REFUSAL = "hq.platform.application.record_errors.HostRefusal"
 OWN_CONSTRUCTOR = "A refusal is built from its one sentence; it takes HostRefusal's constructor, never its own"
-HELD = (errorcodes.RETURN_VALUE, errorcodes.ASSIGNMENT)
 
 type Signature = FunctionSigContext | MethodSigContext
 type Call = FunctionContext | MethodContext
@@ -192,7 +188,9 @@ class SentencePlugin(Plugin):
         self._pending[id(ctx.context)] = (ctx.context, marked)
         text = ctx.api.named_generic_type("builtins.str", [])
         return signature.copy_modified(
-            arg_types=[text if index in marked else kind for index, kind in enumerate(signature.arg_types)]
+            arg_types=[
+                _as_text(kind, text) if index in marked else kind for index, kind in enumerate(signature.arg_types)
+            ]
         )
 
     def _judged[C: Call](self, inner: Callable[[C], Type] | None, ctx: C) -> Type:
@@ -305,9 +303,6 @@ def _one_sentence(ctx: ClassDefContext) -> None:
 
 
 def _written(ctx: AnalyzeTypeContext) -> Type:
-    options = ctx.api.options  # type: ignore[attr-defined]
-    if any(code in options.disabled_error_codes for code in HELD):
-        ctx.api.fail(UNHELD, ctx.context, code=REFUSAL_TEXT)
     return ctx.api.named_type(WRITTEN, [])
 
 
@@ -316,6 +311,15 @@ def _marked(kind: Type) -> bool:
     if isinstance(proper, UnionType):
         return any(_marked(item) for item in proper.items)
     return isinstance(proper, Instance) and proper.type.fullname == WRITTEN
+
+
+def _as_text(kind: Type, text: Instance) -> Type:
+    """``kind`` with each sentence in it a ``str``; what else its union takes, None above all, it still takes."""
+
+    proper = get_proper_type(kind)
+    if isinstance(proper, UnionType):
+        return UnionType.make_union([_as_text(item, text) for item in proper.items])
+    return text if _marked(proper) else kind
 
 
 def _sentence(expression: Expression, ctx: Call) -> bool:

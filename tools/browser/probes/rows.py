@@ -4,8 +4,10 @@ to probe them."""
 
 from dataclasses import replace
 
+from hq.platform.application.display_words import Code
 from hq.platform.application.machines import MachineState
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.quoted import Quoted
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
 from hq.platform.application.tone import Urgency
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant
@@ -145,7 +147,7 @@ def _cut_values() -> dict[str, DataTable]:
         return Cell(f"{name} value far too long to fit", data={"cut": name}, **options)
 
     note = Cell("A note wider than a phone", data={"note": "wide"})
-    columns = (TableColumn("Name"), TableColumn("Value", css="key-col"), TableColumn("Note", css="key-col"))
+    columns = (Field("Name"), Field("Value", css="key-col"), Field("Note", css="key-col"))
     rows = (
         ("Untitled", cut("untitled")),
         ("Titled", cut("titled", title="titled value far too long to fit")),
@@ -155,7 +157,7 @@ def _cut_values() -> dict[str, DataTable]:
         (Cell("Linked", url="#"), Cell(_CHIP, readout=True)),
         (Cell("Chip", lines=(Cell(_CHIP, readout=True, muted=True),)), Cell("Short")),
     )
-    opening = (TableColumn("Name"), TableColumn("Value", css="key-col"), TableColumn("Note"))
+    opening = (Field("Name"), Field("Value", css="key-col"), Field("Note"))
     return {
         "cuts": DataTable(
             "Cuts",
@@ -204,10 +206,10 @@ def _clamp_values() -> dict[str, DataTable]:
     # shares is said above the table) and holds a cell back for the line.
     up, away = Cell.state(MachineState.ONLINE), Cell.state(MachineState.AWAY)
     columns = (
-        TableColumn("Name"),
-        TableColumn("Value", css="key-col"),
-        TableColumn("Note", drop=1),
-        TableColumn("State", kind="status"),
+        Field("Name"),
+        Field("Value", css="key-col"),
+        Field("Note", drop=1),
+        Field("State", kind="status"),
     )
     clamped = " ".join(["a value that runs well past the three lines its clamp holds"] * 6)
     rows = (
@@ -219,13 +221,13 @@ def _clamp_values() -> dict[str, DataTable]:
 
 # A panel shown from a cell, as an item's origin is: a key and a source too
 # long for the cell, which the panel has the room to show whole.
-_POPOVER_IN_A_CELL = """{% load value_tags %}{% data_table origins %}
-<div class="modal origin-panel" id="example-origin" popover><div class="modal-panel">{% facts %}
-{% fact "From" value=source %}{% fact "Key" %}<code>{{ key }}</code>{% endfact %}{% endfacts %}</div></div>"""
+_POPOVER_IN_A_CELL = """{% data_table origins %}
+<div class="modal origin-panel" id="example-origin" popover><div class="modal-panel">{% facts items=facts %}
+</div></div>"""
 
 
 def _popover_values() -> dict[str, object]:
-    columns = (TableColumn("Item"), TableColumn("Urgency"))
+    columns = (Field("Item"), Field("Urgency"))
     row = Row(
         (
             Cell("Example item"),
@@ -234,8 +236,10 @@ def _popover_values() -> dict[str, object]:
     )
     return {
         "origins": DataTable("Origins", columns, (row,)),
-        "key": "example.approvals:approval:d7f2b3ed-186d-402a-9c5e-1f0b2a3c4d5e",
-        "source": "an-example-source-with-a-deliberately-long-name",
+        "facts": (
+            Fact("From", Quoted("an-example-source-with-a-deliberately-long-name")),
+            Fact("Key", Code("example.approvals:approval:d7f2b3ed-186d-402a-9c5e-1f0b2a3c4d5e")),
+        ),
     }
 
 

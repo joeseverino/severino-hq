@@ -10,6 +10,7 @@ from django.views.generic import TemplateView
 
 from hq.domains.analytics.services import DEFAULT_WINDOW_DAYS, overview
 from hq.platform.application.pages import PageMixin
+from hq.platform.application.tables import Fact
 
 # Each vital by the name a reader knows it by, its abbreviation after it.
 VITAL_NAMES = {"lcp": "Loading (LCP)", "inp": "Responsiveness (INP)", "cls": "Layout shift (CLS)"}
@@ -33,7 +34,12 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
         context = super().get_context_data(**kwargs) | overview(days=days)
         # Page speed is three rates or, with no visit measured, one sentence.
         vitals = context.get("vitals", {})
-        context["vitals_measured"] = any(metric["percent"] is not None for metric in vitals.values())
-        context["vitals_named"] = [(VITAL_NAMES.get(key, key.upper()), metric) for key, metric in vitals.items()]
+        if any(metric["percent"] is not None for metric in vitals.values()):
+            context["speeds"] = [
+                Fact(VITAL_NAMES.get(key, key.upper()), metric["said"])
+                if metric["percent"] is not None
+                else Fact(VITAL_NAMES.get(key, key.upper()), "–", "Not enough visits to measure")
+                for key, metric in vitals.items()
+            ]
         context["page_aside"] = "analytics/_window.html"
         return context

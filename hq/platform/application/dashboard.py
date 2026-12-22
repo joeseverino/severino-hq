@@ -5,7 +5,7 @@ answer, asked once and named here for transport: this module imports no
 model and decides no number.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict, cast
@@ -18,9 +18,10 @@ from hq.domains.expenses import dashboard as expense_figures
 from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
-from .attention import APPROVALS, devices_awaiting, finding_why, held_back, raising_section, readable_by
+from .action_links import Press
+from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by, standings, standings_of
 from .derivations import derivation
-from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
+from .derived_inputs import DASHBOARD_READS, MARK_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
     all_domains,
     domain_attention_items,
@@ -29,22 +30,23 @@ from .domains import (
     provided,
     reader_variant,
 )
-from .findings.derived import finding_key
+from .findings.derived import finding_key, offered_finding
 from .findings.fold import said_beneath
 from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import WrittenStep
 from .json_schemas import as_written
-from .plugins import DashboardPlace, source_overview
+from .plugins import DashboardPlace, card_figures, source_overview
 from .projection import iso, projection_scope
-from .security import Capability, Principal, person_of
+from .security import Capability, Principal
 from .workflows import WrittenAction
-lazy from .action_items import AUDIT_LABEL, item_key, item_revision, waiting_count, with_aside_state
+lazy from .action_items import AUDIT_LABEL, count_waiting, item_key, item_revision, with_aside_state
 lazy from .answers.estate import ActionItem
 lazy from .decisions import doing
-lazy from .instances import Stands, instances, rows_of
+lazy from .instances import Stands, instances, stands
 lazy from .resources import list_resource
 lazy from .routes import reverse
+lazy from .tables import Fact
 lazy from .ui import DomainOverview
 
 if TYPE_CHECKING:
@@ -63,14 +65,20 @@ def dashboard_highlights(principal: Principal) -> dict[str, Any]:
 
     domains = {domain.id: domain for domain in all_domains()}
     placed: dict[DashboardPlace, list[dict[str, Any]]] = {place: [] for place in DashboardPlace}
-    compact = []
+    compact: list[Fact] = []
     for section in domain_dashboard_sections(principal):
         domain = domains[section["id"]]
         overview = _overview(domain, principal) if len(section["cards"]) > 1 else None
-        if not _holds_a_card(section["cards"], overview):
-            compact.extend(section["cards"])
+        figures = card_figures(section["cards"])
+        charted = overview is not None and overview.charts
+        if overview is not None and overview.kpis:
+            figures = overview.kpis
+        # A section fills a card of its own with a chart to lead with, or
+        # figures enough to stand level with the card beside it.
+        if not charted and len(figures) < CARD_FIGURES:
+            compact.extend(figures)
             continue
-        placed[domain.integration.dashboard_place].append({**section, "overview": overview})
+        placed[domain.integration.dashboard_place].append({**section, "overview": overview, "figures": figures})
     return {"highlights": placed[DashboardPlace.TOP], "below": placed[DashboardPlace.BOTTOM], "compact": compact}
 
 
@@ -84,18 +92,8 @@ def _overview(domain, principal: Principal) -> DomainOverview | None:
     return source_overview(domain.id, partial(provided, provider, principal)) if provider else None
 
 
-def _holds_a_card(cards, overview: DomainOverview | None) -> bool:
-    """Whether a section fills a card of its own: a chart to lead with, or
-    figures enough to stand level with the card beside it."""
-
-    if overview is not None and overview.charts:
-        return True
-    figures = overview.kpis if overview is not None and overview.kpis else cards
-    return len(figures) >= CARD_FIGURES
-
-
 @derivation("attention.work", reads=QUEUE_READS, vary=composed_variant)
-def work_queue() -> list[QueueItem]:
+def work_queue() -> list[KeptItem]:
     """The composed queue, flattened for transport, derived once per change.
 
     Derived from ``domain_attention_items`` rather than assembled here: the
@@ -106,14 +104,8 @@ def work_queue() -> list[QueueItem]:
     """
 
     entries = domain_attention_items()
-    return gathered_rows(entries, rows_of((entry["finding"] for entry in entries), queued=True))
-
-
-@derivation("attention.pages", reads=QUEUE_READS, vary=composed_variant)
-def queue_pages() -> dict[str, Stands]:
-    """The workflow's page of each finding on the queue (``rows_of``), derived once per change."""
-
-    return rows_of(entry["finding"] for entry in domain_attention_items())
+    queued = {finding_key(entry["finding"]): stands(entry["finding"], queued=True) for entry in entries}
+    return gathered_rows(entries, standings() | queued)
 
 
 def _reader(principal: Principal) -> tuple[Any, ...]:
@@ -122,14 +114,43 @@ def _reader(principal: Principal) -> tuple[Any, ...]:
     return (principal.actor, principal.interface, principal.person_key, *reader_variant(principal))
 
 
+def readable_queue(principal: Principal, *, only: Callable[[KeptItem], bool] | None = None) -> list[QueueItem]:
+    """The queue as ``principal`` reads it (``_told``), each row as it stands
+    for them (``offered_rows``), the one way each door reads it; with
+    ``only``, the rows it keeps, the rest never asked about."""
+
+    return offered_rows(filter(only, _told(principal)) if only else _told(principal), principal)
+
+
 @derivation("attention.readable", reads=READER_QUEUE_READS, vary=_reader)
-def readable_queue(principal: Principal) -> list[QueueItem]:
-    """The composed queue as ``principal`` may read it (``attention.readable_by``),
-    with each device waiting for their approval (``attention.devices_awaiting``),
-    derived once per change, the one way each door reads it."""
+def _told(principal: Principal) -> list[KeptItem]:
+    """The composed queue ``principal`` may read (``attention.readable_by``),
+    with each device waiting for their approval
+    (``attention.devices_awaiting``), derived once per change, which no row's
+    presses are part of."""
 
     devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal), {})
     return [*readable_by(principal, work_queue()), *devices]
+
+
+def offered_rows(rows: Iterable[KeptItem], reader: Principal) -> list[QueueItem]:
+    """``rows`` as ``reader`` stands with each: whether they dismissed it
+    (``action_items.with_aside_state``) and what they are offered to do about
+    it (``findings.derived.offered_finding``). The one way a kept row becomes
+    one a page draws or a machine reads."""
+
+    return [_offered(row, reader) for row in with_aside_state(rows, reader)]
+
+
+def _offered(row: Mapping[str, Any], reader: Principal) -> QueueItem:
+    return cast(
+        QueueItem,
+        {
+            **{field: value for field, value in row.items() if field != "finding"},
+            **_done_about(offered_finding(row["finding"], reader), row["leads_with"]),
+            "consequences": [_offered(each, reader) for each in row["consequences"]],
+        },
+    )
 
 
 @derivation("attention.going", reads=QUEUE_READS)
@@ -140,22 +161,30 @@ def going() -> tuple[str, ...]:
     return tuple(sorted(instances()))
 
 
-def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:
-    return (user_pk, *_reader(principal))
-
-
-@derivation("attention.count", reads=(*READER_QUEUE_READS, "core.ActionItemRead"), vary=_count_variant)
-def waiting(principal: Principal, user_pk: int) -> int:
+@derivation("attention.count", reads=(*READER_QUEUE_READS, *MARK_READS), vary=_reader)
+def waiting(principal: Principal) -> int:
     """How many items wait on one person: the queue as they may read it, less what they set aside."""
 
-    return waiting_count(readable_queue(principal), user_pk)
+    return count_waiting(with_aside_state(_told(principal), principal))
 
 
-class QueueItem(TypedDict):
-    """One action item as the queue partial and the machine doors carry it:
-    a ``Finding`` as ``finding_rows`` words it."""
+class _DoneAbout(TypedDict):
+    """The fields of a row that say what its reader does about it."""
+
+    # Its page's words, where it leads with one.
+    leads_with: str
+    action: str
+    steps: list[WrittenStep]
+    no_help_reason: str
+    links: list[WrittenAction]
+
+
+class _Row(_DoneAbout):
+    """What a ``Finding`` says as a row (``finding_rows``), whoever reads it."""
 
     key: str
+    # The rule that raised it.
+    rule: str
     revision: str
     source_id: str
     source: str
@@ -172,11 +201,8 @@ class QueueItem(TypedDict):
     url: str
     # The page of the workflow it is the row of, which its title opens (``Stands.opens``), or "".
     opens: str
-    action: str
     # Its lead is the list of every record of its subject's kind (``findings.model.opens_its_kind``).
     lists_its_kind: bool
-    steps: list[WrittenStep]
-    no_help_reason: str
     # What to read again so its check runs on fresh data, as the read's
     # payload (``Finding.read_now``); null where none is asked.
     read_now: dict[str, tuple[str, ...] | bool] | None
@@ -213,23 +239,38 @@ class QueueItem(TypedDict):
     # The kind of reading observed_at dates, or "".
     reads: str
     facts: list[FindingEvidence]
-    links: list[WrittenAction]
     read_capabilities: list[str]
     # The rows of what follows from it (``Finding.consequences``), so a reader
     # who may not read it is told those it may (``attention.readable_by``).
-    consequences: list[QueueItem]
+    consequences: list[Any]
     # The lines its cause's row says of it (``said_beneath``); empty unless
     # it follows from one.
     beneath: list[FindingEvidence]
 
 
+class KeptItem(_Row):
+    """A row as an answer kept for several readers holds it: no one's to draw
+    until ``offered_rows`` reads it for its reader, from its finding."""
+
+    finding: Finding
+
+
+class QueueItem(_Row):
+    """One action item as the queue partial and the machine doors carry it,
+    for the reader ``offered_rows`` read it for."""
+
+    # Whether they dismissed it.
+    aside: bool
+
+
 def finding_rows(
     source_id: str, source: str, findings: Iterable[Finding], work: Mapping[str, Stands]
-) -> tuple[QueueItem, ...]:
+) -> tuple[KeptItem, ...]:
     """``findings`` as the queue's rows: how a page draws what is wrong with
-    the thing it is about, wherever it is drawn. ``work`` is what each
-    carries of the workflow it is the row of, by its key, as the caller read
-    it (``instances.rows_of``): drawing a row reads nothing.
+    the thing it is about, once read for its reader (``offered_rows``).
+    ``work`` is what each carries of the workflow it is the row of, by its
+    key, as the caller read it (``attention.standings``): wording a row reads
+    nothing.
 
     A rule's finding is said in its rule's words where it says nothing of its
     own; one no rule raises (a held request) says its own ``family``, ``why``
@@ -239,30 +280,28 @@ def finding_rows(
     return tuple(_queue_item(source_id, source, finding, url, work) for finding in findings)
 
 
-def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
-    """The estate's ``findings`` as the queue's rows, each under the section
-    that raises it (``attention.raising_section``), so a row drawn anywhere is the
-    queue's own item, by the same key; one the queue holds back says why
-    (``attention.held_back``)."""
+def estate_rows(findings: Iterable[Finding], reader: Principal) -> list[QueueItem]:
+    """The estate's ``findings`` as ``reader``'s rows of the queue, each
+    under the section that raises it (``attention.raising_section``), so a
+    row drawn anywhere is the queue's own item, by the same key; one the
+    queue holds back says why (``Stands.held_back``)."""
 
     raised = tuple(findings)
-    work = rows_of(raised)
-    return tuple(_estate_row(finding, work) for finding in raised)
-
-
-def _estate_row(finding: Finding, work: Mapping[str, Stands]) -> QueueItem:
-    section = raising_section(finding)
-    row = finding_rows(section, _section_label(section), (finding,), work)[0]
-    if why := held_back(finding):
-        row["facts"] = [*row["facts"], written_fact(AUDIT_LABEL, why)]
-    return row
+    work = standings_of(raised)
+    rows = [
+        finding_rows(section := raising_section(each), _section_label(section), (each,), work)[0] for each in raised
+    ]
+    for row in rows:
+        if why := work[finding_key(row["finding"])].held_back:
+            row["facts"].append(written_fact(AUDIT_LABEL, why))
+    return offered_rows(rows, reader)
 
 
 def _section_label(section: str) -> str:
     return next(domain.label for domain in all_domains() if domain.id == section)
 
 
-def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stands]) -> list[QueueItem]:
+def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stands]) -> list[KeptItem]:
     """Entries the queue gathered (``plugins.gather_attention``), each its
     finding as ``finding_rows`` words it, in the order gathered."""
 
@@ -271,9 +310,25 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stand
     ]
 
 
+def _done_about(finding: Finding, lead: str) -> _DoneAbout:
+    """What ``finding`` offers the reader it was offered to, its row led by
+    ``lead``, the page it opens, else the first command HQ runs for it now; a
+    step a person takes elsewhere is said among its steps, never as the words
+    of a link to somewhere it is not done."""
+
+    return {
+        "leads_with": lead,
+        "action": lead or next((press.label for press in finding.offered if not press.refusal), ""),
+        "steps": [as_written(step) for step in finding.steps if not isinstance(step, Press)],
+        "no_help_reason": finding.no_help_reason,
+        # A title that opens its subject's page leaves that page's links to it.
+        "links": [as_written(link) for link in (finding.own_pages if finding.subject_link else finding.pages)],
+    }
+
+
 def _queue_item(
     source_id: str, source: str, finding: Finding, findings_url: str, work: Mapping[str, Stands]
-) -> QueueItem:
+) -> KeptItem:
     """``finding`` as a row, with what ``work`` holds of its workflow instance."""
 
     carried = work.get(finding_key(finding), Stands())
@@ -281,15 +336,13 @@ def _queue_item(
     primary = carried.lead or finding.primary
     # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
     url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
-    # What it leads with: the page it opens, else the first command HQ runs
-    # for it now; a step a person takes elsewhere is said among its steps,
-    # never as the words of a link to somewhere it is not done.
-    lead = primary or next((press for press in finding.presses if not press.refusal), None)
-    action = lead.label if lead else ""
     # A rule's findings are one kind of matter, named as the rule names itself.
     family = rule.title if rule is not None else finding.family
     return {
+        "finding": finding,
+        **_done_about(finding, primary.label if primary else ""),
         "key": item_key(source_id, finding_key(finding)),
+        "rule": finding.rule,
         "revision": item_revision(finding),
         "source_id": source_id,
         "source": source,
@@ -299,12 +352,9 @@ def _queue_item(
         "detail": carried.said or finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
-        "action": action,
         "url": url,
         "opens": carried.opens,
         "lists_its_kind": primary is not None and primary.name == ITS_KIND,
-        "steps": [as_written(step) for step in finding.steps],
-        "no_help_reason": finding.no_help_reason,
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}
         if finding.read_now
         else None,
@@ -328,8 +378,6 @@ def _queue_item(
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
         "facts": [written_fact(*fact) for fact in finding.evidence],
-        # A title that opens its subject's page leaves that page's links to it.
-        "links": [as_written(link) for link in (finding.own_pages if finding.subject_link else finding.pages)],
         "read_capabilities": list(finding.read_capabilities),
         "consequences": [
             {
@@ -342,20 +390,7 @@ def _queue_item(
     }
 
 
-class MarkedItem(QueueItem):
-    """A queue item with whether the person reading it dismissed it."""
-
-    aside: bool
-
-
-def marked(items: Iterable[QueueItem], principal: Principal) -> list[MarkedItem]:
-    """``items`` as ``principal``'s person stands with them, each saying
-    whether they dismissed it, so a machine read says what the page says."""
-
-    return cast("list[MarkedItem]", with_aside_state(list(items), person_of(principal)))
-
-
-def listed_item(item: MarkedItem) -> ActionItem:
+def listed_item(item: QueueItem) -> ActionItem:
     """``item`` as a machine reads it, by list or at a glance: every command
     and address it acts on or points at, and whether it was dismissed,
     without what the page keeps for itself (the revision a person sets it
@@ -416,19 +451,17 @@ class Glance(_Activity):
     year: int
     kpis: Kpis
     cards: list[dict[str, Any]]
-    priority_count: int
     active_projects: list[dict[str, Any]]
     draft_content: list[dict[str, Any]]
     recent_published: list[dict[str, Any]]
 
 
-class _Snapshot(Glance):
-    priority: list[QueueItem]
-
-
-class OperatingSnapshot(_Snapshot):
+class OperatingSnapshot(Glance):
     """What ``operating_snapshot`` answers."""
 
+    priority: list[QueueItem]
+    # Items, not the numbers they carry: each item shows its own.
+    priority_count: int
     generated_at: str
 
 
@@ -442,7 +475,14 @@ def operating_snapshot(*, principal) -> OperatingSnapshot:
     """
     with projection_scope():
         # When it was asked for, not when it was derived.
-        return {"generated_at": iso(timezone.now()), **_operating_snapshot(principal)}
+        # Its queue is offered to its reader, so it stands apart from what is kept.
+        queue = readable_queue(principal)
+        return {
+            "generated_at": iso(timezone.now()),
+            "priority": queue,
+            "priority_count": len(queue),
+            **_operating_snapshot(principal),
+        }
 
 
 def _snapshot_variant(principal) -> tuple[Any, ...]:
@@ -473,12 +513,11 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 
 
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
-def _operating_snapshot(principal) -> _Snapshot:
+def _operating_snapshot(principal) -> Glance:
     unread_contacts_count, contacts_status = inbox.unread()
     projects = project_figures.projects_reading()
     content = content_figures.content_reading()
     expenses = expense_figures.expenses_reading()
-    priority = readable_queue(principal)
 
     return {
         "upstreams": {"contacts": contacts_status},
@@ -498,9 +537,6 @@ def _operating_snapshot(principal) -> _Snapshot:
         # the order the nav presents them. Carried here so a delivery adapter
         # asks for the dashboard once rather than assembling it from two calls.
         "cards": list(domain_dashboard_cards(principal)),
-        "priority": priority,
-        # Items, not the numbers they carry: each item shows its own.
-        "priority_count": len(priority),
         "active_projects": project_figures.recent_active_projects(),
         "draft_content": content_figures.drafts(),
         "recent_published": content_figures.recently_published(),

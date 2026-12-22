@@ -8,8 +8,9 @@ from typing import Any
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, RowEditor, TableColumn
-from hq.platform.core.templatetags.value_tags import counted, interface_label, measured
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row, RowEditor
+from hq.platform.application.ui import counted, measured
+from hq.platform.core.templatetags.value_tags import interface_label
 
 
 def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
@@ -23,14 +24,14 @@ def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
         )
         for prompt, actions in found
     )
-    return DataTable("Needs approval", (TableColumn("Device"),), rows)
+    return DataTable("Needs approval", (Field("Device"),), rows)
 
 
 _AGENT_COLUMNS = (
-    TableColumn("Agent", kind="identifier"),
-    TableColumn("Access", kind="status"),
-    TableColumn("Last seen", kind="status", drop=3),
-    TableColumn("Activity", drop=1),
+    Field("Agent", kind="identifier"),
+    Field("Access", kind="status"),
+    Field("Last seen", kind="status", drop=3),
+    Field("Activity", drop=1),
 )
 
 
@@ -52,7 +53,8 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None) -> R
     # itself, and its open line says the document's address.
     named = standing.name != identity.client_id
     name = Cell(
-        **({"text": standing.name} if named else {"quoted": f"`{identity.client_id}`"}),
+        standing.name if named else "",
+        quoted="" if named else f"`{identity.client_id}`",
         header=True,
         lines=_dotted(_about(standing)),
         below=_held(standing),
@@ -112,7 +114,7 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
             lines.append(Cell("Role confirmed", parts=Listed(confirmed, join="spaced"), data={"role": standing.role}))
     streams = standing.streams
     if streams.open and not streams.full:
-        said = f"{streams.open} of {counted(streams.cap, 'live update stream,live update streams')} open."
+        said = f"{streams.open} of {counted(streams.cap, 'live update stream', 'live update streams')} open."
         lines.append(Cell(said, data={"streams": "open"}))
     for watched in streams.watching:
         changed = (
@@ -127,7 +129,7 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
         )
     if standing.in_force:
         lines.append(Cell("Permissions:", parts=_codes(standing.in_force)))
-    if standing.beyond_role:
+    if standing.beyond_role and identity.person is not None:
         said = f"Granted, but beyond {identity.person.get_username()}'s role:"
         lines.append(Cell(said, parts=_codes(standing.beyond_role)))
     if standing.missing and standing.in_force:
@@ -197,11 +199,11 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
 
 
 _DEVICE_COLUMNS = (
-    TableColumn("Device", kind="identifier"),
-    TableColumn("Approval", kind="status"),
-    TableColumn("First seen", kind="status", drop=2),
-    TableColumn("Last seen", kind="status", drop=3),
-    TableColumn("Activity", drop=1),
+    Field("Device", kind="identifier"),
+    Field("Approval", kind="status"),
+    Field("First seen", kind="status", drop=2),
+    Field("Last seen", kind="status", drop=3),
+    Field("Activity", drop=1),
 )
 
 
@@ -231,8 +233,8 @@ def _device(device: DeviceRow, actions: Any) -> Row:
         said.append(Cell(capfirst(device.refusal.said), data={"unplaced": ""}))
     name = Cell(device.name, header=True, lines=_dotted(said), below=_record(device.record))
     approval = [Cell.state(device.standing)]
-    if device.owned_by_person and device.record is not None:
-        owner = "you" if device.yours else device.record.person.get_username()
+    if device.owned_by_person and device.record is not None and (person := device.record.person) is not None:
+        owner = "you" if device.yours else person.get_username()
         approval.append(Cell(f"Tailnet owner is {owner}", muted=True))
     if device.waits_for:
         approval.append(Cell(f"For {device.waits_for}", muted=True))
@@ -267,7 +269,7 @@ def offers(endpoint: Any) -> DataTable:
     and whether it only reads, what it says of itself, and the rest of it on
     its open line."""
 
-    columns = (TableColumn("Name", kind="identifier"), TableColumn("Description"))
+    columns = (Field("Name", kind="identifier"), Field("Description"))
     groups = tuple(
         Group(offer.label, tuple(_offered(item) for item in offer.items), counted=True) for offer in endpoint.offers
     )

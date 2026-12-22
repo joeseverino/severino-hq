@@ -3,10 +3,6 @@
 {% for owner, steps in card.left %}
   {% section owner %}{% include "partials/_operator_steps.html" with steps=steps %}{% endsection %}
 {% endfor %}
-{% facts %}
-  {% fact "Default policy" %}{{ card.policy }}{% detail %}<small>{{ card.claims }}</small>{% endfact %}
-  {% for row in card.clients %}{% fact row.label %}{% listed row.said %}{% detail %}{% if row.client %}<small><code>{{ row.client }}</code></small>{% endif %}{% endfact %}{% endfor %}
-  {% for setting in card.settings %}{% fact setting.label %}{% status setting.value tone=setting.tone pill=False %}{% detail %}{% if setting.environment %}<small>Set in its environment</small>{% endif %}{% endfact %}{% endfor %}
-{% endfacts %}
+{% facts items=card.facts %}
 {% section "Reading" fold=True %}<pre tabindex="0">{{ card.raw }}</pre>{% endsection %}
 {% endsection %}

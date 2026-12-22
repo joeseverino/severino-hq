@@ -187,8 +187,8 @@ class DashboardWorkflowTests(SignedInTestCase):
         page = self.client.get("/")
         panel = self.client.get(reverse("connection"))
 
-        found = page.context["request_connection"]
-        self.assertEqual(found.summary, panel.context["connection"].summary)
+        found = page.context["glance"][0]
+        self.assertEqual(found.value.status.words, panel.context["connection"].channel.label)
 
     def test_output_a_project_lacks_is_not_queued(self):
         """A shape of the portfolio, not a decision waiting on anyone.

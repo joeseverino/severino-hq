@@ -6,8 +6,8 @@ names, not fields to fill, so they are drawn as facts.
 {% endcomment %}
 {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
 {% comment %}A switch on no record says where it stands first.{% endcomment %}
-{% if switch.state and not command.target %}
-  {% facts %}{% fact switch.label value=switch.state %}{% endfacts %}
+{% if stands and not command.target %}
+  {% facts items=stands %}
 {% endif %}
 {% for field in form.primary_fields %}
   {% comment %}
@@ -17,11 +17,8 @@ names, not fields to fill, so they are drawn as facts.
   {% endcomment %}
   {% if chosen_target and field.name == "__target" %}{{ field }}{% else %}{{ field.as_field_group }}{% endif %}
   {% if field.name == "__target" %}
-    {% if chosen_target or switch.state %}
-      {% facts %}
-        {% if chosen_target %}{% fact chosen_target.field %}{{ chosen_target.label }}{% if chosen_target.change_url %} {% button "Change" chosen_target.change_url look="quiet" %}{% endif %}{% endfact %}{% endif %}
-        {% if switch.state %}{% fact switch.label value=switch.state %}{% endif %}
-      {% endfacts %}
+    {% if stands %}
+      {% facts items=stands %}
     {% endif %}
     {% if chosen_target %}{{ field.errors }}{% endif %}
   {% endif %}

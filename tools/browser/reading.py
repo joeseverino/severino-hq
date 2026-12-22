@@ -2,29 +2,17 @@
 
 from functools import cache
 
-from django.conf import settings
 from django.utils.text import Truncator
 lazy from django.template import Context, Template
 lazy from playwright.sync_api import TimeoutError as BrowserTimeout
 
-from hq.platform.core.tests.browser.serving import NONCE
-
-# A probe page: a table drawn through the table tags, as a template draws one,
-# with the stylesheet and the table script.
-_PROBE_PAGE = """{% load table_tags stylesheet_tags %}<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><title>Example</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{% stylesheets %}
-<script defer src="{{ static }}js/tables.js" nonce="{{ nonce }}"></script>
-</head><body><main>"""
+lazy from hq.platform.core.tests.browser.catalog.common import part_page
 
 
 def probe(markup, **values):
-    """``markup``, in the table tags, as a page. ``values`` are what it prints."""
+    """``markup``, in the table tags, as a page of HQ's own. ``values`` are what it prints."""
 
-    return Template(_PROBE_PAGE + markup + "</main></body></html>").render(
-        Context({"static": settings.STATIC_URL, "nonce": NONCE, "csp_nonce": NONCE, **values})
-    )
+    return part_page("Example", Template("{% load table_tags %}" + markup).render(Context(values)))
 
 
 class ProbeThrew(Exception):

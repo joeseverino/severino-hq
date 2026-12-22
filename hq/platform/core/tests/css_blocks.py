@@ -6,9 +6,12 @@ starts), so ``blocks_of`` reads each rule's span itself: comments, strings
 and braces are the whole of CSS's block structure.
 """
 
+import functools
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+
+from hq.platform.core.stylesheets import STATIC
 
 
 @dataclass(frozen=True)
@@ -107,17 +110,41 @@ def named(selector: str) -> list[str]:
 
 
 def written(name: str, words: frozenset[str]) -> bool:
-    """Whether the source can write ``name``: whole, by a prefix it is built
-    from (``tone-`` before a tone), or a data attribute as a dataset key or a
-    Python keyword."""
+    """Whether the source can write ``name``: whole, or by a prefix it is
+    built from (``tone-`` before a tone)."""
 
-    if name in words or any(word.endswith("-") and name.startswith(word) for word in words):
-        return True
-    if name.startswith("data-"):
-        rest = name.removeprefix("data-")
-        camel = re.sub(r"-([a-z])", lambda match: match.group(1).upper(), rest)
-        return camel in words or name.replace("-", "_") in words
-    return False
+    return name in words or any(word.endswith("-") and name.startswith(word) for word in words)
+
+
+# HQ's scripts, and each way one writes a class or a data attribute onto the markup it is handed.
+_WRITES = re.compile(
+    r"(?:classList\.(?:add|toggle|replace)\(|className\s*\+?=|setAttribute\(\s*[\"'`]class[\"'`])(?P<names>[^;]*)"
+    r"|(?:set|toggle)Attribute\(\s*[\"'`](?P<attribute>data-[\w-]+)"
+    r"|\bdataset(?:\.(?P<key>\w+)|\[\s*[\"'`](?P<quoted>\w+)[\"'`]\s*\])\s*=(?!=)"
+)
+_LITERAL = re.compile(r"[\"'`]([\w-]+)[\"'`]")
+# A name a template literal builds from a variable, by the prefix it is built on (`tone-${tone}`).
+_BUILT = re.compile(r"`([\w-]*-)\$\{")
+
+
+@functools.cache
+def scripted() -> frozenset[str]:
+    """What HQ's scripts write onto a page's markup as they run, as ``written``
+    reads it: each class a ``classList`` change or a ``className`` names (a
+    name built from a variable by its prefix), and each data attribute an
+    attribute change or a ``dataset`` key names. Every other word is the
+    server's: lint:js refuses markup a script builds, so a script draws only
+    what a template's ``<template>`` holds, which its page's words include."""
+
+    words: set[str] = set()
+    for script in (STATIC / "js").rglob("*.js"):
+        for write in _WRITES.finditer(script.read_text(encoding="utf-8")):
+            names = write.group("names") or ""
+            words.update(_LITERAL.findall(names), _BUILT.findall(names))
+            if key := write.group("key") or write.group("quoted"):
+                words.add("data-" + re.sub("[A-Z]", lambda letter: f"-{letter.group().lower()}", key))
+            words.update(filter(None, [write.group("attribute")]))
+    return frozenset(words)
 
 
 # The pseudo-classes whose argument is a selector list one of which must match.

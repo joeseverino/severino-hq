@@ -16,6 +16,8 @@ from django import template
 from django.template import Context
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
+lazy from django.contrib.auth.base_user import AbstractBaseUser
+lazy from django.contrib.auth.models import AnonymousUser
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import ARROW
@@ -27,10 +29,11 @@ from hq.platform.core.template_parts import Example, Part, Purpose, answers, slo
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
+lazy from hq.platform.application.action_links import Press, offer
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, gathered_rows, queue_pages
+lazy from hq.platform.application.dashboard import QueueItem
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, RecordPageMixin, offered_now
@@ -88,14 +91,14 @@ def triage(
         return PageAction.command(action_items.SET_ASIDE, query={**shown, "family": family})
     if item is None:
         return None
-    command = action_items.RESTORE if item.get("aside") else action_items.SET_ASIDE
+    command = action_items.RESTORE if item["aside"] else action_items.SET_ASIDE
     return PageAction.post(command, sends={"key": action_items.row_value(item)})
 
 
 @answers(register, takes_context=True)
 def queue_table(
     context: Context,
-    items: Iterable[Mapping[str, Any]] | None = (),
+    items: Iterable[QueueItem] | None = (),
     *,
     groups: Iterable[Any] | None = None,
     fold: object = False,
@@ -163,7 +166,7 @@ def page_refresh(context: Context) -> Ask | None:
 
 
 @register.filter
-def families(items: Iterable[dict[str, Any]] | None, fold: object) -> list[dict[str, Any]]:
+def families(items: Iterable[QueueItem] | None, fold: object) -> list[dict[str, Any]]:
     """``{{ items|families:fold }}``: the queue's entries, a family folded under its name when ``fold``."""
 
     return action_items.families(list(items or ()), fold=bool(fold))
@@ -175,10 +178,11 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @register.filter
-def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
-    """The entries ``plugin_attention_items`` gathers as the queue's rows."""
+def offered_to(presses: Iterable[Press], user: AbstractBaseUser | AnonymousUser) -> list[ActionLink]:
+    """``{{ presses|offered_to:user }}``: the links of those ``user`` may press."""
 
-    return gathered_rows(entries, queue_pages())
+    reader = web_principal(user)
+    return [link for press in presses if (link := offer(press, reader)) is not None]
 
 
 @register.filter

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from types import SimpleNamespace as Row
-from typing import Any
+from typing import Any, override
 
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
@@ -30,16 +30,16 @@ from hq.domains.control_plane.observations.public_registry import (
 )
 
 from .. import attestations
+from ..checks import Check, Examples
 from ..display_words import as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..labels import say
 from ..moments import Age, moment, when
 from ..projection import projected, projection_scope
-from ..standards import Check, Examples
 from ..tone import Phrase, Tone
 from ..ui import counted
-from .image_findings import SERIOUS, Aim, ImageFindings, ranked
+from .image_findings import Aim, ranked
 from .standard import STANDARD, posture_of, runtime_path
 from .state import ContainerState, HealthCheck, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
@@ -263,63 +263,12 @@ def container_watchers() -> dict[tuple[str, str], tuple[str, bool]]:
     }
 
 
-@dataclass(frozen=True, slots=True)
-class ImageStanding(ImageStandingWords, ImageFindings):
+class ImageStanding(ImageStandingWords):
     """What is known about one image at one version, wherever it runs."""
 
-    image: ImageRef
-    tag: str
-    pinned: bool
-    # The registry's digest for what runs (``sha256:…``), which is what a scan,
-    # a signature and an upgrade are about; and the machine's local image id.
-    digest: str = ""
-    image_id: str = ""
-    # When the image running was built, as the machine's copy says.
-    built: datetime | None = None
-    # Published tags of the same shape and a higher version, newest first:
-    # what a person updating by hand moves to, never what a repository's does.
-    newer: tuple[str, ...] = ()
-    # The digest the running tag names now, when it is not what runs: the tag
-    # was rebuilt or moved since this was pulled.
-    moved_to: str = ""
-    # Advisories that apply to this version, worst first.
-    advisories: tuple[Mapping[str, Any], ...] = ()
-    # Advisories whose ranges could not be read against this version.
-    unmatched: int = 0
-    # The GitHub repository it is built from, as a URL, and how that is known.
-    source: str = ""
-    source_from: str = ""
-    # What its publisher attached to the digest that runs (``registry.digest``)
-    # and its packages checked against OSV (``registry.vulnerabilities``).
-    # None where not read.
-    attested: Mapping[str, Any] | None = None
-    checked: Mapping[str, Any] | None = None
-    # Why the registry could not be read, when it could not.
-    unread: str = ""
-    read_at: datetime | None = None
-    upstream_read_at: datetime | None = None
-    # HQ's own image: the repository, and whether this digest is signed.
-    build: Mapping[str, Any] | None = None
-    # A repository HQ's GitHub App reads that builds this image: its own
-    # word on the last production deploy stands in for the registry's.
-    repository: Any = None
-    # Built on the machine that runs it, from Compose files a repository HQ
-    # reads: no registry holds it, so none is asked, and its update is that
-    # repository's (``app_updates``).
-    built_here: bool = False
-    # The container it runs as (``Container.address``), whose update names
-    # the release it moves to (``aim``); "" for an image no container runs.
-    address: str = ""
-    # That release as an example states it, where no container runs it.
-    aimed: Aim | None = None
-
     @property
+    @override
     def aim(self) -> Aim | None:
-        """The release its update moves it to (``app_updates.update_target``):
-        the one every judgment of what a move fixes or brings, and every
-        version it names, is made against. None where no update names one, so
-        nothing claims a fix."""
-
         return update_aim(self.address) if self.address else self.aimed
 
     @property
@@ -350,10 +299,6 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         list or provenance is a fact rather than a gap in what HQ knows."""
 
         return self.attested is not None and not self.attested.get("unread")
-
-    @property
-    def packages(self) -> int:
-        return len((self.attested or {}).get("packages") or ())
 
     @property
     def built_on(self) -> tuple[str, ...]:
@@ -391,34 +336,6 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         None for an image built on its host, which no registry publishes."""
 
         return None if self.built_here else freshness(IMAGE_KIND, self.read_at)
-
-    @property
-    def compared(self) -> bool:
-        """Its registry was read and its tag is a version, so with no update
-        naming a release it is known to be up to date, whatever else is known about it."""
-
-        return not self.unread and bool(version(self.tag)) and self.read_at is not None
-
-    @property
-    def worst(self) -> str:
-        found = self.known_vulnerabilities
-        return str(found[0].get("severity", "")) if found else ""
-
-    @property
-    def serious(self) -> bool:
-        return self.worst in SERIOUS
-
-    @property
-    def vulnerability_tone(self) -> str:
-        """What is known against it as a tone: good only once its packages were
-        checked, since its project's advisories alone miss what its image adds,
-        and neutral while what is known has no fix to move to."""
-
-        if self.actionable:
-            return Tone.SERIOUS if self.serious else Tone.ATTENTION
-        if self.known_vulnerabilities:
-            return Tone.NEUTRAL
-        return Tone.GOOD if self.checked else ""
 
     @property
     def update_said(self) -> Phrase:
@@ -709,9 +626,9 @@ def _built_here(host: str, container: str, pulled: Mapping[str, Any]) -> bool:
 
     if not pulled:
         return False
-    user = next((each for each in pulled.get("containers") or () if each.get("container") == container), {})
+    services = (each.get("service") for each in pulled.get("containers") or () if each.get("container") == container)
     stack = stacks().get((host, container), "")
-    return builds(_compose_files().get((host, stack), ()), str(user.get("service", "") or ""))
+    return builds(_compose_files().get((host, stack), ()), str(next(services, "") or ""))
 
 
 @projected

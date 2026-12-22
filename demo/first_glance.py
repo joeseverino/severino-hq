@@ -43,10 +43,11 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
-from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.github_estate import SERIOUS_ALERTS
 from hq.platform.application.inbound_events import channel
+from hq.platform.application.instance_rows import close_ended
 from hq.platform.application.instances import OUTCOME_SHOWN
 from hq.platform.application.inventory import keep_stated
 from hq.platform.application.projection import projection_scope
@@ -192,6 +193,8 @@ def _ended_a_while_ago() -> None:
     )
     decided = ApprovalRequest.objects.filter(decided_at__isnull=False, instance__isnull=False)
     decided.update(created_at=F("created_at") - ago, decided_at=F("decided_at") - ago)
+    # What is over ends, as HQ's next pass ends it, before it is dated.
+    close_ended()
     automation.date_instances()
 
 
@@ -397,5 +400,5 @@ def raised(owner) -> list[str]:
     purpose tells a story Needs you does not."""
 
     with projection_scope():
-        found = estate_rows(estate_findings(principal=cli_principal()))
+        found = estate_rows(raised_findings(principal=cli_principal()), cli_principal())
         return sorted({item["key"] for item in (*found, *readable_queue(web_principal(owner)))})

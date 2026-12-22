@@ -5,6 +5,7 @@ before authorization, consent or a hold, and the schema says the rule. The
 column stays the one declaration of it.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import MISSING, dataclass, fields, is_dataclass
 from decimal import Decimal
@@ -295,13 +296,14 @@ def _column_rules(column: Any, *, empty: bool) -> tuple[Any, ...]:
             rules.append(Field(max_length=rule.limit_value))
         elif isinstance(rule, DecimalValidator):
             rules.append(Field(max_digits=rule.max_digits, decimal_places=rule.decimal_places))
-            rules.append(Checked(partial(_to_places, rule.decimal_places)))
+            if rule.decimal_places is not None:
+                rules.append(Checked(partial(_to_places, rule.decimal_places)))
         elif isinstance(rule, URLValidator):
             pattern = url_pattern(rule.schemes)
             rules.append(Field(pattern=f"^$|{pattern}" if empty else pattern))
         elif type(rule) is RegexValidator and not rule.inverse_match and not rule.flags:
             # Python's \A and \Z are what the schema's and pydantic's ^ and $ mean.
-            pattern = rule.regex.pattern.replace(r"\A", "^").replace(r"\Z", "$")
+            pattern = re.compile(rule.regex).pattern.replace(r"\A", "^").replace(r"\Z", "$")
             rules.append(Field(pattern=f"^$|{pattern}" if empty else pattern))
     if isinstance(column, TextField):
         rules.append(Field(json_schema_extra={"format": "textarea"}))
@@ -313,7 +315,9 @@ def _to_places(places: int, value: Decimal) -> Decimal:
     within: Django counts the zeros ending a fraction, as pydantic does not."""
 
     step = Decimal(1).scaleb(-places)
-    return value.quantize(step) if value.as_tuple().exponent < -places else value
+    exponent = value.as_tuple().exponent
+    # A word for an exponent is infinity's or no number's, which has no places.
+    return value.quantize(step) if isinstance(exponent, int) and exponent < -places else value
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +330,8 @@ class StoredColumn:
     rules: tuple[Any, ...]
 
     def _held(self) -> TypeAdapter[Any]:
-        return TypeAdapter(Annotated[self.base, *self.rules])
+        held: Any = Annotated[self.base, *self.rules]
+        return TypeAdapter(held)
 
     def __get_pydantic_core_schema__(self, source: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
         column = self._held()

@@ -1,8 +1,8 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -10,12 +10,15 @@ lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 lazy from django.utils.text import get_text_list
 
+from .figured import Figure
+from .linked import Linked
 from .moments import Fresh, rewords
 from .tone import Phrase
 lazy from .display_words import Code, refused
-lazy from .quoted import Quoted
+lazy from .quoted import Quoted, own_words
 
 if TYPE_CHECKING:
+    from .absence import Absent
     from .record_errors import Sentence
 
 _ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "tls", "url", "vin", "vm"})
@@ -68,18 +71,23 @@ def adding(noun: str) -> str:
     return f"Add {one(noun)}"
 
 
+# A day as HQ writes one, which opens on its month's name.
+_DAY = re.compile(r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s\d")
+
+
 def _as_written(text: object) -> bool:
     """Whether a first letter keeps its case whatever place the text takes: a
     ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
-    own words) by its kind, and a word whose second letter is a capital ("HQ",
-    "TLS", "IPv6", "iOS"), an acronym, by its own spelling. A ``Phrase``
+    own words) by its kind, a day ("Oct 3") by its month's name, and a word
+    whose second letter is a capital ("HQ", "TLS", "IPv6", "iOS"), an
+    acronym, by its own spelling. A ``Phrase``
     of such a value keeps its kind beside its tone, and a run (``Listed``)
     its first item's."""
 
     return (
         isinstance(text, Code | Quoted)
         or getattr(text, "as_written", False) is True
-        or (isinstance(text, str) and text[1:2].isupper())
+        or (isinstance(text, str) and (text[1:2].isupper() or bool(_DAY.match(text))))
     )
 
 
@@ -93,7 +101,17 @@ def capfirst(text: object) -> str:
     said = text if isinstance(text, str) else str(text if text is not None else "")
     if not said or _as_written(text) or _as_written(said):
         return said
-    return said[0].upper() + said[1:]
+    return recast(said, lambda each: each[:1].upper() + each[1:])
+
+
+def recast(text: str, change: Callable[[str], str]) -> str:
+    """``text`` after ``change`` (a first letter's case, a closing stop), its
+    own words changed alike where it says ``Quoted`` text, so the check of
+    what HQ says (``display_words.in_words``) still tells the two apart."""
+
+    ours = own_words(text)
+    said = change(str(text))
+    return said if ours == str(text) else Phrase(said, ours=change(ours))
 
 
 @rewords
@@ -109,12 +127,14 @@ def say(template: Template) -> Phrase:
     words at all (None, a bool, a container, ``!r`` of text) is refused here."""
 
     said: list[str] = []
+    ours: list[str] = []
     opens: object = ""
     after_value = False
     for piece in _pieces(template):
         if isinstance(piece, str):
             closed = after_value and said[-1].rstrip()[-1:] in (".", "!", "?")
             said.append(piece[1:] if closed and piece.startswith(".") else piece)
+            ours.append(said[-1])
             after_value = False
             continue
         text = _said(piece)
@@ -122,10 +142,10 @@ def say(template: Template) -> Phrase:
             opens = piece.value
             text = text if not isinstance(opens, str) or _as_written(opens) else text[0].upper() + text[1:]
         said.append(text)
+        quotes = isinstance(piece.value, Quoted) or getattr(piece.value, "ours", None) is not None
+        ours.append(own_words(piece.value) if quotes else text)
         after_value = bool(text)
-    made = Phrase("".join(said))
-    made.as_written = isinstance(opens, str) and _as_written(opens)
-    return made
+    return Phrase("".join(said), as_written=isinstance(opens, str) and _as_written(opens), ours="".join(ours))
 
 
 def _pieces(template: Template) -> Iterator[str | Interpolation]:
@@ -161,7 +181,17 @@ def lower_first(text: str) -> str:
 
     if _as_written(text):
         return text
-    return text[:1].lower() + text[1:]
+    return recast(text, lambda each: each[:1].lower() + each[1:])
+
+
+@rewords
+def as_later[W: str | Absent](words: W) -> W | Phrase:
+    """``words`` as a later part of a line says them, with the tone and the number they carry."""
+
+    if not isinstance(words, str):
+        return replace(words, later=True)
+    said, figure = lower_first(getattr(words, "label", words)), getattr(words, "figure", None)
+    return words if said is words else Phrase(said, getattr(words, "tone", ""), as_written=True, figure=figure)
 
 
 def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
@@ -185,6 +215,12 @@ def short_commit(sha: object) -> Code:
     return Code(str(sha or "")[:7])
 
 
+class Commit(Linked):
+    """A commit by its whole hash, as a record holds it: a value drawn in its
+    short form wherever it is said (``tables.Cell.saying``), whole on a hover,
+    a link where it has a page."""
+
+
 # A whole digest among words: a commit's 40 hex digits or a content digest's
 # 64, standing alone or inside a name ("pull@<commit>.service").
 _DIGEST = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9A-Za-z])")
@@ -195,13 +231,14 @@ def short_digests(text: str) -> str:
     commit, as GitHub abbreviates one written in prose: a title names it, and
     the record's own page and evidence hold it whole. ``text`` keeps its kind."""
 
-    said = _DIGEST.sub(lambda found: short_commit(found[0]), text)
+    def short(each: str) -> str:
+        return _DIGEST.sub(lambda found: short_commit(found[0]), each)
+
+    said = short(text)
     if said == text:
         return text
     if isinstance(text, Phrase):
-        made = Phrase(said, text.tone)
-        made.as_written = text.as_written
-        return made
+        return Phrase(said, text.tone, as_written=text.as_written, ours=short(own_words(text)))
     return type(text)(said)
 
 
@@ -235,11 +272,11 @@ def plural(noun: str) -> str:
 def human_bytes(value: int | float) -> Sentence:
     """A byte count as people say it: ``512 B``, ``38 MB``, ``1.7 GB``."""
 
-    amount = max(0.0, float(value or 0))
+    held = amount = max(0.0, float(value or 0))
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if amount < 1024 or unit == "TB":
             # A size's words are HQ's, whatever the size.
-            return cast("Sentence", f"{amount:.0f} {unit}" if unit in {"B", "KB", "MB"} else f"{amount:.1f} {unit}")
+            return cast("Sentence", Figure(f"{amount:.{0 if unit in {'B', 'KB', 'MB'} else 1}f} {unit}", held))
         amount /= 1024
     return cast("Sentence", "0 B")
 
@@ -328,7 +365,10 @@ _BETWEEN: dict[Join, str] = {"dots": "\u00a0· ", "spaced": " "}
 
 @rewords
 def _text(run: Listed) -> str:
-    return "".join(f"{_BETWEEN[join] if at else ''}{item}" for at, (join, item) in enumerate(run.joined()))
+    joined = [(_BETWEEN[join] if at else "", item) for at, (join, item) in enumerate(run.joined())]
+    said = "".join(f"{between}{item}" for between, item in joined)
+    ours = "".join(between + (own_words(item) if isinstance(item, str) else str(item)) for between, item in joined)
+    return said if ours == said else Phrase(said, ours=ours)
 
 
 def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
@@ -339,11 +379,22 @@ def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
     return Listed(*(part if _drawn(part) else None for part in parts))
 
 
-def dotted_html(*parts: object) -> SafeString:
+def prose(*parts: str | Listed[str] | None) -> str:
+    """Words and sentences run on as one text, a space between each and an
+    empty one left out, worded afresh where one of them is
+    (``moments.rewords``). One alone is handed back as it is, so a figure
+    keeps its number."""
+
+    run = Listed(*(part if _drawn(part) else None for part in parts), join="spaced")
+    alone = run.items[0] if len(run.items) == 1 else run
+    return alone if isinstance(alone, str) else str(alone)
+
+
+def dotted_html(*parts: str | None) -> SafeString:
     """``dotted`` for markup: each part escaped unless it is markup already,
     joined by ``{% dot %}``'s mark."""
 
-    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if _drawn(part)))  # noqa: S308 - each part escaped here
+    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if part))  # noqa: S308 - each part escaped here
 
 
 # Where a browser breaks a line of plain words: any space but a no-break one

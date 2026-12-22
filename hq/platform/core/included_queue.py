@@ -9,7 +9,6 @@ from hq.platform.core.template_parts import Part, Purpose, included as _part
 WORK_QUEUE = _part(
     "work_queue",
     "What waits on the operator, each row what wants doing and why, or that nothing does.",
-    *("attention-clear", "is-mark"),
     purpose=Purpose.RECORDS,
     pieces=("partials/_urgency_pill.html",),
     public=True,
@@ -87,14 +86,16 @@ WORK_QUEUE = _part(
 
     The survey holds "words swapped for a glyph".
 
-    The word is `partials/_urgency_pill.html`. A Cmd- or Ctrl-click on it opens what raised it, read
+    A Cmd- or Ctrl-click on a row opens what raised it, read
     from the code rather than written down. That is the finding rule, its severity and the line its
     detector is defined at, or the domain and key of anything else.
 
     A next step an owner names as a short label with a `url` is a link to that page; one it writes as
     a sentence is shown as a sentence. Each action renders once, by method and URL, through the
     page-action renderer and the shared POST form, and the transport keeps the owner's full workflow.
-    A dismissed row is its title and the way back. A link to a row (`/action-items/#…`) lands on it
+    Under Dismissed a row is its title and the way back; work that ended well is gone from every page
+    once dismissed, and an open problem stays on its record's, with no second Dismiss. A row that says
+    how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
     open.
 
     Several items of one family (`Insight(family=...)`) fold under a row saying how bad, what kind

@@ -298,17 +298,16 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
     owners = alias_owners(known)
     if matched:
         held = port_on(target, port)
-        bound = held is not None and held.loopback_only()
+        where = f", where {held.held}" if held is not None and held.loopback_only() else ""
         return Verdict(
             allowed=True,
             known=True,
             detail=ended(
-                f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}"
-                + (f", where {held.held}" if bound else "")
+                f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}" + where
             ),
             via=matched,
             rules=who_answers.rules.get(port, ()),
-            reaches=not bound,
+            reaches=not where,
         )
     return Verdict(
         allowed=False,
@@ -517,21 +516,16 @@ def _named(mapping, field: str) -> tuple[dict, ...]:
     return tuple({"name": name, field: sorted(values or ())} for name, values in sorted(mapping.items()))
 
 
-def policy_allowing(document: str, *, source: str, target: str, port: int) -> tuple[str, str]:
-    """The same policy with one path opened, and a sentence saying what moved.
-
-    Returns ``("", "")`` when the policy already admits the path, so a caller
-    proposes nothing rather than an empty change. A policy test denying the path
+def policy_allowing(document: str, *, source: str, target: str, port: int) -> str:
+    """The same policy with one path opened, as given where it already admits the path. A policy test denying the path
     moves with the grant, or Tailscale would refuse the whole document.
     """
 
     parsed = json.loads(document)
-    granted = _grant(parsed, source, target, f"tcp:{port}")
-    if not granted:
-        return "", ""
+    if not _grant(parsed, source, target, f"tcp:{port}"):
+        return document
     asserted = f"{target}:{port}"
     tests = [dict(test) for test in (parsed.get("tests") or ())]
-    moved: list[str] = []
     # A policy carries its own tests, and Tailscale runs them before accepting
     # a policy, refusing the whole document when one fails. A test asserting
     # this source may not reach this target on this port contradicts the grant,
@@ -539,15 +533,13 @@ def policy_allowing(document: str, *, source: str, target: str, port: int) -> tu
     for test in tests:
         if _denies(test, source, asserted):
             _accept(test, asserted)
-            moved.append(f"{asserted} moved from denied to accepted for {source}")
     parsed["tests"] = tests
-    return json.dumps(parsed), "; ".join((granted, *moved))
+    return json.dumps(parsed)
 
 
-def _grant(parsed: dict[str, Any], source: str, target: str, wanted: str) -> str:
+def _grant(parsed: dict[str, Any], source: str, target: str, wanted: str) -> bool:
     """Open ``wanted`` from ``source`` to ``target`` in the policy's grants, on
-    the grant between the two when there is one, and say what changed; ``""``
-    when that grant already carries it."""
+    the grant between the two when there is one; False where that already carries it."""
 
     grants = list(parsed.get("grants") or [])
     existing = next(
@@ -556,16 +548,16 @@ def _grant(parsed: dict[str, Any], source: str, target: str, wanted: str) -> str
     )
     if existing is None:
         parsed["grants"] = [*grants, {"src": [source], "dst": [target], "ip": [wanted]}]
-        return f"a grant from {source} to {target} on {wanted}"
+        return True
     ports = list(existing.get("ip") or ())
     if wanted in ports:
-        return ""
+        return False
     # Appended rather than inserted: a reviewer reads the diff of the most
     # dangerous document in the estate, and an insertion renumbers every
     # element after it, so one added port would render as several changed lines.
     existing["ip"] = [*ports, wanted]
     parsed["grants"] = grants
-    return f"{wanted} added to the grant from {source} to {target}"
+    return True
 
 
 def _denies(test: dict[str, Any], source: str, asserted: str) -> bool:

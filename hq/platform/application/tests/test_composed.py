@@ -6,7 +6,7 @@ from datetime import date
 from django.test import TestCase
 
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, gather
-from hq.platform.application.card_items import Counted, Kpi
+from hq.platform.application.card_items import Counted
 from hq.platform.application.dashboard import dashboard_highlights, work_queue
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting
@@ -30,6 +30,7 @@ from hq.platform.application.plugins import (
 )
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
+from hq.platform.application.tables import Fact
 from hq.platform.application.ui import DomainOverview
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import operator
@@ -67,7 +68,7 @@ def _sources():
     return (CalendarSource(id="example.alpha.reviews", label="Reviews", events=_events),)
 
 
-OVERVIEW = DomainOverview("Current state.", "/alpha/", (Kpi("Open", "3"),))
+OVERVIEW = DomainOverview("Current state.", "/alpha/", (Fact("Open", "3"),))
 
 
 def _with_calendar(manifest, contribution):

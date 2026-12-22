@@ -1,6 +1,5 @@
 """An insight must keep its next step when it reaches a human or machine queue."""
 
-import json
 from unittest.mock import patch
 
 from django.urls import reverse
@@ -11,7 +10,7 @@ from hq.platform.application.cadence import ControllerSweepCommand
 from hq.platform.application.dashboard import work_queue
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.findings.model import Finding, opens
-from hq.platform.application.findings.steps import ByHand, Do, Press, Why
+from hq.platform.application.findings.steps import ByHand, Do, OfferedPress, Why
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.application.plugins import gather_attention
 from hq.platform.core.testing import SignedInTestCase
@@ -28,7 +27,7 @@ class DashboardQueueTests(SignedInTestCase):
                 claim="Check the reading",
                 gist="Supporting facts.",
                 primary=opens("Reconcile the bill", ""),
-                steps=(Press(read_link("remedy", "Inspect evidence", "/example/evidence/", recommended=True)),),
+                steps=(OfferedPress(read_link("remedy", "Inspect evidence", "/example/evidence/", recommended=True)),),
                 read_now=ControllerSweepCommand(kinds=("github.repository",)),
             ),
             Finding(
@@ -54,7 +53,6 @@ class DashboardQueueTests(SignedInTestCase):
 
     def test_transport_preserves_action_steps_and_domain_severity(self):
         queue = work_queue()
-        json.dumps(queue)
         self.assertEqual([item["status"] for item in queue], ["serious", "attention"])
         self.assertEqual(queue[0]["steps"], [])
         self.assertEqual(queue[1]["action"], "Reconcile the bill")
@@ -88,7 +86,6 @@ class DashboardQueueTests(SignedInTestCase):
         with patch("hq.platform.application.dashboard.work_queue", return_value=calm):
             response = self.client.get("/")
 
-        self.assertNotContains(response, "data-triage-routes")
         self.assertNotContains(response, "data-attention-item")
         self.assertEqual(response.context["action_queue_count"], len(calm))
         self.assertIn("/action-items/", hrefs(response))

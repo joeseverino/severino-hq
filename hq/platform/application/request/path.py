@@ -9,7 +9,7 @@ the one projection the connection page, the API and MCP read.
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
@@ -19,11 +19,13 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
+from .. import tailnet
+from ..checks import Check, Reading, Standing
 from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
 from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
-from ..standards import Check, CheckResult, Reading, Standing
+from ..standards import CheckResult
 from ..tone import Phrase, Tone
 from ..ui import ended
 from .addresses import Address, addresses_of, addresses_of_hq
@@ -33,7 +35,7 @@ from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, heade
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
 lazy from .. import machines
 lazy from ..connections.security import estate_readings
-lazy from ..dashboard import finding_rows
+lazy from ..dashboard import QueueItem, finding_rows, offered_rows
 lazy from ..derived_reads import serialize_hop
 lazy from ..facts import Subject, readings
 lazy from ..findings.model import Finding
@@ -41,6 +43,11 @@ lazy from ..findings.steps import Do
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
 lazy from ..locate import index_of
 lazy from ..projection import iso, page_of
+lazy from ..security import web_principal
+lazy from .identity import signed_in
+
+if TYPE_CHECKING:
+    from ..security import Principal
 
 # How each role in the forwarded chain was decided.
 _CHAIN_DETAIL = {
@@ -104,7 +111,7 @@ def caller_hop(found: Connection) -> Hop:
         presence.connection_ref if presence is not None else "",
         device.observed_at,
     )
-    return Hop("device", "Device", found.device_name, link, detail=_whose(found), source=source)
+    return Hop("device", "Device", found.device_name, link, detail=_whose(found, device), source=source)
 
 
 def _proxy_hop(found: Connection) -> Hop | None:
@@ -120,8 +127,7 @@ def _proxy_hop(found: Connection) -> Hop | None:
     return Hop("ingress", "Proxy", found.forwarder_name, entity_link("machine", found.forwarder_name))
 
 
-def _whose(found: Connection) -> Listed[str]:
-    device = found.caller_device
+def _whose(found: Connection, device: tailnet.Device) -> Listed[str]:
     # An agent's approved device is linked to its person, never the reader's own.
     if found.identity.corroborated and not found.identity.agent and not found.untrusted_forwarding:
         owner = "yours"
@@ -490,7 +496,7 @@ def _answered(hop: Hop) -> Reading:
     """Whether HQ answered from the container its path reaches, by the one
     thing a process knows about its own: the container Docker started it in."""
 
-    known = tuple(
+    known = list(
         dict.fromkeys(
             running.id
             # The container's name, not the hop's label ("Container"), which
@@ -567,6 +573,8 @@ class RequestPath:
     addresses: tuple[Address, ...]
     hq_addresses: tuple[Address, ...]
     headers: tuple[Header, ...]
+    # Who made it; None for a request signed out.
+    reader: Principal | None
 
     @property
     def route(self) -> Route:
@@ -597,34 +605,33 @@ class RequestPath:
         return tuple(item for hop in self.hops for item in hop.evidence if item.role)
 
     @property
-    def findings(self) -> tuple[Hop, ...]:
-        return tuple(hop for hop in self.hops if hop.check is not None and hop.check.contradicted)
+    def findings(self) -> tuple[tuple[Hop, HopCheck], ...]:
+        """Each step this request contradicts, with what disagrees there."""
+
+        return tuple((hop, check) for hop in self.hops if (check := hop.check) is not None and check.contradicted)
 
     @property
-    def finding_rows(self) -> tuple[dict[str, Any], ...]:
+    def finding_rows(self) -> list[QueueItem]:
         """Each step this request contradicts, as the queue's row: the step, what
         disagrees, and the step that resolves it as what to do.
 
         A finding of this request alone, never an estate rule's: a rule reads
         the estate (``FindingEstate``), and a request is not part of it."""
 
-        return finding_rows(
-            "request-path",
-            "Request path",
-            (
-                Finding(
-                    rule="request-path",
-                    subject="",
-                    part=hop.step,
-                    severity=Tone.ATTENTION,
-                    claim=hop.label,
-                    gist=hop.check.detail,
-                    fixes=(hop.check.step,) if hop.check.step else (),
-                )
-                for hop in self.findings
-            ),
-            {},
+        found = (
+            Finding(
+                rule="request-path",
+                subject="",
+                part=hop.step,
+                severity=Tone.ATTENTION,
+                claim=hop.label,
+                gist=check.detail,
+                fixes=(check.step,) if check.step else (),
+            )
+            for hop, check in self.findings
         )
+        rows = finding_rows("request-path", "Request path", found, {})
+        return offered_rows(rows, self.reader) if self.reader else []
 
     @property
     def confirmed(self) -> str:
@@ -643,7 +650,7 @@ class RequestPath:
         return Phrase(f"{len(self.findings)} disagree", Tone.ATTENTION) if self.findings else Phrase("")
 
     @property
-    def proof(self) -> Listed[str]:
+    def proof(self) -> str:
         return str(dotted(self.confirmed, self.disagreeing))
 
 
@@ -659,6 +666,7 @@ def request_path(request, principal=None) -> RequestPath:
         addresses=addresses_of(found),
         hq_addresses=addresses_of_hq(found),
         headers=headers_of(request),
+        reader=principal or (web_principal(user) if (user := signed_in(request)) else None),
     )
 
 
@@ -674,10 +682,10 @@ def serialize_request_path(found: RequestPath) -> dict[str, Any]:
             {
                 "step": hop.step,
                 "label": hop.label,
-                "detail": hop.check.detail,
-                "fix": hop.check.step.text if hop.check.step else "",
+                "detail": check.detail,
+                "fix": check.step.text if check.step else "",
             }
-            for hop in found.findings
+            for hop, check in found.findings
         ],
         "unread": list(found.path.gaps),
         "connection": {

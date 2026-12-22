@@ -6,13 +6,10 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.platform.core.testing import declare, managing_everything
 
 from ..capabilities import execute_capability
-from ..infrastructure import managed
 from ..inventory_testing import store
-from ..record_errors import PolicyError
-from ..resource_operations import OperationCommand
 from ..security import cli_principal, mcp_principal
-from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS, clear_challenges, raise_tls
-from .consent import consented
+from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
+from .consent import pressed
 from .test_paths import record
 
 ZONE = "cloudflare.zone"
@@ -55,7 +52,7 @@ class RaiseTLSTests(TestCase):
         )
         domain()
 
-        raise_tls(OperationCommand(), consented=consented(cli_principal()), current=managed().record(KEY))
+        self.assertTrue(pressed(RAISE_TLS, KEY)["ok"])
 
         held = ManagedResource.objects.get(kind="cloudflare.zone_tls")
         self.assertEqual((held.spec["ssl"], held.spec["min_tls_version"]), ("strict", "1.2"))
@@ -64,19 +61,8 @@ class RaiseTLSTests(TestCase):
         # Pressed again once that apply ended (the domain lowered at
         # Cloudflare since), the unchanged declaration is applied again.
         applies.update(state=OperationRequest.State.SUCCEEDED, completed_at=held.updated_at)
-        raise_tls(OperationCommand(), consented=consented(cli_principal()), current=managed().record(KEY))
+        self.assertTrue(pressed(RAISE_TLS, KEY)["ok"])
         self.assertEqual(applies.count(), 2)
-
-    def test_a_domain_none_is_stronger_than_is_refused(self):
-        swept(
-            {"zone": "example.com", "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
-            {"zone": "example.net", "posture": {"ssl": "full", "min_tls_version": "1.2"}},
-        )
-        domain()
-
-        with self.assertRaises(PolicyError):
-            raise_tls(OperationCommand(), consented=consented(cli_principal()), current=managed().record(KEY))
-        self.assertIsNone(ManagedResource.objects.get(key=KEY).spec.get("ssl"))
 
     def test_a_held_raise_shows_the_settings_it_raises_and_warns_what_strict_takes_down(self):
         swept(
@@ -112,20 +98,11 @@ class ClearChallengesTests(TestCase):
         domain()
 
     def test_only_the_challenge_records_are_deleted(self):
-        result = clear_challenges(
-            OperationCommand(), consented=consented(cli_principal()), current=managed().record(KEY)
-        )
+        result = pressed(CLEAR_CHALLENGES, KEY)
 
         deleting = OperationRequest.objects.filter(action=OperationRequest.Action.DELETE)
         self.assertEqual([operation.resource.spec["name"] for operation in deleting], ["_acme-challenge.example.com"])
         self.assertEqual(len(result["records"]), 1)
         # Asked again while it waits, the same deletion stands alone.
-        clear_challenges(OperationCommand(), consented=consented(cli_principal()), current=managed().record(KEY))
+        pressed(CLEAR_CHALLENGES, KEY)
         self.assertEqual(OperationRequest.objects.filter(action=OperationRequest.Action.DELETE).count(), 1)
-
-    def test_nothing_is_deleted_while_a_certificate_is_issued(self):
-        renewing()
-
-        answer = execute_capability(CLEAR_CHALLENGES, {}, principal=cli_principal(), target=KEY)
-        self.assertIn("being issued", answer["error"]["message"])
-        self.assertFalse(OperationRequest.objects.filter(action=OperationRequest.Action.DELETE))

@@ -9,7 +9,7 @@ from django.utils.text import slugify
 from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
 from hq.platform.application.status_pill import status_pill
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
 from hq.platform.application.tone import Phrase
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, slotted
@@ -122,12 +122,12 @@ def change_table(
             row = Row(named, attention=group.widens, folds=folds if group.rows else "", id="" if group.rows else folds)
             bodies.append(Group("", (row, *fields)))
     sides = (
-        (TableColumn("Before", css="key-col"), TableColumn("After", css="key-col"))
+        (Field("Before", css="key-col"), Field("After", css="key-col"))
         if preview.compares
-        else (TableColumn("Value", css="key-col"),)
+        else (Field("Value", css="key-col"),)
     )
-    status = (TableColumn("Status", kind="status", css="key-col"),) if preview.compares else ()
-    columns = (TableColumn("Field", kind="identifier"), *sides, *status)
+    status = (Field("Status", kind="status", css="key-col"),) if preview.compares else ()
+    columns = (Field("Field", kind="identifier"), *sides, *status)
     table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True)
     return {"preview": preview, "table": table if bodies else None, "section": section}
 

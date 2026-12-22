@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from hq.domains.docs_index.services import SYNC, DocumentationSyncCommand, sync_documentation
@@ -11,7 +12,6 @@ from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import Project
 
 from ..capabilities import execute_capability
-from ..record_errors import RecordNotFound
 from ..security import Capability, Principal, cli_principal
 
 
@@ -57,7 +57,7 @@ class ExpenseApplicationServiceTests(TestCase):
         self.project = Project.objects.create(name="Ops", slug="ops")
 
     def test_relationship_failure_rolls_back(self):
-        with self.assertRaises(RecordNotFound):
+        with self.assertRaises(ValidationError):
             save_expense(
                 ExpenseCommand(
                     date=date(2026, 7, 25),

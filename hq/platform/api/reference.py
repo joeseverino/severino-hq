@@ -4,8 +4,6 @@ A session page, not an API endpoint: it is mounted beside /api/ (the domain
 registry's ``hq.api``) and keeps the login redirect every page has.
 """
 
-from typing import cast
-
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
@@ -29,7 +27,7 @@ from hq.platform.application.routes import reverse
 #   directive would make browsers ignore 'unsafe-inline'. The page shows only
 #   HQ's own registry, so no style here is anyone else's.
 # It needs no inline script and no eval, since the bundle sets its zod jitless.
-_APPLICATION = cast("dict[str, list[str]]", settings.SECURE_CSP)
+_APPLICATION = settings.SECURE_CSP
 POLICY = without_trusted_types(_APPLICATION) | {"style-src-elem": [*_APPLICATION["style-src-elem"], CSP.UNSAFE_INLINE]}
 
 

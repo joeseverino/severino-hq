@@ -13,6 +13,7 @@ from typing import (
     Literal,
     TypeAliasType,
     Union,
+    cast,
     get_args,
     get_origin,
     is_typeddict,
@@ -21,12 +22,14 @@ from typing import (
 from django.db.models import Q
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
+from .approval_subjects import Declares
 from .command_fields import TAKES, Moment
-from .command_target import Target
+from .command_target import Addressed, Target
 from .contracts import Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
 from .reasons import declared_only
+from .refusal_codes import Code
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal, Requires
 from .ui import ended
@@ -34,16 +37,17 @@ lazy from . import stored_columns
 lazy from .capabilities import command_spec
 lazy from .labels import human_label, lower_first
 lazy from .records import commands as records
-lazy from .refusal_status import RefusalEnvelope
+lazy from .refusal_status import RefusalEnvelope, refuse
 lazy from .resources import PageNumber, WholeLimit, several_of
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest
 
-    from .approval_subjects import ApprovalSubject
-    from .entity_links import EntityLink
+    from .approval_subjects import Change
+    from .checks import Need
     from .refusal_status import RefusalDetails
     from .service_context import ServiceSection
+    from .tables import Fact
 
 
 @cache
@@ -120,11 +124,18 @@ SENT_KEYWORD = "sent"
 CONSENT_KEYWORD = "consented"
 
 
+# What the call would write (``CapabilitySpec.change``), handed in
+# place of the record only to a handler that names it, so it writes what was
+# asked about and approved.
+CHANGE_KEYWORD = "change"
+
+
 # What the runner hands a handler beside its command, each only to one that
 # names it: the principal it acts for, or, for one that writes a declaration,
 # the consent in its place; the stale-write token, for one that checks for a
-# stale write; the fields sent, for one that writes only those.
-RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, STALE_WRITE_KEYWORD, SENT_KEYWORD)
+# stale write; the fields sent, for one that writes only those; the change
+# worked out, for one that writes it as it is.
+RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, STALE_WRITE_KEYWORD, SENT_KEYWORD, CHANGE_KEYWORD)
 
 
 def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset[str]:
@@ -172,10 +183,10 @@ class Refused:
     _: KW_ONLY
     settles: bool
     details: RefusalDetails | None = None
+    code: Code = Code.PRECONDITION
 
-
-# Asked with the call's asker where one is known; a press drawn has none.
-type RefusedWhen = Callable[[Named, Principal | None], Refused | None]
+    def answer(self) -> RefusalEnvelope:
+        return cast(RefusalEnvelope, refuse(self.code, self.said, self.details))
 
 
 @cache
@@ -218,24 +229,12 @@ def capability_fields(spec: CapabilitySpec) -> dict[str, dict[str, Any]]:
 
 
 @display
-class CommandFact:
-    """One thing a command's page states about what the command is."""
-
-    label: str
-    value: str = ""
-    # Lines under the value, one each.
-    detail: tuple[str, ...] = ()
-    # The things it names, each drawn as its link in place of ``value``.
-    links: tuple[EntityLink, ...] = ()
-
-
-@display
 class CommandAbout:
     """What a command's page shows beside its form: the facts of what it is,
     under ``label``, and the sections of how it has gone (its recent runs)."""
 
     label: str = ""
-    facts: tuple[CommandFact, ...] = ()
+    facts: tuple[Fact, ...] = ()
     sections: tuple[ServiceSection, ...] = ()
 
     def __post_init__(self) -> None:
@@ -268,9 +267,6 @@ class CapabilitySpec(Requires):
     subject_resource: str | None = None
     # What it keeps of its record, for one that writes only the fields sent.
     keeps: Kept | None = None
-    # The kinds of declaration a call writes, where they are not the kind of
-    # the record it names: what decides whether it waits (``default_hold``).
-    writes: tuple[str, ...] = ()
     execution_notes: tuple[str, ...] = ()
     target_initial_fields: tuple[str, ...] = ()
     # What a person calls the command. Optional so an extension that has not
@@ -306,11 +302,19 @@ class CapabilitySpec(Requires):
     # is drawn, so what it lists (a run that just ended) is current, and
     # given its reader, so it lists only what they may read.
     about: Callable[[Principal], CommandAbout] | None = None
-    # Why a call on what a press names would be refused now, from what HQ
-    # holds, None where it would run. It only withholds: authority stays the
-    # runner's. Asked without effect of every press drawn for it, and again by
-    # the runner, so a call made anyway is refused in the same words.
-    refused_when: RefusedWhen | None = None
+    # What it acts on, for a command its own fields name that by.
+    addressed: Addressed[Any] | None = None
+    # What the record it acts on must meet. Each is asked as a press of it is
+    # drawn, before a call is held, at Approve and as it runs, and the first
+    # that does not hold, or that HQ could not read, refuses it in one sentence.
+    needs: tuple[Need, ...] = ()
+    # What a call would write, from its command (None as a press is drawn) and
+    # what it acts on; None where the command must be known to say. Where that
+    # cannot be worked out it raises why, asked in the same places as
+    # ``needs``, as is what each declaration it writes must meet, and one that
+    # would change nothing is refused. A held call is measured against it and
+    # its card draws it. None for a command that writes the fields it is sent.
+    change: Callable[[Any, Any], Change | Refused | None] | None = None
     # A call no rule may let an agent past a person for: a change wider than
     # any standing consent covers. Declared, every agent's call waits unless
     # its own rule allows it, and one this holds true of waits all the same.
@@ -323,11 +327,9 @@ class CapabilitySpec(Requires):
     approves: bool = False
     # Makes HQ's copy equal what is live, so a write to a kind the public sees moves nothing public.
     copies_live: bool = False
-    # What a held call is measured against, from its command and what it acts
-    # on, for one that decides more than those say. ``shown`` reads that back
-    # as the comparison its card draws, ``said`` as what it wants done, and
-    # ``ends`` as what waiting elsewhere would end the request, "" for nothing.
-    measured: Callable[[Any, Any], ApprovalSubject | None] | None = None
+    # What its held request reads its ``change`` back as: ``shown`` the
+    # comparison its card draws, ``said`` what it wants done, and ``ends``
+    # what waiting elsewhere would end the request, "" for nothing.
     shown: Callable[[ApprovalRequest], Any] | None = None
     said: Callable[[ApprovalRequest], str] | None = None
     ends: Callable[[ApprovalRequest], str] | None = None
@@ -372,6 +374,12 @@ class CapabilitySpec(Requires):
                 raise ValueError(f"Capability {self.name!r} words {said!r} open lowercase; raise the first letter.")
         takes = declared(self.handler, RUNNER_KEYWORDS)
         object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
+
+    @property
+    def writes(self) -> tuple[str, ...]:
+        """The kind of declaration it writes on a call, where that is not its record's."""
+
+        return (self.change.kind,) if isinstance(self.change, Declares) else ()
 
     @property
     def title(self) -> str:

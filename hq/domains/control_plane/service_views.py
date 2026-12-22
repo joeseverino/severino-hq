@@ -10,16 +10,18 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.absence import NOT_SET_UP
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
+from hq.platform.application.command_routes import Runs
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
-from hq.platform.application.hq_self import LABEL as HQ_LABEL, hq_service
-from hq.platform.application.inventory import inventory_state
+from hq.platform.application.hq_self import hq_service
+from hq.platform.application.inventory import inventory_state, sweep_facts
 from hq.platform.application.labels import capfirst
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.problems import problems_about
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
@@ -36,7 +38,8 @@ from hq.platform.application.service_context import (
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
-from hq.platform.application.ui import PageNavigation, PageSection
+from hq.platform.application.tables import Fact
+from hq.platform.application.ui import PageNavigation, PageSection, counted
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.core.writes import CommandPress
 lazy from hq.platform.application.page_relations import for_service
@@ -45,7 +48,7 @@ from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
 from .providers import service_facets
-from .service_tables import aliases_table, parts_table, services_table, unmanaged_table
+from .service_tables import aliases_table, missing_part, parts_table, services_table, summary_fact, unmanaged_table
 from .views import verb_action
 
 
@@ -132,7 +135,7 @@ class ServiceListView(PageMixin, TemplateView):
             for service in unmanaged
         ]
         context["unmanaged_table"] = unmanaged_table(context["unmanaged_rows"])
-        context["inventory"] = inventory_state()
+        context["sweeps"] = sweep_facts(inventory_state())
         return context
 
 
@@ -216,7 +219,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             # HQ does not act on itself from its own page.
             return ()
         container = self.service.container
-        actions = []
+        actions: list[PageAction | None] = []
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )
@@ -242,7 +245,20 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         context["page_visit"] = page_visit("service", self.record["hostname"])
         context["page_badges"] = service_badges(self.record["exposure"]["reach"], own=self.own is not None)
         context.update(page_parts(self.service, self.request))
-        context["missing_facets"] = self.missing_facets
+        own = entity_link("machine", self.own.machine) if self.own and self.own.machine else None
+        aliases = self.record["aliases"]
+        context["summary"] = (
+            *map(summary_fact, self.record["summary"]),
+            Fact(
+                "Also at",
+                counted(len(aliases), "other name", "other names") if aliases else None,
+                tuple(map(Quoted, aliases)),
+                icon="globe",
+            ),
+        )
+        context["missing"] = tuple(
+            missing_part(facet, read_only=self.own is not None, own=own) for facet in self.missing_facets
+        )
         context["not_set_up"] = NOT_SET_UP
         # The trace of this name in the topology, beside the path it draws.
         context["topology_url"] = self.relationships.focus_url
@@ -259,13 +275,11 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         context["aliases"] = aliases_table(self.record["alias_records"])
         # When anyone on the internet reaches it unasked, the gate HQ can put in front.
         context["gate_fixes"] = gate_links(self.service) if self.record["exposure"]["level"] == OPEN else ()
-        faults = fault_rows(self.record["hostname"], found) if (found := self.record["faults"]) else ()
+        reader = web_principal(self.request.user)
+        faults = fault_rows(self.record["hostname"], found, reader) if (found := self.record["faults"]) else ()
         # The page's cut of the queue, its faults where nothing is open about it; its head's Refresh reads it again.
-        context["problems"] = problems_about(self.request.path, web_principal(self.request.user)) or faults
+        context["problems"] = problems_about(self.request.path, reader) or faults
         context["alias_summary"] = alias_summary(self.record["aliases"])
-        context["hq_label"] = HQ_LABEL
-        context["runtime_facet"] = RUNTIME_FACET
-        context["hq_machine"] = entity_link("machine", self.own.machine) if self.own and self.own.machine else None
         return context
 
 
@@ -310,7 +324,7 @@ class ServicePinView(CommandPress):
     # A pin of a service, the mode of the command its route runs: a domain's
     # star is the command's own control.
     @property
-    def runs(self) -> tuple[tuple[str, str], ...]:
+    def runs(self) -> Runs:
         return ((self.submits, SERVICE),)
 
 

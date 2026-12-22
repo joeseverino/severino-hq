@@ -430,7 +430,7 @@ def _answer(
             found = _keep(key, value, until)
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
-        read_once("derivation.answered", dict)[key] = until
+        _answered()[key] = until
         return value, until, until, False
     return value, until, None, False
 
@@ -524,7 +524,7 @@ def reader() -> tuple[str, str] | None:
     return context.interface, context.actor or (user.get_username() if user is not None else "")
 
 
-def _answered(declared: Derivation) -> tuple[str, ...]:
+def _keyed_on(declared: Derivation) -> tuple[str, ...]:
     """The answers that key ``declared``, as they key it."""
 
     # Asked as a key is read, outside whatever derivation asks ``declared``:
@@ -537,6 +537,12 @@ def _slot(declared: Derivation, variant: str) -> str:
     return f"{declared.name}:{hashlib.sha256(variant.encode()).hexdigest()}"
 
 
+def _answered() -> dict[_Key, datetime | None]:
+    """What each projection was answered from under this scope, and until when it stands (``_again``)."""
+
+    return read_once("derivation.answered", dict[_Key, datetime | None])
+
+
 def _key(declared: Derivation, variant: str) -> _Key | None:
     """Where this call's answer is stored, and the stamp it stands under at the
     tables' current revisions and the current answers it is keyed on."""
@@ -545,7 +551,7 @@ def _key(declared: Derivation, variant: str) -> _Key | None:
     counts = None if found is None else found.of(sorted(declared.tables))
     if found is None or counts is None:
         return None
-    stamp = hashlib.sha256(f"{counts}|{_answered(declared)}".encode()).hexdigest()
+    stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
     return _Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
 
 
@@ -846,16 +852,21 @@ def _ask_once(name: str, variant: str, ask: _Ask) -> bool:
     """One question of the pass; one that fails is forgotten, never raised."""
 
     try:
-        return ask.context.copy().run(_again, ask)
+        asked, kept = ask.context.copy().run(_again, ask)
     except Exception:  # one question failing must not stop the rest
         logger.exception("Derivation %s could not be asked again ahead.", name)
+        asked, kept = False, False
+    if not kept:
         with _ASKS_LOCK:
             _ASKS.get(name, {}).pop(variant, None)
-        return False
+    return asked
 
 
-def _again(ask: _Ask) -> bool:
-    """Ask once more as it was first asked: whether there was anything to derive."""
+def _again(ask: _Ask) -> tuple[bool, bool]:
+    """Ask once more as it was first asked: whether there was anything to
+    derive, and whether to go on asking. An answer whose moment came while it
+    was derived is not kept, which is no error, and is left to the next
+    request; what could not be stored was logged as it failed (``_keep``)."""
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
@@ -866,21 +877,21 @@ def _again(ask: _Ask) -> bool:
         if key is None:
             # Nothing is kept while the revisions are not: deriving ahead
             # would store nothing a request could be answered from.
-            return False
+            return False, True
         if key.stamp == ask.stamp and (ask.until is None or ask.until > timezone.now()):
             # What it last stored stands, and is not read back to learn so.
-            return False
+            return False, True
         if (entry := _stored(key.slot)) is not None and entry.stamp == key.stamp:
             # Derived since by a request: learn how long it stands.
             ask.until, ask.stamp = entry.until, entry.stamp
-            return False
+            return False, True
         ask.answer(*ask.args, **ask.kwargs)
         kept = _key(declared, variant)
-        answered = read_once("derivation.answered", dict)
+        answered = _answered()
         if kept is None or kept not in answered:
-            raise LookupError(f"The answer of {declared.name} could not be kept.")
+            return True, False
         ask.until, ask.stamp = answered[kept], kept.stamp
-        return True
+        return True, True
 
 
 def derive_after_commit(*namespaces: str) -> None:

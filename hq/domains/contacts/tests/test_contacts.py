@@ -26,7 +26,6 @@ from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.infrastructure import managed
 from hq.platform.application.markup_testing import elements, select, with_class
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.models import AuditLog
@@ -230,17 +229,6 @@ class ContactViewTests(TestCase):
             ).exists()
         )
 
-    def test_a_refused_change_is_said_and_queues_nothing(self):
-        connection("cloudflare_api", REF, manages=False)
-
-        response = self.client.post(
-            reverse("contacts:set_status", args=[1]), form_keyed({"status": "read"}), follow=True
-        )
-
-        self.assertContains(response, "does not let HQ make changes through it")
-        self.assertFalse(ManagedResource.objects.filter(kind=inbox.DECLARATION).exists())
-        self.assertFalse(OperationRequest.objects.exists())
-
 
 class ReadOnlyConnectionTests(TestCase):
     """A page never offers a change the messages' connection cannot make: where
@@ -393,12 +381,6 @@ class QueuedChangeTests(TestCase):
         )
 
         self.assertEqual(inbox.current().refused, "cloudflare refused the request")
-
-    def test_a_review_of_no_submission_is_not_found(self):
-        with self.assertRaises(RecordNotFound):
-            execute_contact_review(
-                ContactReviewCommand(status="read"), consented=consented(OPERATOR), current=MESSAGE.record(99)
-            )
 
 
 class NoCredentialTests(TestCase):

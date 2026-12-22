@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 
 from .integration_specs import ResourceSpec
-from .record_errors import HostRefusal, RecordNotFound, worded
+from .record_errors import HostRefusal, RecordNotFound, Sentence, worded
 from .refusal_codes import Code
 from .refusal_status import next_call
 
@@ -28,16 +28,20 @@ class ResourceError(ValueError):
     handler message can name internals the caller has no business seeing.
     """
 
-    def __init__(self, reason: str = "", *args: object) -> None:
+    reason: str
+
+    def __init__(self, reason: Sentence = worded(""), *args: object) -> None:
         super().__init__(reason, *args)
         self.reason = reason
 
 
 class UnknownResource(HostRefusal, ResourceError):
+    reason: Sentence
     code = Code.UNKNOWN_RESOURCE
 
 
 class UnsupportedResourceOperation(HostRefusal, ResourceError):
+    reason: Sentence
     code = Code.UNSUPPORTED_OPERATION
 
 
@@ -80,13 +84,12 @@ def missed(refusal: RecordNotFound, spec: ResourceSpec, identifier: object, held
     """``refusal`` with what finds the record, and the read of each of ``held``,
     the identifiers the caller's listing holds, nearest ``identifier``."""
 
-    refusal.details = found_by(spec)
+    details = found_by(spec)
     values = {str(value): value for value in held}
     if nearest := closest(str(identifier), values):
-        refusal.details["closest"] = [
-            next_call("get_resource", name=spec.name, identifier=values[value]) for value in nearest
-        ]
+        details["closest"] = [next_call("get_resource", name=spec.name, identifier=values[value]) for value in nearest]
         refusal.reason = worded(refusal.reason + NEAREST_RECORDS)
+    refusal.details = details
     return refusal
 
 

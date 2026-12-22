@@ -8,8 +8,8 @@ from django.utils.csp import CSP
 
 from hq.platform.core.network import JUDGED, PROXY
 
+from ..checks import Reading
 from ..reach import TAILNET
-from ..standards import Reading
 
 # The devices the examples name, each an address of the tailnet's own range,
 # so a check reads it as a tailnet device: the caller's laptop, a proxy, HQ's

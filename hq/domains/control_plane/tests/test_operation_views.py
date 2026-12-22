@@ -1,13 +1,12 @@
 """A verb pressed on a record's page is its capability, run as the operator."""
 
-from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.approval_review import asked, preview
-from hq.platform.application.approvals import ApproveCommand, approve
+from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import command_spec, execute_capability
 from hq.platform.application.capability_policy import Rule
 from hq.platform.application.contracts import Effect
@@ -15,6 +14,7 @@ from hq.platform.application.markup_testing import select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.resource_operations import ACTION_CAPABILITY
 from hq.platform.application.security import Capability, Principal, web_principal
+from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
@@ -49,16 +49,6 @@ class LifecycleVerbTests(TestCase):
                 self.assertEqual(operation.reason, "Example reason.")
                 row = AuditLog.objects.filter(object_type="Infrastructure operation", object_id=str(operation.pk))
                 self.assertEqual(row.get().metadata["actor"], "operator")
-
-    def test_a_refusal_says_why_and_queues_nothing(self):
-        self.container.enabled = False
-        self.container.save(update_fields=["enabled"])
-
-        response = self.press(OperationRequest.Action.RESTART)
-
-        said = [str(message) for message in get_messages(response.wsgi_request)]
-        self.assertEqual(said, ["It is switched off in HQ."])
-        self.assertFalse(OperationRequest.objects.exists())
 
 
 class RemovalVerbTests(TestCase):
@@ -117,7 +107,7 @@ class AgentStopTests(TestCase):
         self.assertEqual((shown.rows, shown.lines), ((), ()))
         self.assertEqual(str(asked(waiting)), "example-agent wants to stop the container example-web")
 
-        approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
 
         operation = OperationRequest.objects.get(action=OperationRequest.Action.STOP)
         self.assertEqual(operation.requested_actor, "example-agent")

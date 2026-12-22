@@ -9,11 +9,12 @@ from unittest import mock
 
 from django.template import engines
 from django.template.loader import render_to_string
-from django.test import RequestFactory, SimpleTestCase, tag
+from django.test import RequestFactory, SimpleTestCase, TestCase, tag
 
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation as validation, template_contract
 from hq.platform.core.plugin_validation import template_violations
+from hq.platform.core.template_classes import class_words
 from hq.platform.core.tests.browser.catalog.drawings import drawings
 from hq_sdk.money import money
 from hq_sdk.pages import PageAction, PageDialog, page_context
@@ -55,8 +56,7 @@ OUTSIDE = {
         '{% card %}{% section "A" %}B{% aside %}C{% endsection %}{% aside %}C{% endcard %}\n'
         "{% aside %}D\n"
         '{% card css="compact invented-card" %}{% endcard %}{% card css=chosen %}{% endcard %}\n'
-        '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}\n'
-        '{% facts %}{% fact "A" value=n %}{% detail %}B{% endfacts %}'
+        '{% button "Go" url css="invented-button" %}\n{% card css="invented-note" %}{% endcard %}'
     ),
     "templatetags/example_tags.py": (
         "from django import template\n\nregister = template.Library()\n\n\n"
@@ -102,7 +102,6 @@ class TemplateValidationTests(SimpleTestCase):
             "parts.html:3": "invented-card",
             "parts.html:4": "invented-button",
             "parts.html:5": "invented-note",
-            "parts.html:6": "detail",
         }
         for place, name in expected.items():
             with self.subTest(place=place):
@@ -113,7 +112,7 @@ class TemplateValidationTests(SimpleTestCase):
 class ClassWordsTests(SimpleTestCase):
     def test_attributes_and_tag_options_are_read_outside_comments(self):
         self.assertEqual(
-            template_contract.class_words(
+            class_words(
                 '<p class="note {{ tone }} tone-{{ x }}{% if a == "b" %} on {% endif %}">\n{% card css="frame wide" %}'
                 '{% comment %}<b class="gone">{% endcomment %}{# class="gone" #}{% button link_css=\'link\' %}'
             ),
@@ -121,7 +120,7 @@ class ClassWordsTests(SimpleTestCase):
         )
 
     def test_a_tag_ends_a_word_unless_a_hyphen_joins_it_across(self):
-        words = template_contract.class_words(
+        words = class_words(
             '<a class="tab{% if a %} tab-current{% endif %}"><b class="{% if a %}band{% else %}list{% endif %}">'
             '<i class="table{% if dense %} is-dense{% endif %}"><s class="series-{{ slot }}{% if a %} is-start{% endif %}">'
             '<u class="tone-{% if a %}ok{% endif %} mark-{% if a %}{% endif %} {{ a }}-{{ b }}">'
@@ -134,7 +133,7 @@ class ClassWordsTests(SimpleTestCase):
 
 
 @tag("source")
-class PublicClassTests(SimpleTestCase):
+class PublicClassTests(TestCase):
     def test_every_class_an_extension_may_write_the_host_writes_too(self):
         """A public class only an extension writes is the host styling, or
         declaring, what it may not know: each is written by a host template, a
@@ -143,7 +142,7 @@ class PublicClassTests(SimpleTestCase):
         words = {
             word
             for path in (ROOT / "templates").rglob("*.html")
-            for _, word in template_contract.class_words(path.read_text(encoding="utf-8"))
+            for _, word in class_words(path.read_text(encoding="utf-8"))
         }
         for path in (ROOT / "static" / "js").rglob("*.js"):
             words |= set(re.findall(r"[\w-]*\w", path.read_text(encoding="utf-8")))

@@ -47,18 +47,18 @@ def request_fingerprint(name: str, envelope: dict[str, Any]) -> str:
     return digest({"api_version": CURRENT_API_VERSION, "capability": name, "request": envelope})
 
 
-def answered(*, actor: str, key: str) -> dict[str, Any] | None:
+def answered(*, actor: str, key: str, request_sha256: str = "") -> dict[str, Any] | None:
     """The answer ``actor``'s ``key`` committed, or None while it has none.
 
     For a form that must answer a resend before it can be validated again:
     one whose first post created what its validation now refuses as taken.
     A form draws a fresh key, so the key alone names the post it was drawn for.
+    A caller that knows its request names it, and one the key was not first
+    used for is refused.
     """
 
-    record = IdempotencyRecord.objects.filter(
-        actor_sha256=_actor_sha256(actor), key=key, expires_at__gt=timezone.now()
-    ).first()
-    return None if record is None else record.response
+    held = IdempotencyRecord.objects.filter(actor_sha256=_actor_sha256(actor), key=key)
+    return _first(held, request_sha256, timezone.now())
 
 
 def _actor_sha256(actor: str) -> str:
@@ -81,7 +81,6 @@ def execute_once(
 
     actor_sha256 = _actor_sha256(actor)
     now = timezone.now()
-    ttl = timedelta(seconds=settings.SEVERINO_API_IDEMPOTENCY_TTL_SECONDS)
     held = IdempotencyRecord.objects.filter(actor_sha256=actor_sha256, key=key)
     # The answer is kept in the operation's transaction once it ran, so a
     # crash leaves neither a partial write nor a poisoned key. Its caller's
@@ -93,16 +92,25 @@ def execute_once(
         response = operation()
         if not response.get("ok", False):
             return response, False
-        IdempotencyRecord.objects.filter(expires_at__lte=now).delete()
-        IdempotencyRecord.objects.create(
-            actor_sha256=actor_sha256,
-            key=key,
-            actor=actor[:255],
-            request_sha256=request_sha256,
-            expires_at=now + ttl,
-            response=response,
-        )
+        keep(actor=actor, key=key, request_sha256=request_sha256, response=response)
         return response, False
+
+
+def keep(*, actor: str, key: str, request_sha256: str, response: dict[str, Any]) -> None:
+    """Keep what ``actor``'s call under ``key`` answered as it ran, for its retry."""
+
+    now = timezone.now()
+    IdempotencyRecord.objects.filter(expires_at__lte=now).delete()
+    IdempotencyRecord.objects.get_or_create(
+        actor_sha256=_actor_sha256(actor),
+        key=key,
+        defaults={
+            "actor": actor[:255],
+            "request_sha256": request_sha256,
+            "expires_at": now + timedelta(seconds=settings.SEVERINO_API_IDEMPOTENCY_TTL_SECONDS),
+            "response": response,
+        },
+    )
 
 
 def _first(held: Any, request_sha256: str, now: Any) -> dict[str, Any] | None:
@@ -111,6 +119,6 @@ def _first(held: Any, request_sha256: str, now: Any) -> dict[str, Any] | None:
     record = held.filter(expires_at__gt=now).first()
     if record is None:
         return None
-    if record.request_sha256 != request_sha256:
+    if request_sha256 and record.request_sha256 != request_sha256:
         raise IdempotencyConflict("This retry key was already used for a different request.")
     return record.response

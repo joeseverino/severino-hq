@@ -13,31 +13,36 @@ from typing import NamedTuple
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
     PROVIDERS,
-    controller_action_policy,
     controller_capability_registry,
     resource_home,
 )
 
 from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
+from .checks import broken
 from .derived_inputs import removals_pending
 from .findings.steps import ByHand, Why
-from .integration_specs import Named, Refused, RefusedWhen
-from .projection import read_once
+from .record_needs import LIFECYCLE_VERBS, acting
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
-lazy from .infrastructure import enabled_resources
 lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
 
 # Actions a person starts from a resource's page, in the order they lead.
-PAGE_VERBS = ("start", "stop", "restart", "reset-failed", "enable", "reconcile", "renew")
-LIFECYCLE_VERBS = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
+PAGE_VERBS = (
+    OperationRequest.Action.START,
+    OperationRequest.Action.STOP,
+    OperationRequest.Action.RESTART,
+    OperationRequest.Action.RESET_FAILED,
+    OperationRequest.Action.ENABLE,
+    OperationRequest.Action.RECONCILE,
+    OperationRequest.Action.RENEW,
+)
 CREATE_CAPABILITY = "infrastructure.resource.create"
 # The create's mode on a machine the tailnet's device declaration already names.
 MACHINE_DETAILS = "machine_details"
@@ -53,14 +58,6 @@ class Allowed:
     enabled: bool
     reason: str = ""
     automatic: bool = False
-    # Whether what holds it back ends by itself (a removal in progress), rather than a person changing it.
-    settles: bool = False
-
-    @property
-    def refused(self) -> Refused | None:
-        """Why its press is drawn unusable, or None while it is offered."""
-
-        return None if self.enabled else Refused(self.reason, settles=self.settles)
 
 
 class Offered(NamedTuple):
@@ -68,7 +65,7 @@ class Offered(NamedTuple):
 
     Decided once, so every page a declaration is shown on (its own, a
     domain's, a service's, the map's panel) offers the same. Each control is
-    its command's (``PageAction.command``, ``command_action``), which says
+    its command's (``PageAction.command``), which says
     its words, address and method and leaves it out for a reader who may not
     run it.
     """
@@ -109,9 +106,9 @@ class ResourceCapabilities:
         return capability_words(REMOVAL_CAPABILITY, self.removal_variant)
 
     @property
-    def page_verbs(self) -> tuple[str, ...]:
+    def page_verbs(self) -> tuple[OperationRequest.Action, ...]:
         """The verbs its page offers, in the order they lead; each press says
-        why where it is held back (``refused_by_verb``)."""
+        why where it is held back (``CapabilitySpec.needs``)."""
 
         return tuple(verb for verb in PAGE_VERBS if verb in self.actions)
 
@@ -192,11 +189,10 @@ def resource_capabilities(
     gap = write_gap(resource.kind, resource.spec, manages)
 
     actions = {
-        verb: _allowed(verb, policy, resource, provider, removal_pending, gap)
+        verb: _allowed(verb, policy, resource)
         for verb, policy in policies.items()
         if verb != "delete" and policy.mode == "apply" and (verb not in LIFECYCLE_VERBS or verb in running)
     }
-    _hold_out_of_reach_units(resource, actions)
     removal, removal_reason = _removal(provider, policies, removal_pending, gap is not None)
 
     return ResourceCapabilities(
@@ -210,32 +206,6 @@ def resource_capabilities(
         offered=_offered(resource, provider, removal, removal_pending=removal_pending),
         write_gap=gap,
     )
-
-
-def refused_by_verb(verb: str) -> RefusedWhen:
-    """Why the record a press names cannot be asked for ``verb`` now, as its
-    own page draws it, None where it can: what the command that asks for the
-    verb declares (``refused_when``). A key HQ holds no record by is its
-    handler's to answer."""
-
-    def why(named: Named, _asker: object) -> Refused | None:
-        if not isinstance(named, str) or not named:
-            return None
-        # Read once for every press a page derives; a record switched off is read alone.
-        resource = next((each for each in enabled_resources() if each.key == named), None)
-        if resource is None and (resource := ManagedResource.objects.filter(key=named).first()) is None:
-            return None
-        manages = read_once("resource_capabilities.manages", manages_through)
-        # Whether its state allows a lifecycle verb is the last sweep's guess,
-        # which the controller judges as it runs, so only the record is judged.
-        allowed = resource_capabilities(resource, running=tuple(LIFECYCLE_VERBS), manages=manages).actions.get(verb)
-        if allowed is None:
-            # Asked of a kind whose policy does not run it, it is refused as the controller refuses it.
-            runs, said = controller_action_policy(resource.kind, verb)
-            allowed = Allowed(enabled=runs, reason=str(said))
-        return allowed.refused
-
-    return why
 
 
 def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, ...]:
@@ -254,31 +224,9 @@ def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, .
     return tuple(filter(None, shown))
 
 
-def _allowed(verb, policy, resource, provider, removal_pending, gap: WriteGap | None) -> Allowed:
-    if removal_pending:
-        return Allowed(enabled=False, reason="A removal is in progress.", automatic=policy.automatic, settles=True)
-    if not resource.enabled:
-        return Allowed(enabled=False, reason="It is switched off in HQ.", automatic=policy.automatic)
-    if gap is not None:
-        return Allowed(enabled=False, reason=gap.reason, automatic=policy.automatic)
-    if verb == "reconcile" and provider is not None and provider.public_effect and not public_dns_enabled():
-        return Allowed(enabled=False, reason="Public DNS changes are off on this server.")
-    if verb == "renew":
-        renewable, why = resource_operations.certificate_renewal_allowed(resource)
-        return Allowed(enabled=renewable, reason="" if renewable else why, automatic=policy.automatic)
-    return Allowed(enabled=True, automatic=policy.automatic)
-
-
-def _hold_out_of_reach_units(resource: ManagedResource, actions: dict[str, Allowed]) -> None:
-    """A lifecycle verb on a container its unit runs is asked of the unit,
-    which HQ reaches only on its own machine; elsewhere it is held with why."""
-
-    offered = LIFECYCLE_VERBS & actions.keys()
-    if not offered or not (gap := resource_operations.unit_gap(resource)):
-        return
-    for verb in offered:
-        if actions[verb].enabled:
-            actions[verb] = Allowed(enabled=False, reason=gap, automatic=actions[verb].automatic)
+def _allowed(verb: str, policy: ControllerActionPolicy, resource: ManagedResource) -> Allowed:
+    found = broken(acting(verb), resource)
+    return Allowed(enabled=found is None, reason=found.said if found else "", automatic=policy.automatic)
 
 
 def _removal(provider, policies, removal_pending, observes_only) -> tuple[str, str]:

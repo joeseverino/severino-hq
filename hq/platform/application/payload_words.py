@@ -209,17 +209,18 @@ class ChangeRow:
 
     @property
     def said(self) -> str:
-        """The move as one phrase, its name first: "Answer from 192.0.2.1 to
-        192.0.2.2", "Notes cleared, was Spare", "Notes: Spare"."""
+        """The move as one phrase, its name apart from what it did, since a
+        field's title may be no noun: "Points at: 192.0.2.1 to 192.0.2.2",
+        "Notes: cleared, was Spare", "Notes: Spare"."""
 
         before, after = _inline(self.before), _inline(self.after)
         if self.change in ("cleared", "removed") and not self.redacted:
-            moved = f"{self.named} {self.change}{f', was {before}' if before else ''}"
+            moved = f"{self.change}{f', was {before}' if before else ''}"
         elif self.redacted or not after:
-            moved = f"{self.named} changed"
+            moved = "changed"
         else:
-            moved = f"{self.named} from {before} to {after}" if before else f"{self.named}: {after}"
-        return f"{moved} ({lower_first(self.note)})" if self.note else moved
+            moved = f"{before} to {after}" if before else after
+        return f"{self.named}: {moved}{f' ({lower_first(self.note)})' if self.note else ''}"
 
 
 # How much of a value a phrase says, no wider than a table's cell of words, so

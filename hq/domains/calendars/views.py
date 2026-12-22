@@ -1,7 +1,8 @@
 """The calendar: a month of every source, a day of everything, and the operator's own events."""
 
+from collections.abc import Sequence
 from datetime import date
-from typing import ClassVar, override
+from typing import override
 from uuid import UUID
 
 from django.shortcuts import get_object_or_404
@@ -21,8 +22,15 @@ from hq.platform.application.moments import stamp_day, when, when_day, when_rang
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
 from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.tables import Fact
 from hq.platform.application.web_addresses import web_url
-from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage, CommandPress
+from hq.platform.core.writes import (
+    CapabilityDeleteMixin,
+    CapabilityFormMixin,
+    CommandFormPage,
+    CommandPress,
+    RecordWrite,
+)
 
 from .models import Entry
 
@@ -94,8 +102,8 @@ class CalendarView(PageMixin, TemplateView):
             if entry.repeat
             else (),
             "actions": (
-                PageAction.command("calendar.entry.update", entry.uid),
-                PageAction.command("calendar.entry.delete", entry.uid),
+                PageAction.command("calendar.entry.update", str(entry.uid)),
+                PageAction.command("calendar.entry.delete", str(entry.uid)),
             ),
         }
 
@@ -192,9 +200,11 @@ class FeedView(PageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         today = timezone.localdate()
+        standing = feeds.standing_of(self.subscription)
         events = feeds.held_events(self.subscription, today=today, limit=FEED_AHEAD)
         context.update(
-            standing=feeds.standing_of(self.subscription),
+            standing=standing,
+            failed=(Fact("Read failed", standing["failure"]),),
             rows=tuple(
                 ListRow(
                     RowTitle(event.title or event.uid, event.url, external=bool(event.url)),
@@ -216,9 +226,8 @@ class EntryPage(PageMixin):
     page_trail = CALENDAR_TRAIL
 
 
-class EntryWrite:
-    """How an event's write names it; each write names its own capabilities,
-    so no base holds a placeholder for them that another base contradicts."""
+class EntryWrite(RecordWrite):
+    """How an event's write names it."""
 
     result_key = "entry"
     identity_attr = "uid"
@@ -271,7 +280,7 @@ class EntryDetailView(RecordPageMixin, View):
     context_object_name = "entry"
     required_capability = Capability.READ_CALENDAR
     # Only followed.
-    http_method_names: ClassVar[list[str]] = ["get", "head"]
+    http_method_names: Sequence[str] = ("get", "head")
 
 
 class EntryCreateView(EntryFormPage, CreateView):

@@ -618,7 +618,7 @@ second workflow registry.
 
 Each serialized finding carries its help as `steps`, in order, each told
 apart by its `kind`: `press`, a canonical `ActionLink` to a registered
-capability the reader may run; `run`, a command the operator runs on their own
+capability the reader may run, `held` where the call waits for an approval; `run`, a command the operator runs on their own
 machine; `do`, what to do in words. `no_help_reason` says why HQ offers no
 command, derived from how the finding is settled, and `check` is the link that reads it again. A step is guidance, not a
 second executor; every mutation still names and enters a registered capability.
@@ -630,7 +630,7 @@ arguments}`, built from what the finding holds and never read out of a URL.
 
 | Action | Call |
 |---|---|
-| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it |
+| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it, and `held`: whether the call waits for an approval |
 | an offer of its subject's own page | `get_resource` of `relationships`, the subject's node id as `identifier` |
 | an investigation | `get_topology` with the subject as `focus`, and the trace `action_links.INVESTIGATIONS` declares |
 | its `check` | the read it asks for, through `execute_capability` with its `payload`, then `get_findings` with the finding's `rule` |

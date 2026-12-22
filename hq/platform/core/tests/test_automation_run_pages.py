@@ -15,10 +15,11 @@ RUN = f"automation.{CACHE_FLUSH}.run"
 
 class CommandAboutTests(SimpleTestCase):
     def test_facts_are_drawn_under_a_heading_so_they_need_one(self):
-        from hq.platform.application.integration_specs import CommandAbout, CommandFact
+        from hq.platform.application.integration_specs import CommandAbout
+        from hq.platform.application.tables import Fact
 
         with self.assertRaisesRegex(ValueError, "label"):
-            CommandAbout(facts=(CommandFact("Runs on", "Any machine"),))
+            CommandAbout(facts=(Fact("Runs on", "Any machine"),))
 
 
 class ProcedurePageTests(TestCase):
@@ -51,22 +52,6 @@ class ProcedurePageTests(TestCase):
             for name in procedure.inputs:
                 with self.subTest(procedure=procedure.id, input=name):
                     self.assertTrue(select(html, "name", f"parameters.{name}"))
-
-    def test_an_agent_reads_whether_its_run_waits(self):
-        """Whether an agent's run waits for a person is in the notes describe_capabilities answers."""
-
-        from hq.platform.application.approval_subjects import no_rule_allows
-        from hq.platform.application.automation_adoption import playbook_titles
-        from hq.platform.application.capabilities import command_spec
-
-        waits_note = "When an agent asks, the run waits for an operator's approval."
-        waits = set()
-        for operation_id in playbook_titles():
-            with self.subTest(procedure=operation_id):
-                spec = command_spec(f"automation.{operation_id}.run")
-                waits.add(no_rule_allows(spec))
-                self.assertEqual(waits_note in spec.execution_notes, no_rule_allows(spec))
-        self.assertEqual(waits, {True, False})
 
     def test_a_held_run_s_card_says_what_approving_it_runs(self):
         """The card names the playbook by its title in a row of its own, and

@@ -7,7 +7,7 @@ answer: what runs where, whether it is current and safe, how it is run, and
 what it would take to change it. Nothing here derives a fact.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..absence import NotRead
@@ -175,13 +175,15 @@ def serialize_container(item: Any) -> ContainerRecord:
     }
 
 
-def _listed(found: Callable[[], list[Any]], serialize: Callable[[Any], dict[str, Any]], limit: int) -> dict[str, Any]:
+def _listed(
+    found: Callable[[], list[Any]], serialize: Callable[[Any], Mapping[str, Any]], limit: int
+) -> dict[str, Any]:
     with projection_scope():
         page = page_of(found(), limit)
         return {**page, "items": [serialize(item) for item in page["items"]]}
 
 
-def _one(found: Callable[[], list[Any]], address: str, serialize: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+def _one[Record](found: Callable[[], list[Any]], address: str, serialize: Callable[[Any], Record]) -> Record:
     """The item addressed ``machine:container``: a container, or its plan."""
 
     with projection_scope():
@@ -199,7 +201,7 @@ def list_containers(*, limit: int = 50) -> dict[str, Any]:
     return _listed(containers, serialize_container, limit)
 
 
-def get_container(address: str) -> dict[str, Any]:
+def get_container(address: str) -> ContainerRecord:
     return _one(containers, address, serialize_container)
 
 
@@ -238,7 +240,7 @@ def list_upgrades(*, limit: int = 50) -> dict[str, Any]:
     return _listed(plans, serialize_plan, limit)
 
 
-def get_upgrade(address: str) -> dict[str, Any]:
+def get_upgrade(address: str) -> UpgradeRecord:
     return _one(plans, address, serialize_plan)
 
 
@@ -274,7 +276,7 @@ def list_app_updates(*, limit: int = 50) -> dict[str, Any]:
     return _listed(lambda: list(app_updates()), serialize_app_update, limit)
 
 
-def get_app_update(key: str) -> dict[str, Any]:
+def get_app_update(key: str) -> AppUpdateRecord:
     with projection_scope():
         return serialize_app_update(
             one_of(app_updates(), lambda update: _key(update) == key, "No open app update answers to that key.")

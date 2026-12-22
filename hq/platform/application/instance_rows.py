@@ -13,7 +13,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import F, Prefetch, Q, QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.models import (
@@ -22,13 +22,12 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     WorkflowInstance,
 )
-from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.core.database import ROWS, serialized
 
 from .asks import DONE, FAILED, IDLE, Standing, decided
 from .card_items import Answer
 from .display_words import Code
-from .entity_links import declared_link
+from .entity_links import EntityLink, declared_link
 from .labels import dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
@@ -36,9 +35,10 @@ from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, named
 from .tone import Phrase, words_and_tone
 lazy from .derivations import as_of
+lazy from .finding_flow import said_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
 lazy from .moments import today
-lazy from .work_runs import standing as work_standing
+lazy from .tables import Cell
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -129,9 +129,9 @@ class Weighed(_Stored):
     @classmethod
     def of(cls, label: str, answer: Answer) -> Weighed:
         each = [
-            Place(name=one)
-            if isinstance(one, str)
-            else Place(name=one.label, url=one.url, detail=getattr(one, "detail", ""))
+            Place(name=one.label, url=one.url, detail=one.detail)
+            if isinstance(one, EntityLink)
+            else Place(name=str(Cell.saying(one).text))
             for one in answer.each
         ]
         because = str(dotted(*answer.worded))
@@ -158,6 +158,10 @@ class Carried(_Stored):
     steps: tuple[Said, ...] = ()
     # What each operation filed in it hands the step after it, by the operation's id.
     hands: dict[str, dict[str, str | list[str]]] = {}
+
+    @property
+    def stored(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude_defaults=True)
 
 
 _STEPS = TypeAdapter(tuple[Said, ...])
@@ -211,9 +215,15 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
 def newest(workflow: str, key: str) -> WorkflowInstance | None:
     """The instance under ``key`` that is open, else the last that ended; None for none."""
 
-    if (row := open_rows().get(workflow, {}).get(key)) is not None:
-        return row
-    return rows().filter(workflow=workflow, key=key).last()
+    return (
+        rows().filter(workflow=workflow, key=key).order_by(F("ended_at").desc(nulls_first=True), "-opened_at").first()
+    )
+
+
+def open_row(workflow: str, key: str) -> WorkflowInstance | None:
+    """The open instance under ``key``, read alone and as it is stored now; None for none."""
+
+    return rows().filter(workflow=workflow, key=key, ended_at=None).first()
 
 
 def by_id(key: str) -> WorkflowInstance | None:
@@ -233,18 +243,22 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
 
     if (spec := named(flow.sequence)) is None:
         raise ValueError(f"No workflow is named {flow.sequence!r}.")
-    row = WorkflowInstance.objects.filter(workflow=spec.name, key=flow.key, ended_at=None).first()
-    found, carries = spec.subject_of(flow.key), flow.carries
-    if carries is None and found is not None and spec.carries is not None:
-        carries = spec.carries(found[1])
-    new = row is None
-    row = row or WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
-    kept = carried(row)
-    hands = kept.hands | ({str(work.pk): dict(flow.hands)} if flow.hands else {})
-    row.carries = (carries or kept).model_copy(update={"hands": hands}).model_dump(mode="json", exclude_defaults=True)
+    row = open_row(spec.name, flow.key)
+    if new := row is None:
+        row = WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding)
+        # Read as ``work`` opens it, before either is stored.
+        row.runs, row.requests = ((work,), ()) if isinstance(work, OperationRequest) else ((), (work,))
+    kept = flow.carries or carried(row)
+    hands = carried(row).hands | ({str(work.pk): dict(flow.hands)} if flow.hands else {})
+    row.carries = kept.stored
+    with projection_scope():
+        subject = spec.being(row, None if isinstance(work, OperationRequest) else work)
+        if flow.carries is None and spec.carries is not None and subject is not None:
+            kept = spec.carries(subject) or kept
+        if new:
+            row.title = said_of(row.finding) or (spec.about(subject) if subject is not None else str(work))
+    row.carries = kept.model_copy(update={"hands": hands}).stored
     row.asked_by = row.asked_by or asker
-    if new:
-        row.title = spec.title(row, work)
     row.save()
     return row
 
@@ -283,8 +297,8 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
     if row.ended_at is None:
         sequence = spec.live(row, reader)
     else:
-        sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)))
-    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps)) if sequence else None
+        sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)), ended=True)
+    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps))
 
 
 def _told(step: Step, reader: Principal | None) -> Step:
@@ -317,14 +331,14 @@ def over(sequence: Sequence) -> bool:
     return at is None or (failed and sequence.next is None and not sequence.live)
 
 
-def work_ended(row: WorkflowInstance, sequence: Sequence | None = None) -> datetime | None:
-    """When the last work of ``row`` ended, a lapsed lease ending it where it
-    ran out, else its last request was decided, else when its last step stood."""
+def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | None:
+    """When ``row``, standing at ``steps``, ended: its last work, a lapsed
+    lease ending it where it ran out, its last request or the last of its
+    steps (a reading that settles it), else when its last step stood."""
 
     ends = [each.completed_at or (each.lease_expires_at if each.claimed_at else None) for each in row.runs]
-    ends += [each.decided_at for each in row.requests]
-    last = sequence.steps[-1] if sequence is not None and sequence.steps else None
-    return max((end for end in ends if end), default=None) or (last and (last.ended or last.standing.since))
+    ends += [*(each.decided_at for each in row.requests), *(step.ended for step in steps)]
+    return max((end for end in ends if end), default=steps[-1].standing.since if steps else None)
 
 
 def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
@@ -335,6 +349,8 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
 
     waiting = rows().filter(ended_at=None)
     if work is not None:
+        if work.instance_id is None:
+            return
         waiting = waiting.filter(pk=work.instance_id)
     with projection_scope(apart=True):
         closing = [(row, steps) for row in waiting if (steps := _last_said(row)) is not None]
@@ -346,37 +362,25 @@ def _end(closing: Iterable[tuple[WorkflowInstance, tuple[Step, ...]]]) -> None:
     for row, steps in closing:
         said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in steps]
         WorkflowInstance.objects.filter(pk=row.pk, ended_at=None).update(
-            steps=said, ended_at=work_ended(row) or row.opened_at
+            steps=said, ended_at=work_ended(row, steps) or row.opened_at
         )
 
 
 def _last_said(row: WorkflowInstance) -> tuple[Step, ...] | None:
     """The steps ``row`` ends with, None while it has not ended: while its
     work or a request in it waits, a step is left, or it stands failed only
-    by a reading that may be unread (``unread_since``)."""
+    by a reading that may be unread (``unread_since``). One whose only request
+    was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
     spec = named(row.workflow)
     if spec is None or under_way(row) or any(held.state == held.State.PENDING for held in row.requests):
         return None
-    steps, at = _ending(spec, row)
-    if steps is None or (at is not None and unread_since(row.opened_at, f"{row.key} {row.carries}")):
-        return None
-    return steps
-
-
-def _ending(spec: SequenceSpec[Any], row: WorkflowInstance) -> tuple[tuple[Step, ...] | None, Step | None]:
-    """The steps ``row`` ends with and the one it ends at, None once all are
-    done; no steps while it has not ended. One whose only request was
-    refused, or taken back, ends at the step that asked it."""
-
     sequence = spec.live(row)
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
-        steps = sequence.steps if sequence is not None else ()
-        at = next((step for step in steps if not step.done), None)
-        asked = Step(at.title if at else spec.steps[0].title, decided(held), held=str(held.pk))
-        return tuple(asked if step is at else step for step in steps) or (asked,), asked
-    if sequence is None or not sequence.steps:
-        # Nothing HQ reads says it any more (its record is gone), so its work alone does.
-        steps = tuple(Step(each.title, work_standing(each), by=HOST) for each in reversed(row.runs))
-        return steps, next((step for step in steps if not step.done), None)
-    return (sequence.steps, sequence.at) if over(sequence) else (None, None)
+        at = next((step for step in sequence.steps if not step.done), None)
+        return tuple(
+            Step(step.title, decided(held), held=str(held.pk)) if step is at else step for step in sequence.steps
+        )
+    if not over(sequence) or (sequence.at and unread_since(row.opened_at, f"{row.key} {row.carries}")):
+        return None
+    return sequence.steps

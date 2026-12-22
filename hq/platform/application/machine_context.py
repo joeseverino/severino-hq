@@ -12,14 +12,13 @@ from dataclasses import replace
 from datetime import timedelta
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.labels import dotted, lower_first
+from hq.platform.application.labels import dotted
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
 from .absence import DoesNotApply
-from .card_items import Answer
-from .entity_links import EntityLink, entity_link, kind_label, node_link, provider_label
+from .entity_links import entity_link, kind_label, node_link, provider_label
 from .labels import Listed
 from .moments import Span
 from .projection import projection_scope
@@ -29,11 +28,9 @@ from .service_context import Cell, ServiceSection, recent_changes, recent_work
 lazy from .answers.machine import MachineRecord
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .findings.model import CONTAINERS_CARD, TAILNET_CARD
-lazy from .hq_self import LABEL as HQ_LABEL
 lazy from .locate import host_of
 lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
-lazy from .policy_links import PolicyNames
 lazy from .problems import About, problems_about
 lazy from .public_registry import public_endpoints
 lazy from .reach import network_of
@@ -41,10 +38,8 @@ lazy from .read_requests import connection_providers
 lazy from .records.timeline import record_timeline
 lazy from .routes import reverse
 lazy from .service_list import listed_services, served_on
-lazy from .tailnet import TAILNET_KIND
 lazy from .topology import relation_graph
 lazy from .topology_model import RELATIONS
-lazy from .ui import counted
 lazy from .work_runs import runs_on
 
 
@@ -108,20 +103,20 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         if claim is None:
             return Cell(DoesNotApply())
         # The row is already the name, so the cell says where it leads, and,
-        # while what it leads to has an open problem, the worst of them in its
-        # tone, as the queue words it less the name the cell already shows.
+        # while what it leads to has an open problem, the worst of them in
+        # its tone, less the name the cell already shows.
         link = claim.within_service
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        said = Cell.toned(" ".join(worst["label"].replace(link.label, "").split()), worst["status"])
+        said = Cell.toned(" ".join(worst["claim"].replace(link.label, "").split()), worst["status"])
         return replace(Cell.of(link), parts=Listed(said, join="spaced"), role="prose")
 
     def traffic(hostname: str) -> Cell:
         reading = measured.get(normalized_hostname(hostname))
         if not reading:
             return Cell("unmeasured", muted=True)
-        return Cell(f"{reading['pageviews']:,}", sort=str(reading["pageviews"]))
+        return Cell.saying(reading["pageviews"])
 
     ordered = sorted(
         hostnames,
@@ -196,67 +191,6 @@ def serves_links(machine, relationships) -> tuple:
     return tuple(sorted(serves, key=lambda link: link.identity not in machine.hq_hostnames))
 
 
-def band_counts(
-    machine, serves: tuple[EntityLink, ...], reached: tuple[tuple[EntityLink, str], ...]
-) -> dict[str, Answer | None]:
-    """What a machine's band counts where it holds several, each listed whole
-    in the panel its count opens: the names it serves, HQ's page leading
-    where HQ runs here, the connections that read it with how each stands,
-    and its roles with what each does. One name or connection alone the band
-    draws as itself."""
-
-    runs_hq = any(link.identity in machine.hq_hostnames for link in serves)
-    hq = (EntityLink(HQ_LABEL, reverse("hq_self")),) if runs_hq else ()
-    connections = tuple(replace(link, detail=state) for link, state in reached)
-    roles = tuple(EntityLink(role.label, detail=role.detail) for role in machine.roles)
-    counts: dict[str, Answer | None] = dict.fromkeys(("served_counted", "reached_counted", "roles_counted"))
-    if len(serves) > 1:
-        counts["served_counted"] = Answer(counted(len(serves), "name"), each=hq + serves)
-    if len(connections) > 1:
-        counts["reached_counted"] = Answer(counted(len(connections), "connection"), each=connections)
-    # A role is named by a word and said by its sentence, so even one opens.
-    if roles:
-        counts["roles_counted"] = Answer(roles[0].label if len(roles) == 1 else counted(len(roles), "role"), each=roles)
-    return counts
-
-
-def machine_links(record: MachineRecord) -> dict[str, object]:
-    """Every entity the machine page names outside its sections, as links,
-    from its record: what it is reached through, its tailnet device, and who
-    the tailnet policy admits to it. A policy alias names an address; it
-    links to the machine answering there.
-    """
-
-    presence = record["presence"]
-    links: dict[str, object] = {
-        "reached_links": tuple(
-            (_reached_through(record, ref), lower_first(record["troubled"].get(ref, "")))
-            for ref in record["reached_by"]
-        ),
-        "labeled_addresses": (),
-        "tailscale_version": "",
-        "device_link": None,
-        "magic_dns_link": None,
-        "opening_links": (),
-    }
-    if presence is None:
-        return links
-    links["labeled_addresses"] = labeled_addresses(record)
-    # The release, without the build it was cut from.
-    links["tailscale_version"] = presence["client_version"].partition("-")[0]
-    addresses = {"addresses": [presence["tailnet_address"]]}
-    links["device_link"] = (
-        entity_link(TAILNET_KIND, record["tailnet_device"], label=presence["tailnet_name"])
-        if record["tailnet_device"]
-        else entity_link(TAILNET_KIND, presence["tailnet_name"], record=addresses)
-    )
-    if presence["dns_name"]:
-        links["magic_dns_link"] = entity_link(TAILNET_KIND, presence["dns_name"], record=addresses)
-    names = PolicyNames()
-    links["opening_links"] = tuple((item, names.of(item["open_to"])) for item in presence["openings"])
-    return links
-
-
 def problem_parts(record: MachineRecord) -> dict[str, About]:
     """Where a machine's page draws its problems (``problems_by_part``): under
     each card the page draws that a rule declares, and the rest above the page
@@ -272,7 +206,7 @@ def problem_parts(record: MachineRecord) -> dict[str, About]:
     return {**cards, "page": About(urls=url)}
 
 
-def _reached_through(record: MachineRecord, ref: str):
+def reached_through(record: MachineRecord, ref: str):
     """A connection that reaches the machine, as its page names it.
 
     A connection named for the machine it reaches would read, on that

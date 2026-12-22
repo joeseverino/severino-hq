@@ -133,7 +133,7 @@ class AppUpdateTests(TestCase):
         self.assertNotIn("sha256", checked.detail)
         # What it brings reads from the same refusal, each id named.
         self.assertEqual(state.update.brings_said.short, "1 fixable vulnerability")
-        self.assertIn("CVE-2026-0001 in libexample", state.update.brings_said.because)
+        self.assertIn("CVE-2026-0001 in libexample", state.update.brings_said.each)
 
     def test_what_an_image_s_update_fixes_is_judged_against_its_pin_never_a_release_of_another_line(self):
         from ..containers.running import VULNERABLE, containers

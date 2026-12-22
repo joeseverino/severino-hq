@@ -30,8 +30,7 @@ What the card reads of the queue is a cut of Needs you's own list
 greeting above counts them, and the card is named for assistive tech.
 {% endcomment %}
 {% if needs_you %}
-{% url 'action_items_set_aside' as set_aside_url %}{% url 'action_items_bring_back' as bring_back_url %}
-{% card label="Needs you" data_triage_routes=True data_dismiss=set_aside_url data_restore=bring_back_url %}
+{% card label="Needs you" %}
   {% include "partials/_work_queue.html" with items=needs_you grouped=True triage=True glance=True only %}
 {% endcard %}
 {% endif %}
@@ -53,9 +52,7 @@ the row is gone once every step is done.
 
 {% include "core/_dashboard_highlights.html" with sections=dashboard_highlights %}
 
-{% if dashboard_cards %}{% card element="div" %}{% facts layout="inline" label="Across HQ" %}
-  {% for card in dashboard_cards %}{% fact card.label value=card.value url=card.url detail=card.detail %}{% endfor %}
-{% endfacts %}{% endcard %}{% endif %}
+{% if dashboard_cards %}{% card element="div" %}{% facts layout="inline" label="Across HQ" items=dashboard_cards %}{% endcard %}{% endif %}
 
 {% comment %}
 Each domain's leading chart, a row of its own as a domain's page draws its

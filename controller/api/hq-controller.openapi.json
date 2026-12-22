@@ -6496,7 +6496,7 @@
             "maxItems": 100,
             "type": "array"
           },
-          "memory_before": {
+          "memory_anon": {
             "minimum": 0,
             "type": [
               "integer",
@@ -6504,7 +6504,17 @@
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null,
-            "description": "Its web container's cgroup memory.current before the walk, in bytes."
+            "description": "Its web container's cgroup `anon` once its first visits ended, in bytes."
+          },
+          "memory_file": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null,
+            "description": "Its web container's cgroup `file` once its first visits ended, in bytes."
           },
           "memory_peak": {
             "minimum": 0,
@@ -6525,6 +6535,16 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null,
             "description": "Milliseconds from its web container's start to its first ready answer."
+          },
+          "ready_cpu_us": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null,
+            "description": "Microseconds of CPU its web container used by its first ready answer."
           }
         },
         "required": [

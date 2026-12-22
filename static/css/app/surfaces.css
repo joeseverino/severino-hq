@@ -18,9 +18,9 @@
      keeps that background; the frame around it is still this one. A section
      part ({% section %}, `.section`) is framed whole, head and body, and its
      body draws no second frame inside. One whose body is a table region and
-     nothing else, or one written head="above", is framed by its body instead,
-     its head above the frame, so the table reaches the frame's edges (the
-     same selector below draws the head). Beside a section whose body
+     nothing else is framed by its body instead, its head above the frame, so
+     the table reaches the frame's edges (the same selector below draws the
+     head). Beside a section whose body
      is anything else in a pair's row (.two-col), or in a section flow, where
      the parts of a thing's page are cards alike, it is framed whole, so the
      frames in a row start together. A section inside a section
@@ -28,7 +28,7 @@
      edge, which an edged section sets (below), so whichever box frames
      it draws the edge. */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
+  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > div,
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -55,7 +55,7 @@
      above, and a dialog, which draws its own (forms.css), hands what its body
      holds the same. */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section),
+  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)), .two-col > div,
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -195,13 +195,18 @@
      column its neighbors' words start on. */
   :is(main, dialog) details:not(.ladder-rung > details) > summary { list-style: none; cursor: pointer; }
   :is(main, dialog) details:not(.ladder-rung > details, .section-line) > summary::before,
+  .section-line:not(.section-arrow) > summary > strong::after, .section-arrow > summary::after, .ladder-more::after,
+  .topology-node-select::after, :is(.row-expand, .row-fold)::before {
+    content: "\203A" / ""; display: inline-block; transition: transform .12s ease;
+  }
+  :is(main, dialog) details:not(.ladder-rung > details, .section-line) > summary::before,
   .section-line:not(.section-arrow) > summary > strong::after {
-    content: "\203A" / ""; display: inline-block; width: 1em; margin-inline-end: var(--space-1);
+    width: 1em; margin-inline-end: var(--space-1);
     color: var(--muted); font-size: 1.05em; font-weight: 400; line-height: 1; text-align: center;
-    transition: transform .12s ease;
   }
   :is(main, dialog) details:not(.ladder-rung > details, .section-line)[open] > summary::before,
-  .section-line[open] > summary > strong::after { transform: rotate(90deg); }
+  .section-line[open] > summary > strong::after, .section-arrow[open] > summary::after,
+  details[open] > summary .ladder-more::after, :is(.row-expand, .row-fold)[aria-expanded="true"]::before { transform: rotate(90deg); }
 
   /* A section that folds: its heading is the toggle. */
   .section-fold > summary { display: flex; align-items: baseline; }
@@ -222,8 +227,7 @@
   .section-arrow { display: contents; }
   .section-arrow > summary { inline-size: var(--target-min); line-height: var(--target-min); padding-block: 0; }
   .section-arrow[open] > summary { margin-bottom: 0; }
-  .section-arrow > summary::after { content: "\203A" / ""; display: block; color: var(--muted); font-size: 1.05em; text-align: start; transform-origin: .2em center; transition: transform .12s ease; }
-  .section-arrow[open] > summary::after { transform: rotate(90deg); }
+  .section-arrow > summary::after { display: block; color: var(--muted); font-size: 1.05em; text-align: start; transform-origin: .2em center; }
   .section-arrow::details-content { flex: 1 0 100%; order: 2; }
   /* Among a row's buttons ({% button_row %}) it is one of their items while
      closed, and opens onto a line of its own the row's whole width. */
@@ -260,17 +264,10 @@
   :is(.row-expand, .row-fold) {
     display: inline-grid; place-items: center;
     width: 1.5rem; height: 1.5rem; padding: 0; border-radius: var(--radius-sm);
-    color: var(--muted); font-size: var(--text-sm); line-height: 1;
+    color: var(--muted); font-size: var(--text-lg); line-height: 1;
     vertical-align: middle;
   }
   :is(.row-expand, .row-fold):hover { background: var(--line-2); color: var(--ink); }
-  /* Its chevron is its own border, pointing at what it holds back and turned down when open, so a row carries no drawing for it. */
-  :is(.row-expand, .row-fold)::before {
-    content: ""; box-sizing: border-box; width: 6px; height: 6px; margin-inline-end: var(--space-1);
-    border: solid currentColor; border-width: 1.6px 1.6px 0 0;
-    transform: rotate(45deg); transition: transform .12s ease;
-  }
-  :is(.row-expand, .row-fold)[aria-expanded="true"]::before { transform: rotate(135deg); margin-inline-end: 0; margin-block-end: var(--space-1); }
   /* With no script a fold cannot open or close, and every row it would fold shows (tables.css), so it is not drawn. */
   @media (scripting: none) { .row-fold { display: none; } }
 
@@ -314,10 +311,9 @@
   @media print { .section-head .pill { display: none !important; } }
 
 /* A section ({% section %}): its head inside its frame, over a rule, or,
-   when its body is one table region (or head="above" says so), its head on
-   the page and its body the frame. What
-   draws its own edges, cells or fill reaches the frame's sides, as a card's
-   flush list group does in Bootstrap: the frame names each such part.
+   when its body is one table region, its head on the page and its body the
+   frame. What draws its own edges, cells or fill reaches the frame's sides,
+   as a card's flush list group does in Bootstrap: the frame names each such part.
    Anything else sits in the frame's padding. A section inside a section is part of the
    outer frame: its body adds no inset, and what fills it reaches the outer
    frame's sides, and its foot when it ends the outer frame. */
@@ -391,11 +387,8 @@
      stands in the gap before the link instead, and where the link opens a
      line it lies before the run's start and is not drawn. */
   .end-run { clip-path: inset(-100vh -100vw -100vh 0); }
-  .end-run > :not(:last-child)::after { content: none; }
-  .end-run > :last-child::before {
-    content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
-    text-align: center; color: var(--muted-2); text-decoration: none;
-  }
+  .end-run > :not(:last-child)::after { --dot: none; }
+  .end-run > :last-child::before { --dot: initial; }
   /* A control beside the heading (a button, a form's, an ask, a calendar's
      arrows) is an item of the head's row of its own, apart from the words by
      the row's gap, and so is each line of words beside it, so the control

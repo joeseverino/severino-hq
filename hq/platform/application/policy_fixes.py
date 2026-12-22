@@ -1,4 +1,4 @@
-"""Policy amendments, each a derivation of the declared policy document that ``amend`` proposes.
+"""Policy amendments, each a derivation of the declared policy document.
 
 A derivation reads only HQ's declared policy and its readings (the record a
 capability targets, where that record justifies the change), never the
@@ -10,32 +10,21 @@ the controller applies it only through a connection that manages.
 
 import json
 from collections.abc import Callable
-from typing import Annotated, Any, Final
-
-from django.utils.text import get_text_list
+from typing import Any, Final
 
 lazy from hq.domains.control_plane.models import ManagedResource
 
-from .describe import Describe
+from .approval_subjects import Change, Declaration, Declares
+from .conditions import DRIFTED, holding
 from .record_errors import PolicyError
-from .records.saves import held
-from .resource_operations import ResourceSaved
-from .ui import counted
+from .tailnet import POLICY_KIND
 lazy from . import tailnet
-lazy from .approval_subjects import COMPARED, ApprovalSubject
-lazy from .approvals import baseline_of
-lazy from .capabilities import Consented
 lazy from .certificates import served
-lazy from .infrastructure import ManagedResourceCommand, save_managed_resource
-lazy from .resource_operations import OperationCommand, refuse_while_drifted
-lazy from .tailnet import POLICY_KIND
 lazy from .tailnet_loopback import loopback_grants, moved_tests
 
-# The declared policy document to the amended one, and what moved, in a
-# clause; it raises ``PolicyError`` where it has nothing to change.
-type Derivation = Callable[[str], tuple[str, str]]
-# The derivation the record a capability targets justifies.
-type Reads = Callable[[ManagedResource], Derivation]
+# The declared policy document amended, as the record a command targets
+# justifies it; it raises ``PolicyError`` where that is nothing.
+type Derivation = Callable[[str, ManagedResource], str]
 
 UNREADABLE: Final = "HQ cannot read the policy as a JSON object, so it cannot edit it. Edit it in Tailscale."
 
@@ -76,22 +65,20 @@ def _referenced_outside_rules(parsed: dict[str, Any], group: str) -> list[str]:
     )
 
 
-def _without(rules: list[dict[str, Any]], groups: set[str]) -> tuple[list[dict[str, Any]], int]:
+def _without(rules: list[dict[str, Any]], groups: set[str]) -> list[dict[str, Any]]:
     """Rules with ``groups`` struck from each side; a rule left with an empty side
-    admitted nobody, and is dropped. Returns the rules and how many were dropped."""
+    admitted nobody, and is dropped."""
 
     kept: list[dict[str, Any]] = []
-    dropped = 0
     for rule in rules:
         amended = dict(rule)
         for side in _RULE_SIDES:
             if side in amended:
                 amended[side] = [name for name in amended[side] or () if name not in groups]
         if any(side in rule and not amended[side] for side in _RULE_SIDES):
-            dropped += 1
             continue
         kept.append(amended)
-    return kept, dropped
+    return kept
 
 
 def _parsed(document: str) -> dict[str, Any]:
@@ -104,7 +91,7 @@ def _parsed(document: str) -> dict[str, Any]:
     return parsed
 
 
-def policy_without_empty_groups(document: str) -> tuple[str, str]:
+def without_empty_groups(document: str, _policy: ManagedResource) -> str:
     """Remove the empty groups the policy still grants, and the rules left admitting nobody.
 
     Refuses a group also named somewhere this does not edit (a tag owner, an
@@ -122,18 +109,13 @@ def policy_without_empty_groups(document: str) -> tuple[str, str]:
             "Edit the policy in Tailscale."
         )
     parsed["groups"] = {name: members for name, members in (parsed.get("groups") or {}).items() if name not in empty}
-    dropped = 0
     for section in ("grants", "ssh"):
         if section in parsed:
-            parsed[section], count = _without(list(parsed[section] or ()), empty)
-            dropped += count
-    summary = f"removed {', '.join(sorted(empty))}"
-    if dropped:
-        summary += f" and {counted(dropped, 'rule')} that admitted only them"
-    return json.dumps(parsed), summary
+            parsed[section] = _without(list(parsed[section] or ()), empty)
+    return json.dumps(parsed)
 
 
-def policy_without_loopback_ports(document: str) -> tuple[str, str]:
+def without_loopback_ports(document: str, _policy: ManagedResource) -> str:
     """Remove the grant ports only loopback listens on, and deny them in the policy's tests.
 
     A grant left with no port is removed, and each test is moved once
@@ -143,83 +125,43 @@ def policy_without_loopback_ports(document: str) -> tuple[str, str]:
     parsed = _parsed(document)
     found = loopback_grants()
     grants: list[Any] = []
-    struck: set[str] = set()
-    dropped = 0
     for grant in parsed.get("grants") or ():
         item = next((item for item in found if item.grant == grant), None)
         if item is None:
             grants.append(grant)
             continue
-        struck.update(port.entry for port in item.ports)
         if fragment := item.fragment:
             grants.append(fragment)
-        else:
-            dropped += 1
-    if not struck:
+    if grants == list(parsed.get("grants") or ()):
         raise PolicyError("No grant in the policy opens a port only loopback listens on.")
     parsed["grants"] = grants
     tests = list(parsed.get("tests") or ())
     moved = moved_tests(found, tests)
     if moved:
         parsed["tests"] = [moved.get(index, test) for index, test in enumerate(tests)]
-    summary = f"removed {get_text_list(sorted(struck), 'and')} from the grants"
-    if dropped:
-        summary += f", dropped {counted(dropped, 'grant')} left with none"
-    if moved:
-        summary += f" and denied them in {counted(len(moved), 'policy test', 'policy tests')}"
-    return json.dumps(parsed), summary
+    return json.dumps(parsed)
 
 
-class PolicyAmended(ResourceSaved):
-    """The tailnet policy as saved with an amendment, and what that changes."""
+def amends(derive: Derivation) -> Declares:
+    """The change that writes the tailnet policy as ``derive`` amends it, for
+    a command on the policy or on a record that justifies it."""
 
-    change: Annotated[str, Describe("What the amendment changes, in a clause.")]
+    def change(target: ManagedResource) -> Change:
+        on = target if target.kind == POLICY_KIND else ManagedResource.objects.filter(kind=POLICY_KIND).first()
+        if on is None:
+            raise PolicyError("The tailnet policy is not managed in HQ.")
+        # Applying it pushes HQ's whole copy, over whatever else changed there.
+        if holding(on.conditions, DRIFTED):
+            raise PolicyError("This record differs from what is live. Keep the live version or restore HQ's first.")
+        spec = {**on.spec, "document": derive(str(on.spec.get("document", "")), target)}
+        return Change(
+            kind=on.kind, key=on.key, declares=(Declaration(key=on.key, spec=spec, enabled=on.enabled, was=on),)
+        )
 
-
-def _amended(reads: Reads, target: ManagedResource) -> tuple[ManagedResource, dict[str, Any], str]:
-    """The declared policy, its spec with the derived document, and what moved."""
-
-    if target.kind == POLICY_KIND:
-        policy = target
-    elif (policy := ManagedResource.objects.filter(kind=POLICY_KIND).first()) is None:
-        raise PolicyError("The tailnet policy is not managed in HQ.")
-    derive = reads(target)
-    refuse_while_drifted(policy)
-    document, summary = derive(str(policy.spec.get("document", "")))
-    return policy, {**policy.spec, "document": document}, summary
-
-
-def amend(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-    expected_updated_at: str | None = None,
-    reads: Reads,
-) -> PolicyAmended:
-    """Propose the amendment ``reads`` derives from the record targeted, as its
-    caller last read it, refused while the live policy differs from HQ's copy."""
-
-    del command
-    policy, spec, summary = _amended(reads, held(current, expected_updated_at))
-    result = save_managed_resource(
-        ManagedResourceCommand(key=policy.key, kind=policy.kind, spec=spec, enabled=policy.enabled),
-        consented=consented,
-        current=policy,
-    )
-    return {**result, "change": summary}
+    return Declares(POLICY_KIND, change)
 
 
-def amended(_command: OperationCommand, current: ManagedResource, *, reads: Reads) -> ApprovalSubject:
-    """What a held amendment is measured against: the policy before and after."""
-
-    policy, spec, _summary = _amended(reads, current)
-    return ApprovalSubject(
-        policy.kind, policy.key, {**baseline_of(policy), COMPARED: {"before": policy.spec, "after": spec}}
-    )
-
-
-def paths_shut_for(resource: ManagedResource) -> Derivation:
+def opened_paths(document: str, resource: ManagedResource) -> str:
     """Open the paths a reading proved shut, where the tailnet is what shut them.
 
     Given a resource, never a policy, so the only change this can produce is
@@ -250,23 +192,9 @@ def paths_shut_for(resource: ManagedResource) -> Derivation:
             "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
         )
 
-    def allowing(document: str) -> tuple[str, str]:
-        moved: list[str] = []
-        for target_name, port in sorted(shut):
-            amended, summary = tailnet.policy_allowing(document, source=watcher.name, target=target_name, port=port)
-            if amended:
-                document = amended
-                moved.append(summary)
-        if not moved:
-            raise PolicyError("The tailnet policy already allows every needed path.")
-        return document, "; ".join(moved)
-
-    return allowing
-
-
-def empty_groups(_policy: ManagedResource) -> Derivation:
-    return policy_without_empty_groups
-
-
-def loopback_ports(_policy: ManagedResource) -> Derivation:
-    return policy_without_loopback_ports
+    opened = document
+    for target_name, port in sorted(shut):
+        opened = tailnet.policy_allowing(opened, source=watcher.name, target=target_name, port=port)
+    if opened == document:
+        raise PolicyError("The tailnet policy already allows every needed path.")
+    return opened

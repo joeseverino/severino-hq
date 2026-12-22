@@ -12,11 +12,13 @@ from typing import Annotated, Any, TypedDict
 
 from hq.platform.application.labels import dotted
 
-from ..card_items import Answer, Kpi
+from ..card_items import Answer
 from ..describe import Describe
 from ..integration_specs import ListRead, ResourceSpec
+from ..labels import Listed, capfirst
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
+from ..tables import Cell, Fact
 from ..tone import Phrase, Tally, Tone
 from ..ui import counted, urgencies
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
@@ -71,7 +73,27 @@ class HQContext:
         )
 
     @property
-    def tiles(self) -> tuple[Kpi, ...]:
+    def where_facts(self) -> tuple[Fact, ...]:
+        """Its container: how it is doing and how it is run."""
+
+        if (container := self.container) is None:
+            return (Fact("Container", Cell("Not found among the containers HQ reads.", muted=True)),)
+        running, runtime, posture = container.running, container.runtime or {}, container.posture
+        health = runtime.get("health") or (running.check and running.check.said) or running.status
+        restarts = counted(runtime.get("restart_count") or 0, "restart") if runtime else None
+        unmet = (Cell(str(result.check.unmet), muted=True) for result in posture.unmet)
+        return (
+            Fact("Container", running.name, url=container.url),
+            Fact("Health", Listed(capfirst(health), restarts)),
+            Fact("How it is run", (posture.passing, *unmet)),
+        )
+
+    @property
+    def release_facts(self) -> tuple[Fact, ...]:
+        return self.release.facts(self.container)
+
+    @property
+    def tiles(self) -> tuple[Fact, ...]:
         """The summary band, each figure led by the problems about its part,
         else by its own reading."""
 
@@ -192,7 +214,7 @@ def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...
     return tuple((Tone(said.tone), said) for said in urgencies(Tally(item["status"] for item in problems).tones))
 
 
-def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:
+def _worse(tile: Fact, problems: Iterable[Mapping[str, Any]]) -> Fact:
     """``tile`` led by the problems about its part that ask something of a reader, counted in the worst one's tone."""
 
     acted_on = [tone for item in problems if (tone := Tone(item["status"])).acted_on]
@@ -202,7 +224,7 @@ def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:
     return replace(tile, value=Answer.of(counted_here, tile.value.lead, *tile.value.worded))
 
 
-def _runs_tile(found: HQContext) -> Kpi | None:
+def _runs_tile(found: HQContext) -> Fact | None:
     if found.machine is None:
         return None
     container = found.container
@@ -211,15 +233,15 @@ def _runs_tile(found: HQContext) -> Kpi | None:
         state = container.running.state
         # A running container's uptime says it runs; any other state leads in its own tone.
         running = [*([] if state.running else [state]), f"Container {container.running.name}", container.uptime]
-    return Kpi("Runs on", Answer.of(found.machine.name, *running), url=found.machine.url, icon="server")
+    return Fact("Runs on", Answer.of(found.machine.name, *running), url=found.machine.url, icon="server")
 
 
-def _reach_tile(found: HQContext) -> Kpi | None:
+def _reach_tile(found: HQContext) -> Fact | None:
     path = found.request_path
     if path is None:
         return None
     said = Answer.of(path.connection.channel.label, path.disagreeing, path.confirmed)
-    return Kpi("Reached through", said, icon="network")
+    return Fact("Reached through", said, icon="network")
 
 
 def _where_json(found: HQContext) -> dict[str, Any]:

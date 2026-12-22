@@ -36,7 +36,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
-| `partials/_reading_age.html` | nothing | `at`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
+| `partials/_reading_age.html` | nothing | `at`, `later`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
 | `partials/_record_list.html` | `rows` | `empty`, `label`, `whole_rows` | A compact list of records, from `hq_sdk.ui.ListRow`. |
 | `partials/_row_field.html` | `field` | nothing | One field of a form whose fields stand one to a row of a table, in its row. |
 | `partials/_share_list.html` | `rows` | nothing | Ranked shares, each a bar against the largest. |
@@ -56,8 +56,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% dot %}` | nothing | The middle dot between two parts of one line, written after the first. | `{{ count }}{% dot %}{{ age }}` |
 | `{% empty_value %}` | nothing | The mark for a value that is not there, where there is no value to test; `\|or_empty` tests one. | `{% empty_value %}` |
 | `{% entity %}` | nothing | One thing named, as the link builder answered for it: a link to its page, or its name. | `{% entity "machine"\|entity_of:name %}` |
-| `{% fact %}` | `detail`, `heading`, `panel`, `foot` | One fact of a `{% facts %}`: its label, its value and the detail under it. Given `value=` it encloses nothing; a value in markup is its block, its detail after `{% detail %}`, and a panel its value opens in place after `{% heading %}`, `{% panel %}` and `{% foot %}`. | `{% facts %}{% fact "Version" icon="layers" %}<code>1.4.2</code>{% detail %}Tag only{% endfact %}{% endfacts %}` |
-| `{% facts %}` | `heading` | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
+| `{% facts %}` | nothing | Every label and its value a page shows, each a `Fact` its view declares. | `{% facts items=items %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
 | `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example IPv6</span> {{ "2001:db8:1001:2002:3003:4004:5005:6006"\|readout }}</li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
@@ -121,25 +120,11 @@ and those that hold across parts in [Design](Design.md).
 | `entity` | `label` |  |  | The words it is named by, in place of its own. |
 | `entity` | `lead` |  |  | Words said quietly before the name ("at", "by"). |
 | `entity` | `mark` |  |  | The punctuation after the name. |
-| `fact` | `label`, first and unnamed | required |  | Its label. |
-| `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
-| `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
-| `fact` | `detail` |  |  | The words under the value, in the tone they carry, or a list of them, a line each. |
-| `fact` | `detail_url` |  |  | The page the words under the value lead to. |
-| `fact` | `drawing` |  |  | What its value looks like, beside it: `Dots` for a part of a whole, `Trend` for a direction, or under it an `AllocationBar` with its legend. |
-| `fact` | `icon` |  |  | The icon beside it. |
-| `fact` | `id` |  |  | The id of the panel its value opens in place, given a `panel` part. |
-| `fact` | `modal` |  |  | The dialog its value's link opens where script runs. |
-| `fact` | `title` |  |  | What pointing at it says. |
-| `fact` | `url` |  |  | The page in HQ its value links to; an outside one is the block form's `{% entity %}`. |
-| `fact` | `value` |  |  | Its value, which makes it one tag with no end, in the tone its words carry (a `Phrase`, a `Toned` state); an `Answer` gives its short answer as the value and its reasons as the detail's lines. |
-| `fact` | `zero` |  |  | Its value is nothing counted, drawn quiet. |
-| `fact` | `data_*` | | | Each a `data-` attribute. |
-| `facts` | `items` |  |  | Figures (`Kpi`) to draw as its facts, which makes it one tag with no end. |
+| `facts` | `heading` | `None` |  | What its facts are about, over them: a name, its kind, its state. |
+| `facts` | `items` | required |  | Its facts, each a `Fact` the view declares. |
 | `facts` | `label` |  |  | What the whole is, for a reader, when nothing on the page heads it. |
 | `facts` | `layout` | `"list"` | `list`, `band`, `inline` | A list, each label beside its value; a band, the few facts that sum up a page, each a cell; a line (`inline`), a card's summary, each fact its value then its words. |
 | `facts` | `size` | `"regular"` | `small`, `regular`, `large`, `lead` | How large a band sets its values: small figures read across, status facts, the headline figures a page is read for, or headline figures led by the first. |
-| `facts` | `data_*` | | | Each a `data-` attribute. |
 | `filter_bar` | `action` |  |  | The page it asks, when that is another. |
 | `filter_bar` | `autofocus` |  |  | The search takes focus. |
 | `filter_bar` | `clear` |  |  | Where Clear filters leads: the page with nothing narrowed. |
@@ -157,7 +142,7 @@ and those that hold across parts in [Design](Design.md).
 | `filter_bar` | `data_*` | | | Each a `data-` attribute. |
 | `layout` | `aside` | `False` | `False`, `True` | Drawn as an `<aside>`, a split's companion. |
 | `layout` | `id` |  |  | The layout's own id, for a region refreshed in place. |
-| `layout` | `kind` | `"flow"` | `flow`, `charts`, `pair`, `split` | `flow`, as many to a row as keep each at least 22rem wide: the sections that close a page, a run of cards; `charts`, the flow at the width a chart keeps its scale, 30rem: a domain's charts; `pair`, two columns at most, like beside like: a table beside a table, a chart beside a chart; `split`, a main and its companion, sized to what it holds, sharing a row while both keep a readable width. |
+| `layout` | `kind` | `"flow"` | `flow`, `charts`, `pair`, `split`, `row` | `flow`, as many to a row as keep each at least 22rem wide: the sections that close a page, a run of cards; `charts`, the flow at the width a chart keeps its scale, 30rem: a domain's charts; `pair`, two columns at most, like beside like: a table beside a table, a chart beside a chart; `split`, a main and its companion, sized to what it holds, sharing a row while both keep a readable width; `row`, a line of small things (buttons, a name and its marks), wrapping where it is full. |
 | `layout` | `data_*` | | | Each a `data-` attribute. |
 | `list` | `below` |  |  | The open row's label, for a `down` list the open row shows under it. |
 | `list` | `kind` | `"down"` | `down`, `dots`, `prose`, `chips`, `codes`, `labeled` | `down`, read down, each item a line of its own: the notes under a row's name, a record's statuses; `dots`, a run on one line, a dot between each that no line opens on: a fact's links, a row's context line; `prose`, sentences, each marked as the browser marks it; `chips`, places to go, each item one link drawn as a chip of its own; `codes`, names in code, wrapping between them: policy names, ports, permissions; `labeled`, each item a label then its value, the labels in one column: addresses. |
@@ -245,9 +230,9 @@ and those that hold across parts in [Design](Design.md).
 | `words` | `capability`, first and unnamed | required |  | The command, by name. |
 | `words` | `variant` |  |  | Which of its words, where it has more than one. |
 
-Host filters: `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
+Host filters: `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
 
-Classes: `actions-col`, `allocation`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `wide-only`.
+Classes: `actions-col`, `allocation`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `wide-only`.
 
 Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. Styled attributes: `data-chart`.
 
@@ -266,13 +251,13 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. 
 | `count` | A count or a line beside a heading drawn by hand, where the section part draws its voice. | `{% section "Words" counts=rows %}`, or the words alone in its `{% aside %}` |
 | `filter-choice` | A choice of several drawn as boxes by hand, where the toggle set part draws it. | `{% include "partials/_toggle_set.html" %}`, or `{% select %}` for one choice |
 | `form-control` | A form, a field or a label drawn by hand, where the form, field and filter bar parts draw it. | `{% include "partials/_form.html" %}` of a Django form, or `{% filter_bar %}` for what a list keeps |
-| `list` | A list or a band of facts drawn by hand, where the list or the facts part draws it. | `{% list kind="down\|dots\|prose\|chips\|codes\|labeled" %}``<li>`...`</li>``{% endlist %}`, or `{% facts %}` |
+| `list` | A list or a band of facts drawn by hand, where the list or the facts part draws it. | `{% list kind="down\|dots\|prose\|chips\|codes\|labeled" %}``<li>`...`</li>``{% endlist %}`, or `{% facts items=... %}` |
 | `record-link` | A link to a record's page drawn by hand, where the entity tag names the record by its model's page. | `{% entity row\|record label=row.name %}`, or row\|record:"section" for a part of its page |
 | `run-state` | How work stands is drawn by hand, where the ask or the status part draws it. | an Ask (`partials/_ask.html`), or `{% status run.word data_ask_label=True %}` |
 | `empty-said-quietly` | An empty line drawn by hand, where the empty state part draws it. | `{% include "partials/_empty_state.html" with message="..." %}`, or a `{% section %}`'s `{% empty %}` |
 | `missing-value` | A missing value's mark drawn by an if, where the value's own tag or filter draws it. | {{ x\|or_empty }}, a value filter alone for a figure or a moment, or `{% present x %}` |
 | `query` | A query added to an address by hand, where the with_query tag adds and encodes it. | `{% with_query url name=value as named_url %}`, or `{% with_query url name=value %}` where it stands |
-| `split-count` | A count split from its words, where the counted filter writes them as one. | {{ n\|counted:"thing" }}, the figure and its words as one, or `{% fact "Label" value=n %}` |
+| `split-count` | A count split from its words, where the counted filter writes them as one. | {{ n\|counted:"thing" }}, the figure and its words as one, or a `Fact` whose label is a `Counted` |
 | `split-figure` | A figure apart from its word, where a value filter writes them as one. | {{ n\|counted:"thing" }} for a count, or {{ x\|measured:"mi" }} for a unit, the figure and its word as one |
 | `stretched-shape` | A round shape or text inside a stretched drawing, which distorts it. | a dot as a zero-length line of class chart-dot, and a label in the unscaled svg.chart-labels layer |
 | `cell` | A table's cell drawn by hand, where a declared table draws each cell and every mark it reads. | `{% data_table table %}` of a DataTable its view declares |
@@ -358,6 +343,8 @@ width and wrap to a column when they cannot. A month as the main takes the room,
 keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
 under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
 a table beside a table, a chart beside a chart, so each row ends together.
+
+A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
 
 Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
 member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
@@ -617,88 +604,6 @@ and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; a
 the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
 (`hq_sdk.ui`), and markup built in Python joins with `dotted_html(...)`.
 
-#### fact
-
-Every label and its value is a fact: `{% fact "Label" value=n url=... detail=... %}` inside `{%
-facts %}`, or the block form `{% fact "Label" %}markup{% detail %}lines{% endfact %}` for a value
-that is markup. A zero and a linked count stand alike. A `Kpi` or a card that counts things
-takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
-A fact is drawn as a figure is: its label
-with its mark before it, its value large under it, its detail under that. What a figure counts may
-follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
-link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
-tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
-pressed as its value is; one holding another target keeps each its own. A value that sets a link
-among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
-is that link alone. Given `{% heading %}`,
-`{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
-in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
-band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
-
-**A value is the short answer.** A state, a count, a version: never a sentence, never its label's
-or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
-and a tone other than neutral or good says why there. A value a domain object words is an
-`Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's one
-line (words, a run of parts, a link, or `Code`). So a sentence has nowhere to go but the detail:
-an `Answer` whose short is a sentence, a `Kpi` whose value is one, or an `Answer` whose attention
-or serious tone has no reason, is refused where it is built, and a reason that opens with the short answer again is dropped.
-
-**What a figure counts is a click deeper.** A list that grows with what it counts (a Worker's
-bindings, the mounts a container keeps, the advisories a move fixes) never stands under the
-figure: an `Answer`'s `because` holds one line at most, by its type, and the things its short
-answer counts are its `each`, which the fact draws as the value's button opening its panel, the
-list whole in it under the fact's label. So a cell is never taller than its neighbors for how
-many things it counts.
-
-**A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
-drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
-an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
-severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
-("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
-warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
-`Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
-A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
-
-A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`) or a record's list of them, is a run of whole
-parts, wrapping only between them, each part as written; the run's text is refused. What a fact holds past its lines (its record list, a disclosure
-of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
-never a grid of its own. A line naming something longer than its cell (an image's path) is its
-`cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than
-its neighbors, and its tip reads it whole (`cut_whole`, where that is more than the line). A fact drawn by hand (a page's own band) writes the part's classes, which
-no page may, and a figure set bold apart from the words that count it is refused by the
-`split-count` shape of `hand_drawn.SHAPES`.
-
-**A figure may be drawn as well as said.** `Kpi` (and `{% fact %}`) takes one `drawing`, or none,
-drawn beside its value or under its detail:
-
-- `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
-  count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
-  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
-  keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
-  value they take the line under it, so a figure's dots never reach the figure beside it (the
-  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
-  piece of scheduled work's recent runs.
-- `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
-  narrowing toward its least width before it takes the line under it, each reading saying what it
-  is when pointed at.
-- `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
-  legend set one under another (`partials/_allocation.html`), each part linking where it has a
-  page. In a card the line and the parts share the line's row, so the figures beside it keep their
-  lines level.
-
-and an `icon`, a mark from `partials/_icon.html` before the label, on figures only: headings
-carry none. A drawing repeats what the value and its note already say, so the words stay, and one
-that is only decoration is not announced. Nothing is drawn against a measure the domain does not
-have: a date that runs out shows the date, not a bar across an invented span.
-
-A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
-size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
-line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
-page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
-
 #### facts
 
 A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
@@ -720,8 +625,7 @@ content's edge.
 `size` sets the values: `small`, an even grid of small centered figures read across, as a
 forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
 figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-a row of its own where the band has no room for it beside them. Given `items` (each a `Kpi`), the
-band draws each as its fact. Under 24rem a band reads as a list, each fact a row of its own, its
+a row of its own where the band has no room for it beside them. Under 24rem a band reads as a list, each fact a row of its own, its
 value beside its label; a value holding an identifier stays there only while it fits whole, and
 takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
 row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
@@ -749,8 +653,7 @@ Every `large` value is one size, and a figure alone on
 a row narrower than it wraps at its words.
 
 **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
-figure the same size, in its contributor's order. Values, context and links render once from the
-`Kpi` collection. Overview cards fit their available width, placing three domains side by side
+figure the same size, in its contributor's order. Overview cards fit their available width, placing three domains side by side
 when space permits; empty contributors take no space.
 
 A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
@@ -778,7 +681,7 @@ one's spacing.
 **Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
 declares that is a tailnet device too, a certificate and each place it is installed), what they
 agree on is said once for the thing, and what each says apart is a list of its own under its
-name, the `{% heading %}` after its facts: a line in the list's voice, set closer to its facts
+name, the tag's `heading`: a line in the list's voice, set closer to its facts
 than to the group before it, with no box or inset of its own. A group with nothing apart is its
 heading alone.
 
@@ -791,6 +694,53 @@ card holds them on one line. Under the card's head it takes a rule above.
 two shares a row with the sections beside it, so its values never end a third of the way across
 the page. A record page's facts are a `{% card %}` that opens its `{% layout %}`, beside its
 notes and related records. In a flow, a frame of facts grows into its row as every member does.
+
+**A fact is declared, never written.** `Field(label, value)` beside a kind's read says a fact of its
+record once, and its list's column and its page both draw it (`facts(record, *fields)`); a one-off
+is a `Fact`. Its value is what it is: words, a `Phrase` in its tone, a declared state, `Code`,
+`Quoted` words, a `Commit`, an entity's link, a `Linked` word, a moment, an amount, a count, a run
+of them (`Listed`, `dotted`), several as a tuple, a line each, or why there is none (an `Absent`).
+One that says nothing is left out by the drawing, never by a branch where it is declared. A
+template can only place facts: it has no way to write one.
+
+**A value is the short answer.** A state, a count, a version: never a sentence, never its label's
+or its state's word again. The words that explain it are its `detail`, a line each, and a tone
+other than neutral or good says why there. A value a domain object words is an `Answer`: its lead
+is the value, its `because` the one line under it, and one that opens with the answer again is
+dropped; a thing said in several phrases is `Answer.of(...)`, led by the most severe that asks
+something of a reader. A figure that counts things takes a `Counted` as its label, which agrees
+with it ("1 Draft", "2 Drafts").
+
+**What a figure counts is a click deeper.** A list that grows with what it counts is an answer's
+`each`: the value is the button that opens the panel holding it, so a cell is never taller than
+its neighbors for how many things it counts.
+
+A tone is its words' own, and the fact that opens with them takes it. A value that sets a link
+among its words is drawn as words, its link underlined as one of them. Words in the middle of a
+line are lowered; a name, an acronym, code and quoted words stay as written. A line longer than
+its cell is a `Cell(cut=True)`, cut at its end and read whole from its tip.
+
+**A figure may be drawn as well as said.** A `Fact` takes one `drawing`, beside its value or
+under its detail:
+
+- `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
+  count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
+  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
+  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+  keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
+  value they take the line under it, so a figure's dots never reach the figure beside it (the
+  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
+  piece of scheduled work's recent runs.
+- `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
+  narrowing toward its least width before it takes the line under it, each reading saying what it
+  is when pointed at.
+- `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
+  legend set one under another (`partials/_allocation.html`), each part linking where it has a
+  page. In a card the line and the parts share the line's row, so the figures beside it keep their
+  lines level.
+
+A drawing repeats what the value and its detail already say, so the words stay. An `icon` is on
+figures only: headings carry none.
 
 #### list
 
@@ -974,7 +924,7 @@ A run of short parts in a cell (a project's technologies, what a connection read
 the column and wrap with it, the rest ask the column for nothing and show as many as their line
 has room for, each whole, and the row opens only when one is cut.
 
-The region turns a table's ranks (`TableColumn(drop=)`) into at most four levels from the widest
+The region turns a table's ranks (`Field(drop=)`) into at most four levels from the widest
 (`data-drop`, `table_layout`): its first rank leaves while the region is narrower than 64rem, its
 next below 56rem, then 48rem and 40rem, by four container-query rules written once in tables.css,
 and any rank past the fourth leaves with it. So a narrow box holds only the columns a row keeps.
@@ -1326,13 +1276,13 @@ server's markup and the box's width alone.
 
 #### partials/_table_heading.html (host only)
 
-Each column that may leave has a rank, 1 first (`TableColumn(drop=N)`). A table that declares none
+Each column that may leave has a rank, 1 first (`Field(drop=N)`). A table that declares none
 has its order derived by the region (`table_layout.leaving_order`): `optional-col` first, then
 from the far end. It never lets go the column that names the row, one marked `key-col`, the
 closing figure of a table that marks none, a row's state or its controls; the region turns the
 ranks into the widths each leaves at.
 
-**Every table sorts.** A list its server sorts has links in its headings (`TableColumn(sort=)`). Every other
+**Every table sorts.** A list its server sorts has links in its headings (`Field(sort=)`). Every other
 heading has the same control, looking the same, drawn as a button, which the region keeps only
 where the table holds two rows to put in order, counted across its groups. A column of controls
 and a heading named for assistive technology alone have nothing to order, and
@@ -1452,14 +1402,16 @@ of it. The line beneath holds, in order:
 
 The survey holds "words swapped for a glyph".
 
-The word is `partials/_urgency_pill.html`. A Cmd- or Ctrl-click on it opens what raised it, read
+A Cmd- or Ctrl-click on a row opens what raised it, read
 from the code rather than written down. That is the finding rule, its severity and the line its
 detector is defined at, or the domain and key of anything else.
 
 A next step an owner names as a short label with a `url` is a link to that page; one it writes as
 a sentence is shown as a sentence. Each action renders once, by method and URL, through the
 page-action renderer and the shared POST form, and the transport keeps the owner's full workflow.
-A dismissed row is its title and the way back. A link to a row (`/action-items/#…`) lands on it
+Under Dismissed a row is its title and the way back; work that ended well is gone from every page
+once dismissed, and an open problem stays on its record's, with no second Dismiss. A row that says
+how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
 open.
 
 Several items of one family (`Insight(family=...)`) fold under a row saying how bad, what kind
@@ -1802,6 +1754,19 @@ drawn on (a switch between views) is that view's state, `aria-current`, never a 
 unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
 which sends what it carries.
 
+#### partials/_run_evidence.html (host only)
+
+What a run of automation shows for itself is a declared row's `evidence` (`Row(evidence=)`), which its open
+line lists. That is its machines, its correlation id, its lease while a worker holds it, and
+each task's outcome, each under its label. Runs draws it in a
+run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
+a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts
+(`run_pages.pieces`). A section shows it only to a reader who may open Runs
+(`service_context.recent_work`). A section's rows end with what may be done to each record
+through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
+button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
+for them.
+
 #### partials/_write_gap.html (host only)
 
 A form or a row that would offer a change its connection cannot make offers this instead: what the change
@@ -1809,19 +1774,6 @@ needs, linked to the setup step that gives it (`data-write-gap`), and the whole 
 after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
 to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
 verbs say the reason in their panels.
-
-#### run_evidence (host only)
-
-What a run of automation shows for itself is `{% run_evidence evidence %}` in a declared row's
-open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
-each task's outcome, each a labeled `row-below` block of the row's open line. Runs draws it in a
-run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
-a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts,
-`layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
-(`service_context.recent_work`). A section's rows end with what may be done to each record
-through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
-button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
-for them.
 
 ### Forms
 

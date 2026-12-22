@@ -9,16 +9,20 @@ from typing import Any
 from django.utils.text import slugify
 
 from hq.platform.application import action_items
-from hq.platform.application.action_links import read_now_link
+from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
-from hq.platform.application.cadence import CONTROLLER_REFRESH
+from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
+from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
+from hq.platform.application.display_words import Code
 from hq.platform.application.labels import Listed
+from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction
 from hq.platform.application.pieces import Partial
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import Principal
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, Said
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
@@ -27,7 +31,7 @@ from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip
 from hq.platform.core.templatetags.value_tags import _is_this_page
 
-_COLUMNS = (TableColumn("Item"),)
+_COLUMNS = (Field("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
 _QUEUE: dict[str, Any] = {"headed": False, "controls_per_row": True}
 
@@ -56,7 +60,7 @@ class Where:
     heading: str = ""
 
 
-def table(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fold: bool = False) -> DataTable:
+def table(context: Any, items: Iterable[QueueItem], where: Where, *, fold: bool = False) -> DataTable:
     """The queue drawn whole: its entries, a family folded under its name when ``fold``."""
 
     found = action_items.families(list(items), fold=fold)
@@ -115,12 +119,13 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     )
 
 
-def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, folded: str = "") -> Iterable[Row]:
+def _rows(context: Any, items: Iterable[QueueItem], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
-        away = triage(item, sorts=where.triage)
+        # On its own thing's page a dismissed item still says all it says, and is brought back on the queue's.
+        away = triage(item, sorts=where.triage and not (item["aside"] and where.here))
         title = _title(context, item, where)
-        if item.get("aside"):
+        if item["aside"] and away:
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
         row = _id(item, where)
@@ -135,12 +140,17 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             put_away=away,
             id=row,
             # A row HQ is acting on is drawn again as that work moves, until it ends.
-            data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
+            data={
+                "attention-item": "",
+                # What raised it opens from its row (app.js).
+                "origin": f"modal-{item['origin']['panel']}",
+                **region("queue", bool(item.get("under_way"))),
+            },
             folded=folded,
         )
 
 
-def _copied(item: Mapping[str, Any], box: str) -> Mapping[str, Any]:
+def _copied(item: dict[str, Any], box: str) -> dict[str, Any]:
     """``item`` with its first command a person runs by hand drawn in the box
     ``box``, which its row's one control then copies, where it offers nothing
     else; ``item`` itself where it has none."""
@@ -182,13 +192,11 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     """The row's line (its title, its urgency, what HQ read of it and how
     old its reading is), and what its open line holds."""
 
-    dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or not _marked(item["status"], where)
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
         tip=origin_tip(item, "mark"),
-        data={"origin": dialog},
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
@@ -198,23 +206,26 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         and item["claim"].casefold().endswith(standing.label.casefold())
     )
     work = _of_work(item)
-    # What raised it opens from its urgency, drawn on its line and never seen
-    # there. A row of work's latest word is cut to the room its line leaves,
+    # A row that says how its work stands says that alone. A row of work's latest word is cut to the room its line leaves,
     # whole in its title, only where the row links to the page that says it.
     line = [
-        mark,
+        *(() if standing and standing.label else (mark,)),
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
-        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words="")),
+        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item, "facts": origin_facts(item["origin"])}, words="")),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item.get("detail"):
         cut = work and bool(title.url)
-        hooks = {"attention-detail": "", **({"phrase": ""} if cut else {})}
         # Its age follows as the next words, so what was read ends its sentence.
         words = ended(detail) if late else detail
         said = Cell(
-            words, shows="gist", data=hooks, title=words if cut else "", cut=cut, parts=Listed(late, join="spaced")
+            words,
+            shows="gist",
+            data={"attention-detail": "", **({"phrase": ""} if cut else {})},
+            title=words if cut else "",
+            cut=cut,
+            parts=Listed(late, join="spaced"),
         )
         line.insert(-1, said)
     elif late:
@@ -224,6 +235,33 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     # Away from the queue a row of work folds nothing: what it did is its page's.
     below = () if where.glance and work else _below(item, refused, doing, where)
     return replace(title, parts=Listed(*line, join="spaced"), below=below)
+
+
+def read_facts(read: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
+    """What was read (``decisions._facts``): each label once, every value it was given beside it."""
+
+    return tuple(Fact(fact["label"], Listed(*map(_read_value, fact["values"]), join="dots")) for fact in read)
+
+
+def _read_value(value: Mapping[str, Any]) -> Said:
+    if value["link"]:
+        return value["link"]
+    return Code(value["text"]) if value["code"] else moment(value["text"]) or Quoted(value["text"])
+
+
+def origin_facts(origin: Mapping[str, Any]) -> tuple[Fact, ...]:
+    """Why an item is as urgent as it is, and what raised it (``decisions._origin``)."""
+
+    rule = origin.get("rule")
+    return (
+        Fact("Why", origin["why"]),
+        Fact("Domain", Quoted(origin["source"])),
+        Fact("Rule", rule and Listed(origin["title"], Code(rule), join="spaced")),
+        Fact("Severity", rule and origin["severity"]),
+        Fact("Defined at", rule and Code(origin["where"])),
+        Fact("Key", Code(origin["key"])),
+        Fact("Stands in for", Listed(*map(Code, origin.get("subsumes") or ()), join="spaced")),
+    )
 
 
 def _mark_of(standing: Standing) -> Cell:
@@ -250,11 +288,9 @@ def _marked(status: str, where: Where) -> bool:
 def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None, where: Where) -> tuple[Below, ...]:
     """What the work on it does now, what was read, what to do and why it
     cannot be done here (unless a refused press says it), and the pages that
-    help; then, where no heading names it, the area it is in."""
+    help. Where no heading names it, the area it is in ends what was read."""
 
-    lines = [doing] if doing else []
-    if item["facts"]:
-        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
+    lines = []
     if item["advice"]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:
@@ -263,9 +299,11 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None,
         lines.append(Cell(item["reason"], data={"attention-reason": ""}))
     if item.get("links"):
         lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
-    if lines and not where.grouped:
-        area = {"label": "Area", "values": [{"text": item["source"], "link": None, "code": False}]}
-        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": [area]}, words=item["source"])))
+    facts = read_facts(item["facts"])
+    if (doing or facts or lines) and not where.grouped:
+        facts += (Fact("Area", Quoted(item["source"])),)
+    read = [Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": facts}, words=INSIGHT_FACTS.about))] if facts else []
+    lines = [*([doing] if doing else []), *read, *lines]
     return (Below("", tuple(lines)),) if lines else ()
 
 
@@ -283,14 +321,16 @@ def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str)
     if not asked:
         return None
     every = any(read.get("every_connection") for read in asked)
-    read = read_now_link(
-        principal,
-        connection_refs=()
+
+    def named(each: str) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(one for read in asked for one in read.get(each, ())))
+
+    wanted = (
+        ControllerSweepCommand(every_connection=True)
         if every
-        else dict.fromkeys(ref for read in asked for ref in read.get("connection_refs", ())),
-        kinds=() if every else dict.fromkeys(kind for read in asked for kind in read.get("kinds", ())),
-        every_connection=every,
+        else ControllerSweepCommand(connection_refs=named("connection_refs"), kinds=named("kinds"))
     )
+    read = offer(read_now(wanted), principal)
     if read is None:
         return None
     return read_ask(CONTROLLER_REFRESH.words(), with_query(read.url, {"next": here}), title=read.reason)

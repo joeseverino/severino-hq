@@ -19,18 +19,19 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import BOOT_KIND, EDGE_REBOOT_KIND, PROVIDER as HOST, REBOOT_KIND
 
+from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
 from .findings.model import Finding, FindingEstate, opens
-from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
+from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .integration_specs import Offer
-from .labels import dotted, lower_first, say
+from .labels import dotted, lower_first, prose, say
 from .moments import moment, since_when, when_at
 from .projection import projected
 from .quoted import Quoted
 from .reading_facts import OnEachMachine, ReadingRow, placed
 from .references import Kind
 from .sequence_steps import PERSON, UNLESS_STALLED
-from .sequences import Example, Finds, Holds, Read, SequenceSpec, StepSpec
+from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import counted, ended
@@ -45,7 +46,7 @@ lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
+    from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
     from .automation_manifest import OperationManifest
     from .security import Principal
@@ -118,7 +119,7 @@ def _waited(rows: tuple[RebootState, ...]) -> str:
         if row.packages
         else ""
     )
-    return ended(" ".join(part for part in (waited, packages) if part)) if waited or packages else ""
+    return ended(prose(waited, packages))
 
 
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
@@ -439,17 +440,15 @@ BACK = StepSpec("Start up", _back, HOST, waiting="Once HQ checks", asked=SCHEDUL
 VERIFIED = StepSpec("Health check", _verified, HOST, asked=BACK, applies=_verifies)
 
 
-def _subjects(holds: Holds) -> dict[str, Restart]:
-    """Each restart a machine's reading shows the flag of, and each open one."""
+def _flagged_now(_filed: Filed | None) -> dict[str, RebootState]:
+    """Each machine's restart state whose reading shows its flag, by the restart that waits."""
 
-    flagged = {f"{node}@{state.since}": state for node, state in states().items() if state.pending and state.since}
-    rows = RESTART.open()
-    return {key: _restart(key, rows.get(key), holds.get(key)) for key in (*flagged, *(rows.keys() - flagged.keys()))}
+    return {f"{node}@{state.since}": state for node, state in states().items() if state.pending and state.since}
 
 
-def _restart(key: str, row: WorkflowInstance | None, held: ApprovalRequest | None) -> Restart:
-    node, _, since = key.rpartition("@")
-    return Restart(node, since, states().get(node), held, row.runs if row is not None else ())
+def _restart(filed: Filed) -> Restart:
+    node, _, since = filed.key.rpartition("@")
+    return Restart(node, since, states().get(node), filed.held, filed.runs)
 
 
 def _offering(capability: str, reader: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
@@ -476,10 +475,6 @@ def _sees(reader: Principal, node_id: str) -> bool:
     node = next((each for each in derive_topology(principal=reader).nodes if each.id == node_id), None)
     told = Finding(rule=RULE, subject=node_id, scope=REBOOT_KIND, claim=RULE, severity=Tone.ATTENTION)
     return node is not None and (gate := read_gate(told, node)) is not None and reader.permits(*gate)
-
-
-def _about(restart: Restart) -> str:
-    return f"Restart {restart.host}"
 
 
 # Why HQ checks a restart, and what the person does while that is under way, once one failed, or once asked.
@@ -523,11 +518,11 @@ def _said(restart: Restart, finding: Finding) -> Finding:
     return replace(finding, remedy=_UNDER_WAY, fixes=())
 
 
-def _again(restart: Restart, *, boot: bool) -> tuple[Does, ...]:
+def _again(restart: Restart, *, boot: bool) -> tuple[Press, ...]:
     """The press of each check of the step that failed, filed under the restart."""
 
     names = (capability_name(each.id) for each in restart.checkers(boot=boot))
-    return tuple(Does(name, url=RESTART.press_url(restart.key, name, hosts=(restart.host,))) for name in names)
+    return tuple(Press(name, given={"hosts": (restart.host,), **RESTART.naming(restart.key)}) for name in names)
 
 
 def _host_change(host: str) -> ActionLink | None:
@@ -556,13 +551,13 @@ PENDING = Finds(
 RESTART = SequenceSpec(
     NAME,
     (READY, SCHEDULE, SCHEDULED, BACK, VERIFIED),
-    about=_about,
-    subjects=_subjects,
-    reads=lambda row, held: _restart(row.key, row, held),
+    about=lambda restart: f"Restart {restart.host}",
+    subject=_restart,
+    records=_flagged_now,
     offering=_offering,
     finds=PENDING,
     # A schedule asked for waits only while its machine waits on a restart none has scheduled.
-    needs=lambda restart, _held: restart.waiting and restart.scheduled_at is None,
+    needs=lambda restart, _capability: restart.waiting and restart.scheduled_at is None,
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),

@@ -45,7 +45,7 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
         using: str = DEFAULT_DB_ALIAS,
     ) -> None:
         try:
-            super().validate(model, instance, exclude=exclude, using=using)
+            super().validate(model, instance, exclude=None if exclude is None else set(exclude), using=using)
         except ValidationError as error:
             # A form that does not carry the field shows the message on its own.
             if not self.field or (exclude and self.field in exclude):
@@ -64,7 +64,7 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
             kwargs["field"] = self.field
         if self.pattern:
             kwargs["pattern"] = self.pattern
-        return path, args, kwargs
+        return path, tuple(args), kwargs
 
     @override
     def __eq__(self, other: object) -> bool:

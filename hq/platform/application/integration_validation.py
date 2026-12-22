@@ -17,6 +17,7 @@ from .command_target import CURRENT
 from .connections.contracts import ConnectionAbility, ConnectionSpec
 from .contracts import DJANGO_ROUTE, DOTTED_NAME, SCOPE_NAME
 from .integration_specs import (
+    CHANGE_KEYWORD,
     RESERVED_QUERY_FIELD,
     TARGET,
     CapabilitySpec,
@@ -185,7 +186,7 @@ def _validate_capability_handler(spec: CapabilitySpec) -> None:
     if not callable(spec.handler):
         raise ImproperlyConfigured(f"Capability {spec.name!r} handler is not callable.")
     kwargs: dict[str, Any] = dict.fromkeys(spec.takes)
-    if spec.target:
+    if (spec.target or spec.addressed) and CHANGE_KEYWORD not in spec.takes:
         kwargs[CURRENT] = None
     try:
         inspect.signature(spec.handler, annotation_format=Format.STRING).bind(None, **kwargs)
@@ -241,7 +242,7 @@ def _validate_list_contract(spec: ResourceSpec) -> None:
             f"Resource {spec.name!r} fields must be the unique top-level names of a list's items."
         )
     try:
-        values = read.query().model_dump(exclude=spec.read_around)
+        values = read.query().model_dump(exclude=set(spec.read_around))
         inspect.signature(read.reader, annotation_format=Format.STRING).bind(**values, **_principal_argument(spec))
     except (TypeError, ValidationError) as exc:
         raise ImproperlyConfigured(

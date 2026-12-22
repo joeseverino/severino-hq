@@ -52,6 +52,7 @@
               "steps.link.recommended",
               "steps.link.refusal",
               "steps.link.settles",
+              "steps.link.held",
               "steps.kind",
               "steps.label",
               "steps.command",
@@ -73,6 +74,7 @@
               "actions.recommended",
               "actions.refusal",
               "actions.settles",
+              "actions.held",
               "subject",
               "subject.name",
               "subject.label",
@@ -85,6 +87,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "subject.held",
               "instance",
               "notice",
               "observed_at",
@@ -105,6 +108,7 @@
               "links.recommended",
               "links.refusal",
               "links.settles",
+              "links.held",
               "*"
             ],
             "type": "string"
@@ -444,6 +448,7 @@
               "actions.recommended",
               "actions.refusal",
               "actions.settles",
+              "actions.held",
               "dependencies",
               "dependencies.label",
               "dependencies.url",
@@ -505,6 +510,7 @@
               "reads.ability.action.recommended",
               "reads.ability.action.refusal",
               "reads.ability.action.settles",
+              "reads.ability.action.held",
               "reads.newest",
               "reads.newest.label",
               "reads.newest.url",
@@ -538,6 +544,7 @@
               "changes.action.recommended",
               "changes.action.refusal",
               "changes.action.settles",
+              "changes.action.held",
               "family_label",
               "used_for",
               "secret_store",
@@ -597,6 +604,7 @@
               "read_now.recommended",
               "read_now.refusal",
               "read_now.settles",
+              "read_now.held",
               "read_requested_at",
               "*"
             ],
@@ -2107,6 +2115,7 @@
               "subject.recommended",
               "subject.refusal",
               "subject.settles",
+              "subject.held",
               "since",
               "*"
             ],
@@ -3227,6 +3236,7 @@
               "findings.steps.link.recommended",
               "findings.steps.link.refusal",
               "findings.steps.link.settles",
+              "findings.steps.link.held",
               "findings.steps.kind",
               "findings.steps.label",
               "findings.steps.command",
@@ -3247,6 +3257,7 @@
               "findings.offers.recommended",
               "findings.offers.refusal",
               "findings.offers.settles",
+              "findings.offers.held",
               "findings.investigations",
               "findings.investigations.name",
               "findings.investigations.label",
@@ -3259,6 +3270,7 @@
               "findings.investigations.recommended",
               "findings.investigations.refusal",
               "findings.investigations.settles",
+              "findings.investigations.held",
               "unread",
               "unread.kind",
               "unread.label",
@@ -4306,21 +4318,6 @@
           }
         }
       },
-      "PolicyAmendedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/PolicyAmendedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "ProfileReadRequestedSuccess": {
         "content": {
           "application/json": {
@@ -4870,21 +4867,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/UpgradeRecordSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "UploadsAllowedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/UploadsAllowedSuccess"
             }
           }
         },
@@ -5604,6 +5586,11 @@
           "effect": {
             "$ref": "#/components/schemas/Effect"
           },
+          "held": {
+            "default": false,
+            "description": "Whether a call of its command from this reader waits for an operator's approval rather than running.",
+            "type": "boolean"
+          },
           "label": {
             "description": "The words on the link or button: its command's own, where it runs one.",
             "type": "string"
@@ -5658,7 +5645,8 @@
           "reason",
           "recommended",
           "refusal",
-          "settles"
+          "settles",
+          "held"
         ],
         "type": "object"
       },
@@ -5671,6 +5659,9 @@
           },
           "effect": {
             "$ref": "#/components/schemas/Effect"
+          },
+          "held": {
+            "$ref": "#/components/schemas/ActionLink/properties/held"
           },
           "label": {
             "$ref": "#/components/schemas/ActionLink/properties/label"
@@ -19858,7 +19849,7 @@
         "type": "object"
       },
       "InstanceName": {
-        "description": "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read names it in `instance` and its `press.call` carries. A press its instance no longer offers is refused `precondition`, and an instance HQ holds none of `not_found`; without it the call is filed under the one instance that offers it.",
+        "description": "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read names it in `instance` and its `press.call` carries. A press its instance does not offer now is refused `precondition`, and a workflow HQ has none of `not_found`; without it the call is filed under the one instance that offers it.",
         "pattern": "^[^:]+:.+$",
         "type": "string"
       },
@@ -23240,6 +23231,39 @@
         "description": "The doc's path in the vault; empty for none.",
         "type": "string"
       },
+      "OfferedPress": {
+        "additionalProperties": false,
+        "description": "A command HQ runs, as the reader it is offered to presses it.",
+        "properties": {
+          "kind": {
+            "const": "press",
+            "default": "press",
+            "description": "A command HQ runs, pressed through `link`.",
+            "type": "string"
+          },
+          "link": {
+            "$ref": "#/components/schemas/ActionLink"
+          }
+        },
+        "required": [
+          "link",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "OfferedPressPartial": {
+        "additionalProperties": false,
+        "description": "A command HQ runs, as the reader it is offered to presses it.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/OfferedPress/properties/kind"
+          },
+          "link": {
+            "$ref": "#/components/schemas/ActionLinkPartial"
+          }
+        },
+        "type": "object"
+      },
       "OpenapiSuccess": {
         "properties": {
           "openapi": {
@@ -24818,53 +24842,6 @@
         },
         "type": "object"
       },
-      "PolicyAmended": {
-        "additionalProperties": false,
-        "description": "The tailnet policy as saved with an amendment, and what that changes.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "change": {
-            "description": "What the amendment changes, in a clause.",
-            "type": "string"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "change"
-        ],
-        "type": "object"
-      },
-      "PolicyAmendedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PolicyAmended"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "PolicyCounts": {
         "additionalProperties": false,
         "description": "How many grants, groups, tags and tests the policy holds.",
@@ -25576,26 +25553,6 @@
         },
         "type": "object"
       },
-      "Press": {
-        "additionalProperties": false,
-        "description": "A command HQ runs through its own route, offered only to a reader who may run it.\n\nDerivation writes it, from a detector's ``Does``: a detector names the\ncommand, and never the link a reader presses.",
-        "properties": {
-          "kind": {
-            "const": "press",
-            "default": "press",
-            "description": "A command HQ runs, pressed through `link`.",
-            "type": "string"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLink"
-          }
-        },
-        "required": [
-          "link",
-          "kind"
-        ],
-        "type": "object"
-      },
       "PressAnswer": {
         "additionalProperties": false,
         "description": "The press of the person's next step, as the row on Needs you draws it.",
@@ -25674,19 +25631,6 @@
           "target": {
             "description": "The record it acts on, where its command takes one.",
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "PressPartial": {
-        "additionalProperties": false,
-        "description": "A command HQ runs through its own route, offered only to a reader who may run it.\n\nDerivation writes it, from a detector's ``Does``: a detector names the\ncommand, and never the link a reader presses.",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/Press/properties/kind"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLinkPartial"
           }
         },
         "type": "object"
@@ -28873,11 +28817,21 @@
             "type": "string"
           },
           "refused": {
-            "description": "Each machine, or each reason, refused.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RefusedLogin"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "Each machine, each login or each reason refused."
           },
           "scope": {
             "description": "The permission to grant the token's client.",
@@ -28898,6 +28852,29 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "RefusedLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "description": "The login it refused.",
+            "type": "string"
+          },
+          "machine": {
+            "description": "The machine that refused the login.",
+            "type": "string"
+          },
+          "said": {
+            "description": "Why, as the machine said it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "login",
+          "said"
+        ],
         "type": "object"
       },
       "RefusedPart": {
@@ -28989,15 +28966,22 @@
         "description": "The domain's registration as last read: when it runs out and whether it renews.",
         "properties": {
           "auto_renew": {
-            "description": "Whether the registrar renews it on its own.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the registrar renews it on its own; null when the registrar was not read."
           },
           "expires": {
             "description": "When the registration runs out, an ISO 8601 date-time.",
             "type": "string"
           },
           "source": {
-            "description": "Where the date was read from.",
+            "description": "Where the date was read from: the registrar by name, or `the public registry`.",
             "type": "string"
           }
         },
@@ -33103,15 +33087,15 @@
         "discriminator": {
           "mapping": {
             "do": "#/components/schemas/Do",
-            "press": "#/components/schemas/Press",
+            "press": "#/components/schemas/OfferedPress",
             "run": "#/components/schemas/ByHand"
           },
           "propertyName": "kind"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/Press",
-            "title": "Press"
+            "$ref": "#/components/schemas/OfferedPress",
+            "title": "Offered press"
           },
           {
             "$ref": "#/components/schemas/ByHand",
@@ -33191,8 +33175,8 @@
       "StepPartial": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/PressPartial",
-            "title": "Press"
+            "$ref": "#/components/schemas/OfferedPressPartial",
+            "title": "Offered press"
           },
           {
             "$ref": "#/components/schemas/ByHandPartial",
@@ -35803,52 +35787,6 @@
         "required": [
           "certificate_name",
           "install_on"
-        ],
-        "type": "object"
-      },
-      "UploadsAllowed": {
-        "additionalProperties": false,
-        "description": "The proxy as saved letting through the largest request HQ takes, and why that was asked.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "UploadsAllowedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/UploadsAllowed"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
         ],
         "type": "object"
       },
@@ -41104,7 +41042,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/UploadsAllowedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42580,7 +42518,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42655,7 +42593,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -42730,7 +42668,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/PolicyAmendedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -47433,7 +47371,6 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneChallengesDeleteV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47441,7 +47378,6 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneTlsUpdateV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47449,7 +47385,6 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47457,7 +47392,6 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47465,7 +47399,6 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "tailnetReachAllowV2",
                 "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -48663,7 +48596,8 @@
                   "main_code",
                   "main_status",
                   "mechanism_type",
-                  "memory_before",
+                  "memory_anon",
+                  "memory_file",
                   "memory_limit",
                   "memory_peak",
                   "memory_usage",
@@ -48717,6 +48651,7 @@
                   "range",
                   "read_at",
                   "read_only_rootfs",
+                  "ready_cpu_us",
                   "ready_ms",
                   "reason",
                   "record",

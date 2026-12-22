@@ -1,5 +1,5 @@
 """The check ladder: checks read down one after another, each a rung that
-is met, unmet or unavailable (``standards.Standing``), and opens to say why:
+is met, unmet or unavailable (``checks.Standing``), and opens to say why:
 the connection panel's path to HQ, and inside each of its hops the checks it
 rests on."""
 
@@ -7,8 +7,9 @@ from typing import Any
 
 from django import template
 
+from hq.platform.application.checks import Standing
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.standards import CheckResult, Standing
+from hq.platform.application.standards import CheckResult
 from hq.platform.application.status_pill import tone_class
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted
@@ -70,7 +71,6 @@ slotted(
         *Gate:* the survey's `summaries hiding`.
         """,
         example='{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}{% endcheck_ladder %}',
-        classes=("check-ladder", "is-route"),
         partial="partials/_check_ladder.html",
         about="Checks read down one after another, each a `{% check_rung %}` opening to say why it stands as it does.",
         options={
@@ -84,10 +84,6 @@ CHECK_RUNG = Part(
     purpose=Purpose.PROBLEMS,
     name="check_rung",
     example=tags.CHECK_RUNG,
-    classes=(
-        *("ladder-body", "ladder-check", "ladder-detail", "ladder-evidence", "ladder-kind", "ladder-mark"),
-        *("ladder-more", "ladder-rung", "ladder-statement"),
-    ),
     partial="partials/_check_rung.html",
     # The statement and its detail are the list's dot run, as spans.
     draws=(LIST,),

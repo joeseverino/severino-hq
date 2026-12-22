@@ -181,7 +181,6 @@ slotted(
         The form posts `next`, the page with the editor closed. *Gate:* `part/row-editor-open`, and
         `test_part_refusals.py` for a value its form lacks.
         """,
-        classes=("row-editor",),
         about="The way into a row's editor, and the editor itself under the row where the page's address opens it.",
         partial="partials/_row_editor.html",
         function=row_editor,

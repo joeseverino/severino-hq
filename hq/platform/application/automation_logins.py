@@ -24,7 +24,7 @@ machine refused (``connections.lifecycle``).
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from django.utils import timezone
 from django.utils.text import get_text_list
@@ -43,13 +43,16 @@ from .security import Principal
 from .tone import Tone
 from .ui import ended
 lazy from .automation_adoption import playbook_titles
-lazy from .automation_runs import claimant, operation_registry
+lazy from .automation_runs import operation_registry, run_profile
 lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
 lazy from .facts import inventory_records
 lazy from .inventory import keep
 lazy from .playbook_reach import login_profile, logins
 lazy from .resource_operations import asked_fields, enqueue
+
+if TYPE_CHECKING:
+    from .refusal_pointers import RefusedLogin
 
 # HQ's own work that asks each profile's worker to try its logins.
 TRY = "automation.logins"
@@ -129,7 +132,7 @@ def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) ->
     machine it named: a worker misstates only the logins it was asked to try.
     """
 
-    profile = claimant((operation.resource.spec or {}).get("privilege"))
+    profile = run_profile(operation)
     named = set((operation.input or {}).get("hosts") or ())
     if any(record.get("profile") != profile or record.get("machine") not in named for record in records):
         raise ValueError("A try of the logins reports only the logins it was asked to try.")
@@ -218,7 +221,7 @@ def _refuses(rows: tuple[LoginRow, ...]) -> str:
     return f"Refuses the {get_text_list([row.login for row in rows], 'and')} logins"
 
 
-def refused_details(rows: tuple[LoginRow, ...]) -> list[dict[str, str]]:
+def refused_details(rows: tuple[LoginRow, ...]) -> list[RefusedLogin]:
     """Each refused login a run needs, as a refusal's details name it."""
 
     return [{"machine": row.machine, "login": row.login, "said": row.said} for row in rows]

@@ -186,4 +186,4 @@ class Attribution:
 
 
 # Who did something no audit row records.
-NOBODY = Attribution("")
+NOBODY: Attribution = Attribution("")

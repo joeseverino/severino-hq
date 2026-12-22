@@ -7,18 +7,17 @@ runs (docs/Security.md#what-a-page-reads-under).
 
 import dataclasses
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Protocol, TypedDict, Unpack, cast, override
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack, override
 from urllib.parse import unquote, urlsplit
 from weakref import WeakKeyDictionary
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404, HttpRequest
-from django.http.response import HttpResponseBase
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
@@ -45,11 +44,12 @@ lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
 lazy from .security import AuthorizationError, Capability, Principal, web_principal
+lazy from .tables import facts
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
-    from .tables import Filling
+    from .tables import Field, Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 # Each refusal page's title and words, wherever it is drawn. They never
@@ -506,7 +506,7 @@ def page_context(
     title: str,
     lede: str = "",
     *,
-    actions: Iterable[PageAction | Ask] = (),
+    actions: Iterable[PageAction | Ask | None] = (),
     navigation: PageNavigation | None = None,
     trail: Iterable[Crumb] = (),
     reads: Iterable[str] = (),
@@ -522,13 +522,6 @@ def page_context(
             reads=tuple(reads),
         )
     }
-
-
-class _Answers(Protocol):
-    """The view a record page mixes into, which draws its page by GET."""
-
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        """The page, drawn."""
 
 
 class PageMixin(FragmentMixin, ContextMixin):
@@ -556,7 +549,7 @@ class PageMixin(FragmentMixin, ContextMixin):
     def get_page_lede(self) -> str:
         return self.page_lede
 
-    def get_page_actions(self) -> tuple[PageAction | Ask, ...]:
+    def get_page_actions(self) -> tuple[PageAction | Ask | None, ...]:
         return ()
 
     def get_page_navigation(self) -> PageNavigation | None:
@@ -597,12 +590,24 @@ class PageMixin(FragmentMixin, ContextMixin):
         return context
 
 
+if TYPE_CHECKING:
+
+    class DrawnPage(PageMixin):
+        """A page mixed into the view that draws it by GET."""
+
+        def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+            raise NotImplementedError
+
+else:
+    DrawnPage = PageMixin
+
+
 def _names_its_read(cls: type) -> None:
     if not (getattr(cls, "resource", "") and getattr(cls, "context_object_name", "")):
         raise ImproperlyConfigured(f"{cls.__name__} names the resource it reads and its context_object_name.")
 
 
-class RecordListMixin(PageMixin):
+class RecordListMixin(DrawnPage):
     """The list page of a resource kind, its rows the items that kind's API
     and MCP list read answer (``resources.every_item``), so a row says what an
     agent's list says. The template reads them as ``context_object_name``."""
@@ -612,7 +617,7 @@ class RecordListMixin(PageMixin):
     context_object_name = ""
     # The fields of each item the page draws, as a field mask; none, its list's own.
     fields: tuple[str, ...] = ()
-    records: list[dict[str, Any]]
+    records: Sequence[Mapping[str, Any]]
 
     @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -625,12 +630,13 @@ class RecordListMixin(PageMixin):
 
         return {}
 
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+    @override
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         principal = web_principal(request.user)
         self.records = every_item(
             self.resource, principal=principal, fields=list(self.fields) or None, query=self.list_query()
         )
-        return cast("_Answers", super()).get(request, *args, **kwargs)
+        return super().get(request, *args, **kwargs)
 
     @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -639,7 +645,7 @@ class RecordListMixin(PageMixin):
         return context
 
 
-class RecordPageMixin(PageMixin):
+class RecordPageMixin(DrawnPage):
     """The page of one record of a resource kind, drawn from the record that
     kind's API and MCP read answer (``resources.get_resource``), so what the
     three say of a thing is computed once. The template reads it as
@@ -649,9 +655,11 @@ class RecordPageMixin(PageMixin):
     # The ``ResourceSpec`` whose read of one draws the page, by its name.
     resource = ""
     context_object_name = ""
+    # The kind's fields its page draws, in order (``{% facts items=facts %}``).
+    record_facts: tuple[Field[Any], ...] = ()
     # The route's name for the identifier, where it is not the identifier's own (``pk``).
     url_kwarg = ""
-    record: dict[str, Any]
+    record: Mapping[str, Any]
     # The model whose stored row the records of other kinds about this one
     # are asked by, and the relations they read (``stored``).
     model: Any = None
@@ -666,12 +674,13 @@ class RecordPageMixin(PageMixin):
     def identifier(self) -> str:
         return str(resource_registry()[self.resource].identifier)
 
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+    @override
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         if (elsewhere := self.read(request, kwargs)) is not None:
             return elsewhere
-        return cast("_Answers", super()).get(request, *args, **kwargs)
+        return super().get(request, *args, **kwargs)
 
-    def read(self, request: HttpRequest, kwargs: Mapping[str, Any]) -> HttpResponseBase | None:
+    def read(self, request: HttpRequest, kwargs: Mapping[str, Any]) -> HttpResponse | None:
         """Read ``record``, the one the route names, or answer with where its
         page is when that is not here. A page that posts reads it first too."""
 
@@ -707,6 +716,7 @@ class RecordPageMixin(PageMixin):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.record
+        context.setdefault("facts", facts(self.record, *self.record_facts))
         return context
 
 

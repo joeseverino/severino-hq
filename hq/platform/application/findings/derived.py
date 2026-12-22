@@ -3,16 +3,15 @@
 A finding is an answer arriving without being asked. A resource can be wrong
 while every surface reads healthy, so the rules are about the shapes a silence
 can take, each derivable from the projection alone, which is why an extension
-gets them without the host learning what it is. Deriving is pure, and a remedy
-is a registered capability, absent for whoever cannot run it (``_resolved``).
+gets them without the host learning what it is. Deriving is pure, and what it
+derives holds presses no reader is asked about: ``offered_finding`` says what one is shown.
 """
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, cast
-from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ConfigDict, Field, create_model, with_config
 
@@ -25,13 +24,12 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 
 from ..action_links import (
     READ_NOW_CAPABILITY,
-    ActionLink,
-    action_with_return,
-    carrying,
-    command_action,
+    Press,
+    offer,
     read_link,
-    read_now_link,
+    read_now,
     topology_investigation_links,
+    with_lead,
 )
 from ..answer_fields import SchemaVersion
 from ..contracts import Effect
@@ -52,6 +50,7 @@ from ..topology_model import (
     JOINED_KINDS,
     Topology,
     TopologyNode,
+    TopologyRecord,
 )
 from ..ui import ended
 from ..workflows import WrittenAction, claim_identity
@@ -61,6 +60,7 @@ from . import (
 from .fold import Subsumed, beneath_causes, finding_key, finding_scopes
 from .model import (
     PLAYBOOK_INVESTIGATION,
+    Advice,
     Finding,
     FindingEstate,
     FindingEvidence,
@@ -70,8 +70,22 @@ from .model import (
     records_by_part,
     written_fact,
 )
-from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, instances, playbook_reach, references, sequences
+from .steps import (
+    ByHand,
+    Do,
+    OfferedPress,
+    Outside,
+    Plays,
+    Remedy,
+    Runs,
+    Step,
+    Why,
+    WrittenReason,
+    WrittenSteps,
+    Yours,
+)
+lazy from .. import automation_runs, cadence, instances, playbook_reach, references, sequences
+lazy from ..capabilities import command_spec
 lazy from ..domains import composition, resources_of
 lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
 lazy from ..records.saves import row
@@ -84,7 +98,7 @@ _CLAIM_NAMESPACE = "infrastructure.finding"
 def _causal_edges(topology: Topology) -> dict[str, dict[str, set[str]]]:
     """Index only the relationship verbs causal findings traverse."""
 
-    indexed = {kind: {} for kind in ("carries", "enables", "governs", "used_by")}
+    indexed: dict[str, dict[str, set[str]]] = {kind: {} for kind in ("carries", "enables", "governs", "used_by")}
     for edge in topology.edges:
         if edge.kind == "governs":
             indexed[edge.kind].setdefault(edge.source, set()).add(edge.target)
@@ -156,20 +170,9 @@ def _estate(topology: Topology, principal: Principal | None = None) -> FindingEs
     )
 
 
-def _permitted(capability: str, principal: Principal) -> tuple[bool, Effect | None]:
-    """Whether this principal may run it, and what the registry says it does."""
-
-    spec = capabilities.capability_spec(capability)
-    if spec is not None:
-        return spec.permitted_to(principal), spec.effect
-    # A rule naming a capability the registry does not hold is a contract error
-    # the suite catches; at runtime the honest answer is to offer nothing.
-    return False, None
-
-
 def _playbooks(
     finding: Finding, subject: TopologyNode | None, principal: Principal, *, plays: bool
-) -> tuple[list[Does], list[ActionLink]]:
+) -> tuple[list[Press], list[Press]]:
     """Adopted fixes and read-only investigations for this rule and machine:
     its subject, or the one it names to look into where its subject is no
     machine. Each opens its run on the finding, which the run keeps, so its
@@ -177,8 +180,8 @@ def _playbooks(
     finding that is another workflow's row (a restart's) opens on that
     instance instead, offered only while it offers that run."""
 
-    fixes: list[Does] = []
-    investigations: list[ActionLink] = []
+    fixes: list[Press] = []
+    investigations: list[Press] = []
     machine = _machine(finding, subject)
     if not machine:
         return fixes, investigations
@@ -194,22 +197,21 @@ def _playbooks(
         name = automation_runs.capability_name(manifest.id)
         if owner is not FINDING_RUN and key not in owner.offers(name, principal, key):
             continue
-        if not (url := owner.press_url(key, name, hosts=(machine,))):
-            continue
+        given: dict[str, str | tuple[str, ...]] = {"hosts": (machine,), **owner.naming(key)}
         if finding.rule not in manifest.investigates:
             # A fix whose run needs an input of its own is the press of
             # whatever supplies that input: the person, through its form,
             # where its rule is a playbook's to settle (``Plays``), else the
             # workflow that runs it. One that destroys is never a finding's press.
             if (plays or automation_runs.asks_nothing(manifest)) and manifest.effect != Effect.DESTRUCTIVE:
-                fixes.append(Does(name, url=url))
+                fixes.append(Press(name, given=given))
             continue
-        allowed, _ = _permitted(name, principal)
         # An investigation is offered only where it reads what the finding names.
-        if allowed and automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
-            investigations.append(
-                command_action(PLAYBOOK_INVESTIGATION, name, url, intent=capabilities.command_spec(name).label)
-            )
+        if automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
+            title = command_spec(name).label
+            # It only reads, so its form opens whatever else its machine is busy with.
+            opened = Press(name, intent=title, name=PLAYBOOK_INVESTIGATION).asked()
+            investigations.append(replace(opened, given=given))
     return fixes, investigations
 
 
@@ -222,83 +224,30 @@ def _machine(finding: Finding, subject: TopologyNode | None) -> str:
     )
 
 
-def _press(
-    fix: Does, principal: Principal, subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
-) -> Press | None:
-    """The press that runs ``fix`` for this principal, drawn refused where its
-    record will not take it now; None for one who may not run it, or where
-    its command is not mounted.
-
-    Absent for a reader not granted it, since a projection never advertises
-    authority its reader lacks. The effect is the capability registry's, so a
-    command that becomes destructive tomorrow is never offered tomorrow without
-    anyone editing a rule. Reading again reads what the finding rests on
-    (``reads``), posted at once, so a fix with nothing to read offers nothing,
-    never the command's form.
-    """
-
-    allowed, effect = _permitted(fix.capability, principal)
-    if not allowed or effect is None or effect is Effect.DESTRUCTIVE:
-        return None
-    if fix.capability == READ_NOW_CAPABILITY:
-        read = read_now_link(principal, **asdict(reads), name="remedy", recommended=True) if reads else None
-        return Press(read) if read else None
-    action = next(
-        (
-            candidate
-            for candidate in (subject.actions if subject else ())
-            if candidate.capability == fix.capability and candidate.target == fix.target
-        ),
-        None,
-    )
-    url, method = (action_with_return(action, "control_plane:findings").url, action.method) if action else fix.reach
-    if not url:
-        return None
-    return Press(
-        command_action(
-            "remedy",
-            fix.capability,
-            url,
-            method=method,
-            target=fix.target,
-            variant=fix.variant,
-            intent=fix.intent,
-            recommended=True,
-        )
-    )
-
-
 def _steps(
     finding: Finding,
-    adopted: Iterable[Does],
+    adopted: Iterable[Press],
     remedy: Remedy | None,
-    principal: Principal,
     subject: TopologyNode | None,
     reads: cadence.ControllerSweepCommand | None,
-    about: TopologyNode | None = None,
-) -> tuple[Step, ...]:
-    """What this principal is shown to do about ``finding``: its fixes as
-    ``offered``, its remedy's command first where no fix names it, and what
-    is done otherwise where no press would run now and the finding says no
-    step of its own for a person; for a playbook's remedy,
-    its press, refused where none is adopted, with the command to run by
-    hand only while no press is offered; else, where nothing is left, its
-    remedy's step in words."""
+    about: TopologyRecord | None = None,
+) -> tuple[Step | Press, ...]:
+    """What to do about ``finding``, whoever reads it: its fixes, its
+    remedy's command first where no fix names it, and what is done otherwise
+    where none of them would run now; for a playbook's remedy, its press,
+    refused where none is adopted, with the command to run by hand only while
+    no press is offered; else, where nothing is left, its remedy's step in words."""
 
-    fixes: tuple[Does | ByHand | Do, ...] = finding.fixes
+    fixes = finding.fixes
     if isinstance(remedy, Runs):
-        # Reading again reads what the finding rests on, and names no target.
-        again = remedy.capability == READ_NOW_CAPABILITY
-        target = "" if again else remedy.target(finding, about or subject)
-        if (again or target) and not any(
-            isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
-        ):
-            fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
-        steps = offered((*fixes, *adopted), principal, subject, reads)
-        if remedy.otherwise is None or not all(isinstance(step, Press) and step.link.refusal for step in steps):
+        first = remedy.press(finding, about or subject)
+        if first and not any(isinstance(fix, Press) and fix.capability == first.capability for fix in fixes):
+            fixes = (first, *fixes)
+    steps = _pressable((*fixes, *adopted), subject, reads)
+    if isinstance(remedy, Runs):
+        if remedy.otherwise is None or not all(isinstance(step, Press) and step.refused for step in steps):
             return steps
         return (*steps, remedy.otherwise.step)
-    steps = offered((*fixes, *adopted), principal, subject, reads)
     if isinstance(remedy, Plays):
         # Refused, its press waits for an adoption; on a machine HQ runs no
         # playbook on, nothing would unblock it, so none is offered.
@@ -307,7 +256,7 @@ def _steps(
             refused = read_link(
                 "remedy", remedy.step.label, reverse("control_plane:playbooks"), refused=Why.NO_PLAYBOOK
             )
-            return (Press(refused), *steps)
+            return (OfferedPress(refused), *steps)
         if any(isinstance(step, Press) for step in steps):
             return tuple(step for step in steps if not isinstance(step, ByHand))
     if steps:
@@ -315,26 +264,68 @@ def _steps(
     return (remedy.step,) if isinstance(remedy, Outside | Yours | Plays) else ()
 
 
-def _filed(finding: Finding, steps: tuple[Step, ...]) -> tuple[Step, ...]:
+def _pressable(
+    fixes: Iterable[Advice], subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
+) -> tuple[Step | Press, ...]:
+    """``fixes`` as a finding holds them: each press HQ has a route for once,
+    then the rest in order. One that reads again reads what the finding rests
+    on (``reads``), and goes where that is nothing; one its subject's page
+    offers too returns to the findings.
+
+    Presses whose words repeat, each offered once per part (a mark per
+    check), would not say side by side which does what: every press that
+    names the page offering each part's own (``Press.page``) gives way to the
+    one link there, and where none names it the first is kept alone, so
+    a finding never loses its press."""
+
+    pressed: dict[str, dict[tuple[str, str], Press]] = {}
+    rest: list[ByHand | Do] = []
+    for fix in fixes:
+        if not isinstance(fix, Press):
+            rest.append(fix)
+            continue
+        press: Press | None = fix
+        if fix.capability == READ_NOW_CAPABILITY:
+            press = read_now(reads, "remedy") if reads else None
+        elif subject is not None and any(
+            (link.capability, link.target) == (fix.capability, fix.target) for link in subject.actions
+        ):
+            press = replace(fix, given={**fix.given, "next": reverse("control_plane:findings")})
+        if press is not None and press.reach[0]:
+            pressed.setdefault(press.label, {}).setdefault(press.reach, press)
+    pages = {press.page for same in pressed.values() if len(same) > 1 for press in same.values()} - {None}
+    kept: dict[tuple[str, str], Press] = {}
+    for same in pressed.values():
+        first = next(iter(same.values()))
+        for reach, press in same.items():
+            if press.page is not None and press.page in pages:
+                kept.setdefault(("GET", press.page.url), press.asked())
+            elif len(same) == 1 or press is first:
+                kept.setdefault(reach, replace(press, page=None).asked())
+    return (*kept.values(), *rest)
+
+
+def _filed(finding: Finding, steps: tuple[Step | Press, ...]) -> tuple[Step | Press, ...]:
     """``steps``, each press that queues work or moves a declaration named as
     a step of the run started from ``finding`` (``finding_flow``), where no
     other workflow's step takes it, and left out while that way is at work:
     the one door every finding's press passes, so no work a finding starts
     is filed nowhere, and no row waiting on it offers it again."""
 
-    def unfiled(link: ActionLink) -> bool:
+    def unfiled(press: Press) -> bool:
         return (
-            link.effect not in (Effect.READ, Effect.READ_REQUEST)
-            and INSTANCE not in parse_qs(urlsplit(link.url).query)
-            and instances.taken_by(link.capability) is None
+            press.page is None
+            and press.spec.effect not in (Effect.READ, Effect.READ_REQUEST)
+            and INSTANCE not in press.given
+            and instances.taken_by(press.capability) is None
         )
 
-    filed = [step for step in steps if isinstance(step, Press) and unfiled(step.link)]
+    filed = [step for step in steps if isinstance(step, Press) and unfiled(step)]
     # Its way offers such a press only while no work or ask of it moves, as ``_playbooks`` offers a run's.
     if filed and finding_at_work(finding):
         return tuple(step for step in steps if step not in filed)
     naming = FINDING_RUN.naming(finding_key(finding))
-    return tuple(Press(carrying(step.link, naming)) if step in filed else step for step in steps)
+    return tuple(replace(step, given={**step.given, **naming}) if step in filed else step for step in steps)
 
 
 def _remedy(finding: Finding) -> Remedy | None:
@@ -344,55 +335,56 @@ def _remedy(finding: Finding) -> Remedy | None:
 
     rule = rules.rule_for(finding.rule)
     declared = finding.remedy or (rule.remedy if rule else None)
-    command = next((fix for fix in finding.fixes if isinstance(fix, Does)), None)
+    command = next((fix for fix in finding.fixes if isinstance(fix, Press)), None)
     if command is None or (isinstance(declared, Runs) and declared.capability == command.capability):
         return declared
     return Runs(command.capability, intent=command.intent, variant=command.variant)
 
 
-def offered(
-    fixes: Iterable[Does | ByHand | Do],
-    principal: Principal,
-    subject: TopologyNode | None = None,
-    reads: cadence.ControllerSweepCommand | None = None,
-) -> tuple[Step, ...]:
-    """What this principal is shown of ``fixes``, on a finding or any page: each
-    command HQ runs that they may press, each route once, then the rest in
-    order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
-    what a fix that reads again reads.
+def offered_finding(finding: Finding, reader: Principal) -> Finding:
+    """``finding`` as ``reader`` is shown it: each press as ``action_links.offer``
+    answers it, one they may not run said in words as an operator's, and never
+    its call; the reads it offers them; and what they may ask to be read again.
 
-    Presses whose words repeat, each offered once per part (a mark per
-    check), would not say side by side which does what: every press that
-    names the page offering each part's own (``Does.at``) gives way to the
-    one link there, and where none names it the first is offered alone, so
-    a finding never loses its press."""
+    Asked of what a derivation answered, for the reader being answered, so no
+    answer kept for several readers holds what one of them may press."""
 
-    pressed: dict[str, dict[tuple[str, str], tuple[Does, Press]]] = {}
-    rest: list[ByHand | Do] = []
-    for fix in fixes:
-        if not isinstance(fix, Does):
-            rest.append(fix)
-        elif (press := _press(fix, principal, subject, reads)) is not None:
-            pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), (fix, press))
-        elif fix.by_hand is not None:
-            rest.append(fix.by_hand)
-    repeated = [tuple(same.values()) for same in pressed.values() if len(same) > 1]
-    pages = {fix.at for same in repeated for fix, _ in same if fix.at is not None}
-    kept: dict[tuple[str, str], Press] = {}
-    for same in pressed.values():
-        for fix, press in same.values():
-            if fix.at in pages:
-                kept.setdefault(("GET", fix.at.url), Press(fix.at))
-            elif len(same) == 1 or (fix, press) == next(iter(same.values())):
-                kept.setdefault((press.link.method, press.link.url), press)
-    return (*kept.values(), *rest)
+    return replace(
+        finding,
+        steps=offered(finding.steps, reader),
+        offers=tuple(
+            link
+            for each in finding.offers
+            if (link := offer(each, reader) if isinstance(each, Press) else each) is not None
+        ),
+        read_now=finding.read_now if finding.read_now and offer(read_now(finding.read_now), reader) else None,
+        consequences=tuple(offered_finding(each, reader) for each in finding.consequences),
+    )
+
+
+def offered(steps: Iterable[Step | Press], reader: Principal) -> tuple[Step, ...]:
+    """``steps`` as ``reader`` is shown them, on a finding or any page."""
+
+    return tuple(dict.fromkeys(_shown(step, reader) for step in steps))
+
+
+def _shown(step: Step | Press, reader: Principal) -> Step:
+    if not isinstance(step, Press):
+        return step
+    if (link := offer(step, reader)) is None:
+        return Do(ended(f"An operator can {step.wanted}"), label="Ask an operator")
+    # Where one row would repeat it, the page that offers each stands for it.
+    return OfferedPress(step.page) if step.page else OfferedPress(with_lead(link, leads=True), step)
 
 
 def _resolved(
-    finding: Finding, principal: Principal, subject: TopologyNode | None, part: TopologyNode | None = None
+    finding: Finding,
+    principal: Principal,
+    subject: TopologyNode | None,
+    part: TopologyRecord | None = None,
 ) -> Finding:
     """What derivation adds to a detector's finding: its fixes as the steps
-    this principal is shown, its reason, the read that checks it again and
+    that settle it, its reason, the read that checks it again and
     the pages about its subject; its link, to its ``part`` where its subject
     runs that as a node of its own (a watched container on its machine)."""
 
@@ -406,7 +398,7 @@ def _resolved(
     )
     investigations = topology_investigation_links(subject.id) if subject else ()
     wanted = _read_subject(finding, subject)
-    steps = _filed(finding, _steps(finding, adopted, remedy, principal, subject, wanted, about))
+    steps = _filed(finding, _steps(finding, adopted, remedy, subject, wanted, about))
     # A remedy done outside HQ leads with where it is done, as does a press's
     # ``otherwise`` while it is what the steps say.
     otherwise = remedy.otherwise if isinstance(remedy, Runs) else None
@@ -423,7 +415,7 @@ def _resolved(
         primary=outside.page(finding, subject) if isinstance(outside, Outside) else finding.primary,
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
-        read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
+        read_now=wanted,
         # Where no one reading dates it, its subject's last read does.
         observed_at=finding.observed_at or (parse_stamp(subject.observed_at) if subject else None),
     )
@@ -433,7 +425,7 @@ def resolved(finding: Finding, principal: Principal) -> Finding:
     """A finding a page raises of its own, about no node, with what this
     principal is shown to do about it, as derivation shows every finding."""
 
-    return _resolved(finding, principal, None)
+    return offered_finding(_resolved(finding, principal, None), principal)
 
 
 # The resource each part of a finding is read through, whose declared
@@ -546,17 +538,26 @@ def derive_findings(
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
                 continue
             node = by_id.get(finding.subject)
-            part = parts.get((finding.subject, finding.part))
-            if wanted is None and subsumed.silences(finding, declared, part or node):
+            record = parts.get((finding.subject, finding.part))
+            if wanted is None and subsumed.silences(finding, declared, record or node):
                 continue
-            findings.append(_resolved(finding, principal, node, part))
+            findings.append(_resolved(finding, principal, node, record))
 
     return tuple(sorted(beneath_causes(findings), key=lambda f: (f.severity.rank, f.rule, f.subject)))
 
 
 def estate_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
-    """Every finding the topology ``principal`` may see supports, in one
-    projection, so the topology and the gathered rules share each read."""
+    """Every finding the topology ``principal`` may see supports, as they are
+    offered its presses."""
+
+    with projection_scope():
+        return tuple(offered_finding(finding, principal) for finding in raised_findings(principal=principal, rule=rule))
+
+
+def raised_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
+    """Those findings with no reader asked about their presses, in one
+    projection, so the topology and the gathered rules share each read: what
+    a count, a key and an answer kept for several readers are made of."""
 
     with projection_scope():
         return _estate_findings(principal, rule)
@@ -688,7 +689,7 @@ FindingsQuery = create_model(
 
 
 # The shape findings answers in; it moves when that shape does.
-FINDINGS_SCHEMA_VERSION = 6
+FINDINGS_SCHEMA_VERSION = 7
 
 
 class FindingsSummary(TypedDict):
@@ -756,9 +757,10 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
         raise RecordNotFound("No finding rule has that name; the findings page lists each rule by its name.")
     limit: int | None = query["limit"]
     floor = Tone(query["severity"]).rank if query["severity"] else len(Tone)
-    raised = estate_findings(principal=principal, rule=rule)
-    eligible = [finding for finding in raised if finding.severity.rank <= floor]
-    kept = tuple(eligible[:limit])
+    with projection_scope():
+        raised = raised_findings(principal=principal, rule=rule)
+        eligible = [finding for finding in raised if finding.severity.rank <= floor]
+        kept = tuple(offered_finding(finding, principal) for finding in eligible[:limit])
     return NarrowedFindings(
         rule=rule or None,
         summary={
@@ -815,7 +817,7 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
         return ()
 
     topology = derive_topology(principal=principal)
-    raised = estate_findings(principal=principal)
+    raised = raised_findings(principal=principal)
 
     # A kind the sweep never reached: the fault is the sweep. Repairing each
     # record of it would queue the whole class against a provider that is not
@@ -826,7 +828,8 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
 
     repairs = []
     for finding in raised:
-        if not rules.rule_for(finding.rule).unattended or not finding.presses:
+        rule = rules.rule_for(finding.rule)
+        if rule is None or not rule.unattended or not finding.presses:
             continue
         node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:

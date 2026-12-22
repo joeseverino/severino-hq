@@ -13,7 +13,7 @@ from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
-from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
+from ..containers.words import UPDATE_AVAILABLE
 from ..hq_context import counts, hq_context
 from ..inventory_testing import store
 
@@ -302,7 +302,7 @@ class PageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["items"]["app"].standing.update_state, UP_TO_DATE)
+        self.assertContains(response, "Up to date")
 
 
 @SITE

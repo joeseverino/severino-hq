@@ -18,9 +18,8 @@ what no gate measures. A part's own rules are on its `Part` declaration
 The stylesheet is every sheet in `static/css/app`, each one responsibility
 under the file-size ceiling (`SEVERINO_FILE_LINE_LIMIT`), linked in the order
 `hq/platform/core/stylesheets.py` gives, any it leaves out last. The
-first declares the cascade layers (`tokens`, `base`, `components`, `fit`)
-and the rest fill them; `fit` holds what a table lets go as its region
-narrows, so it outranks any component's own display. Inside a layer a later sheet wins a tie, so a sheet is named
+first declares the cascade layers (`tokens`, `base`, `components`) and the
+rest fill them. Inside a layer a later sheet wins a tie, so a sheet is named
 in that order where its rules belong in the cascade, and every check of the
 stylesheet reads it through `SHEETS`.
 
@@ -192,8 +191,8 @@ hyphens, and a word only where it alone is longer than its line
 (`overflow-wrap: break-word`, `base.css`). HQ writes no break, box or hidden
 character into a name, so what a person copies is the value. `white-space:
 nowrap` is for a control's label or a line cut with an ellipsis, in the shared
-rule that says why. A line that
-must stay one line (a commit's message) is a `.one-line`, cut with an ellipsis.
+rule that says why. A fact's line that
+must stay one line (a commit's message) is its detail, cut with an ellipsis.
 A key to press is said in a `.keyboard-only`, which a touch screen hides;
 `.visually-hidden` is the other way round, read only by a screen reader.
 
@@ -396,10 +395,10 @@ the same way, reads both.
 A state's color is its tone's. A part drawn in one carries the tone's class
 (`tone-good`, through `tone_class` or `{% status %}`; a series that is a
 state, `series-good`, through its slot) and reads a role the tone map in
-tokens.css sets for it: `--tone-mark` for a mark or words that
-stand alone, `--tone-ink` for words on a fill, `--tone-bg`, `--tone-tint` and
+tokens.css sets for it: `--tone-mark` for its marks and words, on a
+fill or alone, `--tone-bg`, `--tone-tint` and
 `--tone-wash` for fills, `--tone-line` for an edge. No other rule reads a
-tone's palette (`--ok`, `--tone-caution-ink`), so a state looks one way
+tone's palette (`--ok`, `--tone-caution-bg`), so a state looks one way
 wherever it stands; the button's destructive look, which is no state, is the
 one exception.
 *Gate:* `lint:css`.
@@ -414,16 +413,19 @@ fill, `--muted` on a surface, `--code-muted` beside code.
 says is declared on the command it runs ([Extensions](Plugins.md), "Capabilities")
 and read from there, so a page and the button it describes cannot disagree.
 
-- A link that runs a command is `action_links.command_action`, which takes a
-  `variant` of the declared words and no label.
+- A press is one value, `action_links.Press`: the command, the record it is
+  about and what it is given. It takes a `variant` of the declared words, no
+  label and no reader. `action_links.offer(press, reader)` is the one place it
+  becomes a link: absent where that reader may not run it, refused with why,
+  marked `held` where it waits for an approval, or usable.
 - Whether a press would succeed is its command's to say, declared once on it
-  (`CapabilitySpec.refused_when`). Every press is drawn through
+  (`CapabilitySpec.needs`, what its record must hold). Every press is drawn through
   `capabilities.refusal`, which asks it without effect of what the press
   names, so one the command would refuse is drawn unusable with that sentence,
   and the runner asks it again before the handler, so a call made anyway is
   refused in the same words. A page passes no reason of its own.
 - A finding's press says its command's words too, or the `intent` of the
-  `Does` or `Runs` that names its command where the command's name would not
+  `Press` or `Runs` that names its command where the command's name would not
   say what this press does ("Add an access list")
   (`hq/platform/application/findings/steps.py`). Whether it is offered is its
   command's, as every press's is. An intent names no value: the row it stands
@@ -727,7 +729,7 @@ Decoration:
    saying what it covers and why, and its rules on its `Part`. A page writes only the public classes
    (`template_contract.public_classes`: the layout classes and each part's
    `public_classes`), as an extension does. Every other class is one part's
-   own, declared on its `Part` (`classes`), and reaches a page only through
+   own, read from the partial that writes it, and reaches a page only through
    that part; a part drawn with no tag is a `Part` in
    `hq/platform/core/included_parts.py`, a widget drawn once included.
 3. A new container of content is a surface: add its selector to the surface

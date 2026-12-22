@@ -16,9 +16,11 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .entity_links import EntityLink, node_link
 from .facts import readings, unreadable_labels
+from .labels import Listed, dotted
 from .moments import moment
 from .security import Principal
-from .tone import Tone
+from .tables import Cell, Fact, Said
+from .tone import Phrase, Tone
 from .topology import relation_graph
 from .topology_model import RELATIONS, RelationGroup, Relationship, TopologyEdge, relation_rank
 lazy from .action_links import topology_investigation_links, topology_url
@@ -50,6 +52,22 @@ class Relationships:
     def __bool__(self) -> bool:
         return bool(self.groups or self.unreadable)
 
+    @property
+    def facts(self) -> tuple[Fact, ...]:
+        """Each relation once with its ends beside it, and who read them and
+        when: under them where one source read them all, else on each one's line."""
+
+        return tuple(self._fact(group) for group in self.groups)
+
+    def _fact(self, group: RelationGroup) -> Fact:
+        shared = group.shared
+        if shared is None and not group.bare:
+            return Fact(group.phrase, tuple(dotted(_named(each), *_read(each, "through")) for each in group.items))
+        source = shared is not None and shared.source is not None and shared.source.url not in self.read_through
+        read = shared and (*_read(shared, "From" if source else ""),)
+        ends = tuple(map(_named, group.items))
+        return Fact(group.phrase, ends if group.read_down else dotted(*ends), dotted(*(read or ())))
+
     def phrases(self) -> tuple[str, ...]:
         return tuple(group.phrase for group in self.groups)
 
@@ -79,6 +97,20 @@ class Relationships:
             if group.phrase not in phrases
         )
         return replace(self, groups=tuple(group for group in groups if group.items))
+
+
+def _named(end: Relationship) -> Listed[Any]:
+    late = Phrase("Out of date", Tone.ATTENTION) if end.stale else None
+    return Listed(end.entity, late, join="spaced")
+
+
+def _read(end: Relationship, by: str) -> tuple[Said, Said]:
+    """Who read an end, said ``by`` a word, and when."""
+
+    return (
+        Listed(by, end.source, join="spaced") if by and end.source else None,
+        Cell.reading(at=end.observed_at, muted=True) if end.observed_at else None,
+    )
 
 
 def _rows(edge: TopologyEdge, node_id: str, nodes: dict[str, Any]):

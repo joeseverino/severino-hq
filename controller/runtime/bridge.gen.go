@@ -3574,14 +3574,20 @@ type HostRehearsalRecord struct {
 	// Image The digest-pinned image it rehearsed.
 	Image string `json:"image"`
 
-	// MemoryBefore Its web container's cgroup memory.current before the walk, in bytes.
-	MemoryBefore *int `json:"memory_before,omitempty"`
+	// MemoryAnon Its web container's cgroup `anon` once its first visits ended, in bytes.
+	MemoryAnon *int `json:"memory_anon,omitempty"`
+
+	// MemoryFile Its web container's cgroup `file` once its first visits ended, in bytes.
+	MemoryFile *int `json:"memory_file,omitempty"`
 
 	// MemoryPeak Its web container's cgroup memory.peak after the walk, in bytes.
 	MemoryPeak *int `json:"memory_peak,omitempty"`
 
 	// Pages Each page it walked, by path.
 	Pages []RehearsedPage `json:"pages"`
+
+	// ReadyCPUUs Microseconds of CPU its web container used by its first ready answer.
+	ReadyCPUUs *int `json:"ready_cpu_us,omitempty"`
 
 	// ReadyMs Milliseconds from its web container's start to its first ready answer.
 	ReadyMs *int `json:"ready_ms,omitempty"`

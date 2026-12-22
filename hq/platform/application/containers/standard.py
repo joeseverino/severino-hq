@@ -7,15 +7,16 @@ socket, and the page says so as plainly as for anything else.
 """
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Final
 
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
+from ..checks import Check, Reading
 from ..findings.steps import Do
 from ..projection import projected
-from ..standards import Check, Measurement, Reading, measure
+from ..standards import Measurement, measure
 lazy from ..exposure import listening_ports
 lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources
@@ -42,8 +43,8 @@ def _runtime(container: Any) -> Mapping[str, Any] | None:
     return container.runtime
 
 
-RUNTIME_UNREAD = "Its runtime has not been read"
-MOUNTS_UNREAD = "Its mounts have not been read"
+RUNTIME_UNREAD: Final = "Its runtime has not been read"
+MOUNTS_UNREAD: Final = "Its mounts have not been read"
 
 
 def _on(test):

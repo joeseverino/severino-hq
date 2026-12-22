@@ -147,18 +147,7 @@ def _section() -> Part:
         `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
         content and never the spacing, the frame or the count's look.
         """,
-        classes=(
-            "section-aside",
-            "section-body",
-            "section-edge",
-            "section-fit",
-            "section-fold",
-            "section-head",
-            "section-lede",
-            "section-arrow",
-            "section-line",
-            "section-tracks",
-        ),
+        classes=("section-arrow", "section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
         marked_in=page_parts,

@@ -77,7 +77,7 @@ class ConcurrentCallTests(LiveBridge):
         )
         return str(queued["operation"]["id"])
 
-    @patch("hq.platform.application.resource_operations.controller_action_policy", return_value=(True, "active"))
+    @patch("hq.platform.application.record_needs.controller_action_policy", return_value=(True, "active"))
     def test_one_operation_claimed_by_many_at_once_is_leased_to_one(self, _policy):
         operation = self.queue_one_operation()
         with ThreadPoolExecutor(max_workers=12) as pool:

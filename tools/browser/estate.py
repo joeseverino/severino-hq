@@ -461,7 +461,7 @@ class ExampleEstateControlTests(BrowserGate):
         for width in PRESSED_AT:
             with self.subTest(width=width):
                 self.visit(reverse("action_items"), width)
-                rows = self.page.locator(self.css(SELECTORS["decisions"] + ":has([data-origin])"))
+                rows = self.page.locator(self.css(SELECTORS["decisions"] + "[data-origin]"))
                 self.assertGreater(rows.count(), 0)
                 for place in range(rows.count()):
                     row = rows.nth(place)

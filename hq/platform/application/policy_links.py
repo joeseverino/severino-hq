@@ -13,8 +13,10 @@ from typing import Annotated, Any
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link
+from .labels import Listed
 lazy from . import machines as known_machines
 lazy from .locate import machines_index
+lazy from .tables import Cell
 lazy from .tailnet import policy
 
 
@@ -50,7 +52,7 @@ class PolicyNames:
         """Each name, with the aliases of one machine folded into one link."""
 
         found: list[PolicyName] = []
-        by_machine: dict[str, int] = {}
+        by_machine: dict[str, tuple[int, EntityLink]] = {}
         for name in names:
             text = str(name)
             owner = self.machine_for(text)
@@ -58,15 +60,13 @@ class PolicyNames:
                 found.append(PolicyName(text))
                 continue
             if owner in by_machine:
-                index = by_machine[owner]
-                link = found[index].link
-                found[index] = replace(
-                    found[index],
-                    link=replace(link, title=f"{link.title}, {text}"),
-                )
+                index, link = by_machine[owner]
+                link = replace(link, title=f"{link.title}, {text}")
+                by_machine[owner] = index, link
+                found[index] = replace(found[index], link=link)
                 continue
-            by_machine[owner] = len(found)
             link = replace(entity_link("machine", owner, label=text), title=text)
+            by_machine[owner] = len(found), link
             found.append(PolicyName(text, link))
         return tuple(found)
 
@@ -84,6 +84,13 @@ class PolicyNames:
                 )
             )
         return tuple(found)
+
+
+def names_said(names: Iterable[PolicyName]) -> Cell:
+    """Names on one line, each a machine it stands for, else as written."""
+
+    said = (replace(Cell.of(each.link), readout=True) if each.link else Cell(each.text, readout=True) for each in names)
+    return Cell(parts=Listed(*said, join="spaced"))
 
 
 def tagged(devices: dict, names: PolicyNames) -> dict[str, tuple[EntityLink, ...]]:

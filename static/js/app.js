@@ -162,13 +162,16 @@ document.addEventListener("change", (event) => {
 // this only intercepts when there is in fact a dialog here to open, otherwise
 // the link is followed and the operator lands on the full page instead. A
 // link cannot carry a `command`, so this opens it; its close button is the
-// platform's.
+// platform's, and so is the focus (_modal.html), taken within the press, which
+// a phone needs to raise its keyboard.
+const showDialog = (event, dialog) => {
+  event.preventDefault();
+  dialog.showModal();
+};
 document.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-modal-open]");
   const dialog = opener && document.getElementById(`modal-${opener.dataset.modalOpen}`);
-  if (!(dialog instanceof HTMLDialogElement)) return;
-  event.preventDefault();
-  dialog.showModal();
+  if (dialog instanceof HTMLDialogElement) showDialog(event, dialog);
 });
 
 // The dialog element is the backdrop's hit target; its content sits in an
@@ -186,7 +189,7 @@ document.addEventListener("click", (event) => {
 // the options in it are read as they stand, so an answer brings in options
 // that work at once.
 // eslint-disable-next-line no-restricted-syntax -- the frame's dialog, which no fragment holds
-document.querySelectorAll("[data-command-center-form]").forEach((form) => {
+document.querySelectorAll("dialog [data-command-center-form]").forEach((form) => {
   const dialog = form.closest("dialog");
   const input = form.querySelector("[data-command-center-input]");
   const results = () => form.querySelector("[data-command-center-results]");
@@ -230,36 +233,20 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
     hqFragment.swap(results(), { url }).catch((error) => hqFragment.fail(results(), error));
   };
 
-  const open = () => {
-    if (!dialog) return false;
-    if (!dialog.open) dialog.showModal();
-    input.setAttribute("aria-expanded", "true");
-    input.focus();
-    input.select();
-    load();
-    return true;
-  };
-
-  // The header search is the visible doorway into this same search surface.
-  // It stays a normal GET form for progressive enhancement; with JS, clicking
-  // it opens the richer palette and carries over any query already present.
-  document.addEventListener("click", (event) => {
-    const opener = event.target.closest("[data-command-center-open]");
-    if (!opener) return;
-    const openerInput = opener.querySelector("input[name=q]");
-    if (openerInput?.value.trim()) input.value = openerInput.value;
-    if (!open()) return;
-    event.preventDefault();
-  });
-
   document.addEventListener("keydown", (event) => {
     if (!(event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey))) return;
-    if (!open()) return;
-    event.preventDefault();
+    // Pressed again, the key goes back to the box.
+    if (dialog.open) input.focus();
+    showDialog(event, dialog);
   });
-  dialog?.addEventListener("close", () => {
-    input.setAttribute("aria-expanded", "false");
+  // The dialog says it opened, whichever opener showed it (_modal.html), so
+  // none can show the palette without its choices.
+  dialog.addEventListener("toggle", () => {
+    input.setAttribute("aria-expanded", String(dialog.open));
     setActive(-1, { scroll: false });
+    if (!dialog.open) return;
+    input.select();
+    load();
   });
   input.addEventListener("input", () => setActive(-1, { scroll: false }));
   input.addEventListener("keydown", (event) => {
@@ -268,7 +255,7 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
       setActive(activeIndex + (event.key === "ArrowDown" ? 1 : -1));
     } else if (event.key === "Escape") {
       event.preventDefault();
-      dialog?.close();
+      dialog.close();
     }
   });
   form.addEventListener("submit", (event) => {
@@ -432,9 +419,8 @@ document.addEventListener("change", (event) => {
   }
 })();
 
-// A key that works a control: any link or button carrying data-hotkey, while
-// nothing is being typed. The control stays the source of truth, so a key
-// does exactly what clicking it would.
+// A key that works a control carrying data-hotkey while nothing is being
+// typed: a link or button is clicked, a field is focused, its words selected.
 document.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
   if (event.target.closest("input, textarea, select, [contenteditable], dialog[open]")) return;
@@ -443,7 +429,9 @@ document.addEventListener("keydown", (event) => {
   const control = document.querySelector(`[data-hotkey~="${CSS.escape(key)}"]`);
   if (!control) return;
   event.preventDefault();
-  control.click();
+  if (!control.matches("input")) return control.click();
+  control.focus();
+  control.select();
 });
 
 // A list field's own controls. The rows are real inputs whether or not this
@@ -570,18 +558,13 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// What raised a card: Cmd- or Ctrl-click on its urgency opens the panel drawn
-// beside it (partials/_urgency_pill.html). A queue row says its urgency aloud
-// only when urgent, so the rest of its row stands in for the word it keeps
-// for a screen reader; a link or button in it keeps its own Cmd-click. A
-// plain click is left alone.
+// What raised a card: Cmd- or Ctrl-click on its urgency (partials/_urgency_pill.html),
+// or on a queue's row, opens the panel drawn beside it; a link or button in
+// the row keeps its own Cmd-click. A plain click is left alone.
 document.addEventListener("click", (event) => {
   if (!(event.metaKey || event.ctrlKey)) return;
-  const pill =
-    event.target.closest("[data-origin]") ||
-    (!event.target.closest("a, button, input, select, label, [popover]") &&
-      event.target.closest("[data-attention-item]")?.querySelector("[data-origin]"));
-  const panel = pill && document.getElementById(pill.dataset.origin);
+  const pressed = event.target.closest("[data-origin], a, button, input, select, label, [popover]");
+  const panel = pressed?.dataset.origin && document.getElementById(pressed.dataset.origin);
   if (!panel) return;
   event.preventDefault();
   panel.showPopover();

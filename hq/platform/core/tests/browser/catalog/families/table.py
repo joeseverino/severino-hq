@@ -7,7 +7,7 @@ from django import forms
 from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
 from hq.platform.application.pieces import Partial
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row
 from hq.platform.core.part_examples import runs, table
 from hq.platform.core.template_parts import Example
 
@@ -27,7 +27,7 @@ def _sectioned(**tables: str) -> str:
 
 
 def _hosts(label: str, *rows: tuple[str, MachineState], actions: bool = False) -> DataTable:
-    columns = (TableColumn("Name"), TableColumn("State", kind="status"))
+    columns = (Field("Name"), Field("State", kind="status"))
     return DataTable(
         label,
         columns,
@@ -60,7 +60,7 @@ def _row_actions() -> DataTable:
     )
     return DataTable(
         "Example messages",
-        (TableColumn("From", kind="identifier"), TableColumn("Note")),
+        (Field("From", kind="identifier"), Field("Note")),
         tuple(Row((Cell(name), Cell(note)), actions=actions) for name, note, actions in rows),
     )
 
@@ -82,7 +82,7 @@ def _many_actions() -> DataTable:
         )
         for at in (1, 2)
     )
-    return DataTable("Example findings", (TableColumn("Finding"),), rows, headed=False)
+    return DataTable("Example findings", (Field("Finding"),), rows, headed=False)
 
 
 def _controls_per_row() -> DataTable:
@@ -107,7 +107,7 @@ def _controls_per_row() -> DataTable:
     )
     return DataTable(
         "Example queue 2",
-        (TableColumn("Item"),),
+        (Field("Item"),),
         groups=groups,
         headed=False,
         data={"line": "flat"},
@@ -122,11 +122,11 @@ def _identifiers() -> dict[str, DataTable]:
         "Example steps",
         (
             "Step",
-            TableColumn("Name", kind="identifier"),
-            TableColumn("State", kind="status"),
-            TableColumn("Since", drop=3),
-            TableColumn("Impact", drop=2),
-            TableColumn("Read from", drop=1),
+            Field("Name", kind="identifier"),
+            Field("State", kind="status"),
+            Field("Since", drop=3),
+            Field("Impact", drop=2),
+            Field("Read from", drop=1),
         ),
         (
             "Proxy host",
@@ -150,9 +150,9 @@ def _identifiers() -> dict[str, DataTable]:
         "Example access",
         (
             "Access list",
-            TableColumn("Admits by", drop=3),
-            TableColumn("Addresses", drop=2),
-            TableColumn("Logins", drop=1),
+            Field("Admits by", drop=3),
+            Field("Addresses", drop=2),
+            Field("Logins", drop=1),
         ),
         ("office only", "Address rules", "allow 198.51.100.0/24; allow 2001:db8:a1e0::/48", "none"),
     )
@@ -168,15 +168,15 @@ def _crowded() -> DataTable:
     return table(
         "Example services",
         (
-            TableColumn("Service", kind="identifier"),
+            Field("Service", kind="identifier"),
             "Open to",
             "Address",
             "Proxy",
             "Certificate",
             "Runs on",
             "Note",
-            TableColumn("State", kind="status"),
-            TableColumn("Since", kind="status"),
+            Field("State", kind="status"),
+            Field("Since", kind="status"),
         ),
         *(
             (
@@ -226,12 +226,12 @@ def _choices() -> DataTable:
             )
         )
     columns = (
-        TableColumn("Action"),
-        TableColumn("Default", css="key-col"),
-        TableColumn("Changed"),
-        TableColumn("Note"),
-        TableColumn("example-agent", kind="control"),
-        TableColumn("example-reader", kind="control"),
+        Field("Action"),
+        Field("Default", css="key-col"),
+        Field("Changed"),
+        Field("Note"),
+        Field("example-agent", kind="control"),
+        Field("example-reader", kind="control"),
     )
     return DataTable("Example rules", columns, tuple(rows))
 
@@ -264,7 +264,7 @@ ENTRIES = {
         lambda: {
             "costs": table(
                 "Example costs",
-                ("Name", TableColumn("Count", kind="numeric"), TableColumn("Cost", kind="numeric")),
+                ("Name", Field("Count", kind="numeric"), Field("Cost", kind="numeric")),
                 ("example-01", "3", "$1,204.50"),
                 ("example-02", "12", "$8.00"),
                 footer=Row((Cell("Total"), Cell("15"), Cell("$1,212.50"))),
@@ -290,12 +290,12 @@ ENTRIES = {
         lambda: {
             "hosts": table(
                 "Example hosts 6",
-                ("Name", TableColumn("State", kind="status")),
+                ("Name", Field("State", kind="status")),
                 region={"empty": "No example hosts yet.", "action_url": "#", "action_label": "Add an example host"},
             ),
             "records": table(
                 "Example records 4",
-                ("Name", TableColumn("State", kind="status")),
+                ("Name", Field("State", kind="status")),
                 region={"empty": "No example records yet.", "filtered": True, "clear": "#"},
             ),
         },
@@ -305,7 +305,7 @@ ENTRIES = {
         lambda: {
             "records": table(
                 "Example records 5",
-                (TableColumn("Name", kind="identifier"), "Note"),
+                (Field("Name", kind="identifier"), "Note"),
                 (
                     Cell("example-01"),
                     Cell("An example note", below=(Below("", (Cell("An example line the row holds back."),)),)),
@@ -321,7 +321,7 @@ ENTRIES = {
         lambda: {
             "runs": table(
                 "Example runs 2",
-                (TableColumn("Run", kind="identifier"), "Asked by"),
+                (Field("Run", kind="identifier"), "Asked by"),
                 (Cell("example-01"), Cell("example-owner, on the web", cut=True)),
                 (Cell("example-02"), Cell("example-agent, over MCP", cut=True)),
             )
@@ -347,7 +347,7 @@ ENTRIES = {
         lambda: {
             "assets": DataTable(
                 "Example assets",
-                (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
+                (Field("Name", kind="identifier"), Field("State", kind="status")),
                 tuple(
                     Row((Cell(name), Cell.state(MachineState.ONLINE)), key=key)
                     for key, name in ((1, "example-01"), (2, "example-02"), (None, "example-03"))

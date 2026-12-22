@@ -7,12 +7,12 @@ post's answer (``web_writes.posted_answer``).
 """
 
 import mimetypes
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import fields
 from enum import Enum
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Any, override
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
@@ -24,9 +24,8 @@ from django.views.generic.detail import SingleObjectMixin
 from django.views.generic.edit import BaseCreateView, FormMixin, FormView, ModelFormMixin
 lazy from django.forms import BaseForm
 
-from hq.platform.application.command_routes import RouteNamed
+from hq.platform.application.command_routes import RouteNamed, Runs
 from hq.platform.application.contracts import route_url
-from hq.platform.application.host_sections import load
 from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
@@ -47,10 +46,13 @@ lazy from hq.platform.application.security import safe_next, web_principal
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
-    from django.utils.functional import Promise
+    from django.utils.functional import _StrPromise
 
     # Django's own views take no type parameters at runtime.
-    _FormView = FormMixin[BaseForm]
+    class _FormView(FormMixin[BaseForm]):
+        def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+            raise NotImplementedError
+
     _ModelFormView = ModelFormMixin[Any, Any]
     _ModelView = SingleObjectMixin[Any]
 else:
@@ -103,32 +105,42 @@ class PostedOnce(_FormView):
         refusal = refused(self.request, answer, form=form)
         self._refusing = True
         response = self.form_invalid(form)
-        response.status_code = refusal.status
+        if refusal is not None:
+            response.status_code = refusal.status
         return response
 
     def _answered(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
         return self._replay(answer) if answer["ok"] else self._refuse(form, answer)
 
 
-class _RecordWrite(PostedOnce, _ModelView):
-    """What a record's write declares: how an answer names it.
+class RecordWrite(PostedOnce, _ModelView):
+    """How a record's write is named by its answer.
 
     ``result_key`` is where the answer nests the record, ``identity_attr`` the
     model field its capabilities target it by, and ``identity_result_key``
-    that identity in the answer where it is named otherwise. Each write
-    declares the first two, as a value or a property, so no base holds a
-    value of them another base contradicts.
+    that identity in the answer where it is named otherwise. A plain record
+    domain's are read off its ``Records`` declaration; a write of any other
+    model declares the first two.
     """
 
-    result_key: str
-    identity_attr: str
-    identity_result_key = ""
     # The model view it is mixed into sets it as it dispatches.
     object: Any
 
     @property
-    def record_model(self) -> Any:
-        return self.model
+    def records(self) -> Records:
+        return records_for(self.model)
+
+    @property
+    def result_key(self) -> str:
+        return self.records.noun
+
+    @property
+    def identity_attr(self) -> str:
+        return self.records.lookup
+
+    @property
+    def identity_result_key(self) -> str:
+        return "id" if self.identity_attr == "pk" else ""
 
     def stored_identity(self) -> Any:
         """The record's identity as stored, which a form being saved may already have
@@ -141,7 +153,7 @@ class _RecordWrite(PostedOnce, _ModelView):
         """The saved record, as a model instance the URL can be taken from."""
 
         key = self.identity_result_key or self.identity_attr
-        return self.record_model._default_manager.get(**{self.identity_attr: answer[self.result_key][key]})
+        return self.model._default_manager.get(**{self.identity_attr: answer[self.result_key][key]})
 
     def _went_to(self, answer: dict[str, Any]) -> HttpResponse:
         self.object = self.reload(answer)
@@ -149,7 +161,7 @@ class _RecordWrite(PostedOnce, _ModelView):
         return redirect(self.object.get_absolute_url())
 
 
-class CapabilityFormMixin(_RecordWrite, _ModelFormView):
+class CapabilityFormMixin(RecordWrite, _ModelFormView):
     """Create or update a record from its command's form through its capabilities.
 
     For ``CreateView`` and ``UpdateView``: ``creates`` and ``updates`` name
@@ -160,8 +172,13 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     beside their fields.
     """
 
-    creates = ""
-    updates = ""
+    @property
+    def creates(self) -> str:
+        return ""
+
+    @property
+    def updates(self) -> str:
+        return ""
 
     @property
     def one_row(self) -> bool:
@@ -187,7 +204,7 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
         return getattr(self, "object", None) is None
 
     @property
-    def runs(self) -> tuple[str, ...]:
+    def runs(self) -> Runs:
         """The command a control for it opens this form to run (``command_routes.command_route``):
         a create view's create, an update view's update."""
 
@@ -219,18 +236,21 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
         return self._went_to(answer)
 
 
-class CapabilityDeleteMixin(_RecordWrite):
+class CapabilityDeleteMixin(RecordWrite):
     """Delete a record through its capability (``deletes``), confirmed by its own identity.
 
     For ``DeleteView``.
     """
 
-    deletes = ""
     # The ``DeleteView`` it is mixed into names it.
-    success_url: str | Promise
+    success_url: str | _StrPromise
 
     @property
-    def runs(self) -> tuple[str, ...]:
+    def deletes(self) -> str:
+        return ""
+
+    @property
+    def runs(self) -> Runs:
         return (self.deletes,)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -265,34 +285,6 @@ def _refused_delete(view: Any, form: BaseForm, answer: dict[str, Any], refuse: C
     # The confirmation page draws no form of its own to carry an error.
     refused(view.request, answer)
     return refuse(form, answer)
-
-
-class _Records(_RecordWrite):
-    """A plain record domain's capabilities and identity, read off its ``Records`` declaration.
-
-    It is a record write itself, so its model and identity override the
-    defaults the write mixins it is composed with inherit.
-    """
-
-    @property
-    def records(self) -> Records:
-        return records_for(self.model)
-
-    @property
-    def record_model(self) -> Any:
-        return load(self.records.model)
-
-    @property
-    def result_key(self) -> str:
-        return self.records.noun
-
-    @property
-    def identity_attr(self) -> str:
-        return self.records.lookup
-
-    @property
-    def identity_result_key(self) -> str:
-        return "id" if self.records.lookup == "pk" else ""
 
 
 class CommandForm(CapabilityFormMixin):
@@ -332,7 +324,7 @@ class CommandForm(CapabilityFormMixin):
         return kwargs
 
 
-class RecordFormMixin(CommandForm, _Records, CapabilityFormMixin):
+class RecordFormMixin(CommandForm):
     """Create or update a plain record domain's record through the create and
     update capabilities its declaration derives. Its help, its verb and its
     way back come from the declaration too, so it reads as the command's page
@@ -358,7 +350,7 @@ class RecordFormMixin(CommandForm, _Records, CapabilityFormMixin):
         return {**context, **form_close(self.object, self.get_form_verb(context["form"]), listed)}
 
 
-class RecordDeleteMixin(_Records, CapabilityDeleteMixin):
+class RecordDeleteMixin(CapabilityDeleteMixin):
     """Delete a plain record domain's record through its declared delete capability.
 
     For ``DeleteView``.
@@ -376,7 +368,6 @@ class CommandFormPage(CommandForm):
     the form page frame.
     """
 
-    creates = ""
     listed_route = ""
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -433,7 +424,7 @@ class CapabilityCommandMixin(PostedOnce):
     target_argument = ""
 
     @property
-    def runs(self) -> tuple[str, ...]:
+    def runs(self) -> Runs:
         return (self.submits,)
 
     def capability(self, form: BaseForm) -> str:
@@ -514,7 +505,7 @@ class CommandPress(CapabilityCommandMixin, FormView):
     (``CapabilitySpec.state``).
     """
 
-    http_method_names: ClassVar[list[str]] = ["post"]
+    http_method_names: Sequence[str] = ("post",)
     answers = Answer.BACK
     flips = False
     fixed: Mapping[str, str] = frozendict()
@@ -620,7 +611,7 @@ class PressEach(View):
     post's retry key in its place, so a resend acts once. An address that
     runs another command than the one its route names is passed over."""
 
-    http_method_names: ClassVar[list[str]] = ["post"]
+    http_method_names = ("post",)
     runs = RouteNamed()
     success_url_name = "action_items"
 
@@ -645,5 +636,6 @@ __all__ = [
     "PressEach",
     "RecordDeleteMixin",
     "RecordFormMixin",
+    "RecordWrite",
     "attachment",
 ]

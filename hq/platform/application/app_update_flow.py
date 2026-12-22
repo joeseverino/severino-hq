@@ -8,6 +8,7 @@ update's identity."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
@@ -33,6 +34,10 @@ from .app_updates import (
     merged_of,
     move_of,
     of_app,
+    placed,
+    plan_for,
+    state_as,
+    update_of,
     update_state,
 )
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
@@ -47,11 +52,11 @@ from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
-from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, Then
+from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase, Tone
 from .ui import ended
-lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, waits_on
-lazy from .findings.steps import Does
+lazy from .action_links import Press
+lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, rows_naming, waits_on
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .work_runs import run_rows, standing_of
@@ -71,10 +76,7 @@ def _login_refused(state: UpdateState) -> Read:
 
 
 _OPENING = frozenset({UpdateKind.OPEN, UpdateKind.HELD})
-
-
-def _moved(state: UpdateState) -> bool:
-    return state.workflow
+_MOVED = attrgetter("workflow")
 
 
 def _opening(state: UpdateState) -> bool:
@@ -106,16 +108,15 @@ class _Asked:
 def _asked(state: UpdateState) -> _Asked:
     if state.row is None:
         return _Asked()
-    return _of(state.row.key, state.update.head if state.update else "", listed=state.action is not None)
+    return _of(state.row, state.update.head if state.update else "", listed=state.action is not None)
 
 
 @projected
-def _of(key: str, head: str, *, listed: bool) -> _Asked:
-    """The work of the open instance ``key`` whose pull request stands at
+def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
+    """The work of the open instance ``row`` whose pull request stands at
     ``head``, "" once none does, and whether its container still waits on it."""
 
-    row = UPDATE.open().get(key)
-    asked = row.runs if row is not None else ()
+    asked = row.runs
     merges = [each for each in asked if each.action == "merge"]
     if head:
         merge = next((each for each in merges if (each.input or {}).get("head_sha") == head), None)
@@ -125,18 +126,11 @@ def _of(key: str, head: str, *, listed: bool) -> _Asked:
         merge = landed or next((each for each in merges[:1] if not listed or each.state in UNENDED), None)
     if merge is None and merges and head:
         return _Asked()
-    since = (each for each in asked if each.action == "run" and (not merge or each.created_at >= merge.created_at))
-    return _read(merge, next(since, None), next((each for each in asked if each.action == "propose"), None))
-
-
-def _read(
-    merge: OperationRequest | None = None,
-    apply: OperationRequest | None = None,
-    proposal: OperationRequest | None = None,
-) -> _Asked:
+    runs = (each for each in asked if each.action == "run")
+    apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
+    proposal = next((each for each in asked if each.action == "propose"), None)
     found = [each.pk for each in (merge, apply, proposal) if each is not None]
-    operations = OperationRequest.objects.filter(pk__in=found).select_related("resource")
-    rows = run_rows(operations) if found else []
+    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource")) if found else []
     approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
     return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
 
@@ -348,7 +342,7 @@ def _behind(state: UpdateState, item: Container) -> bool:
     managed = managed_by(item)
     if managed is None or item not in merged_of(managed.repository, managed.app):
         return False
-    return (row := merged_in(item)) is not None and row.key == state.way
+    return state.row is not None and merged_in((state.row,), item) is not None
 
 
 def _read_since(items: tuple[Container, ...], apply: OperationRequest) -> list[Container]:
@@ -441,27 +435,41 @@ def _of_containers() -> dict[str, UpdateState]:
 
     subjects: dict[str, UpdateState] = {}
     for item in containers():
-        if (state := update_state(item)) is not None and _moved(state):
+        if (state := update_state(item)) is not None and state.workflow:
             subjects.setdefault(state.way, state)
     return subjects
 
 
-def _subjects(_holds: Holds) -> dict[str, UpdateState]:
-    """Each update a container waits on, and each one HQ is moving."""
+def _waited_on(filed: Filed | None) -> dict[str, UpdateState]:
+    """Each update a container waits on, or the one ``filed`` is: the first
+    container its instance, or its key before any work is filed, places in it."""
 
-    return {key: _reads(row) for key, row in UPDATE.open().items()} | _of_containers()
+    if filed is None:
+        return _of_containers()
+    for item in containers():
+        stands = placed(item, (filed.row,) if filed.row is not None else ())
+        if stands is None or stands.way != filed.key:
+            continue
+        if filed.row is None and (moving := update_of(item) or managed_by(item)) is not None:
+            # Work under another key may move it already.
+            stands = placed(item, rows_naming(moving))
+        state = state_as(item, stands)
+        if state is not None and state.way == filed.key and state.workflow:
+            return {state.way: state}
+    return {}
 
 
-def _reads(row: WorkflowInstance, _held: object = None) -> UpdateState:
-    """The update ``row`` is, as a container waiting on it says, else by what
-    it carries once none does: its apply ran, or its reading is late."""
+def _update(filed: Filed) -> UpdateState | None:
+    """The update ``filed`` is, as a container waiting on it says, else by what
+    its instance carries once none does: its apply ran, or its reading is late."""
 
-    if (state := _of_containers().get(row.key)) is not None:
+    state: UpdateState | None = filed.record
+    if state is not None or filed.row is None:
         return state
-    held = carried(row)
+    held = carried(filed.row)
     app = held.moves[0].what if held.moves else ""
     managed = Managed(held.names.get("repository", ""), app, "", "")
-    return UpdateState(UpdateKind.MERGED, "", managed=managed, row=row)
+    return UpdateState(UpdateKind.MERGED, "", filed.key, managed=managed, row=filed.row)
 
 
 def moves_of(state: UpdateState) -> tuple[Move, ...]:
@@ -469,7 +477,7 @@ def moves_of(state: UpdateState) -> tuple[Move, ...]:
     request, or of its app where the default branch moved it."""
 
     if (update := state.update) is not None:
-        head = _merged_at(state) or update.head
+        head = (made_in(state.row) if state.row is not None else "") or update.head
         return tuple(
             move_of(each.containers[0] if each.containers else None, each.app, target, head, _released(each))
             for each in _scope(state).pulls
@@ -486,8 +494,8 @@ def moves_of(state: UpdateState) -> tuple[Move, ...]:
 def _released(update: AppUpdate) -> str:
     """The page of the release ``update`` moves its app to, "" where none is read."""
 
-    plans = (state.plan for item in update.containers if (state := update_state(item)) is not None)
-    return next((str((plan.release or {}).get("url") or "") for plan in plans if plan is not None), "")
+    plans = filter(None, map(plan_for, update.containers))
+    return next((str((plan.release or {}).get("url") or "") for plan in plans), "")
 
 
 def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
@@ -496,9 +504,9 @@ def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
 
     plans: dict[str, Plan] = {}
     for item in scope.items:
-        state, managed = update_state(item), managed_by(item)
-        if state is not None and state.plan is not None and managed is not None:
-            plans.setdefault(managed.app, state.plan)
+        plan, managed = plan_for(item), managed_by(item)
+        if plan is not None and managed is not None:
+            plans.setdefault(managed.app, plan)
     fixes = {each.app: each.fixes_said for each in scope.pulls} or {app: plan.fixes_said for app, plan in plans.items()}
     found = (
         ("Fixes", fixes if any(item.standing.known_vulnerabilities for item in scope.items) else {}),
@@ -517,10 +525,6 @@ def _together(answers: Mapping[str, Answer]) -> Answer:
     if len(answers) == 1:
         return worst
     return replace(worst, each=tuple(f"{app}: {lower_first(answer.short)}" for app, answer in answers.items()))
-
-
-def _merged_at(state: UpdateState) -> str:
-    return made_in(state.row) if state.row is not None else ""
 
 
 def _about(state: UpdateState) -> str:
@@ -549,14 +553,9 @@ def _carries(state: UpdateState) -> Carried | None:
         moves=moves_of(state),
         weighed=_weighed(scope),
         on=acted_on(scope.items),
-        steps=tuple(Said.of(Step(spec.title, read.standing, read.parts, spec.by)) for spec, read in _asked_on(state)),
+        # The steps an approval is given on, each as it stands.
+        steps=tuple(Said.of(step) for spec in (PULL_REQUEST, CHECKS) if (step := spec.of(state)) is not None),
     )
-
-
-def _asked_on(state: UpdateState) -> tuple[tuple[StepSpec[UpdateState], Read], ...]:
-    """The steps an approval is given on, each as it stands."""
-
-    return (PULL_REQUEST, _pull_request(state)), (CHECKS, _checks(state))
 
 
 def acted_on(items: Iterable[Container]) -> tuple[Place, ...]:
@@ -581,7 +580,7 @@ PULL_REQUEST = StepSpec(
     _pull_request,
     GITHUB,
     takes=OPEN_PRESS,
-    applies=_moved,
+    applies=_MOVED,
     then=Then(OperationRequest.Action.PROPOSE, proposed),
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
@@ -595,22 +594,22 @@ MERGE = StepSpec(
     then=Then(OperationRequest.Action.MERGE, apply_merged),
 )
 APPLY = StepSpec(
-    "Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved, then=Then(OperationRequest.Action.RUN, after_apply)
+    "Apply", _apply, HOST, takes=APPLY_PRESS, applies=_MOVED, then=Then(OperationRequest.Action.RUN, after_apply)
 )
-HEALTH = StepSpec("Health check", _health, HOST, applies=_moved, asked=APPLY)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_MOVED, asked=APPLY)
 
 
 UPDATE = SequenceSpec(
     "app_update",
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
     about=_about,
-    subjects=_subjects,
-    press=lambda state: Does(state.action.capability, state.action.target) if state.action else None,
-    filed_as=lambda state: state.identity,
-    reads=_reads,
+    subject=_update,
+    records=_waited_on,
+    press=lambda state: Press(state.action.capability, state.action.target) if state.action else None,
+    filed_as=lambda state: state.action.instance if state.action else "",
     carries=_carries,
     # An approval asked for waits only while the update still offers that press.
-    needs=lambda state, held: state.action is not None and state.action.capability == held.capability,
+    needs=lambda state, capability: state.action is not None and state.action.capability == capability,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="run"),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="waiting"),

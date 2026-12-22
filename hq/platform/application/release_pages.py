@@ -11,7 +11,7 @@ from typing import Annotated, Any, TypedDict
 from .describe import Describe
 from .release_measures import MEASURES, ROWS, STATUS, Measure, Testbed
 from .release_snapshots import KeptRelease
-from .tables import Cell, DataTable, TableColumn
+from .tables import Cell, DataTable, Field
 from .tone import Tone
 from .web_addresses import link_url
 
@@ -116,14 +116,14 @@ def _fails(page: Mapping[str, Any]) -> bool:
     return status != HTTPStatus.OK and not HTTPStatus(status).is_redirection
 
 
-def _status(pages: list[Mapping[str, Any]]) -> tuple[TableColumn, ...]:
+def _status(pages: list[Mapping[str, Any]]) -> tuple[Field[Any], ...]:
     """The status each page answered, only where one fails the release."""
 
     def answered(page: Mapping[str, Any]) -> Cell:
         said = STATUS.written(page["figures"].get(STATUS.name, HTTPStatus.OK))
         return Cell.toned(said, Tone.SERIOUS) if _fails(page) else Cell(said)
 
-    return (TableColumn("Status", kind="status", cell=answered),) if any(map(_fails, pages)) else ()
+    return (Field("Status", kind="status", value=answered),) if any(map(_fails, pages)) else ()
 
 
 def _page(page: Mapping[str, Any]) -> Cell:
@@ -136,12 +136,12 @@ def _changes(page: Mapping[str, Any]) -> Cell:
     return Cell(lines=tuple(Cell.toned(change["said"], _tone(change["worse"])) for change in page["moved"]))
 
 
-def _figure(measure: Measure) -> TableColumn:
+def _figure(measure: Measure) -> Field[Any]:
     def cell(page: Mapping[str, Any]) -> Cell:
         value = page["figures"].get(measure.name)
         return Cell(measure.written(value) if value is not None else "")
 
-    return TableColumn(measure.label, kind="numeric", cell=cell)
+    return Field(measure.label, kind="numeric", value=cell)
 
 
 def moved_table(release: Mapping[str, Any]) -> DataTable:
@@ -149,8 +149,8 @@ def moved_table(release: Mapping[str, Any]) -> DataTable:
 
     pages = [page for page in release["pages"] if page["moved"]]
     columns = (
-        TableColumn("Page", kind="identifier", cell=_page),
-        TableColumn("What moved", kind="status", css="key-col", cell=_changes),
+        Field("Page", kind="identifier", value=_page),
+        Field("What moved", kind="status", css="key-col", value=_changes),
         *_status(pages),
     )
     return DataTable.of("Pages that moved", columns, pages)
@@ -161,7 +161,7 @@ def table(release: Mapping[str, Any]) -> DataTable:
 
     pages = [page for page in release["pages"] if not page["moved"]]
     columns = (
-        TableColumn("Page", kind="identifier", cell=_page),
+        Field("Page", kind="identifier", value=_page),
         *(_figure(measure) for measure in (*JUDGED, ROWS)),
         *_status(pages),
     )

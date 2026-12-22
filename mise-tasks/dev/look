@@ -34,7 +34,7 @@
 #USAGE example "HQ_GATE_HERE=1 mise run dev:look connections" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
 #USAGE example "HQ_GATE_THERE=1 mise run dev:look connections" header="Only on the second machine, waiting for its turn there"
 
-# The look is tools/look/. The docs' pictures are demo/screenshot.py's, a
+# The look is tools/look/. The docs' pictures are tools/demo_shots.py's, a
 # step of its own (dev:look:docs) with the demo it draws from.
 set -eu
 if [ "${usage_docs:-}" = true ]; then
@@ -91,7 +91,6 @@ if [ -z "${usage_base:-}" ]; then
     . ./tools/lib/look-database.sh
 fi
 
-looked=0
 # What the look prints is its output, which the test runner holds back for a
 # test that passes unless told not to.
 set -- uv run --group browser python manage.py test tools.look.look.Look.test_look --no-buffer \
@@ -106,6 +105,4 @@ case "${usage_rule:-}" in
 esac
 [ -z "${usage_css:-}" ] || survey=""
 [ -z "${survey}" ] || set -- uv run python -m tools.gate.verdict "look-survey-${usage_engine:?}" "$@"
-HQ_BROWSER_ENGINE="${usage_engine:?}" HQ_BROWSER_FACE="${usage_fallback_face:+fallback}" "$@" || looked=$?
-[ -z "${keep}" ] || hand_back_look_database "${looked}"
-exit "${looked}"
+HQ_BROWSER_ENGINE="${usage_engine:?}" HQ_BROWSER_FACE="${usage_fallback_face:+fallback}" "$@"

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 lazy from django.core.exceptions import ValidationError
 
@@ -28,19 +29,20 @@ lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.resource_capabilities import offered_changes
 
 from .absence import Absent
-from .adoption import NOTHING_LIVE_CHANGED, AdoptCommand, unmanaged
+from .adoption import ADOPTABLE, NOTHING_LIVE_CHANGED, Unmanaged, adopting, find_unmanaged, unmanaged
 from .answer_fields import CallMessage
 from .answers.domain import DomainRecord, DomainRow
 from .answers.managed import ManagedResourceItem
 from .card_items import ListRow
 from .command_fields import Describe
+from .command_target import Addressed
 from .contracts import Effect
 from .entity_links import entity_link
 from .infrastructure import enabled_resources, resource_health
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
 from .labels import Listed
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError
 from .resources import BoundedQuery
 from .security import Capability, Principal
 from .ui import counted
@@ -313,7 +315,7 @@ class Zone:
         is the least useful possible moment to fail.
         """
 
-        found = []
+        found: list[ZoneInsight] = []
         for reference in ZONE_INSIGHTS:
             try:
                 insight = plugins.import_reference(reference)(self)
@@ -462,10 +464,11 @@ def _swept_zones(names: set[str]) -> dict[str, list[Any]]:
     """Add every swept zone to ``names``; when a reachable sweep read each."""
 
     read: dict[str, list[Any]] = {}
-    zones = PROVIDERS[ZONE_KIND]
+    if (names_of := PROVIDERS[ZONE_KIND].identity) is None:
+        raise ImproperlyConfigured("A zone is known by the names its provider reads from its record.")
     for snapshot in snapshots_of(ZONE_KIND):
         for record in snapshot.records:
-            identity = read_record(ZONE_KIND, record, lambda spec: tuple(zones.identity(spec)))
+            identity = read_record(ZONE_KIND, record, lambda spec: tuple(names_of(spec)))
             if identity is None:
                 continue
             found = tuple(normalized_hostname(name) for name in identity)
@@ -517,8 +520,8 @@ def adopt_discovered_records(*, principal) -> dict[str, Any]:
         if not zone.managed or not zone.adoptable:
             continue
         try:
-            adopted.extend(adopt_zone_records(zone.zone, principal=principal)["adopted"])
-        except (RecordNotFound, PolicyError, ValidationError, ValueError) as error:
+            adopted.extend(adopt_zone_records(zone.zone, principal=principal))
+        except (ValidationError, ValueError) as error:
             logger.warning(
                 "HQ could not take on the records of %s: %s",
                 zone.zone,
@@ -540,8 +543,9 @@ def adopt_discovered_records(*, principal) -> dict[str, Any]:
 
 
 @transaction.atomic
-def adopt_zone_records(zone: str, *, principal) -> dict[str, Any]:
-    """Bring every unmanaged record in one domain under management, or none.
+def adopt_zone_records(zone: str, *, principal: Principal) -> list[str]:
+    """Bring every unmanaged record in one domain under management, or none,
+    and name each.
 
     A working zone has dozens of records, and adopting them one at a time is
     dozens of round trips to say the same thing. Atomic, as ``adopt_service``
@@ -550,16 +554,12 @@ def adopt_zone_records(zone: str, *, principal) -> dict[str, Any]:
     """
 
     found = find_zone(zone)
-    if found is None:
-        raise RecordNotFound("No domain has that name.")
-    pending = list(found.adoptable)
-    if not pending:
-        raise RecordNotFound("Every record in that domain is already managed.")
-    adopted = [
-        adoption.adopt(AdoptCommand(kind=RECORD_KIND, token=record.token), principal=principal)["resource"]["key"]
-        for record in pending
+    tokens = {record.token for record in found.adoptable} if found is not None else set()
+    return [
+        adoption.take_on(item, principal=principal)["resource"]["key"]
+        for item in unmanaged()
+        if item.kind == RECORD_KIND and item.token in tokens
     ]
-    return {"ok": True, "zone": found.zone, "adopted": adopted}
 
 
 ADOPT_ZONE = "infrastructure.zone.adopt"
@@ -583,17 +583,17 @@ class ZoneAdopted(TypedDict):
     message: CallMessage
 
 
-def adopt_zone(command: AdoptZoneCommand, *, principal: Principal) -> ZoneAdopted:
+def adopt_zone(command: AdoptZoneCommand, *, principal: Principal, current: Unmanaged) -> ZoneAdopted:
     """Take on a domain, then every record in it HQ can, exactly as they are.
 
     Declaring the domain is the decision, so it stands whatever happens to its
     records: a domain with nothing left to take on is the ordinary case.
     """
 
-    declared = adoption.adopt(AdoptCommand(kind=ZONE_KIND, token=command.token), principal=principal)
+    declared = adoption.take_on(current, principal=principal)
     try:
-        records = adopt_zone_records(command.zone, principal=principal)["adopted"]
-    except RecordNotFound, PolicyError, ValidationError:
+        records = adopt_zone_records(command.zone, principal=principal)
+    except PolicyError, ValidationError:
         records = []
     return {
         "ok": True,
@@ -636,6 +636,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AdoptZoneCommand,
             adopt_zone,
             subject_resource="infrastructure",
+            addressed=Addressed(
+                find=lambda named: find_unmanaged(ZONE_KIND, token=named.get("token", "")),
+                missing="HQ found no new domain by that token. It may be managed already, or gone.",
+                by=("token",),
+            ),
+            needs=ADOPTABLE,
+            change=adopting,
             copies_live=True,
             execution_notes=(
                 "Adopt the domain as HQ last found it live.",

@@ -18,7 +18,7 @@ lazy from starlette_compress import CompressMiddleware
 
 from hq.config.imports import lazily
 lazy from hq.domains.control_plane import bridge_application
-lazy from hq.platform.application import agent_admission, cadence, host_work, outbound_work, tokens
+lazy from hq.platform.application import agent_admission, cadence, host_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import sign_in_key, unix_server
 lazy from hq.platform.core.ahead import keeping
@@ -166,18 +166,16 @@ async def lifespan(_app):
         with (
             # Derived answers asked again as their inputs change, so a
             # request finds its answer stored, and then the pages open on HQ
-            # told what changed (``core.live``), and the controller rung
-            # when a pass is due. Its first pass is followed by a visit to
-            # each listed page, so a reader's first is not the process's:
-            # wherever templates are cached, so a server that reloads on each
-            # change does not walk them each time.
-            keeping((cadence.RINGS, host_work.SCHEDULED), visits=settings.TEMPLATE_CACHE),
+            # told what changed (``core.live``), the controller rung when a
+            # pass is due, and what the release left to derive and to read
+            # started. Serving waits for none of it. Its first pass is followed
+            # by a visit to each listed page, so a reader's first is not the
+            # process's: wherever templates are cached, so a server that
+            # reloads on each change does not walk them each time.
+            keeping((cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START), visits=settings.TEMPLATE_CACHE),
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):
-            # What the release left to derive and to read, on work of its own,
-            # so serving never waits on work that grows with the records.
-            await asyncio.to_thread(outbound_work.start_due_at_start)
             yield
 
 
@@ -195,7 +193,7 @@ application = Starlette(
         # with its ETag weakened. Brotli at quality 5 beats gzip on size and
         # CPU; Zstandard is off, since the compressor ranks it first and a page
         # is larger in it. BREACH: docs/Security.md.
-        Mount("/", app=CompressMiddleware(django_application, zstd=False, brotli_quality=5, gzip_level=6)),
+        Mount("/", app=CompressMiddleware(django_application, zstd=False, brotli_quality=5, gzip_level=6)),  # type: ignore[arg-type]  # django-stubs types a scope as a dict, narrower than what ASGI hands over
     ],
     # The caller's address and scheme, decided once for every route above.
     middleware=[Middleware(ForwardedCaller)],

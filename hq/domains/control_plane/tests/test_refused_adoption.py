@@ -22,16 +22,15 @@ class RefusedAdoptionTests(TestCase):
         record_inventory({KIND: {"ok": True, "records": [REFUSED, TAKEN]}})
 
     def test_a_record_that_cannot_be_adopted_is_logged_and_the_rest_are_adopted(self):
-        take_on = adoption._take_on
+        take_on = adoption.take_on
 
-        def refusing(command, *, principal, enabled):
-            item = next(item for item in adoption.unmanaged() if item.token == command.token)
+        def refusing(item, *, principal, enabled):
             if item.hostnames == ("app.example.com",):
                 raise PolicyError("Public DNS is switched off here.")
-            return take_on(command, principal=principal, enabled=enabled)
+            return take_on(item, principal=principal, enabled=enabled)
 
         with (
-            mock.patch.object(adoption, "_take_on", refusing),
+            mock.patch.object(adoption, "take_on", refusing),
             self.assertLogs("severino.adoption", "WARNING") as logged,
         ):
             adoption.adopt_discovered(KIND, principal=cli_principal())

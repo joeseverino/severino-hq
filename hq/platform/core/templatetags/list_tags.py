@@ -130,7 +130,7 @@ def _checks() -> tables.DataTable:
         lines=(tables.Cell("2 example names differ", name=True),),
         below=(tables.Below("Example affected", affected),),
     )
-    columns = (tables.TableColumn("Check"), tables.TableColumn("Result"))
+    columns = (tables.Field("Check"), tables.Field("Result"))
     return tables.DataTable("Example checks", columns, (tables.Row((reading, result)),))
 
 
@@ -217,7 +217,6 @@ LIST = Part(
             heads_the_page=True,
         ),
     },
-    classes=tuple(kind.css for kind in KINDS.values()),
     draws=(MUTED,),
     partial=LIST_PARTIAL,
     about="A list, each `<li>` an item, read as its kind says.",

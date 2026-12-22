@@ -368,7 +368,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
         adds = extend_command(extender, store_references(row.store), ids.pop())
         if adds:
             return replace(fix, adds=adds, by_hand="", pages=())
-    if minter is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
+    if kind is None or minter is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
         return fix
     command, before, gaps = mint_command(minter, row.provider, store_references(row.store), ungranted.records)
     # Where to create it by hand instead: the provider's own declaration says.

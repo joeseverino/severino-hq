@@ -11,13 +11,15 @@ from . import automation_adoption, automation_runs, playbook_about
 from .automation_manifest import OperationManifest, PlaybookEffect
 from .automation_sources import PLAYBOOKS as PAGE, Reviewed, standing
 from .describe import Describe
-from .integration_specs import CommandFact, DetailRead, ListRead, ResourceSpec
+from .integration_specs import DetailRead, ListRead, ResourceSpec
+from .labels import Listed
 from .playbook_reach import reachable
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
 from .resources import EmptyQuery
 from .security import Capability, Principal
+from .tables import Fact
 
 PLAYBOOKS = "playbooks"
 SCANS = "playbook_scans"
@@ -114,9 +116,10 @@ def _row(manifest: OperationManifest, titles: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def _fact(fact: CommandFact) -> dict[str, str]:
+def _fact(fact: Fact) -> dict[str, str]:
     # A fact that names machines draws each as its link, so its words are their names.
-    return {"label": fact.label, "value": fact.value or ", ".join(link.label for link in fact.links)}
+    said = fact.value
+    return {"label": str(fact.label), "value": ", ".join(map(str, said)) if isinstance(said, Listed) else str(said)}
 
 
 def list_playbooks(**_caller: Principal) -> dict[str, Any]:

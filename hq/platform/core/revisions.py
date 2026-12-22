@@ -49,7 +49,7 @@ class DerivedDatabaseCache(DatabaseCache):
         self._max_entries = -1
 
     def _cull(self, db, cursor, now, num):
-        super()._cull(db, cursor, now, self._max_entries)
+        super()._cull(db, cursor, now, self._max_entries)  # type: ignore[misc]  # private, which django-stubs leaves out
 
 
 def _trigger(table: str, event: str) -> str:

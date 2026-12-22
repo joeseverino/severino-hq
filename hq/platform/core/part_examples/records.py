@@ -1,7 +1,7 @@
 """The examples of the parts that draw records: lists, readings, calendars and changes."""
 
 from typing import Any
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from dataclasses import asdict
 lazy from datetime import UTC, date, datetime, timedelta
 
@@ -9,12 +9,13 @@ lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.linked import Linked
+from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
-from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
+from hq.platform.core.part_examples import NARROW, NUMBERED, Framed, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, Refusal, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Held, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
@@ -27,7 +28,7 @@ lazy from hq.platform.application.calendar import (
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
-lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows, offered_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
@@ -37,16 +38,19 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.instances import Stands
-lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.integration_specs import ListSort, Refused
+lazy from hq.platform.application.inventory import sweep_facts
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
+lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.application.tables import Cell, DataTable, Field, Piece
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -84,29 +88,28 @@ HOST = "example-host-01"
 HOST_PAGE = f"/example/{HOST}/"
 
 
+def _rows(findings: Iterable[Finding], stands: Mapping[str, Stands] | None = None) -> list[QueueItem]:
+    """``findings`` as an operator's rows of the queue, the work each is of standing as ``stands`` says."""
+
+    return offered_rows(finding_rows("example", "Example", findings, stands or {}), cli_principal())
+
+
 def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[QueueItem]:
     """The queue's items about a thing, each with its meaning: on that
     thing's page each says its claim alone, and elsewhere the thing's name
     leads it."""
 
-    return list(
-        finding_rows(
-            "example",
-            "Example",
-            tuple(
-                Finding(
-                    rule="example",
-                    subject=f"{about} {claim}",
-                    severity=status,
-                    claim=claim,
-                    gist="Last read 3 hours ago; 2 of 5 checks failed.",
-                    family=family,
-                    subject_link=read_link("subject", about, f"/example/{about}/"),
-                )
-                for claim in claims
-            ),
-            {},
+    return _rows(
+        Finding(
+            rule="example",
+            subject=f"{about} {claim}",
+            severity=status,
+            claim=claim,
+            gist="Last read 3 hours ago; 2 of 5 checks failed.",
+            family=family,
+            subject_link=read_link("subject", about, f"/example/{about}/"),
         )
+        for claim in claims
     )
 
 
@@ -133,7 +136,7 @@ def _images() -> DataTable:
 
     return table(
         "Example images",
-        (TableColumn("Name", kind="identifier"), "Image", "Note"),
+        (Field("Name", kind="identifier"), "Image", "Note"),
         ("example-01", change("example:1.2", "example:1.4", "https://example.com/releases/"), "An example release"),
         (
             "example-02",
@@ -198,7 +201,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(CURRENT, DRAWN_AT - timedelta(minutes=5), hourly),
             "state": "readable",
             "state_label": Phrase("Readable"),
-            "refused": "",
+            "tip": "",
         },
         {
             "kind": "example.hosts",
@@ -209,7 +212,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(STALE, DRAWN_AT - timedelta(days=2), hourly),
             "state": "stale",
             "state_label": Phrase("Out of date", Tone.ATTENTION),
-            "refused": "Example addresses not read",
+            "tip": "Example addresses not read",
         },
         {
             "kind": "example.zones",
@@ -220,7 +223,7 @@ def _inventory() -> tuple[dict[str, Any], ...]:
             "age": Freshness(NEVER, None, hourly),
             "state": "refused",
             "state_label": Phrase("Refused", Tone.SERIOUS),
-            "refused": "",
+            "tip": "The example provider refused the credential.",
         },
     )
 
@@ -435,19 +438,23 @@ def absences() -> DataTable:
             Cell(NoneHeld("networks")),
             Cell(DoesNotApply()),
         ),
-        ("example-host-02", Cell(NotRead("Example")), "example-net", "example-project"),
+        (
+            "example-host-02",
+            Cell(NotRead("Example")),
+            Cell.saying(Listed("example-net", NotRead("Example"))),
+            "example-project",
+        ),
         ("example-host-03", Cell(NOT_SET_UP), "example-net", Cell(DoesNotApply())),
     )
 
 
 EMPTY_STATE_STATES = {
     # An absence said where a value would stand, beside a value that is
-    # there, in a list of facts and in a table's cell.
+    # there.
     "inline": Example(
-        '{% section "Example runs on" %}{% facts %}'
-        '{% fact "Example container" %}{% include "partials/_empty_state.html" with message="No example container is known." inline=True %}{% endfact %}'
-        '{% fact "Example image" value="example-1.2.3" %}'
-        "{% endfacts %}{% endsection %}"
+        '{% section "Example runs on" %}{% list kind="labeled" %}<li><span>Example container</span>'
+        '{% include "partials/_empty_state.html" with message="No example container is known." inline=True %}</li>'
+        "<li><span>Example image</span>example-1.2.3</li>{% endlist %}{% endsection %}"
     ),
     # An absence that says why: what reads it, and when it first does.
     "absent": Example(
@@ -521,7 +528,7 @@ MONTH_GRID_STATES = {
     # A month as the calendar page draws it, the main of a `.split` beside a
     # flow of sections: the month takes the room, the sections keep their
     # basis beside it and pair up once they wrap under it.
-    "split": Example(
+    "split": Framed(
         '{% layout kind="split" %}{% section "Example month 3" %}{% include "partials/_month_grid.html" %}'
         '{% endsection %}{% layout aside=True %}{% section "Example identity 6" %}' + NARROW + "{% endsection %}"
         '{% section "Example link 6" %}' + NARROW + "{% endsection %}{% endlayout %}{% endlayout %}",
@@ -529,11 +536,9 @@ MONTH_GRID_STATES = {
     ),
     # A month beside a taller companion: its weeks share the room its card
     # is stretched to, so the month ends with the row.
-    "beside-taller": Example(
+    "beside-taller": Framed(
         '{% layout kind="split" %}{% section "Example month 4" %}{% include "partials/_month_grid.html" %}'
-        '{% endsection %}{% section "Example records" %}{% facts %}'
-        + "".join(f'{{% fact "Example fact {n}" value="example-{n:02}" %}}' for n in range(1, 25))
-        + "{% endfacts %}{% endsection %}{% endlayout %}",
+        '{% endsection %}{% section "Example records" %}' + NUMBERED.format(24) + "{% endsection %}{% endlayout %}",
         lambda: {"calendar": _month_gone_by()},
     ),
 }
@@ -667,7 +672,7 @@ DOTS_STATES = {
         lambda: {
             "table": table(
                 "Example work",
-                (TableColumn("Name", kind="identifier"), "Runs"),
+                (Field("Name", kind="identifier"), "Runs"),
                 ("example.read", Cell(piece=Piece(Partial.DOTS, {"dots": runs()}, words="Example runs"))),
             )
         },
@@ -702,7 +707,7 @@ TABLE_TOOLBAR_STATES = {
             "table": _toolbar(),
             "hosts": table(
                 "Example hosts",
-                (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
+                (Field("Name", kind="identifier"), Field("State", kind="status")),
                 ("example-01", "Online"),
                 ("example-02", "Offline"),
             ),
@@ -715,18 +720,12 @@ TABLE_TOOLBAR_STATES = {
 # How old each provider's last reading is: folded as a grid, one of them
 # out of date and one unreachable; one provider's as a sentence; and its
 # age alone, in a heading's aside.
-SWEEP_FRESHNESS = Example(context=lambda: {"inventory": _inventory()})
+SWEEP_FRESHNESS = Example(context=lambda: {"facts": sweep_facts(_inventory())})
 
 
 SWEEP_FRESHNESS_STATES = {
     "one": Example(
         '{% section "Example records 2" %}{% include "partials/_sweep_freshness.html" with only_kind="example.records" %}'
-        "{% endsection %}",
-        lambda: {"inventory": _inventory()},
-    ),
-    "inline": Example(
-        '{% section "Example records 3" %}<p>An example line.</p>{% aside %}12 example records'
-        '{% include "partials/_sweep_freshness.html" with only_kind="example.records" inline=True %}'
         "{% endsection %}",
         lambda: {"inventory": _inventory()},
     ),
@@ -863,7 +862,7 @@ def _reads(*reads: Read) -> DataTable:
     )
     return table(
         "Example connections",
-        (TableColumn("Connection", kind="identifier"), TableColumn("Reads", drop=3)),
+        (Field("Connection", kind="identifier"), Field("Reads", drop=3)),
         ("example-backups", Cell(parts=pieces, fit=True)),
     )
 
@@ -952,49 +951,44 @@ def opened_problems() -> list[QueueItem]:
         ("Packages", "example-kernel, example-libc"),
         ("Flagged by", Code("/run/reboot-required")),
     )
-    return list(
-        finding_rows(
-            "example",
-            "Example",
-            (
-                Finding(
-                    rule="example",
-                    subject="example-host-01",
-                    severity=Tone.ATTENTION,
-                    claim="Needs a restart",
-                    subject_link=read_link("subject", HOST, HOST_PAGE),
-                    gist="Waiting since Tuesday for openssl and the kernel.",
-                    evidence=facts,
-                    investigations=_INVESTIGATIONS,
-                    offers=(read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),),
-                    fixes=(
-                        *ByHand.on(
-                            "example-host-01",
-                            "Schedule restart",
-                            "shutdown -r 03:00",
-                            Why.NOT_GRANTED,
-                        ),
-                        *ByHand.on(
-                            "example-host-01",
-                            "Cancel restart",
-                            "shutdown -c",
-                            Why.NOT_GRANTED,
-                            ("HQ reads the time back and shows it here.",),
-                        ),
+    return _rows(
+        (
+            Finding(
+                rule="example",
+                subject="example-host-01",
+                severity=Tone.ATTENTION,
+                claim="Needs a restart",
+                subject_link=read_link("subject", HOST, HOST_PAGE),
+                gist="Waiting since Tuesday for openssl and the kernel.",
+                evidence=facts,
+                investigations=_INVESTIGATIONS,
+                offers=(read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),),
+                fixes=(
+                    *ByHand.on(
+                        "example-host-01",
+                        "Schedule restart",
+                        "shutdown -r 03:00",
+                        Why.NOT_GRANTED,
+                    ),
+                    *ByHand.on(
+                        "example-host-01",
+                        "Cancel restart",
+                        "shutdown -c",
+                        Why.NOT_GRANTED,
+                        ("HQ reads the time back and shows it here.",),
                     ),
                 ),
-                Finding(
-                    rule="example",
-                    subject="example.com",
-                    severity=Tone.SERIOUS,
-                    claim="Example certificate expired",
-                    gist="Expired 2 days ago; it serves no name.",
-                    evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
-                    fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
-                    remedy=Yours(renew, "HQ cannot renew this certificate."),
-                ),
             ),
-            {},
+            Finding(
+                rule="example",
+                subject="example.com",
+                severity=Tone.SERIOUS,
+                claim="Example certificate expired",
+                gist="Expired 2 days ago; it serves no name.",
+                evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
+                fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
+                remedy=Yours(renew, "HQ cannot renew this certificate."),
+            ),
         )
     )
 
@@ -1007,7 +1001,7 @@ def _stands(row: Finding, standing: Standing, asked_by: str = "") -> dict[str, S
     }
 
 
-def _on_its_page() -> tuple[QueueItem, ...]:
+def _on_its_page() -> list[QueueItem]:
     """A record's own page's rows, whose titles link nowhere: work whose latest
     word is said whole there, and a finding whose title says it all."""
 
@@ -1020,12 +1014,7 @@ def _on_its_page() -> tuple[QueueItem, ...]:
         primary=opens("Open run", "/jobs/runs/example-here/"),
     )
     alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
-    return finding_rows(
-        "example",
-        "Example",
-        (work, alone),
-        _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"),
-    )
+    return _rows((work, alone), _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"))
 
 
 def _wrapping() -> dict[str, Any]:
@@ -1053,7 +1042,7 @@ def _wrapping() -> dict[str, Any]:
         subject_link=page,
         primary=press,
     )
-    return {"items": list(finding_rows("example", "Example area", (urgent, late), {})), "triage": True}
+    return {"items": _rows((urgent, late)), "triage": True}
 
 
 def _opened(key: str) -> Callable[[], dict[str, Any]]:
@@ -1065,11 +1054,23 @@ def _opened(key: str) -> Callable[[], dict[str, Any]]:
 # What raised a row, opened by its urgency: its rule, severity and key, and how old its reading is.
 ORIGIN_PANEL = Example(
     '{% include "partials/_urgency_pill.html" %}{% include "partials/_origin_panel.html" %}',
-    lambda: {"item": decision(opened_problems()[0])},
+    lambda: {
+        "item": decision(opened_problems()[0]),
+        "facts": (Fact("Domain", "Example area"), Fact("Rule", Code("example.stale"))),
+    },
 )
 # What was read: each label once, a record HQ has a page for and one outside it linked, then a value of
 # several words beside one of several names, and a path a machine wrote, in code.
-INSIGHT_FACTS = Example(context=_opened("facts"))
+INSIGHT_FACTS = Example(
+    context=lambda: {
+        "facts": (
+            Fact("Server", Linked("host-a", "/example/")),
+            Fact("Source", Linked("1.2.1 release", "https://example.com/")),
+            Fact("Checks", Listed("disk space", "memory and swap", join="dots")),
+            Fact("Path", Code("/srv/example/compose.yaml")),
+        )
+    }
+)
 # Two commands, the second with its note.
 OPERATOR_STEPS = Example(context=_opened("steps"))
 # The pages HQ draws an icon for, each with its words, then one it names in words alone.
@@ -1141,14 +1142,14 @@ def _glance() -> dict[str, Any]:
     for each, state in zip(approved, (QUEUED, RUNNING, DONE, FAILED), strict=True):
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
-    first, second, *rest = finding_rows("example", "Example", (asked, waiting, *approved, *failing), stands)
-    blocked = Refusal(RUN_IN_THE_WAY, now=True)
+    first, second, *rest = _rows((asked, waiting, *approved, *failing), stands)
+    in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
     items = [
         {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
             "actions": [
-                asdict(_decision_link(behind, each, blocked if each == APPROVE else None)) for each in DECISIONS
+                asdict(_decision_link(behind, each, in_the_way if each == APPROVE else None)) for each in DECISIONS
             ],
         },
         *rest,
@@ -1175,7 +1176,7 @@ def _unreadable() -> dict[str, Any]:
     gathered = gather_attention(
         (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
     )
-    return {"items": gathered_rows(gathered, {}), "grouped": True}
+    return {"items": offered_rows(gathered_rows(gathered, {}), cli_principal()), "grouped": True}
 
 
 WORK_QUEUE_STATES = {

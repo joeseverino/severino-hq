@@ -15,9 +15,10 @@ from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.platform.application.routes import reverse
 
+from ..checks import Check
 from ..display_words import Code
 from ..entity_links import entity_link
-from ..exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
+from ..exposure import LEVELS, OPEN, UNKNOWN, Level, exposure_of_container, status_at
 from ..findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
@@ -33,10 +34,9 @@ from ..findings.model import (
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
-from ..labels import capfirst, dotted, short_commit
+from ..labels import capfirst, dotted, prose, short_commit
 from ..projection import projected
 from ..references import Kind
-from ..standards import Check
 from ..tone import Tone
 from ..ui import agreed, ended
 from ..workflow_contracts import ActionLink
@@ -148,10 +148,10 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
         level, reached = _reach(running)
         severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, level)))
         # An open pull request's facts already say what it fixes.
-        said = {label for label, _value in upgrade["evidence"]}
+        labels = {label for label, _value in upgrade["evidence"]}
         upgrade["evidence"] = (
             *upgrade["evidence"],
-            *((("Fixes", plan.fixes_said.short),) if plan is not None and "Fixes" not in said else ()),
+            *((("Fixes", plan.fixes_said.short),) if plan is not None and "Fixes" not in labels else ()),
             ("Worst severity", capfirst(standing.worst)),
             ("Exposure", reached),
         )
@@ -193,7 +193,7 @@ def _set_going(state: UpdateState) -> bool:
     shown (``instances.OUTCOME_SHOWN``), its last step included, and no
     step waits on that person's press, which this finding offers."""
 
-    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.identity}" in instances()
+    return state.flow.yours is None and f"{UPDATE_FLOW.name}:{state.way}" in instances()
 
 
 def _head(item: Container) -> str:
@@ -293,8 +293,8 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         *_way(state),
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
-        primary = state.step or opens(plan.upgrade_said, page.url)
-        return {"primary": primary, "fixes": _by_hand(running, plan), "evidence": evidence}
+        planned = state.step or opens(plan.upgrade_said, page.url)
+        return {"primary": planned, "fixes": _by_hand(running, plan), "evidence": evidence}
     primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
@@ -329,7 +329,7 @@ def _way_said(state: UpdateState) -> str:
     """Where what HQ was asked stands, as its way says it in a sentence."""
 
     lines = state.lines
-    return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
+    return prose(ended(lines.claim), lines.explanation) if lines is not None else ""
 
 
 def _held_back(standing: ImageStanding) -> str:
@@ -490,7 +490,7 @@ def _reached(item: Container, severity: Tone) -> tuple[Tone, str]:
     return status_at(severity, level), reached
 
 
-def _reach(running: list[Container]) -> tuple[str, str]:
+def _reach(running: list[Container]) -> tuple[Level, str]:
     """What reaches the most exposed of ``running``, and the sentence that says so.
 
     What ranks a finding: the same problem is urgent where the internet

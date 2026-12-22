@@ -26,8 +26,7 @@ from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence, readings
 from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
-from hq.platform.application.conditions import READY
-from hq.platform.application.images import ImageRef
+from hq.platform.application.conditions import READY, Condition
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
@@ -73,6 +72,7 @@ from .names import (
     ZONE,
     container_id,
     digest,
+    image_ref,
     iso,
     magic_dns,
     node_id,
@@ -104,7 +104,7 @@ def declare():
     for hostname, container, port, _image in SERVICES:
         ManagedResource.objects.create(key=f"{container}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
     for container, _port, _image in CONTAINERS:
-        spec = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
+        spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
         if container == SOCKET_PROXY:
             spec["holds_docker_socket"] = True
         ManagedResource.objects.create(key=f"{container}-container", kind="portainer.container", spec=spec)
@@ -217,7 +217,7 @@ def certificate_renewal(ended: str) -> None:
     record = ManagedResource.objects.get(key=CERTIFICATE)
     if ended == "renewed":
         status = _certificate_until(now() + timedelta(days=90))
-        ready = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
+        ready: list[Condition] = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
         report = ControllerReport(success=True, observed_generation=record.generation, status=status, conditions=ready)
     else:
         said = "DNS-01 challenge for example.com failed: the TXT record was not found."
@@ -412,7 +412,7 @@ def edge():
     amend(
         IMAGE_KIND,
         {
-            "image": ImageRef.parse(EDGE_IMAGE).name,
+            "image": image_ref(EDGE_IMAGE).name,
             "tags": [EDGE_TAG],
             "digests": {EDGE_TAG: digest(EDGE_IMAGE, EDGE_TAG)},
             "source": source,
@@ -806,7 +806,7 @@ def started(owner, ended: str) -> None:
 
     key, capability = "log-viewer-container", "infrastructure.resource.start"
     found = estate_findings(principal=web_principal(owner), rule="route-to-stopped-container")
-    link = next(link for finding in found for link in finding.presses if link.capability == capability)
+    link = next(link for finding in found for link in finding.offered if link.capability == capability)
     with doors.page("dashboard"):
         answer = run_capability(
             capability,

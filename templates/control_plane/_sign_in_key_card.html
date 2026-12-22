@@ -4,9 +4,6 @@
   {% notice tone="error" %}<p>{{ card.standing.unusable }}</p>{% title %}HQ's sign-in key cannot be used{% endnotice %}
   {% if card.fix %}{% include "partials/_operator_steps.html" with steps=card.fix %}{% endif %}
 {% else %}
-  {% facts %}
-    {% fact "Held by" %}{{ card.standing.held_by }}{% endfact %}
-    {% if card.standing.key_id %}{% fact "Key" %}<code>{{ card.standing.key_id }}</code>{% endfact %}{% endif %}
-  {% endfacts %}
+  {% facts items=card.facts %}
 {% endif %}
 {% endsection %}

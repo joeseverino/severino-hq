@@ -50,7 +50,7 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(
                 (
                     "Read through",
-                    (by_id.get(reached_by[node.id]).label if by_id.get(reached_by[node.id]) else "a connection"),
+                    (reader.label if (reader := by_id.get(reached_by[node.id])) else "a connection"),
                 ),
                 ("Visitor counts", "None"),
             ),

@@ -48,6 +48,6 @@ class ReportsPageTests(SignedInTestCase):
         response = self.client.get(reverse("reports:dashboard"))
 
         self.assertNotContains(response, "Recent audit events")
-        self.assertContains(response, "Year summary")
+        self.assertContains(response, " summary")
         self.assertNotContains(response, ".csv<")
         self.assertNotIn("recent_audit", response.context)

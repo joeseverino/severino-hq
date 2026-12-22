@@ -10,7 +10,7 @@ from hq.platform.application.markup_testing import elements, text
 from hq.platform.core.testing import SignedInTestCase, declare
 from hq_sdk.testing import plain
 
-from ..attention import infrastructure
+from ..attention import INFRASTRUCTURE, raised
 from ..containers.findings import ADVISORY, UPDATE
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
 from ..containers.tally import Tally, tally
@@ -34,7 +34,7 @@ def queued(rule=""):
     """The containers' findings as the queue carries them, each keyed by its rule."""
 
     with uncached():
-        found = [item for item in tuple(infrastructure()) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
+        found = [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
     return tuple(item for item in found if not rule or rule_of(finding_key(item)) == rule)
 
 
@@ -423,19 +423,19 @@ class PageTests(SignedInTestCase):
 
         self.assertEqual(sorted(_needs(response)), ["example/kuma:1", "ghcr.io/example/app:v1.2.0"])
         self.assertContains(response, "GHSA-high")
-        tally = response.context["tally"]
-        self.assertEqual((tally.pinned, tally.checkable), (2, 1))
+        counted = tally(containers())
+        self.assertEqual((counted.pinned, counted.checkable), (2, 1))
 
     def test_a_version_nothing_published_fixes_does_not_need_you(self):
         estate(advisories=[HIGH], app_tags=("v1.2.0",))
 
         with exposed(OPEN):
             response = self.client.get(reverse("control_plane:containers"))
+            counted = tally(containers())
 
         self.assertNotIn("ghcr.io/example/app:v1.2.0", _needs(response))
         # Said apart from what there is to act on.
-        tally = response.context["tally"]
-        self.assertEqual((tally.vulnerable, tally.unfixed, tally.vulnerable_said.tone), (0, 1, "neutral"))
+        self.assertEqual((counted.vulnerable, counted.unfixed, counted.vulnerable_said.tone), (0, 1, "neutral"))
 
     def test_each_reason_to_act_is_a_section_headed_by_it(self):
         # v1.3.0 fixes it, and brings one of its own.
@@ -492,7 +492,6 @@ class PageTests(SignedInTestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["items"]["kuma"].standing.latest, "2")
         self.assertIn("2 available", text(response))
         self.assertIn("1 known", plain(response.content))
 
@@ -513,6 +512,7 @@ class PageTests(SignedInTestCase):
         items = [
             {
                 "key": key,
+                "rule": rule_of(key),
                 "status": "serious" if name == "urgent" else "attention",
                 "notice": False,
                 "url": url,
@@ -525,6 +525,7 @@ class PageTests(SignedInTestCase):
             mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries),
             mock.patch("hq.platform.application.problems.gathered_rows", return_value=items),
             mock.patch("hq.platform.application.problems.readable_by", side_effect=lambda _who, found: found),
+            mock.patch("hq.platform.application.problems.offered_rows", side_effect=lambda rows, _who: rows),
         ):
             found = grouped(problems_by_part(problem_parts(record), None))
         drawn = {part: [item["key"] for item in items] for part, items in found.items()}

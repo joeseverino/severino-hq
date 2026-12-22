@@ -9,7 +9,7 @@ model's sensitivity choices it is made of, and this module imports it, never
 the reverse, so persistence does not depend on the application layer.
 """
 
-from django.db.models import QuerySet
+from django.db.models import Manager, QuerySet
 
 from hq.domains.docs_index.models import AI_SAFE, DocumentationRecord
 
@@ -25,7 +25,7 @@ __all__ = [
 ]
 
 
-def safe_doc_ids(documentation: QuerySet[DocumentationRecord]) -> list[str]:
+def safe_doc_ids(documentation: QuerySet[DocumentationRecord] | Manager[DocumentationRecord]) -> list[str]:
     """The ``doc_id`` of each related record an AI-facing surface may name, in order."""
 
     return list(documentation.filter(AI_SAFE).order_by("doc_id").values_list("doc_id", flat=True))

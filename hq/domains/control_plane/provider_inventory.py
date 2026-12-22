@@ -65,7 +65,7 @@ class ProviderInventory(TimestampedModel):
         """``records`` as the column's load reads them, once per row: the
         one form a reader holds them in."""
 
-        return self._meta.get_field("records").load(self)
+        return type(self).records.field.load(self)
 
     class Meta:
         ordering = ("kind",)

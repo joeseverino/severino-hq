@@ -17,7 +17,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, ClassVar, override
+from typing import Any, override
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -26,7 +26,7 @@ from django.test.utils import setup_databases, teardown_databases
 
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.derivations import DERIVATIONS, TABLES_READ, forget
-from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.core import page_costs
@@ -39,7 +39,7 @@ WEIGHED = ("estate.findings", "estate.topology")
 
 class Command(BaseCommand):
     help = "Time and profile deriving the estate's findings cold, on the stress estate or a copy of a database."
-    requires_system_checks: ClassVar[list[str]] = []
+    requires_system_checks = ()
 
     @override
     def add_arguments(self, parser):
@@ -74,7 +74,7 @@ class Command(BaseCommand):
         def derive() -> tuple[Any, ...]:
             forget()
             with uncached():
-                return estate_findings(principal=principal)
+                return raised_findings(principal=principal)
 
         timings = []
         for _ in range(runs):

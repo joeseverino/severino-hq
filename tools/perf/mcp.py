@@ -139,7 +139,7 @@ CALLS = (
     ("in flight", "calls in flight at the peak", str),
 )
 
-ROWS = (
+ROWS: tuple[tuple[str, str, Callable[[Any], str]], ...] = (
     ("tools", "tools listed", str),
     ("bytes", "tools/list result bytes", str),
     ("tokens", "about tokens", str),

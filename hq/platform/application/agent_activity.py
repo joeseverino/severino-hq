@@ -7,6 +7,7 @@ so the page costs the same however long the log.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 
 from django.conf import settings
 from django.db.models import Aggregate, Case, CharField, Count, F, IntegerField, Max, Min, Q, Sum, Value, When, Window
@@ -309,7 +310,7 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
                 and bool(tailnet_agreement_of(record.owner, person, signed.get(person.pk, ""))),
             )
         )
-    first_row = {}
+    first_row: dict[str, int] = {}
     for identity in identities:
         first_row.setdefault(identity.client_id, identity.pk)
     for client, rows in _unplaced(sorted(first_row)).items():
@@ -384,10 +385,10 @@ def _tally() -> dict[str, Aggregate]:
     }
 
 
-def _counts(row: Mapping[str, object]) -> Activity:
+def _counts(row: Mapping[str, int]) -> Activity:
     """The ``Activity`` a row annotated with ``_tally`` holds."""
 
-    return Activity(**{name: row[name] for name in _tally()})
+    return Activity(changes=row["changes"], refused=row["refused"], limited=row["limited"])
 
 
 def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> AgentStanding:
@@ -400,8 +401,8 @@ def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> 
         # A machine's own token has no person, so what keeps a person's is
         # refused it whatever its grant, by the question ``require`` asks.
         nobody = Principal(identity.client_id, MCP_INTERFACE, granted)
-        in_force = (capability for capability in granted if could_ever_hold(nobody, (capability,)))
-        return AgentStanding(identity, tuple(sorted(in_force)), activity)
+        its_own = (capability for capability in granted if could_ever_hold(nobody, (capability,)))
+        return AgentStanding(identity, tuple(sorted(its_own)), activity)
     role = roles.role_of(person)
     # A person with no role holds nothing, so nothing is in force: the token
     # itself is refused (``security.agent_principal``), and the page says why.
@@ -423,12 +424,12 @@ def recent_activity(clients: list[str]) -> dict[str, Activity]:
 
     if not clients:
         return {}
-    by_agent = {"partition_by": [F("actor")]}
+    by_agent = partial(Window, partition_by=[F("actor")])
     events = (
         _events_of(clients)
         .annotate(
-            rank=Window(RowNumber(), order_by=[F("created_at").desc(), F("id").desc()], **by_agent),
-            **{name: Window(count, **by_agent) for name, count in _tally().items()},
+            rank=by_agent(RowNumber(), order_by=[F("created_at").desc(), F("id").desc()]),
+            **{name: by_agent(count) for name, count in _tally().items()},
         )
         .filter(rank__lte=SHOWN)
         .select_related("user")

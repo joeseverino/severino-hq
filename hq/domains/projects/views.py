@@ -22,7 +22,7 @@ from hq.domains.projects.services import (
 )
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, Unreadable
-from hq.platform.application.action_links import capability_action_link
+from hq.platform.application.action_links import Press, offer
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import (
@@ -37,8 +37,8 @@ from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
-from hq.platform.application.instances import rows_of
-from hq.platform.application.labels import Listed
+from hq.platform.application.labels import Listed, dotted
+from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
@@ -47,14 +47,16 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
+from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
+lazy from hq.platform.application.attention import standings_of
 lazy from hq.platform.application.connections.setup import docs_url
-lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
 lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
@@ -64,6 +66,7 @@ lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
 
 from .models import PROJECT_CATEGORY_CHOICES, Project
+from .repository_facts import rule_facts, standing_facts, updates_fact
 
 PROJECTS_TRAIL = (("Projects", reverse_lazy("projects:list")),)
 
@@ -75,13 +78,13 @@ class ProjectListView(ListPageMixin, TemplateView):
     page_title = "Projects"
     table_selectable = True
     table_columns = (
-        TableColumn("Name", "name", cell=lambda row: _named(row)),  # noqa: PLW0108 - _named is defined below the class
-        TableColumn("Status", "status", css="key-col", cell=lambda row: Cell.state(row["state"])),
-        TableColumn("Updates", cell=lambda row: Cell(lines=_updates(row))),
-        TableColumn(
-            "Technologies", "technologies_used", css="optional-col", cell=lambda row: _chips(row["technologies"])
+        Field("Name", sort="name", value=lambda row: _named(row)),  # noqa: PLW0108 - _named is defined below the class
+        Field("Status", sort="status", css="key-col", value=lambda row: Cell.state(row["state"])),
+        Field("Updates", value=lambda row: Cell(lines=_updates(row))),
+        Field(
+            "Technologies", sort="technologies_used", css="optional-col", value=lambda row: _chips(row["technologies"])
         ),
-        TableColumn("Repository", kind="status", cell=lambda row: Cell(lines=_repository(row))),
+        Field("Repository", kind="status", value=lambda row: Cell(lines=_repository(row))),
     )
     table_search_placeholder = "Search projects, technology, and notes…"
 
@@ -167,7 +170,7 @@ def run_now_ask(slug: str, principal, asked) -> Ask | None:
     """The page's Update dependencies control, standing as the ask made at
     ``asked`` does. None for a principal the capability does not permit."""
 
-    if capability_action_link(RUN_NOW, principal=principal) is None:
+    if offer(Press(RUN_NOW, slug), principal) is None:
         return None
     return Ask(
         capability_words(RUN_NOW),
@@ -236,16 +239,19 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
             related.links("Related projects", documents.projects),
         )
         if context["github"] is not None:
-            context["posture"] = posture_of(context["github"])
-            context["updates_run"] = last_run(self.record["repository_url"])
-            context["run_asked"] = self.run_asked
+            repo, opted_in = self.repository, self.record["dependency_updates"]
+            run = last_run(self.record["repository_url"])
+            context["standing"] = standing_facts(repo)
+            context["repo_rules"] = (
+                updates_fact(repo, self.updated_by, run, opted_in=opted_in, asked=self.run_asked),
+                *rule_facts(repo, posture_of(repo)),
+            )
 
         # Its state beside its name, as a service shows its reach; the category
         # leads the line of facts under it.
         state = Project.Status(self.record["status"])
         context["page_badges"] = (PageBadge(state),)
         context["page_facts"] = self.facts()
-        context["updated_by"] = self.updated_by
         return context
 
     @cached_property
@@ -286,15 +292,14 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         record = self.record
-        actions = []
+        actions: list[PageAction | Ask | None] = []
         if github_repository(record["repository_url"]):
             actions.append(ask(REFRESH, record["slug"]))
         # Off is offered where HQ's run updates it, on only where nothing does.
-        if (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(self.updated_by)) is not None:
+        if (found := self.updated_by) is not None and (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(found)):
             actions.append(PageAction.command(DEPENDENCY_UPDATES, record["slug"], variant=switch))
         if record["dependency_updates"] and self.repository is not None:
-            run_now = run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked)
-            actions += [run_now] if run_now is not None else []
+            actions.append(run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked))
         actions += [
             PageAction.command("project.update", record["slug"]),
             PageAction.command("project.delete", record["slug"]),
@@ -369,10 +374,10 @@ def _starred(repo) -> Cell:
 
 
 _STARRED_COLUMNS = (
-    TableColumn("Repository", cell=_starred),
-    TableColumn("Latest release", kind="identifier", drop=2, cell=_release),
-    TableColumn("Advisories", drop=1, cell=_advisories),
-    TableColumn("Starred", kind="status", cell=lambda repo: Cell(moment=repo["starred"], form="day")),
+    Field("Repository", value=_starred),
+    Field("Latest release", kind="identifier", drop=2, value=_release),
+    Field("Advisories", drop=1, value=_advisories),
+    Field("Starred", kind="status", value=lambda repo: Cell(moment=repo["starred"], form="day")),
 )
 
 
@@ -416,8 +421,8 @@ class WatchingView(PageMixin, TemplateView):
             )
         context["profile"] = profile(self.login)
         if context["profile"]:
+            context["followers"], context["account"] = self._account_facts(context["profile"])
             context["starred"] = DataTable.of("Newest starred", _STARRED_COLUMNS, context["profile"]["watched"])
-        context["app_repositories"] = self.app_repositories
         # Why the account is yours, on hover beside its name: the sign-in
         # names it, and the App installed on it says so from GitHub's side.
         context["account_badge"] = Phrase("Your account", Tone.GOOD)
@@ -428,6 +433,49 @@ class WatchingView(PageMixin, TemplateView):
             )
         )
         return context
+
+    def _account_facts(self, profile) -> tuple[tuple[Fact, ...], tuple[Fact, ...]]:
+        """What the account counts on GitHub, then what else its profile says."""
+
+        tabs = (
+            ("Followers", "followers", profile["followers"]),
+            ("Following", "following", profile["following"]),
+            ("Public repos", "repositories", profile["public_repos"]),
+            ("Starred", "stars", profile["starred"]),
+        )
+        website, social = web_url(profile["website"]), profile["social"]
+        read = (
+            Listed(
+                replace(record_link(item["project"]), label=item["repo"].short)
+                if item["project"]
+                else Linked(item["repo"].short, item["repo"].url),
+                Cell("private", muted=True) if item["repo"].private else None,
+                join="spaced",
+            )
+            for item in self.app_repositories
+        )
+        return (
+            tuple(Fact(name, count, url=with_query(profile["url"], {"tab": tab})) for name, tab, count in tabs),
+            (
+                Fact("On GitHub since", Cell(moment=profile["since"], form="day")),
+                Fact("Company", Quoted(profile["company"] or "")),
+                Fact("Location", Quoted(profile["location"] or "")),
+                Fact("Website", website and Linked(profile["website"].removeprefix("https://"), website)),
+                Fact("X", f"@{social}" if social else ""),
+                Fact("Open to work", "Yes, on the profile" if profile["hireable"] else "Not shown"),
+                Fact("Public gists", profile["public_gists"] or None),
+                Fact(
+                    "HQ's GitHub App",
+                    "Installed" if self.app_repositories else Cell("Reads none", muted=True),
+                    (
+                        f"Reading {len(self.app_repositories)} of your repositories",
+                        dotted(*read, Linked("Manage on GitHub", "https://github.com/settings/installations")),
+                    )
+                    if self.app_repositories
+                    else "No repository this account owns",
+                ),
+            ),
+        )
 
     @cached_property
     def app_repositories(self):
@@ -524,9 +572,9 @@ def _met(posture) -> Cell:
 
 
 _POSTURE_COLUMNS = (
-    TableColumn("Repository", kind="identifier", css="key-col", cell=_checked),
-    TableColumn("Met", kind="numeric", drop=2, cell=lambda row: _met(row["posture"])),
-    TableColumn("Access", drop=1, cell=lambda row: _access(row["posture"].subject)),
+    Field("Repository", kind="identifier", css="key-col", value=_checked),
+    Field("Met", kind="numeric", drop=2, value=lambda row: _met(row["posture"])),
+    Field("Access", drop=1, value=lambda row: _access(row["posture"].subject)),
 )
 
 
@@ -557,9 +605,8 @@ class PostureView(PageMixin, TemplateView):
             if held and all(result.passes for result in held):
                 everywhere.append(check)
         principal = web_principal(self.request.user)
-        raised = [resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured())]
-        context["unmet"] = finding_rows(
-            "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank), rows_of(raised)
-        )
+        unmet = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
+        ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
+        context["unmet"] = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         context["everywhere"] = everywhere
         return context

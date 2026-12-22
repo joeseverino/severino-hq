@@ -12,7 +12,7 @@ failed.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
 from typing import Final
@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 
 from .absence import Absent, NotRead
 from .answer_clock import reached
-from .labels import dotted, say
+from .labels import as_later, dotted, lower_first, say
 from .moments import Reworded, Span, when
 from .pieces import Partial
 from .process_caches import kept
@@ -41,7 +41,7 @@ NEVER = "never"
 # What every page calls the moment its reading was taken.
 LAST_READ: Final = "Last read"
 # What every page calls a reading past its kind's tolerance.
-OUT_OF_DATE = "Out of date"
+OUT_OF_DATE: Final = "Out of date"
 # What every page calls a reading whose last try failed.
 COULD_NOT_READ = "Could not be read"
 # What every control that asks for a reading again now says.
@@ -71,6 +71,19 @@ class Age:
     # What is wrong, which leads in its tone; "" while nothing is.
     lead: Phrase | str = ""
     absent: Absent | None = None
+    later: bool = False
+
+    def as_later(self) -> Age:
+        """It as a later part of its line says it."""
+
+        absent = self.absent and replace(self.absent, later=True)
+        return replace(self, later=True, lead=as_later(self.lead), absent=absent)
+
+    @property
+    def read(self) -> str:
+        """What its moment is called, where it stands on its line."""
+
+        return lower_first(LAST_READ) if self.lead or self.later else LAST_READ
 
     @property
     def stale(self) -> bool:
@@ -80,11 +93,11 @@ class Age:
     def words(self) -> str:
         if self.absent:
             return self.absent.words
-        return Reworded(_age_words, self.lead, self.at, self.note)
+        return Reworded(_age_words, self.lead, self.read, self.at, self.note)
 
 
-def _age_words(lead: str, at: datetime | None, note: str) -> str:
-    return str(dotted(lead, last_read(at) if at else "", note))
+def _age_words(lead: str, read: str, at: datetime | None, note: str) -> str:
+    return str(dotted(lead, f"{read} {when(at)}" if at else "", note))
 
 
 def age_of(

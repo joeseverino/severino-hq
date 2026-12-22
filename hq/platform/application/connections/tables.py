@@ -4,7 +4,7 @@ each way."""
 from typing import Any
 
 from ..pieces import Partial
-from ..tables import Cell, DataTable, Piece, Row, TableColumn
+from ..tables import Cell, DataTable, Field, Piece, Row
 
 
 def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:
@@ -12,9 +12,9 @@ def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:
     where HQ knows it from where it is ``known``."""
 
     columns = (
-        TableColumn("Address", kind="identifier", cell=lambda address: Cell(address.value, readout=True)),
-        TableColumn("Network", kind="status", cell=lambda address: Cell.toned(address.label, address.tone)),
-        *((TableColumn("Known from", cell=lambda address: Cell(address.source)),) if known else ()),
+        Field("Address", kind="identifier", value=lambda address: Cell(address.value, readout=True)),
+        Field("Network", kind="status", value=lambda address: Cell.toned(address.label, address.tone)),
+        *((Field("Known from", value=lambda address: Cell(address.source)),) if known else ()),
     )
     return DataTable.of(label, columns, found, data={"addresses": side})
 
@@ -27,9 +27,9 @@ def headers_read(path: Any) -> DataTable:
     """The headers HQ read, and what each is read for."""
 
     columns = (
-        TableColumn("Header", cell=_header),
-        TableColumn("HQ", kind="status", cell=lambda header: Cell.state(header.state)),
-        TableColumn("For", drop=1, cell=lambda header: Cell(header.purpose, role="prose")),
+        Field("Header", value=_header),
+        Field("HQ", kind="status", value=lambda header: Cell.state(header.state)),
+        Field("For", drop=1, value=lambda header: Cell(header.purpose, role="prose")),
     )
     used = (header for header in path.headers if header.used)
     return DataTable.of("Headers HQ read", columns, used, data={"request-headers": "read"})
@@ -39,9 +39,9 @@ def headers_unread(path: Any) -> DataTable:
     """The headers HQ declined or ignored, and why."""
 
     columns = (
-        TableColumn("Header", cell=_header),
-        TableColumn("HQ", kind="status", drop=2, cell=lambda header: Cell.state(header.state)),
-        TableColumn("Reason", drop=1, cell=lambda header: Cell(header.declined, role="prose")),
+        Field("Header", value=_header),
+        Field("HQ", kind="status", drop=2, value=lambda header: Cell.state(header.state)),
+        Field("Reason", drop=1, value=lambda header: Cell(header.declined, role="prose")),
     )
     return DataTable.of("Unread headers", columns, path.unread_headers, data={"request-headers": "unread"})
 
@@ -59,7 +59,7 @@ def _sent(check: Any) -> Row:
 def headers_sent(path: Any) -> DataTable:
     """What HQ sends back, each row read from a real response once its fold opens."""
 
-    columns = (TableColumn("Header"), TableColumn("HQ", kind="status"), TableColumn("For", drop=1))
+    columns = (Field("Header"), Field("HQ", kind="status"), Field("For", drop=1))
     rows = tuple(_sent(check) for check in path.response_checks)
     return DataTable("Headers HQ sent", columns, rows, data={"response-headers": ""})
 

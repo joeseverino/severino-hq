@@ -4,13 +4,15 @@ is marked where it happened, so two figures on one line were always taken
 alike (``release_measures``)."""
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
+from .drawings import SERIES_SLOTS
 from .labels import capfirst
 from .moments import moment
 from .release_measures import MEASURES, PAGES, Measure, Testbed
 from .release_snapshots import TIMED
-from .tables import Cell, DataTable, Group, Row, TableColumn
+from .tables import Cell, DataTable, Field, Group, Row
 from .ui import LineChart, line_chart
 
 # The charts a testbed draws, in the order its tabs list them.
@@ -51,7 +53,7 @@ def charts(
             if pages is not None and walked is not None and pages != walked:
                 marks.append((at, f"{pages:.0f} pages"))
             walked = pages if pages is not None else walked
-        steps = {at: item["short"] for at, item, _ in on}
+        steps: dict[date, str] = {at: item["short"] for at, item, _ in on}
         tabs = []
         for title in CHARTS:
             keys = list(
@@ -75,7 +77,7 @@ def charts(
                             ),
                             slot,
                         )
-                        for slot, (name, subject) in enumerate(keys, 1)
+                        for slot, (name, subject) in zip(SERIES_SLOTS, keys, strict=False)
                     ),
                     unit=first.shown,
                     marks=tuple(marks),
@@ -94,10 +96,10 @@ def figures_table(release: Mapping[str, Any]) -> DataTable:
 
     previous = release["previous"]["short"] if release["previous"] else "Previous"
     columns = (
-        TableColumn("Measure", kind="prose", cell=lambda row: Cell(row["label"])),
-        TableColumn("This release", kind="numeric", css="key-col", cell=lambda row: Cell(row["written"])),
-        TableColumn(previous, kind="numeric", cell=lambda row: Cell(row["before"])),
-        TableColumn("Change", kind="numeric", cell=lambda row: Cell(row["change"])),
+        Field("Measure", kind="prose", value=lambda row: Cell(row["label"])),
+        Field("This release", kind="numeric", css="key-col", value=lambda row: Cell(row["written"])),
+        Field(previous, kind="numeric", value=lambda row: Cell(row["before"])),
+        Field("Change", kind="numeric", value=lambda row: Cell(row["change"])),
     )
     groups = []
     for testbed in Testbed:

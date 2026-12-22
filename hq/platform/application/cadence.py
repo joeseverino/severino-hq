@@ -187,7 +187,7 @@ CONTROLLER_FLOOR = unit_timers.span("severino-hq-controller.timer", "OnUnitInact
 
 # A healthy controller arrives at least once per floor; the second floor allows
 # for a long pass.
-CONTROLLER_SILENT_AFTER = 2 * CONTROLLER_FLOOR
+CONTROLLER_SILENT_AFTER: timedelta = 2 * CONTROLLER_FLOOR
 
 
 # What each worker that pulls HQ's work is called in a sentence about it.
@@ -705,6 +705,15 @@ def _ring_on_commit(doorbell: Doorbell) -> None:
 # Where HQ's start keeps each kind's ``providers.record_fingerprint`` as
 # of the last release that booted.
 RECORD_CONTRACTS = "record-contracts"
+_STARTED = timezone.now()
+
+
+def boot_reads_due() -> bool:
+    """Whether this process has yet to ask (``request_boot_reads``), which
+    stores what it asked from only once it has."""
+
+    reading = readings.stored(RECORD_CONTRACTS)
+    return reading is None or reading.observed_at < _STARTED
 
 
 def request_boot_reads() -> tuple[str, ...]:
@@ -712,8 +721,9 @@ def request_boot_reads() -> tuple[str, ...]:
 
     A deploy moves which commit each extension runs and what the repositories'
     deployments say, and a kind whose fingerprint moved holds readings let
-    through under another contract. Asked as HQ starts serving, so the idle cadence is
-    untouched.
+    through under another contract. Asked once HQ serves, on a job of its own
+    (``host_work``), so the idle cadence is untouched. The contracts are stored
+    after the ask, so a process that stops between the two asks again.
     """
 
     current = {kind: record_fingerprint(kind, declared_names()) for kind in sorted(STORED_KINDS) if record_type(kind)}

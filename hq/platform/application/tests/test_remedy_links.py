@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.application.capabilities import refusal
 from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import all_elements, elements, text, texts
 from hq.platform.application.report_testing import certificate_served
@@ -184,7 +185,7 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         links: list[tuple[str, str, str]] = []
         with projection_scope():
             for finding in estate_findings(principal=principal):
-                links += [(action.label, action.url, action.method) for action in finding.presses]
+                links += [(action.label, action.url, action.method) for action in finding.offered]
             for item in work_queue():
                 offered = [*item["actions"], *(step["link"] for step in item["steps"] if step["kind"] == "press")]
                 links += [(action["label"], action["url"], action["method"]) for action in offered]
@@ -243,8 +244,12 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
             with self.subTest(remedy=label, url=url):
                 response = self.client.get(url)
 
-                self.assertEqual(response.status_code, 200)
                 target = parse_qs(urlsplit(url).query).get("target", [""])[0]
+                # One its record refuses now is drawn unusable, so nothing leads to its form.
+                if refusal(runs_at(url), target) is not None:
+                    self.assertEqual(response.status_code, 409)
+                    continue
+                self.assertEqual(response.status_code, 200)
                 if target:
                     self.assertIn(target, chosen(response))
                 self.assertNotContains(response, UNOFFERED)

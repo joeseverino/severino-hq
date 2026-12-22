@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cache
 from typing import Annotated, Any, Literal, TypedDict
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Max
@@ -25,21 +26,24 @@ lazy from hq.platform.core.audit import say_on_delete, say_on_save
 from .absence import UNREPORTED
 from .answer_fields import CallMessage
 from .asks import FAILED, REFRESHING, RUNNING, Standing
-from .card_items import Kpi
+from .cadence import WorkerStanding
 from .command_fields import Checked, Describe, Reason, stored_in
 from .connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec
 from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
-from .labels import dotted, human_bytes
+from .labels import Listed, dotted, human_bytes, lower_first
 from .machines import machine_catalog
 from .moments import Span, clock
+from .pieces import Partial
 from .projection import projected
-from .record_errors import PolicyError
+from .quoted import Quoted
 from .records.saves import as_sent, written
 from .security import Capability
+from .tables import Below, Cell, Fact, Piece, Said
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
+lazy from .answers.machine import MetricPart
 lazy from .entity_links import record_name
 lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
@@ -213,7 +217,7 @@ def chosen_machines() -> tuple[ManagedResource, ...]:
 
 def machine_routes(
     resources: tuple[ManagedResource, ...],
-) -> dict[int, tuple[str, ...]]:
+) -> dict[UUID, tuple[str, ...]]:
     catalog = {item.name.lower(): item for item in machine_catalog()}
     controller_ids = set(ProviderConnection.objects.filter(reachable=True).values_list("controller_id", flat=True))
     routes = {}
@@ -253,8 +257,6 @@ class DashboardMachineSet(TypedDict):
 @transaction.atomic
 def select_dashboard_machine(command: DashboardMachineCommand, *, current: ManagedResource) -> DashboardMachineSet:
     resource = current
-    if not resource.enabled:
-        raise PolicyError("Dashboard telemetry requires an enabled machine record.")
     shown = DashboardMachine.objects.filter(machine=resource).exists()
     if command.selected == shown:
         return {"ok": True, "machine": resource.key if shown else ""}
@@ -406,7 +408,7 @@ def _panel(
     }
 
 
-def _metric(label: str, value: str, detail: str = "") -> dict[str, str]:
+def _metric(label: str, value: str, detail: str = "") -> MetricPart:
     return {"label": label, "value": value, "detail": detail}
 
 
@@ -483,7 +485,7 @@ RAIN_CHANCE = 30
 
 
 def _degrees(hour: Hour) -> str:
-    return measured(hour.temperature, "°", -1)
+    return measured(None if hour.temperature is MISSING else hour.temperature, "°", -1)
 
 
 def _alert_tone(weather: Weather) -> Tone:
@@ -502,7 +504,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     metrics = []
     if hours:
         now = hours[0]
-        metrics.append(_metric("Conditions", now.forecast or UNREPORTED.words, now.name))
+        metrics.append(_metric("Conditions", Quoted(now.forecast) if now.forecast else UNREPORTED.words, now.name))
         if now.temperature is not MISSING:
             metrics.append(_metric("Temperature", _degrees(now) + (now.temperature_unit or "F")))
     if temperatures := [hour.temperature for hour in hours if hour.temperature is not MISSING]:
@@ -534,7 +536,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         # Each hour's time and temperature, and a chance of rain said only when
         # there is one.
         "hours": tuple(
-            Kpi(
+            Fact(
                 clock(hour.start),
                 _degrees(hour),
                 measured(hour.chance, "%") if hour.chance else "",
@@ -548,7 +550,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     return words
 
 
-def machine_metrics(telemetry: MachineReading | None) -> list[dict[str, str]]:
+def machine_metrics(telemetry: MachineReading | None) -> list[MetricPart]:
     """A machine's stored telemetry as the metrics its page lists."""
 
     return machine_words(telemetry)["metrics"] if telemetry else []
@@ -653,24 +655,78 @@ def _standing(payload: dict[str, Any], *, refreshing: bool) -> Standing:
     return Standing()
 
 
+def _said_under(panel: dict[str, Any]) -> tuple[Said, ...]:
+    """What needs a look under a panel's lead, then its other readings: a
+    current reading's age is in its panel."""
+
+    payload, found = panel["payload"], panel["freshness"]
+    failed = payload.get("refresh_failed")
+    if panel["refreshing"]:
+        stands: Said = REFRESHING
+    elif failed:
+        stands = Phrase(panel["standing"].label, panel["standing"].tone)
+    else:
+        stands = Cell.reading(reading=found) if panel["outdated"] else None
+    if panel["lead"]:
+        caption = (
+            Cell(f"{each['unit']} {lower_first(each['value'])}" if each["unit"] else each["value"], title=each["tip"])
+            for each in panel["caption"]
+        )
+        return panel["alert"], dotted(*caption), stands
+    return "" if panel["refreshing"] or failed or found.absent else payload.get("summary", ""), stands
+
+
+def panel_fact(panel: dict[str, Any]) -> Fact:
+    """A panel in the glance: the reading it leads with, whose press opens all of them."""
+
+    lead = panel["lead"]
+    figures = tuple(Fact(each["label"], each["value"], each["detail"]) for each in panel["readings"])
+    opens = Piece(Partial.GLANCE_PANEL, {"panel": {**panel, "figures": figures}}, words=panel["label"])
+    return Fact(
+        panel["subject"] or panel["label"],
+        Cell(
+            lead["value"] if lead else panel["freshness"].absent or UNREPORTED,
+            parts=Listed(Cell(lead["unit"], muted=True) if lead and lead["unit"] else None, join="spaced"),
+            below=(Below("", (Cell(piece=opens),)),),
+        ),
+        _said_under(panel),
+        icon=panel["icon"],
+        tip=lead["tip"] if lead else "",
+        id=f"glance-{panel['id']}",
+        data={"fragment-part": panel["id"]},
+    )
+
+
+def controller_fact(standing: WorkerStanding) -> Fact:
+    """Whether the controller still arrives: one gone quiet leaves every reading as it was."""
+
+    return Fact(
+        "Controller",
+        Cell.state(standing.state, reverse("control_plane:controller"), dot=True, ink="context"),
+        Cell.reading(reading=standing.heartbeat) if standing.known else None,
+        icon="activity",
+    )
+
+
 def glance_context(
     configuration: DashboardConfiguration | None = None,
     panels: tuple[dict[str, Any], ...] | None = None,
+    leading: tuple[Fact, ...] = (),
 ) -> dict[str, Any]:
-    """What the glance template reads, for the dashboard and its own endpoint."""
+    """What the glance template reads, for the dashboard and its own endpoint:
+    ``leading``, then a fact for each panel."""
 
     configuration = configuration or dashboard_configuration()
     panels = dashboard_panels(configuration) if panels is None else panels
     if any(panel["refreshable"] for panel in panels):
         panels = tuple({**panel, "ask": refresh_ask(panel["standing"], panel["id"])} for panel in panels)
     return {
-        "dashboard_panels": panels,
+        "glance": (*leading, *map(panel_fact, panels)),
         # The strip is asked again for as long as a reading is on its way,
         # until its ask goes unanswered, and asks for the due ones itself when
         # the page opens.
         "dashboard_refreshing": any(panel["pending"] and not panel["unanswered"] for panel in panels),
         "dashboard_due": any(panel.get("due") for panel in panels),
-        "dashboard_glance_settings": configuration,
     }
 
 

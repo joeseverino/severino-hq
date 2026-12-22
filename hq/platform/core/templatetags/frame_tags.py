@@ -10,8 +10,8 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted
-from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.icon_tags import drawn
+from hq.platform.core.templatetags.value_tags import OUTSIDE
 
 register = template.Library()
 
@@ -147,7 +147,6 @@ slotted(
         told it, until the next read replaces it.
         """,
         example='{% steps %}{% step icon="card" %}Register an example client.{% endstep %}{% endsteps %}',
-        classes=("is-numbered", "is-sequence", "step-list"),
         partial="partials/_steps.html",
         pieces=("partials/_operator_step.html",),
         about="A list of short steps, each a `{% step %}`, in as many columns as fit.",
@@ -162,22 +161,19 @@ slotted(
         states={**tags.STEPS_STATES, **sequence.STATES},
     ),
 )
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.PROBLEMS,
-        name="step",
-        example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
-        classes=("is-done", "is-later", "step-head"),
-        draws=(FACT,),
-        partial="partials/_step.html",
-        about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
-        options={
-            "icon": Option(reads=drawn, about="The icon before what it says."),
-            "done": Option(about="A finished step, drawn quiet."),
-        },
-    ),
+STEP = Part(
+    purpose=Purpose.PROBLEMS,
+    name="step",
+    example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
+    draws=(OUTSIDE,),
+    partial="partials/_step.html",
+    about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
+    options={
+        "icon": Option(reads=drawn, about="The icon before what it says."),
+        "done": Option(about="A finished step, drawn quiet."),
+    },
 )
+slotted(STEP, library=register)
 slotted(
     library=register,
     part=Part(
@@ -189,7 +185,6 @@ slotted(
         is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
         items while closed, opening onto a line of its own the row's whole width.
         """,
-        classes=("form-actions",),
         public_classes=("save-bar",),
         partial="partials/_button_row.html",
         about="A row of buttons that stands on its own: a form's closing row, a card's decisions, a page's way on.",
@@ -210,7 +205,6 @@ slotted(
         extension's page is drawn in it and never writes it.
         """,
         example=tags.PAGE_MAIN,
-        classes=("content", "page-print-footer"),
         partial="partials/_page_main.html",
         about="The content column every page and each catalog entry is drawn in, a region answered in place.",
         parts=("content", "print_footer"),

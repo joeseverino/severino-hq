@@ -63,15 +63,15 @@ def profile(login: str) -> dict[str, Any] | None:
     if snapshot is None or value is None:
         return None
 
-    watched = [
+    watched: list[dict[str, Any]] = [
         {
             **repo,
             # GitHub's words for it, as its owner wrote them.
             "description": Quoted(repo.get("description") or ""),
             "starred": moment(repo["starred_at"]) if repo.get("starred_at") else None,
             "release": (
-                {**repo["release"], "published": moment(repo["release"].get("published_at", ""))}
-                if repo.get("release")
+                {**release, "published": moment(release.get("published_at", ""))}
+                if (release := repo.get("release"))
                 else None
             ),
             "advisories": [

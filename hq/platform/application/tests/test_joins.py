@@ -24,6 +24,7 @@ from hq.platform.core.testing import READER, connection, declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 from hq_sdk.testing import plain
 
+from ..estate import estate_reading
 from ..facts import Subject, readings
 from ..inventory import inventory_state
 from ..inventory_testing import store
@@ -508,6 +509,20 @@ class TopologyEstateTests(TestCase):
         self.assertLess(kinds.index("machine"), kinds.index("target"))
         self.assertIn("service", kinds)
         self.assertIn("zone", kinds)
+
+
+class RegistrationSourceTests(TestCase):
+    def test_a_date_names_the_registrar_or_the_public_registry_it_was_read_from(self):
+        declare("example-com", ZONE_KIND, {"zone": "example.com"})
+        for source, read in (
+            ("Example Registrar", {"expires_at": LATER, "registrar": "Example Registrar"}),
+            ("the public registry", {}),
+        ):
+            with self.subTest(source=source):
+                store(ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE, "registration": read})
+                store(DOMAIN_KIND, {"domain": "example.com", "expires_at": LATER})
+
+                self.assertEqual([one.source for one in estate_reading().registrations], [source])
 
 
 class ZoneFactsTests(TestCase):

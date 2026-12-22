@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -98,6 +99,9 @@ const (
 	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
 	// directory (the kernel's Documentation/admin-guide/cgroup-v2.rst).
 	rehearsalCgroup = "/sys/fs/cgroup/"
+	// rehearsalVisited is what the web process logs once its first visits of
+	// the listed pages end, however they do (hq/platform/core/ahead.py).
+	rehearsalVisited = "ahead.first_visits"
 )
 
 // The checks the rehearsal runs in the web process, as python one-liners.
@@ -213,9 +217,6 @@ type rehearsing struct {
 	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
-	// ready is how long the web container took from its start to answer
-	// ready; zero where that was not read.
-	ready time.Duration
 	// unset is each variable the release requires that the live application
 	// environment does not set.
 	unset []string
@@ -286,7 +287,8 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	// Last, so a second process in the web container's memory cannot trip
 	// the memory check or starve the bridge the plan asks. A walk that could
 	// not run says nothing of the release.
-	pages := r.pages(ctx, r.cgroupBytes(ctx, "memory.current"))
+	r.warmed(ctx)
+	pages := r.pages(ctx)
 	said.says(runtime.Pages, pages, pages == "ok" || pages == "unread")
 	return said
 }
@@ -394,12 +396,11 @@ func measured(value int64) *int {
 }
 
 // pages walks every page the release lists, in its web process on the copy,
-// and adds the walk to the record, with memoryBefore, the peak after the walk
-// and the time to ready. It is "ok" when every page answers 200 or a
-// redirect, "<n>-failed" when n answer anything else, and "unread" when the
+// and adds the walk to the record, with the peak after it. It is "ok" when
+// every page answers 200 or a redirect, "<n>-failed" when n answer anything else, and "unread" when the
 // walk read nothing. Page names go only to the private log and the root-only
 // record.
-func (r *rehearsing) pages(ctx context.Context, memoryBefore int64) string {
+func (r *rehearsing) pages(ctx context.Context) string {
 	args := []string{"exec", rehearsalName, "timeout", strconv.Itoa(int(rehearsalPagesBound.Seconds())),
 		"python", "manage.py", "page_costs"}
 	fmt.Fprintf(r.log, "$ docker %s\n", strings.Join(args, " "))
@@ -418,8 +419,7 @@ func (r *rehearsing) pages(ctx context.Context, memoryBefore int64) string {
 		return "unread"
 	}
 	r.walked(found)
-	r.record.MemoryBefore, r.record.MemoryPeak = measured(memoryBefore), measured(r.cgroupBytes(ctx, "memory.peak"))
-	r.record.ReadyMs = measured(r.ready.Milliseconds())
+	r.record.MemoryPeak = measured(r.cgroup(ctx, "memory.peak")[""])
 	if found.Unread != "" {
 		fmt.Fprintf(r.log, "The walk read no page: %s\n", found.Unread)
 		return "unread"
@@ -460,18 +460,59 @@ func (r *rehearsing) stored(ctx context.Context) string {
 	return strconv.Itoa(refused) + "-refused"
 }
 
-// cgroupBytes is one of the web container's cgroup memory files, read
-// inside it, in bytes; zero where it cannot be read.
-func (r *rehearsing) cgroupBytes(ctx context.Context, file string) int64 {
+// warmed records the memory the web process holds once its first visits have
+// ended, so every release's is read with the same pages drawn. It is left out
+// where they had not ended within the walk's bound.
+func (r *rehearsing) warmed(ctx context.Context) {
+	if !r.visited(ctx) {
+		return
+	}
+	memory := r.cgroup(ctx, "memory.stat")
+	r.record.MemoryAnon, r.record.MemoryFile = measured(memory["anon"]), measured(memory["file"])
+}
+
+// visited follows the web container's log until its first visits end.
+func (r *rehearsing) visited(ctx context.Context) bool {
+	ctx, stop := context.WithTimeout(ctx, rehearsalPagesBound)
+	defer stop()
+	command := r.Command(ctx, "docker", "logs", "--follow", rehearsalName)
+	log, err := command.StdoutPipe()
+	if err != nil {
+		return false
+	}
+	command.Stderr = command.Stdout
+	if err := command.Start(); err != nil {
+		return false
+	}
+	ended := false
+	for lines := bufio.NewScanner(log); !ended && lines.Scan(); {
+		ended = strings.Contains(lines.Text(), rehearsalVisited)
+	}
+	stop()
+	_ = command.Wait()
+	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n", rehearsalName, ended)
+	return ended
+}
+
+// cgroup is one of the web container's cgroup files, read inside it: each
+// line's number by the name before it, "" for a file of one number. A line
+// that cannot be read is left out.
+func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
+	read := map[string]int64{}
 	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", rehearsalCgroup+file)
 	if err != nil {
-		return 0
+		return read
 	}
-	bytes, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
-	if err != nil || bytes < 0 {
-		return 0
+	for line := range strings.Lines(out) {
+		name, number, named := strings.Cut(strings.TrimSpace(line), " ")
+		if !named {
+			name, number = "", name
+		}
+		if value, err := strconv.ParseInt(number, 10, 64); err == nil {
+			read[name] = value
+		}
 	}
-	return bytes
+	return read
 }
 
 // sandboxes starts each program a shipped service runs from the image's tree
@@ -697,7 +738,8 @@ func (r *rehearsing) startWeb(ctx context.Context) string {
 	ready, running := false, true
 	for deadline := time.Now().Add(r.Rehearsal.Ready); time.Now().Before(deadline); {
 		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", rehearsalReadyURL); err == nil {
-			r.ready = r.sinceStart(ctx, time.Now())
+			r.record.ReadyMs = measured(r.sinceStart(ctx, time.Now()).Milliseconds())
+			r.record.ReadyCPUUs = measured(r.cgroup(ctx, "cpu.stat")["usage_usec"])
 			ready = true
 			break
 		}

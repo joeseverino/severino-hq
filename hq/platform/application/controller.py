@@ -217,6 +217,8 @@ def _verification(operation: OperationRequest) -> dict[str, int] | None:
     A certificate reconcile redeploys and verifies under the renewal policy.
     """
 
+    if operation.resource is None:
+        return None
     kind = operation.resource.kind
     capability = controller_capability_registry().capabilities.get(kind)
     action = "renew" if kind == CERTIFICATE_KIND else operation.action
@@ -240,7 +242,7 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
     # the parameters and hosts it was asked and approved for, a try of the
     # logins the machines it was asked to try. A peek leases nothing, so it
     # is told none of it.
-    inputs = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
+    inputs: dict[str, Any] = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
     if claimed and (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
@@ -478,9 +480,8 @@ def _awaiting_read() -> Q:
     was queued comes due on its own (``sweep_verdict.sweep_due``), and the pass
     that stores it takes the work as it ends."""
 
-    return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & ~Exists(
-        reads_since(OuterRef("resource__kind"), OuterRef("created_at"))
-    )
+    read = Exists(reads_since(OuterRef("resource__kind"), OuterRef("created_at")))
+    return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & Q(~read)
 
 
 def _awaiting_round() -> Q:
@@ -488,7 +489,7 @@ def _awaiting_round() -> Q:
     been asked since, so a pass tries it once a round rather than on every
     ring until the allowance comes back."""
 
-    return Q(result__has_key=LIMITED) & ~Exists(tried_since(OuterRef("updated_at")))
+    return Q(result__has_key=LIMITED) & Q(~Exists(tried_since(OuterRef("updated_at"))))
 
 
 @transaction.atomic
@@ -622,9 +623,9 @@ def over_live(operation: OperationRequest) -> str:
     """
 
     replaced = (operation.input or {}).get(REPLACES)
-    if replaced is None:
-        return ""
     resource = operation.resource
+    if replaced is None or resource is None:
+        return ""
     if operation.input.get("generation") != resource.generation:
         return "HQ's copy changed"
     if not read_as(resource.kind, replaced, resource.spec):
@@ -699,9 +700,9 @@ def _read_back(operation: OperationRequest) -> None:
     read. The ask made when it was queued can be answered by a sweep already
     running then, which read the state before the operation acted."""
 
-    kind = operation.resource.kind
-    if operation.action in FOLLOWED and swept(kind):
-        ask(reads=(kind,))
+    resource = operation.resource
+    if resource is not None and operation.action in FOLLOWED and swept(resource.kind):
+        ask(reads=(resource.kind,))
 
 
 def report_operation(
@@ -730,7 +731,7 @@ def report_operation(
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
     if run != (report.outcome is not MISSING):
         raise ValueError("A run reports how it ended, and nothing else does.")
-    if run and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
+    if report.outcome is not MISSING and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
     if report.stated is not MISSING:
         if not run:
@@ -754,8 +755,8 @@ def report_operation(
         raise ValueError("Only a refused apply to a record waits for the next round.")
 
     with own_operation(operation):
-        if run:
-            return _settle_run(operation, report)
+        if report.outcome is not MISSING:
+            return _settle_run(operation, report, report.outcome)
         if tries:
             return _settle_logins(operation, report)
         if scan:
@@ -799,7 +800,7 @@ def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:
     """
 
     hosts = set((operation.input or {}).get("hosts") or ())
-    if (set(stated.get("readings", {})) | set(stated.get("preview", {}))) - hosts:
+    if set(stated.get("readings", {})) - hosts:
         raise ValueError("A run states only what it found on the machines it was run on.")
     if _stated_bytes(stated) > STATED_BYTES:
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
@@ -822,7 +823,7 @@ def _stated_bytes(stated: RunStated) -> int:
     return len(json.dumps(stated, separators=(",", ":"), ensure_ascii=False).encode())
 
 
-def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
+def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: RunOutcome) -> dict[str, Any]:
     """Record how a run ended, as evidence on the run, struck of secrets,
     beside the tasks its renewals held (``renew_operation``), and keep each
     reading it stated that a run reads (``inventory.keep_stated``), and what
@@ -834,7 +835,7 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
     """
 
     held = operation.result or {}
-    result: dict[str, Any] = {OUTCOME: report.outcome, RUN_EVENTS: list(held.get(RUN_EVENTS) or ())}
+    result: dict[str, Any] = {OUTCOME: outcome, RUN_EVENTS: list(held.get(RUN_EVENTS) or ())}
     if report.message:
         result[LEFT_OUT] = report.message
     if report.stated is not MISSING:
@@ -844,7 +845,7 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
         # Each text struck alone, so no machine's name reads as a secret's.
         for host, text in report.preview.items():
             OperationHost.objects.filter(operation=operation, host=host).update(preview=struck(text)[0])
-    ending = report.outcome["ending"]
+    ending = outcome["ending"]
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:
         _stopped(operation, result)
@@ -861,7 +862,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
 
     result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
     if report.catalog is not MISSING:
-        result["proposal"] = propose(operation, report.catalog).pk
+        result["proposal"] = propose(operation, dict(report.catalog)).pk
         # The head's files are known now, so whether it changes what a
         # playbook previews is too: the repository read again is the sweep
         # that previews it (``automation_sources.preview_heads``).
@@ -898,6 +899,8 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
             "changed": report.changed,
         },
     )
+    if resource is None:
+        return {"ok": True, "operation": serialize_operation(operation)}
 
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions", "updated_at")

@@ -6,23 +6,29 @@ an agent granted only READ hold.
 """
 
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Annotated, Any, TypedDict
 
 from django.db.models import Max
 
-from hq.platform.core.models import ServerError
+from hq.platform.core.models import ServerError, exception_class
 
 from . import releases
 from .alike import alike
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
+from .display_words import Code
 from .doors import Attribution
 from .integration_specs import DetailRead, ListRead, ListSort, ResourceSpec
+from .labels import Listed
+from .moments import moment
 from .projection import guarded, iso, page_of
+from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, SearchText
 from .search_contracts import SearchDefinition
 from .security import Capability
+from .tables import Cell, Field
 
 SERVER_ERRORS = "server_errors"
 
@@ -54,13 +60,42 @@ class ServerErrorItem(TypedDict):
     ]
 
 
+class RaisedWhileLive(ServerErrorItem):
+    """An error once for the requests that raised it alike, and the release that fixed it."""
+
+    repeated: str
+    fixed_by: releases.ReleaseLink | None
+
+
 class ServerErrorRecord(ServerErrorItem):
     """One error whole: its row, and the traceback its log line carries."""
 
     traceback: Annotated[str, Describe("The traceback, as the log line carries it; it holds no frame's values.")]
 
 
-def _item(error: ServerError, live_at: Callable[[Any], Mapping[str, Any] | None]) -> dict[str, Any]:
+# The facts of an error, as its row and its page say them.
+REQUEST_ID = Field[ServerErrorItem]("Request id", lambda e: Code(e["request_id"]))
+RAISED = Field[ServerErrorItem](
+    "Exception",
+    lambda e: Quoted(e["exception"]),
+    brief=lambda e: Cell(exception_class(e["exception"]), e["url"], role="data"),
+    kind="prose",
+)
+MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind="prose", cut=True)
+REQUEST = Field[ServerErrorItem](
+    "Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose", cut=True
+)
+BY = Field[ServerErrorItem]("By", lambda e: e["by"], kind="prose")
+# The release production ran when it failed.
+RELEASE = Field[ServerErrorItem](
+    "Release",
+    lambda e: Cell(Code(e["release"]["short"]), e["release"]["url"], readout=True) if e["release"] else None,
+    kind="identifier",
+)
+WHEN = Field[ServerErrorItem]("When", lambda e: moment(e["occurred_at"]), sort="occurred_at")
+
+
+def _item(error: ServerError, live_at: Callable[[Any], Any]) -> ServerErrorItem:
     who = Attribution(error.user.get_username() if error.user else error.actor, error.interface, through=error.actor)
     return {
         "error_id": error.error_id,
@@ -83,7 +118,7 @@ def list_errors(*, limit: int = 50) -> dict[str, Any]:
     return page_of(guarded(ServerError.objects.select_related("user")), limit, each=lambda error: _item(error, live_at))
 
 
-def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[dict[str, Any]]:
+def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[RaisedWhileLive]:
     """Each error raised while ``release`` was live, once (``alike``): its
     newest request, how often and since when, and the release that went live
     after it was last raised anywhere, where none has raised it since."""
@@ -113,11 +148,13 @@ def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[dict[str,
     ]
 
 
-def _fixed_by(line: Any, last: Any) -> dict[str, Any] | None:
+def _fixed_by(line: releases.Timeline, last: datetime | None) -> releases.ReleaseLink | None:
     """The release that went live after ``last``, where one did."""
 
+    if last is None:
+        return None
     after = [item for item in line.deployments if (window := line.window(item)) is not None and window[0] > last]
-    return releases.link(after[-1]) if last is not None and after else None
+    return releases.link(after[-1]) if after else None
 
 
 def get_error(error_id: str) -> dict[str, Any]:

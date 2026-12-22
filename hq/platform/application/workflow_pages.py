@@ -13,11 +13,13 @@ from .decisions import Doing, decision, doing
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, HistoryGroup, chains_made
 from .instance_rows import Carried, asker, by_id, carried, newest, reads, way
+from .labels import Listed
 from .pages import PageAction, offered
 from .projection import projection_scope
 from .routes import reverse
 from .security import web_principal
 from .sequences import named
+from .tables import Fact
 
 
 def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user: Any) -> dict[str, Any]:
@@ -34,21 +36,19 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
             sequence, held = way(spec, row, principal), carried(row)
         else:
             found = spec.subject_of(key, principal)
-            subject = found[1] if found is not None else spec.past(key, (), principal) if spec.past else None
+            subject = found[1] if found is not None else None
             sequence = spec.of(subject, key) if subject is not None else None
             held = (spec.carries(subject) if spec.carries and subject is not None else None) or Carried()
         if sequence is None:
             return {}
-        item = next((item for item in readable_queue(principal) if item["instance"] == name), None)
+        item = next(iter(readable_queue(principal, only=lambda row: row["instance"] == name)), None)
         listed = decision(item) if item is not None else None
         asks = Held.NEEDS_APPROVAL if item is not None and doing(item) == Doing.APPROVE else None
         at = sequence.at or next(iter(sequence.steps[-1:]), None)
         shown = {
             "workflow": sequence,
             "state": (at.standing.mark if at else None) or asks,
-            "changes": _changes(held),
-            "weighed": tuple((each.label, each.answer) for each in held.weighed),
-            "on": _acts_on(held, row),
+            "facts": _facts(held, row, asker(row, principal) if row else ""),
             "actions": tuple(
                 PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url)
             )
@@ -63,10 +63,23 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
     return {
         **shown,
         "row": row,
-        "asked_by": asker(row, principal),
         "entries": (HistoryGroup(log),) if log else (),
         "entries_heading": ENTRIES,
     }
+
+
+def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
+    """What it changes and acts on, and who asked; none before it is asked with nothing of its own to say."""
+
+    changes, on = _changes(held), _acts_on(held, row)
+    if not (row or changes or on):
+        return ()
+    return (
+        Fact("Changes", tuple(changes)),
+        *(Fact(each.label, each.answer) for each in held.weighed),
+        Fact("Acts on", Listed(*on)),
+        Fact("Asked", Listed(asked_by or None, row.opened_at) if row else None),
+    )
 
 
 def _changes(held: Carried) -> tuple[EntityLink, ...]:

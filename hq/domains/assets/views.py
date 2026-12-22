@@ -11,24 +11,29 @@ from django.views.generic import (
 from hq.domains.assets.services import managed_domain
 from hq.domains.docs_index.services import related_documents
 from hq.domains.expenses.services import said_totals
+from hq.domains.expenses.views import COSTS
 from hq.platform.application import related
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted_html
+from hq.platform.application.labels import Listed, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.problems import problems_about
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import reference_of, referenced_by_row
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import status_pill
-from hq.platform.application.tables import Cell, TableColumn
-from hq.platform.application.ui import measured
+from hq.platform.application.tables import Cell, Fact, Field, facts
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
 
 ASSETS_TRAIL = (("Assets", reverse_lazy("assets:list")),)
 _CATEGORIES = dict(ASSET_CATEGORY_CHOICES)
+
+VENDOR = Field("Vendor", lambda row: Quoted(row["vendor"]), sort="vendor")
+PURCHASED = Field("Purchased", lambda row: stamp_day(row["purchase_date"]), sort="purchase_date", quiet=True)
 
 
 class AssetListView(ListPageMixin, TemplateView):
@@ -38,28 +43,16 @@ class AssetListView(ListPageMixin, TemplateView):
     page_title = "Assets"
     table_selectable = True
     table_columns = (
-        TableColumn(
+        Field(
             "Item",
-            "item_name",
-            cell=lambda row: Cell.of(entity_link("asset", row["slug"], label=row["item_name"])),
+            sort="item_name",
+            value=lambda row: Cell.of(entity_link("asset", row["slug"], label=row["item_name"])),
         ),
-        TableColumn("Vendor", "vendor", cell=lambda row: Cell(row["vendor"])),
-        TableColumn("Category", "category", cell=lambda row: Cell(_CATEGORIES[row["category"]])),
-        TableColumn(
-            "Purchased", "purchase_date", cell=lambda row: Cell(moment=stamp_day(row["purchase_date"]), muted=True)
-        ),
-        TableColumn("Cost", "total_cost", css="key-col", cell=lambda row: Cell(amount=row["total_cost"])),
-        TableColumn(
-            "Business use",
-            "business_use_percentage",
-            cell=lambda row: Cell(measured(row["business_use_percentage"], "%"), muted=True),
-        ),
-        TableColumn(
-            "Deductible (est.)",
-            "estimated_deductible_amount",
-            cell=lambda row: Cell(amount=row["estimated_deductible_amount"]),
-        ),
-        TableColumn("Status", "status", cell=lambda row: Cell.state(Asset.Status(row["status"]))),
+        VENDOR,
+        Field("Category", sort="category", value=lambda row: Cell(_CATEGORIES[row["category"]])),
+        PURCHASED,
+        *COSTS,
+        Field("Status", sort="status", value=lambda row: Cell.state(Asset.Status(row["status"]))),
     )
     table_search_placeholder = "Search assets, vendors, serials, and notes…"
 
@@ -105,10 +98,18 @@ class AssetDetailView(RecordPageMixin, TemplateView):
         principal = web_principal(self.request.user)
         # The page's cut of the queue, which its head's Refresh reads again.
         context["problems"] = problems_about(self.request.path, principal)
-        context["thing"] = reference_of(asset, "infrastructure", principal=principal)
-        # A domain asset with no link is matched to the domain of its name.
-        context["domain"] = None if asset.infrastructure else managed_domain(asset)
-        context["payment_method"] = dict(PAYMENT_METHOD_CHOICES).get(self.record["payment_method"], "")
+        thing = reference_of(asset, "infrastructure", principal=principal)
+        costs = asset.total_cost is not None
+        context["facts"] = (
+            Fact("This is", thing and Listed(thing.kind_label, thing, join="spaced")),
+            # A domain asset with no link is matched to the domain of its name.
+            Fact("Domain page", None if asset.infrastructure else managed_domain(asset)),
+            *facts(self.record, VENDOR, PURCHASED),
+            *(facts(self.record, *COSTS) if costs else (Fact("Cost", Cell("Not recorded", muted=True)),)),
+            Fact("Payment method", dict(PAYMENT_METHOD_CHOICES).get(asset.payment_method, "")),
+            Fact("Serial", Code(asset.serial_number)),
+            Fact("Warranty until", asset.warranty_date),
+        )
         context["related"] = related.related(
             related.projects(asset.related_projects.all(), documents.projects),
             related.writeups(asset.content_items.all()),

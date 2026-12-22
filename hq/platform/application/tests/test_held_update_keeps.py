@@ -5,9 +5,10 @@ from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 
-from ..approvals import ApproveCommand, approve
+from ..approvals import APPROVE
 from ..capabilities import execute_capability
 from ..security import mcp_principal
+from .consent import pressed
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, declare_policy, policy_document
 from .writers import keyed
 
@@ -32,7 +33,7 @@ class AHeldUpdateKeepsTests(TestCase):
         self.assertEqual(answer.get("status"), "awaiting_approval", answer)
         held = ApprovalRequest.objects.get()
         self.assertNotIn("kind", held.payload)
-        approve(ApproveCommand(str(held.id)), principal=an_operator())
+        pressed(APPROVE, approval_id=str(held.id), principal=an_operator())
         resource = ManagedResource.objects.get(key=POLICY_KEY)
         self.assertEqual(
             (resource.kind, resource.spec["document"], resource.enabled), (GATED_KIND, changed["document"], True)

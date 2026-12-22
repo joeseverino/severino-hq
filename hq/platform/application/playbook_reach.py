@@ -8,6 +8,8 @@ action meets: a page offers a run, or names a machine one runs on, only where
 ``reached`` would let it through.
 """
 
+from typing import TYPE_CHECKING
+
 from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
@@ -17,6 +19,9 @@ from .record_errors import PolicyError, RecordNotFound
 lazy from .automation_adoption import scan_result
 lazy from .automation_logins import LOGIN_REFUSED, refused_details, refused_logins
 lazy from .machines import machine_catalog
+
+if TYPE_CHECKING:
+    from .refusal_pointers import MissingConnection
 
 
 def login_profile(terms: ProcedureTerms) -> str:
@@ -140,7 +145,9 @@ def reached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> None:
     named = dict.fromkeys(name for host in (*hosts, *terms.delegates_to) for name in machines.get(host, (host,)))
     if rows := tuple(refused[name] for name in named if name in refused):
         raise LoginRefused(LOGIN_REFUSED, details={"refused": refused_details(rows)})
-    missing = [{"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))]
+    missing: list[MissingConnection] = [
+        {"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))
+    ]
     if missing:
         raise PolicyError(
             "HQ has no runner connection to a machine this names, as this playbook's profile; "

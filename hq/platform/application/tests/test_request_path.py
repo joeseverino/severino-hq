@@ -16,6 +16,7 @@ from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived
 from hq_sdk.testing import plain
 
+from ..checks import Standing
 from ..path_model import Hop
 from ..projection import projection_scope
 from ..request.path import (
@@ -24,7 +25,6 @@ from ..request.path import (
     request_path,
     serialize_request_path,
 )
-from ..standards import Standing
 from .people import someone
 
 HQ = "hq.example.test"
@@ -159,7 +159,7 @@ class RequestPathTests(TestCase):
         self.assertEqual(ingress.check.state, Standing.UNMET)
         self.assertIn("reached HQ straight from", ingress.check.detail)
         self.assertTrue(ingress.check.step)
-        self.assertIn(ingress, found.findings)
+        self.assertIn((ingress, ingress.check), found.findings)
 
     def test_a_finding_is_the_queues_row_with_its_fix_as_what_to_do(self):
         found = self.walk(a_request(peer=LAPTOP, forwarded=""))

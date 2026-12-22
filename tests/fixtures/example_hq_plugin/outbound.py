@@ -6,7 +6,7 @@ entries from ``work()``; the page in ``views`` only shows what is stored.
 
 from datetime import timedelta
 
-from hq_sdk.capabilities import Target
+from hq_sdk.capabilities import Need, Target
 from hq_sdk.jobs import Job
 from hq_sdk.outbound import Failed, OutboundWork
 
@@ -37,10 +37,7 @@ def refresh(progress, *, subject, principal):
 NOTE = Target(noun="note", find=lambda slug: slug if slug in (*NOTES, ARCHIVED) else None, named_by="slug")
 
 
-def refuse(subject):
-    if subject == ARCHIVED:
-        return "An archived note is not looked up."
-    return ""
+CURRENT = Need("note-current", lambda note: note != ARCHIVED, "An archived note is not looked up")
 
 
 def stored(subject):
@@ -59,7 +56,7 @@ def work():
             "notes.write",
             look_up,
             target=NOTE,
-            refuse=refuse,
+            needs=(CURRENT,),
         ),
         OutboundWork(
             REFRESH,

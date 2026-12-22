@@ -32,11 +32,10 @@ lazy from hq.platform.core.audit import record_operation
 
 from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
+from .checks import Need
 from .freshness import RETRY_AFTER, freshness
 from .github_public import repository_key
 from .projection import iso, read_once
-from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope, refuse
 from .tone import Tone
 lazy from . import derived_inputs
 lazy from .app_updates import managed_by
@@ -322,27 +321,33 @@ class DependencyRunCommand:
     """A run of every opted-in repository now."""
 
 
-def request_run(_command: DependencyRunCommand) -> AskedAnswer | RefusalEnvelope:
+ANY_OPTED_IN = Need("any-opted-in", lambda _record: bool(owners()), "No project is opted in to dependency updates")
+
+
+def opted_in(repository: str) -> bool:
+    """Whether ``repository`` takes dependency updates."""
+
+    key = repository_key(repository)
+    return key in owners().get(key.partition("/")[0], ())
+
+
+def request_run(_command: DependencyRunCommand) -> AskedAnswer:
     """Ask the controller to hand off a run now, and wake it.
 
     The ask is a read of ``github.dependency_run``: the controller's next pass
     finds the plan due, hands off, and reports the hand-off, which answers it.
     """
 
-    if not owners():
-        return refuse(Code.PRECONDITION, "No project is opted in to dependency updates.")
     at = ask(reads=(KIND,), activity=True)
     return asked_read((KIND,), at, message=command_spec(RUN_NOW).requested()).answer()
 
 
-def request_open(repository: str, branch: str, *, message: str) -> AskedAnswer | RefusalEnvelope:
+def request_open(repository: str, branch: str, *, message: str) -> AskedAnswer:
     """Ask a run of ``repository`` alone, which has Renovate open ``branch``
     in it as if its box were ticked; with no branch, a run that sees its
     newer releases. The ask is the read ``request_run``'s is, of that subject."""
 
     key = repository_key(repository)
-    if key not in owners().get(key.partition("/")[0], ()):
-        return refuse(Code.PRECONDITION, f"{repository} is not opted in to dependency updates.")
     at = ask(reads=(KIND,), subject=f"{key}@{branch}" if branch else key, activity=True)
     return asked_read((KIND,), at, message=message).answer()
 

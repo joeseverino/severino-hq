@@ -22,12 +22,12 @@ from .command_fields import (
 from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
-from .forms import ListField, ReadAt, UploadField, mark
+from .forms import FieldWords, ListField, ReadAt, UploadField, mark
 from .input_errors import posted_field_error
 from .integration_specs import IDEMPOTENCY_FIELD, STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
-from .labels import field_label
-from .references import keeping_held, leave_off_unoffered
+from .labels import field_label, prose
+from .references import keeping_held, leave_off_unoffered, options_of
 from .ui import ended
 from .web_writes import RETRY_KEY_FIELD
 
@@ -76,7 +76,7 @@ def _is_closed(schema: dict[str, Any]) -> bool:
 
 
 # What a field left blank holds: a closed object's, when every field it holds was.
-_BLANK = (None, "", [], {})
+_BLANK: tuple[object, ...] = (None, "", [], {})
 
 # Between a closed object's name and each of its fields' names in the form,
 # so ``parameters.cache`` is the ``cache`` the ``parameters`` object holds.
@@ -115,7 +115,7 @@ def _record_choice(
     if effective.get("type") == "array":
         coerce = int if effective.get("items", {}).get("type") == "integer" else str
         if not offered:
-            options["help_text"] = " ".join(part for part in (options["help_text"], ended(NOTHING_TO_CHOOSE)) if part)
+            options["help_text"] = prose(options["help_text"], ended(NOTHING_TO_CHOOSE))
         # Every choice in sight at once, a box to each, as the form draws a
         # group of choices (forms.css): a list box hides those past its edge.
         return forms.TypedMultipleChoiceField(
@@ -376,7 +376,9 @@ class CapabilityCommandForm(forms.Form):
             # A preview changes nothing, so nothing is confirmed, whatever the page's script did.
             confirmation.required = False
         for name in self.record_names:
-            holding(self.fields[name], self.initial.get(name), (held_names or {}).get(name, ""))
+            field = self.fields[name]
+            if isinstance(field, forms.ChoiceField):
+                holding(field, self.initial.get(name), (held_names or {}).get(name, ""))
         leave_off_unoffered(
             self, [name for name in self.record_names if referred(self.payload_schema[name]) is not None]
         )
@@ -401,7 +403,7 @@ class CapabilityCommandForm(forms.Form):
 
     @override
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         for error in self.submission_errors:
             self.add_error(None, error)
         if self.errors:
@@ -436,7 +438,7 @@ def holding(field: forms.ChoiceField, held: Any, named: str = "") -> None:
 
     values = held if isinstance(held, (list, tuple)) else [held]
     kept = [str(value) for value in values if value not in (None, "")]
-    field.choices = keeping_held(field.choices, [(value, named or value) for value in kept])
+    field.choices = keeping_held(options_of(field), [(value, named or value) for value in kept])
 
 
 def grouped_choices(options: tuple[CommandTargetOption, ...]) -> tuple:
@@ -611,7 +613,7 @@ def _command_page_controls(
     if spec.target:
         # A list of the records it may act on says what to choose; only a typed
         # target needs its words to say what to type.
-        options = {
+        options: FieldWords = {
             "label": spec.target.label,
             "help_text": spec.target.help if target_options is None else "",
         }

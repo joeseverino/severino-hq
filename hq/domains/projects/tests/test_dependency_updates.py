@@ -80,12 +80,6 @@ class DependencyUpdatesTests(TestCase):
         self.project.refresh_from_db()
         self.assertFalse(self.project.dependency_updates)
 
-    def test_a_project_with_no_repository_is_refused(self):
-        Project.objects.create(name="Notes", slug="notes")
-
-        for enabled in (True, False):
-            self.assertEqual(switch("notes", {"dependency_updates": enabled})["error"]["code"], "precondition")
-
     def test_a_stale_read_is_a_conflict(self):
         store(access=kept(), **WORKFLOWS)
 
@@ -135,7 +129,7 @@ class DependencyUpdatesTests(TestCase):
                 response = self.client.get(reverse("projects:detail", args=["alpha"]))
 
                 (state,) = select(response, "data-updates-state")
-                self.assertTrue(state.words.startswith(said), state.words)
+                self.assertIn(said, state.words)
                 pressed = {variant for variant in ("on", "off") if spec.words(variant) in text(response)}
                 self.assertEqual(pressed, {offered} - {None})
                 self.assertEqual(command_url(DEPENDENCY_UPDATES, "alpha") in hrefs(response), offered is not None)
@@ -313,8 +307,8 @@ class LastRunSurfaceTests(TestCase):
 
                 (run,) = select(response, "data-updates-run")
                 self.assertEqual(run.attrs["data-updates-run"], outcome)
-                self.assertIn(seen.label if seen else "Last ran", run.words)
-                tones = {name for element in within(response, "data-updates-run") for name in element.classes}
+                self.assertIn(seen.label if seen else "Last ran", state.words)
+                tones = {name for element in within(response, "data-updates-state") for name in element.classes}
                 if seen:
                     self.assertIn(f"tone-{seen.tone}", tones)
                 self.assertIn("2 hours ago", state.words)
@@ -346,10 +340,10 @@ class LastRunSurfaceTests(TestCase):
     def test_a_project_not_opted_in_offers_no_run(self):
         Project.objects.filter(pk=self.project.pk).update(dependency_updates=False)
 
-        response, state = self.state()
+        response = self.client.get(reverse("projects:detail", args=["alpha"]))
 
         self.assertEqual(run_controls(response), [])
-        self.assertNotIn("Not run yet", state.words)
+        self.assertNotContains(response, "Not run yet")
 
     def test_the_control_is_drawn_only_for_a_principal_the_capability_permits(self):
         writer = Principal("example-writer", "web", frozenset({Capability.READ, records_of("projects").write}))

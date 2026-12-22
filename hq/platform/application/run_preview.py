@@ -53,7 +53,8 @@ class MachinePreview:
         """Its lines cut at each header, each part without the blank lines at its edges."""
 
         found: list[Part] = []
-        name, lines = "", []
+        name = ""
+        lines: list[str] = []
 
         def close() -> None:
             while lines and not lines[-1].strip():

@@ -53,8 +53,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             projects.DependencyUpdatesCommand,
             projects.set_dependency_updates,
             acts_on(records_of("projects")),
+            needs=(projects.NAMES_REPOSITORY,),
+            change=projects.switched,
             execution_notes=(
-                "Refuse a project that names no repository.",
                 "Turn updates on only while the repository passes its vulnerability-alerts check.",
                 "Record the switch and who set it; the next update run reads it.",
             ),
@@ -73,8 +74,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             dependency_updates.DependencyRunCommand,
             dependency_updates.request_run,
             subject_resource="projects",
+            needs=(dependency_updates.ANY_OPTED_IN,),
             execution_notes=(
-                "Refuse when no project is opted in.",
                 "Ask the controller for a run and wake it; it hands one token per account to the host.",
                 "The run's outcome comes back as the github.dependency_run reading.",
             ),

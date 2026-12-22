@@ -106,7 +106,7 @@ class SweepTests(TestCase):
 
     def _fresh_count(self) -> int:
         with projection_scope(), uncached():
-            return waiting(web_principal(self.seeded.user), self.seeded.user.pk)
+            return waiting(web_principal(self.seeded.user))
 
     def test_a_real_change_is_seen_by_the_very_next_request(self):
         url = reverse("action_item_count")

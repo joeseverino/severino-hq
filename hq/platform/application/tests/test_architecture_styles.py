@@ -6,8 +6,10 @@ from unittest import mock
 from django.test import SimpleTestCase, tag
 
 from hq.platform.core.stylesheets import STATIC, sheet_paths, stylesheet
-from hq.platform.core.template_contract import class_words
+from hq.platform.core.template_classes import class_words
+from hq.platform.core.tests.css_blocks import blocks_of, named, written
 
+from .drawn_names import drawn_names
 from .hand_rolled import hand_rolled_classes, needless_classes
 from .source import template_files
 
@@ -188,13 +190,15 @@ def defined_classes() -> set[str]:
 
 @tag("source")
 class TemplateClassStyleTests(SimpleTestCase):
-    """Every class a template names is one the stylesheet defines.
+    """Every class a template names is one the stylesheet defines, and every
+    name the stylesheet asks for is one the source writes.
 
     A class the bundle lacks raises no error; the element is unstyled,
     so a page that means a primitive and misspells it, or keeps a class whose
     rule is gone, looks wrong with nothing to say why. Read over every
     template Django loads, an extension's included, since extensions draw
-    with the host's stylesheet.
+    with the host's stylesheet. A rule that asks for a name nothing writes
+    styles nothing and says the part it names still exists.
     """
 
     maxDiff = None
@@ -209,6 +213,25 @@ class TemplateClassStyleTests(SimpleTestCase):
             if not word.endswith("*") and word not in defined
         )
         self.assertEqual(offenders, [], "define the class where its part is styled, or delete it")
+
+    def test_every_name_the_stylesheet_asks_for_is_written(self):
+        """A class an extension may write stands whether or not the host
+        writes it, as `.inline` and a `details` `.card` do."""
+
+        drawn = drawn_names()
+        unwritten = [
+            f"{path.name}:{block.line}: {name}"
+            for path in sheet_paths()
+            for block in blocks_of(path.read_text(encoding="utf-8"))
+            if block.style
+            for name in named(block.prelude)
+            if not written(name, drawn)
+        ]
+        css = re.sub(r"/\*.*?\*/", " ", stylesheet(), flags=re.DOTALL)
+        held = set(re.findall(r"\bcontainer:\s*([\w-]+)\s*/", css))
+        asked = set(re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)", css))
+        unwritten += [f"container {name}, which no rule {'asks' if name in held else 'holds'}" for name in held ^ asked]
+        self.assertEqual(unwritten, [], "delete the rule, or the name from it")
 
     def test_each_dialog_size_is_one_the_dialog_offers(self):
         """The dialog draws its `size` as a class built as it renders, which the

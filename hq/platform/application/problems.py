@@ -16,21 +16,21 @@ from .derived_inputs import QUEUE_READS, composed_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
-lazy from .attention import readable_by
-lazy from .dashboard import gathered_rows, queue_pages
-lazy from .findings.derived import finding_key, rule_of
+lazy from .attention import readable_by, standings
+lazy from .dashboard import KeptItem, QueueItem, gathered_rows, offered_rows
+lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
-lazy from .security import Principal, person_of
+lazy from .security import Principal
 lazy from .tone import Tone
 
 
 @derivation("attention.by_subject", reads=QUEUE_READS, vary=composed_variant)
-def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
+def _by_subject() -> dict[str, tuple[KeptItem, ...]]:
     """The queue's open items by the page each is about, in the queue's order."""
 
-    found: dict[str, list[dict[str, Any]]] = {}
-    for item in gathered_rows(domains.domain_attention_items(), queue_pages()):
+    found: dict[str, list[KeptItem]] = {}
+    for item in gathered_rows(domains.domain_attention_items(), standings()):
         if item["notice"]:
             continue
         for url in about_urls(item):
@@ -38,22 +38,22 @@ def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
     return {url: tuple(items) for url, items in found.items()}
 
 
-def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]:
+def problems_about(url: str, principal: Principal) -> tuple[QueueItem, ...]:
     """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first.
 
     ``url`` is the page as ``entity_link`` addresses it, so a caller passes the
     link it already shows for the thing.
     """
 
-    return tuple(readable_by(principal, list(_by_subject().get(url, ())))) if url else ()
+    return tuple(offered_rows(readable_by(principal, list(_by_subject().get(url, ()))), principal)) if url else ()
 
 
-def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
+def _in_card(item: KeptItem, cards: frozenset[str]) -> bool:
     """Whether a card among ``cards`` draws the queue's ``item``: one its rule
     declares, and never an urgent one, which a page draws above everything
     with its subject's own state."""
 
-    rule = rule_for(rule_of(item["key"]))
+    rule = rule_for(item["rule"])
     return rule is not None and rule.card in cards and item.get("status") != Tone.SERIOUS
 
 
@@ -96,7 +96,7 @@ class _Part:
             frozenset(filter(None, about.cards)),
         )
 
-    def holds(self, entry: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    def holds(self, entry: Mapping[str, Any], item: KeptItem) -> bool:
         """Whether the queue's ``item``, drawn from ``entry``, is about this part."""
 
         finding = entry["finding"]
@@ -112,24 +112,24 @@ class _Part:
         )
 
 
-def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, dict[str, Any]], ...]:
+def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, QueueItem], ...]:
     """The open problems ``principal`` may read about any of several parts of
     a page, each with the first part it is about, in the queue's order."""
 
     tests = [_Part.of(name, about) for name, about in parts.items()]
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
-    entries = list(zip(kept, gathered_rows(kept, queue_pages()), strict=True))
     found = []
-    for entry, item in entries:
+    for entry, item in zip(kept, gathered_rows(kept, standings()), strict=True):
         for told in readable_by(principal, [item]):
             name = next((test.name for test in tests if test.holds(entry, told)), None)
             if not told["notice"] and name is not None:
                 found.append((name, told))
-    return tuple(found)
+    held = {told["key"]: name for name, told in found}
+    return tuple((held[row["key"]], row) for row in offered_rows((told for _name, told in found), principal))
 
 
-def problems_of(about: About, principal: Principal) -> tuple[dict[str, Any], ...]:
+def problems_of(about: About, principal: Principal) -> tuple[QueueItem, ...]:
     """The open problems ``principal`` may read about a page with no record
     of its own, such as the controller's, in the queue's order."""
 
@@ -176,10 +176,10 @@ def problem_counts(principal: Principal) -> dict[str, int]:
     ``about``), less what its person dismissed, so a count and the list it
     links to are the same items."""
 
-    readable = {url: readable_by(principal, list(items)) for url, items in _by_subject().items()}
-    flat = [item for items in readable.values() for item in items]
-    marked = {item["key"]: item for item in with_aside_state(flat, person_of(principal))}
-    counts = {url: count_waiting([marked[item["key"]] for item in items]) for url, items in readable.items()}
+    counts = {
+        url: count_waiting(with_aside_state(readable_by(principal, list(items)), principal))
+        for url, items in _by_subject().items()
+    }
     return {url: count for url, count in counts.items() if count}
 
 

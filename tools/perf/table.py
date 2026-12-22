@@ -44,15 +44,16 @@ def _wire(read: Read) -> Read:
     return lambda seen: None if uncompressed(seen["first"]) else read(seen)
 
 
+def _first_load_of(kind: str) -> Read:
+    return lambda seen: _kilobytes(seen["first"]["by_type"][kind])
+
+
 # Each type's column heading, beside the first load's total.
 SHORT = {"document": "doc", "stylesheet": "css", "script": "js", "font": "font", "image": "img"}
 # The browser's, read from a page's `browser[width]`.
 BROWSER: tuple[tuple[str, Read, int], ...] = (
     ("first KB", _wire(lambda seen: _kilobytes(seen["first"]["bytes"])), 1),
-    *(
-        (f"{SHORT[kind]} KB", _wire(lambda seen, kind=kind: _kilobytes(seen["first"]["by_type"][kind])), 1)
-        for kind in TYPES
-    ),
+    *((f"{SHORT[kind]} KB", _wire(_first_load_of(kind)), 1) for kind in TYPES),
     ("first req", lambda seen: seen["first"]["requests"], 0),
     ("first FCP ms", lambda seen: seen["first"]["fcp_ms"], 0),
     ("first LCP ms", lambda seen: seen["first"]["lcp_ms"], 0),
@@ -264,8 +265,8 @@ def moved(report: Report, base: Report | None = None) -> list[str]:
     one the SLOWEST pages; each with every server number."""
 
     if base is None:
-        timed = [entry for entry in report["pages"] if _p50(entry) is not None]
-        picked = sorted(timed, key=lambda entry: -_p50(entry))[:SLOWEST]
+        timed = [(p50, entry) for entry in report["pages"] if (p50 := _p50(entry)) is not None]
+        picked = [entry for _p50_ms, entry in sorted(timed, key=lambda each: -each[0])[:SLOWEST]]
         heading = "The slowest pages by server p50:"
     else:
         past = [entry for entry in report["pages"] if past_spread(entry.get("server") or {})]

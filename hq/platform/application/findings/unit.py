@@ -16,11 +16,11 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
-from ..action_links import ActionLink
+from ..action_links import ActionLink, Press
 from ..display_words import Code
 from ..figured import Figure
 from ..freshness import behind, last_read
-from ..labels import capfirst, say
+from ..labels import capfirst, prose, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
@@ -38,7 +38,7 @@ from .model import (
     LookInto,
     matter_key,
 )
-from .steps import ByHand, Do, Does, Fix, Why, Yours, on_unit, unit_key
+from .steps import ByHand, Do, Fix, Why, Yours, on_unit, unit_key
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -329,7 +329,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     failure is one finding.
     """
 
-    found = []
+    found: list[Finding] = []
     said = render_status_findings.failed_units(estate)
     for node, units in machine_units(estate):
         failed = tuple(unit for unit in units if unit.failed_here and unit.unit not in said.get(node.id, ()))
@@ -467,8 +467,8 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
     press, its command shown by hand beside the first."""
 
     states = {unit.absent: [each for each in absent if each.absent == unit.absent] for unit in absent}
-    sentence = " ".join(
-        SETUP[state].sentence.format(it=agreed(len(units), "it", "them")) for state, units in states.items()
+    sentence = prose(
+        *(SETUP[state].sentence.format(it=agreed(len(units), "it", "them")) for state, units in states.items())
     )
     steps: dict[str, tuple[Fix, ...]] = {}
     for unit in absent:
@@ -483,7 +483,7 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         key = unit_key(unit.unit)
         steps[command] = (
             *on_unit(first, unit.unit, node.label, command=command, intent=setup.label),
-            *(Does(verb, key) for verb in rest if key),
+            *(Press(verb, key) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
 

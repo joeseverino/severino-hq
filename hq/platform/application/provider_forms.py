@@ -65,7 +65,8 @@ class ProviderSpecForm(forms.Form):
         super().__init__(*args, **kwargs)
         for name in self.live_names:
             field = self.fields[name]
-            holding(field, self.initial.get(name, field.initial))
+            if isinstance(field, forms.ChoiceField):
+                holding(field, self.initial.get(name, field.initial))
 
     def _is_routine(self, field) -> bool:
         """Whether this field is still just a default nobody chose.
@@ -117,7 +118,8 @@ class ProviderSpecForm(forms.Form):
     # one of them tightened.
     @override
     def clean(self) -> dict[str, Any]:
-        cleaned = super().clean()
+        super().clean()
+        cleaned = self.cleaned_data
         if self.errors:
             return cleaned
         # An omitted optional field is left out entirely rather than sent as

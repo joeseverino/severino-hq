@@ -15,24 +15,18 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.platform.core.testing import operator
 
-from ..approvals import (
-    MAX_PENDING_PER_ACTOR,
-    ApproveCommand,
-    RejectCommand,
-    approve,
-    reject,
-)
+from ..approvals import APPROVE, MAX_PENDING_PER_ACTOR, REJECT
 from ..capabilities import execute_capability
 from ..held_answer import pending
 from ..infrastructure import save_adopted
 from ..plugin_testing import form_keyed
 from ..security import (
-    AuthorizationError,
     Principal,
     cli_principal,
     mcp_principal,
     web_principal,
 )
+from .consent import pressed
 from .writers import keyed
 
 POLICY_KEY = "access-policy"
@@ -160,8 +154,8 @@ class DecisionTests(TestCase):
     def test_an_operator_who_shares_the_requesting_name_is_refused(self):
         held = self.held()
 
-        with self.assertRaises(AuthorizationError):
-            approve(ApproveCommand(str(held.id)), principal=an_operator(held.requested_actor))
+        refused = pressed(APPROVE, approval_id=str(held.id), principal=an_operator(held.requested_actor))
+        self.assertEqual(refused["error"]["code"], "forbidden")
 
     def test_the_sweep_leaves_a_live_request_and_marks_one_nobody_answered_lapsed(self):
         from ..approvals import lapse_expired
@@ -204,7 +198,7 @@ class SurfaceTests(TestCase):
         self.held = ApprovalRequest.objects.get()
 
     def test_a_decision_that_cannot_be_taken_says_why_on_the_page(self):
-        reject(RejectCommand(str(self.held.id)), principal=web_principal(self.user))
+        pressed(REJECT, approval_id=str(self.held.id), principal=web_principal(self.user))
 
         response = self.client.post(
             reverse("control_plane:approval_approve", kwargs={"approval_id": self.held.id}),

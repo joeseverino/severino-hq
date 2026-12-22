@@ -9,11 +9,11 @@ work is live (``Ask.follows``, ``core.live``).
 """
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from math import ceil
-from typing import Annotated, Any, ClassVar, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -46,6 +46,9 @@ lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted, scripted
 lazy from .work_runs import asked_operation
+
+if TYPE_CHECKING:
+    from .command_routes import Runs
 
 IDLE = "idle"
 QUEUED = "queued"
@@ -208,6 +211,12 @@ def waits_for_person(held: ApprovalRequest) -> Standing:
 
     page = reverse("approvals:request", kwargs={"approval_id": held.pk})
     return Standing(since=held.created_at, word=Held.NEEDS_APPROVAL, url=page)
+
+
+def approval_of(held: ApprovalRequest) -> Standing:
+    """How a held request stands: waiting for a person, or as it was decided."""
+
+    return waits_for_person(held) if held.state == held.State.PENDING else decided(held)
 
 
 def decided(held: ApprovalRequest) -> Standing:
@@ -383,12 +392,15 @@ class AskMixin:
     runs ``capability`` as the person who pressed it and answers at once, a
     refusal as failed work in the refusal's own sentence."""
 
-    http_method_names: ClassVar[list[str]] = ["post"]
-    capability: str
+    http_method_names: Sequence[str] = ("post",)
     back_to: str
 
     @property
-    def runs(self) -> tuple[tuple[str, str], ...]:
+    def capability(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def runs(self) -> Runs:
         return ((self.capability, ASK),)
 
     def back(self) -> str:

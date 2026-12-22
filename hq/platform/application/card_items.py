@@ -8,15 +8,17 @@ Each is the shape one shared part draws (a band of facts,
 import re
 from dataclasses import field
 from datetime import date
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from .absence import Absent
 from .display_words import QUOTED, display, refused
-from .drawings import AllocationBar, Dots, Trend
-from .labels import Listed, dotted, restates
+from .labels import Listed, dotted, prose, restates
 from .non_empty import RequiredText, holds_something
 from .tone import Phrase, Tone, words_and_tone
 lazy from .ui import agreed, counted, counted_forms, ended
+
+if TYPE_CHECKING:
+    from .entity_links import EntityLink
+    from .tables import Said
 
 
 @display
@@ -44,12 +46,12 @@ class Counted:
 
 
 # The one line under a fact's value: words, a run of parts, code or a link.
-type Reason = str | Listed[str] | RowLink
+type Reason = str | Listed[str] | EntityLink
 
 
 @display
 class Answer:
-    """A fact's value as a domain object hands it to ``{% fact value=... %}``:
+    """A fact's value as a domain object hands it to a ``Fact``:
     the short answer (a state, a count, a version), said in its own tone, the
     one line that says why, which the fact draws as its value and its detail,
     and each thing the short answer counts, which the fact lists whole in the
@@ -61,7 +63,7 @@ class Answer:
 
     lead: str
     because: tuple[()] | tuple[Reason] = ()
-    each: tuple[str | RowLink, ...] = ()
+    each: tuple[Said, ...] = ()
 
     @classmethod
     def of(cls, *phrases: str | Listed[str]) -> Answer:
@@ -94,7 +96,11 @@ class Answer:
             if line and not (isinstance(line, str | Listed) and restates(str(line), self.short, opening=True))
         )
         object.__setattr__(self, "because", kept)
-        _short(self.short, "Answer")
+        if re.search(r"[.:;!?](?:\s|\Z)", self.short):
+            refused(
+                f"Answer({self.short!r}) is a sentence: its reason belongs in the line under it.",
+                "An answer's short is a sentence: its reason belongs in the line under it.",
+            )
         # What it counts, listed, is a reason as much as a line is.
         if self.tone in (Tone.ATTENTION, Tone.SERIOUS) and not kept and not self.each:
             refused(
@@ -108,23 +114,13 @@ class Answer:
         nothing draws the two apart (a message, a finding's evidence)."""
 
         reasons = self.worded
-        return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+        return prose(*map(ended, (self.short, *reasons))) if reasons else self.short
 
     @property
     def worded(self) -> tuple[str | Listed[str], ...]:
         """Its line where it is words, none where it is a link."""
 
         return tuple(line for line in self.because if isinstance(line, str | Listed))
-
-
-def _short(said: str, held_by: str) -> None:
-    """Refuse a figure's value that is a sentence, whose place is the line under it."""
-
-    if re.search(r"[.:;!?](?:\s|\Z)", said):
-        refused(
-            f"{held_by}({said!r}) is a sentence: its reason belongs in the line under it.",
-            f"A {held_by}'s value is a sentence: its reason belongs in the line under it.",
-        )
 
 
 def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Literal[""]]:
@@ -134,56 +130,6 @@ def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Litera
         spoken = [words_and_tone(part) for part in phrase]
         return Listed(*(words for words, _ in spoken)), next((tone for _, tone in spoken if tone), "")
     return words_and_tone(phrase)
-
-
-@display
-class Kpi:
-    """One figure: what it counts, its value, and a line saying more.
-
-    The shape a band of facts draws as one of its facts (``{% facts
-    items=... %}``). A figure that counts things takes a ``Counted`` as its
-    label and no value: its label, value and ``is_zero`` are drawn from it.
-    """
-
-    label: str | Counted
-    # What it holds, or why it holds nothing (``absence.Absent``). A figure
-    # that is itself a change is a ``Phrase`` in the tone of the way it went,
-    # so a rise and a fall never read alike; one a domain object words is its
-    # ``Answer``, whose reasons are its line.
-    value: str | Answer | Absent = ""
-    # The line under it; a ``Phrase`` where the value is a level and the line
-    # says how it moved ("+$120 in 30 days").
-    detail: str | Listed[str] = ""
-    url: str = ""
-    is_zero: bool = False
-    # A mark before the label, by its symbol in ``static/img/icons.svg``: what
-    # kind of thing the figure counts, for an eye scanning a card of several.
-    # A name the set does not draw shows nothing.
-    icon: str = ""
-    # What the figure looks like beside its value: ``Dots`` for a part of a
-    # whole, ``Trend`` for a direction, or under it an ``AllocationBar`` with
-    # its legend for the parts the whole is made of. One or none. It repeats
-    # what the value and the note already say, so the words stay.
-    drawing: Dots | Trend | AllocationBar | None = None
-    # Where the line under the value leads, when it counts things with a page
-    # of their own ("12 expenses").
-    detail_url: str = ""
-    # What pointing at the figure says, its whole sentence, where the cell
-    # holds only a word or two of it (an hour's forecast).
-    tip: str = ""
-
-    def __post_init__(self) -> None:
-        if isinstance(self.label, Counted):
-            if self.value:
-                raise ValueError("A Kpi counting things takes its figure from its Counted, and no value.")
-            count = self.label
-            object.__setattr__(self, "label", count.words)
-            object.__setattr__(self, "value", count.figure)
-            object.__setattr__(self, "is_zero", self.is_zero or not count.count)
-        if isinstance(self.value, str):
-            _short(words_and_tone(self.value)[0], "Kpi")
-        if self.detail_url and not (isinstance(self.detail, str) and self.detail):
-            raise ValueError("Kpi detail_url needs a detail of words: a link is said by its words, one line.")
 
 
 @display

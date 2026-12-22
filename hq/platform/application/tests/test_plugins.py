@@ -14,11 +14,9 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase as DatabaseTestCase, tag
 from django.utils import timezone
 
-from hq.platform.application.action_links import read_link
-from hq.platform.application.tests.links import example_command
+from hq.platform.application.action_links import Press, read_link
 from hq.platform.core.testing import operator
 
-from ..card_items import Kpi
 from ..composed_providers import answered_by
 from ..domains import domain_navigation
 from ..findings.model import Finding, Notice
@@ -36,6 +34,7 @@ from ..plugins import (
     plugin_capabilities,
     plugin_health,
 )
+from ..tables import Fact
 
 # What the coupling scan walks past. Generated trees, virtualenvs and vendored
 # assets are not host source, and the runtime image has neither `.git` nor git
@@ -496,7 +495,7 @@ class AttentionContractTests(DatabaseTestCase):
             ),
         )
         # Severity must beat source ordering, or the urgent item hides below.
-        self.assertEqual([e["finding"].said for e in gathered], ["B urgent", "A watch"])
+        self.assertEqual([e["label"] for e in gathered], ["B urgent", "A watch"])
 
     def test_healthy_and_neutral_items_are_not_attention(self):
         from ..plugin_testing import sibling
@@ -506,7 +505,7 @@ class AttentionContractTests(DatabaseTestCase):
             sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", *found),))
         )
 
-        self.assertEqual([e["finding"].said for e in gathered], ["Broken"])
+        self.assertEqual([e["label"] for e in gathered], ["Broken"])
 
     def test_items_carry_their_source_for_attribution(self):
         from ..plugin_testing import sibling
@@ -525,12 +524,12 @@ class AttentionContractTests(DatabaseTestCase):
         from ..plugin_testing import sibling
         from ..ui import DomainOverview
 
-        overview = DomainOverview("State.", "/alpha/", (Kpi("Open", "3"),))
+        overview = DomainOverview("State.", "/alpha/", (Fact("Open", "3"),))
         gathered = self._gather(
             sibling(findings=(raising("alpha-wrong", wrong("Still wrong", rule="alpha-wrong")),), overview=overview)
         )
 
-        self.assertIn("Still wrong", [entry["finding"].said for entry in gathered])
+        self.assertIn("Still wrong", [entry["label"] for entry in gathered])
 
     def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
         """A page that lists the queue's items lists what Needs you shows its
@@ -548,7 +547,7 @@ class AttentionContractTests(DatabaseTestCase):
             set_items_aside(SetAsideCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
 
         self.assertEqual(self._gather(found, reader=dismissing), [])
-        self.assertEqual([e["finding"].said for e in self._gather(found, reader=other)], ["Dismissed"])
+        self.assertEqual([e["label"] for e in self._gather(found, reader=other)], ["Dismissed"])
 
 
 class ComposedPluginTestKitTests(TestCase):
@@ -589,7 +588,7 @@ class ComposedPluginTestKitTests(TestCase):
         from ..plugins import plugin_overviews
         from ..ui import DomainOverview
 
-        overview = DomainOverview("Current state.", "/alpha/", (Kpi("Open", "3"),))
+        overview = DomainOverview("Current state.", "/alpha/", (Fact("Open", "3"),))
         self.case(siblings=(sibling(overview=overview),))
 
         sections = {section["id"]: section for section in plugin_overviews()}
@@ -621,7 +620,6 @@ class ComposedPluginTestKitTests(TestCase):
 class AttentionOrderTests(SimpleTestCase):
     def entry(self, title, status="attention", *, since=None, notice=None, source="Example", actions=()):
         from ..findings.model import Finding
-        from ..findings.steps import Press
 
         finding = Finding(
             rule="example",
@@ -631,27 +629,27 @@ class AttentionOrderTests(SimpleTestCase):
             gist="Example.",
             since=since,
             notice=notice,
-            steps=tuple(Press(action) for action in actions) or (Do("Fix it.", label="Fix it"),),
+            steps=actions or (Do("Fix it.", label="Fix it"),),
         )
         return {"finding": finding, "source": source, "source_id": "example"}
 
     def test_within_one_urgency_what_hq_fixes_in_one_press_comes_first(self):
+        from ..integration_specs import Refused
 
-        def press(name="remedy", *, capability="example.fix", refusal=""):
-            link = example_command(
-                name, "Fix", "remote_write", "/example/fix/", capability=capability, refusal=refusal, recommended=True
-            )
-            return (link if capability else read_link(name, "Fix", "/example/fix/", recommended=True),)
+        def refusal(_capability, target, _given):
+            return Refused("Not now.", settles=False) if target == "refused" else None
 
+        fix = Press("infrastructure.resource.start", "runs")
         old = timezone.now() - timedelta(days=30)
         entries = [
-            self.entry("a page", since=old, actions=press(capability="")),
-            self.entry("refused", since=old, actions=press(refusal="Not now.")),
-            self.entry("one press", actions=press()),
+            self.entry("a page", since=old, actions=(replace(fix, page=read_link("open", "Open", "/example/")),)),
+            self.entry("refused", since=old, actions=(replace(fix, target="refused"),)),
+            self.entry("one press", actions=(fix,)),
             self.entry("serious", status="serious", since=old),
         ]
 
-        order = [entry["finding"].said for entry in ordered_attention(entries)]
+        with mock.patch("hq.platform.application.action_links.capabilities.refusal", refusal):
+            order = [entry["finding"].said for entry in ordered_attention(entries)]
 
         self.assertEqual(order[:2], ["serious", "one press"])
 

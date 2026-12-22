@@ -166,7 +166,8 @@ NODE_KINDS: Mapping[str, NodeKind] = {
 def _refusal_label(code: str) -> str:
     """A refusal's code in the words it declares; a reason no code names as stored."""
 
-    return capfirst(Code(code).said) if code in Code._value2member_map_ else code
+    known = next((each for each in Code if each == code), None)
+    return capfirst(known.said) if known is not None else code
 
 
 def page_url(kind: str, identity: str) -> str:
@@ -323,7 +324,7 @@ def entity_link(
                 title=identity if named != identity else "",
                 identity=identity,
             )
-        url = web_url(provider.console(record)) if provider.console else ""
+        url = web_url(provider.console(dict(record))) if provider.console else ""
         return EntityLink(
             label=label or identity,
             url=url,

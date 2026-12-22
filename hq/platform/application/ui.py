@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, override
 from django.utils.formats import date_format
 from django.utils.html import strip_tags
 
-from .card_items import Kpi, TimelineItem
+from .card_items import TimelineItem
 from .chart_numbers import (
     Axis,
     _format_reading,
@@ -29,7 +29,7 @@ from .chart_numbers import (
 from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor
 from .figured import UNITS, Figure
-from .labels import Listed, dotted, longest_run, plural
+from .labels import Listed, dotted, longest_run, plural, recast
 from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
@@ -38,6 +38,7 @@ lazy from .absence import DoesNotApply
 
 if TYPE_CHECKING:
     from .activity_calendar import ActivityCalendar
+    from .tables import Fact
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -189,18 +190,19 @@ def ended(text: str | Listed[str]) -> str:
 
     if isinstance(text, Code | Quoted):
         return text
-    stripped = str(text or "").rstrip()
-    said = strip_tags(stripped).rstrip() if hasattr(text, "__html__") else stripped
-    if not said or said[-1] in ".!?":
-        return stripped
-    return f"{stripped}."
+    whole = str(text or "") if isinstance(text, Listed) or not text else text
+    said = strip_tags(whole).rstrip() if hasattr(text, "__html__") else str(whole).rstrip()
+    stop = "" if not said or said[-1] in ".!?" else "."
+    return recast(whole, lambda each: f"{each.rstrip()}{stop}")
 
 
 @rewords
 def unended(text: str) -> str:
-    """``text`` as a clause of a longer sentence: its closing full stop left out."""
+    """``text`` as a clause of a longer sentence, or a part of a line more
+    follows on: its closing full stop left out. A ``Code`` or ``Quoted`` value
+    is left as written, as ``ended`` leaves it."""
 
-    return str(text).rstrip().removesuffix(".")
+    return text if isinstance(text, Code | Quoted) else recast(text, lambda each: each.rstrip().removesuffix("."))
 
 
 PAGE_SECTION_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
@@ -793,7 +795,7 @@ class DomainOverview:
 
     description: str
     url: str
-    kpis: tuple[Kpi, ...]
+    kpis: tuple[Fact, ...]
     charts: tuple[StackedBarChart, ...] = ()
     calendars: tuple[ActivityCalendar, ...] = ()
     timeline: tuple[TimelineItem, ...] = ()

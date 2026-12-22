@@ -7,15 +7,7 @@ traceback its log line carries.
 {% block page %}
 {% layout %}
 {% section "Error" %}
-  {% facts label="Error" %}
-    {% fact "Request id" %}<code>{{ error.request_id }}</code>{% endfact %}
-    {% fact "When" %}{{ error.occurred_at|when }}{% endfact %}
-    {% fact "Request" %}{{ error.method }} {{ error.path|readout }}{% endfact %}
-    {% if error.release %}{% fact "Release" %}<a href="{{ error.release.url }}"><code>{{ error.release.short }}</code></a>{% endfact %}{% endif %}
-    {% if error.by %}{% fact "By" value=error.by %}{% endif %}
-    {% fact "Exception" %}{{ error.exception|readout }}{% endfact %}
-    {% if error.message %}{% fact "Message" value=error.message %}{% endif %}
-  {% endfacts %}
+  {% facts items=facts label="Error" %}
 {% endsection %}
 {% section "Traceback" %}<pre tabindex="0">{{ error.traceback }}</pre>{% endsection %}
 {% endlayout %}

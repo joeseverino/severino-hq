@@ -39,12 +39,14 @@ from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
     ANONYMOUS,
     CPU,
+    FILE_CACHE,
     MEMORY,
     PAGE_HTML,
     PAGES,
     PEAK,
     QUERIES,
     READY,
+    READY_CPU,
     REPEATED,
     ROW_HTML,
     ROWS,
@@ -72,8 +74,6 @@ READS = (UNIT_KIND, RUNTIME_KIND, CONTAINER_KIND, REHEARSAL_KIND)
 # The measure a container's memory is, by how the controller counted it
 # (``portainer.MEMORY_BASES``); any other count is its usage whole.
 BASES = {"anon": ANONYMOUS, "usage less inactive file": WORKING_SET}
-# The moment the rehearsal's memory is read at.
-BEFORE_WALK = "before the walk"
 
 
 class KeptRelease(BaseModel):
@@ -267,7 +267,7 @@ def _unwalked(rehearsal: HostRehearsalRecord) -> str:
 
 def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
     """What a release's rehearsal on production's copy measured: each page
-    the walk drew, and its web container's memory and time to ready."""
+    the walk drew, and its web container's memory, and its time and CPU to ready."""
 
     def taken(measure: Measure, value: float | None, subject: str = "") -> tuple[Measurement, ...]:
         if value is None:
@@ -275,7 +275,7 @@ def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
         return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.REHEARSAL),)
 
     pages = [page.model_dump() for page in rehearsal.pages]
-    ready = rehearsal.ready_ms
+    ready, cpu = rehearsal.ready_ms, rehearsal.ready_cpu_us
     return (
         *(
             figure
@@ -291,9 +291,11 @@ def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
             for figure in taken(measure, value, page["page"])
         ),
         *taken(PAGES, len(pages) or None),
-        *taken(MEMORY, rehearsal.memory_before, BEFORE_WALK),
+        *taken(ANONYMOUS, rehearsal.memory_anon),
+        *taken(FILE_CACHE, rehearsal.memory_file),
         *taken(PEAK, rehearsal.memory_peak),
         *taken(READY, ready / 1000 if ready else None),
+        *taken(READY_CPU, cpu / 1_000_000 if cpu else None),
     )
 
 

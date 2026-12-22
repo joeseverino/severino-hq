@@ -30,6 +30,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import Span, stamp_day, today
 from hq.platform.application.projection import page_of
+from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import measured
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -158,7 +159,6 @@ def _restate_vitals(site: AnalyticsSite, reported: list[dict[str, Any]]) -> int:
     return taken
 
 
-@transaction.atomic
 def record_analytics(
     payload: dict[str, Any],
     *,
@@ -172,41 +172,42 @@ def record_analytics(
     which the bridge holds every report to before this runs.
     """
 
-    # Sites are keyed by their tag, not by controller, so the admission is
-    # only checked.
-    admission(admitted)
-    recorded = {"sites": 0, "coverage": 0, "rows": 0, "vitals": 0}
-    for entry in payload["sites"]:
-        site_tag = entry["site_tag"].strip()
-        host = normalized_hostname(entry["host"])
-        connection_ref = entry["connection_ref"][:100]
-        if not site_tag or not host:
-            continue
-        site, _ = AnalyticsSite.objects.update_or_create(
-            connection_ref=connection_ref,
-            site_tag=site_tag,
-            defaults={
-                "host": host[:255],
-            },
-        )
-        recorded["sites"] += 1
+    with transaction.atomic():
+        # Sites are keyed by their tag, not by controller, so the admission is
+        # only checked.
+        admission(admitted)
+        recorded = {"sites": 0, "coverage": 0, "rows": 0, "vitals": 0}
+        for entry in payload["sites"]:
+            site_tag = entry["site_tag"].strip()
+            host = normalized_hostname(entry["host"])
+            connection_ref = entry["connection_ref"][:100]
+            if not site_tag or not host:
+                continue
+            site, _ = AnalyticsSite.objects.update_or_create(
+                connection_ref=connection_ref,
+                site_tag=site_tag,
+                defaults={
+                    "host": host[:255],
+                },
+            )
+            recorded["sites"] += 1
 
-        start = stamp_day(entry["start"])
-        end = stamp_day(entry["end"])
-        if start and end and start <= end and (end - start).days < MAX_QUERY_DAYS:
-            covered = [
-                AnalyticsCoverage(site=site, date=start + timedelta(days=offset))
-                for offset in range((end - start).days + 1)
-            ]
-            AnalyticsCoverage.objects.bulk_create(covered, ignore_conflicts=True)
-            recorded["coverage"] += len(covered)
+            start = stamp_day(entry["start"])
+            end = stamp_day(entry["end"])
+            if start and end and start <= end and (end - start).days < MAX_QUERY_DAYS:
+                covered = [
+                    AnalyticsCoverage(site=site, date=start + timedelta(days=offset))
+                    for offset in range((end - start).days + 1)
+                ]
+                AnalyticsCoverage.objects.bulk_create(covered, ignore_conflicts=True)
+                recorded["coverage"] += len(covered)
 
-        # Only the days reported are touched, each restated at its unique
-        # grain, so replaying a sweep, or an older one, never doubles a day.
-        recorded["rows"] += _restate_rows(site, entry["rows"])
-        recorded["vitals"] += _restate_vitals(site, entry["vitals"])
+            # Only the days reported are touched, each restated at its unique
+            # grain, so replaying a sweep, or an older one, never doubles a day.
+            recorded["rows"] += _restate_rows(site, entry["rows"])
+            recorded["vitals"] += _restate_vitals(site, entry["vitals"])
 
-    return {"ok": True, "recorded": recorded, "observed_at": iso(timezone.now())}
+        return {"ok": True, "recorded": recorded, "observed_at": iso(timezone.now())}
 
 
 # ----- Reading ---------------------------------------------------------------
@@ -614,24 +615,9 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     coverage = coverage_summary(days=days)
     return {
         "kpis": (
-            {
-                "label": "Page views",
-                "value": f"{totals['pageviews']:,}",
-                "detail": Span(timedelta(days=days)),
-                "is_zero": not totals["pageviews"],
-            },
-            {
-                "label": "Visits",
-                "value": f"{totals['visits']:,}",
-                "detail": "",
-                "is_zero": not totals["visits"],
-            },
-            {
-                "label": "Different pages viewed",
-                "value": f"{measured_paths:,}",
-                "detail": "",
-                "is_zero": not measured_paths,
-            },
+            Fact("Page views", totals["pageviews"], Span(timedelta(days=days))),
+            Fact("Visits", totals["visits"]),
+            Fact("Different pages viewed", measured_paths),
         ),
         "totals": totals,
         "coverage": coverage,

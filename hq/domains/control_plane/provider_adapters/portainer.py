@@ -4,7 +4,7 @@ The controller (controller/providers) reads and acts on them; what is declared
 about them is here.
 """
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 
 from pydantic import Field, field_validator
 
@@ -12,7 +12,7 @@ from hq.platform.application.command_fields import RequiredText, checked
 from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.describe import Describe
 from hq.platform.application.github_public import GitHubRepositoryURL
-from hq.platform.application.records.fields import one_of
+from hq.platform.application.records.fields import OneOf
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..observations import portainer as readings
@@ -26,12 +26,8 @@ from ..provider_spec import (
     locked,
 )
 
-# A check of the container standard, by id. The set is read at run time, so a
-# type checker reads the key as text.
-if TYPE_CHECKING:
-    type CheckId = str
-else:
-    CheckId = one_of(sorted(CHECK_IDS))
+# A check of the container standard, by id.
+CheckId = Annotated[str, OneOf(sorted(CHECK_IDS))]
 
 
 class PortainerContainerSpec(ProviderModel):

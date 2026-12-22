@@ -82,20 +82,21 @@ def _published_names(resource: ManagedResource) -> list[tuple[str, str]]:
     """
 
     provider = PROVIDERS.get(resource.kind)
-    if provider is None or not provider.public_effect or provider.hostnames is None:
+    if provider is None or not provider.public_effect or (hostnames := provider.hostnames) is None:
         return []
+    answers_from = provider.origin
     read = read_spec(
         resource.kind,
         resource.spec,
-        lambda spec: (tuple(provider.hostnames(spec)), provider.origin(spec) if provider.origin else ""),
+        lambda spec: (tuple(hostnames(spec)), answers_from(spec) if answers_from else ""),
     )
     if read is None:
         return []
     names, origin = read
     target = normalized_hostname(origin)
-    hostnames = (normalized_hostname(name) for name in names)
+    normal = (normalized_hostname(name) for name in names)
     # A wildcard is a rule about names, not a name anything answers at.
-    return [(hostname, target) for hostname in hostnames if hostname and names_a_host(hostname) and "*" not in hostname]
+    return [(hostname, target) for hostname in normal if hostname and names_a_host(hostname) and "*" not in hostname]
 
 
 def _aliases(found: dict[str, str], targets: dict[str, str]) -> set[str]:

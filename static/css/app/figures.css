@@ -106,7 +106,7 @@ foreignObject > .chart-cats {
   margin: 0;
   padding: var(--space-2) 0 0;
 }
-foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; text-wrap: balance; white-space: normal; }
+foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; white-space: normal; }
 /* A line's last point is the plot's right edge, which is the drawing's, so its label ends there rather than hanging past the frame, whatever its length; a bar's is centered on its bar, half a column in. */
 .chart-frame:has(> .line-chart) .chart-cats .chart-category:last-child { text-anchor: end; }
 /* A picture of a document (a receipt's scan or photo), whose size HQ does not
@@ -386,30 +386,37 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band > .fact > dd { margin: 0; }
 .facts-band .fact-value { min-width: 0; color: var(--ink); font-size: var(--text-lg); font-weight: 650; letter-spacing: -.018em; line-height: max(var(--target-min), 1.3em); font-feature-settings: "tnum"; }
 /* A linked value is a link's color, so the figures that open something read as such; a toned fact's takes its tone (below). */
-.facts-band .fact-value :is(a:not(.figure-dot), [tabindex]) { display: inline-block; min-inline-size: var(--target-min); vertical-align: top; }
+.facts-band .fact-value :is(a:not(.figure-dot, .toned-dot), [tabindex]) { display: inline-block; min-inline-size: var(--target-min); vertical-align: top; }
 /* A value that is one link or tip, or opens its panel, fills its line, as the fact
    it opens tints whole, since WebKit can lay words out a fraction of a pixel
    wider than a box sized to them and break the last one off. Its words wrap
    only where they are wider than the cell. */
-.facts-band .fact-shown > :is(:is(a:not(.figure-dot), [tabindex]):only-child, .fact-open) { display: block; inline-size: 100%; }
+.facts-band .fact-shown > :is(:is(a:not(.figure-dot, .toned-dot), [tabindex]):only-child, .fact-open) { display: block; inline-size: 100%; }
 /* Code in a value is an identifier, set a size under the figure beside it, at one line of its size so it stays inside the value's line. */
 .facts-band .fact-value :is(code, kbd, samp) { font-size: .78em; letter-spacing: 0; line-height: 1; }
-/* What a figure counts, said after it (`<small>`), in the label's voice. */
-.facts-band .fact-value small { color: var(--muted); font-size: var(--text-xs); font-weight: 500; letter-spacing: 0; }
+/* Why there is no value is said quietly, never as the figure it stands in for, and takes the detail's line too where the fact has none, so it never opens a gap under the values beside it. */
+.facts-band .fact-shown:has(.empty-value:only-child):not(:has(li)) { padding-block: calc((var(--target-min) - 1.4em) / 2); font-size: var(--text-xs); font-weight: 400; letter-spacing: 0; line-height: 1.4; }
+.facts-band > .fact > .fact-value:last-child:has(.empty-value) { grid-row: span 2; }
+/* What a figure counts, said after it (a muted part), in the label's voice. */
+.facts-band .fact-value :is(small, .muted) { color: var(--muted); font-size: var(--text-xs); font-weight: 500; letter-spacing: 0; }
 /* A value that is a run of several (the connections that read a machine) is one box in its value's line: set at the value's end where the value is (a band read as a list), as wide as its parts until its value's width, then wrapping inside it, never under the label. */
 .facts-band .fact-shown > .dot-list { display: inline-flex; max-inline-size: 100%; vertical-align: top; }
 /* A value drawn as well as said: the drawing beside it where there is room, under it where not (surfaces.css, the drawing's). */
 .facts-band .fact-figure { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: var(--space-4) var(--space-6); }
-.facts-band .fact:is(.tone-good, .tone-attention, .tone-serious) :is(.band-icon .icon, .fact-value, .fact-value a:not(.figure-dot)) { color: var(--tone-ink); }
+.fact:is(.tone-good, .tone-attention, .tone-serious) :is(.band-icon .icon, .fact-value, .fact-value a:not(.figure-dot)) { color: var(--tone-mark); }
 /* A linked fact, in a band or a line, tints under the pointer and the focus on its value, the tint reaching into the gap as a shadow, so nothing moves. */
 :is(.facts-band, .facts-inline) > .fact:has(> .fact-value a:is(:hover, :focus-visible)) { border-radius: var(--radius-sm); background: var(--surface-2); outline: var(--space-3) solid var(--surface-2); }
 /* Under the value, running words: its lines are the ones its markup declares, small print (`<small>`, a `detail=` given as lines), read by their color. A flex or grid box would make each run of words between two elements a row of its own. */
 .facts-band .fact-detail { min-width: 0; margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 :is(.facts-band, .facts-list) .fact-detail > small { display: block; }
 .facts-band .fact-detail > small { font-size: inherit; }
+/* A run of words is read as one line, so its dot takes a word's space; a run of links keeps the wide gap that sets each apart. */
+.fact-detail > .dot-list:not(:has(a, button, summary)) { --dot-gap: .85em; }
+.facts-list .fact-detail > .dot-list:not(:has(a, button, summary)) { font-size: smaller; }
 :is(.facts-band, .facts-list) .fact-detail > small + small { margin-block-start: var(--space-1); }
-/* A detail's link, or a word that opens its tip, runs in the words beside it and sets their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
-.facts-band .fact-detail :is(a, [tabindex]) { line-height: var(--target-min); }
+/* A detail's words that open a tip, and in a band its link, run in the words beside them and set their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
+.facts-band .fact-detail a, .fact-detail [tabindex] { line-height: var(--target-min); }
+.facts-band .fact-value [tabindex] { padding-block: 0; }
 /* A figure that counts nothing is quiet, so the figures that count something are read first. */
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures led by the first (`is-lead`) stand closer than other facts. Their values are
@@ -482,11 +489,11 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
   width: 36px; height: 36px; border-radius: var(--radius);
   background: var(--accent-tint); color: var(--accent-2); font-size: var(--text-3xl);
 }
-.fact:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-ink); }
-.fact:is(.tone-good, .tone-attention, .tone-serious) .fact-value { color: var(--tone-ink); }
-/* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The cover is the link's ::before, since its ::after is the arrow an outside link draws. */
+.fact:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-mark); }
+/* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The cover is the link's ::before, since its ::after is the arrow an outside link draws; a standing state's, whose ::before is its dot, is its ::after. */
 .fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; }
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) > .fact-value a::before { content: ""; position: absolute; inset: 0; }
+.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) > .fact-value a:not(.toned-dot)::before,
+.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) > .fact-value a.toned-dot::after { content: ""; position: absolute; inset: 0; }
 
 /* A line of facts (`{% facts layout="inline" %}`): a card's summary, each fact one phrase, its value bold then its words ("3 rules"), then a dot and its detail, a fixed gap apart, wrapping fact by fact. Under the card's head it takes a rule above. A fact with an address is a link whole, every line of which is a target tall. */
 .facts-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-10); margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--target-min); }
@@ -506,11 +513,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-inline .fact-value a { text-decoration: none; }
 .facts-inline .fact-label { order: 2; min-width: 0; }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
-.facts-inline .fact-detail { order: 3; margin: 0; }
-.facts-inline .fact-detail::before {
-  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
-  text-align: center; color: var(--muted-2);
-}
+.facts-inline .fact-detail { order: 3; min-width: 0; margin: 0; }
+.facts-inline .fact-detail > small { font-size: inherit; }
 .facts-inline .fact-detail > .dot-list { display: inline-flex; vertical-align: top; }
 .facts-inline .fact:has(.fact-value a:is(:hover, :focus-visible)) :is(.fact-value, .fact-label) { color: var(--ink); }
 

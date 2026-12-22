@@ -114,7 +114,8 @@ class RefusedPart:
         status = _STATUS.fullmatch(reason)
         if status is None:
             return reason
-        provider = self.part.provider or (OBSERVATIONS[self.kind].provider if self.kind in OBSERVATIONS else "")
+        read_by = OBSERVATIONS[self.kind].provider if self.kind in OBSERVATIONS else ""
+        provider = self.part.provider or read_by or ""
         meaning = _STATUS_MEANS.get(int(status["code"]), _STATUS_MEANS.get(int(status["code"]) // 100 * 100, ""))
         return (status["lead"] or "") + meaning.format(who=f"HQ's {provider_label(provider) or 'connection'}")
 
@@ -216,5 +217,16 @@ def refused_parts(snapshot: ProviderInventory) -> tuple[RefusedPart, ...]:
         refusal = entry["refusal"]
         if refusal == CREDENTIAL_REFUSAL and snapshot.reachable and not part.provider:
             refusal = PERMISSION_REFUSAL
-        found.append(RefusedPart(**{**entry, "kind": snapshot.kind, "part": part, "refusal": refusal}))
+        found.append(
+            RefusedPart(
+                snapshot.kind,
+                part,
+                refusal,
+                reason=entry["reason"],
+                detail=entry["detail"],
+                scope=entry["scope"],
+                connection_ref=entry["connection_ref"],
+                address=entry.get("address", ""),
+            )
+        )
     return tuple(found)

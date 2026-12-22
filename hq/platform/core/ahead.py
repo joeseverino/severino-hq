@@ -15,7 +15,9 @@ moment comes, or a duty's does. It then learns that anything committed through
 SQLite's ``PRAGMA data_version`` on a connection of its own
 (sqlite.org/pragma.html#pragma_data_version), and which tables were written
 from their revisions (``core.revisions``), which the database moves in the
-writing transaction. A rolled-back write moves neither.
+writing transaction. A rolled-back write moves neither. A duty writes on that
+same connection, which the pragma leaves out, so the revisions' sum is read
+beside it.
 
 A duty is work the same wake settles that is no derived answer, declared by
 the module that owns it: whether a pass is due (``cadence.RINGS``), and the
@@ -42,6 +44,7 @@ from hq.platform.core import live, page_costs, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
+lazy from hq.platform.core.models import Revision
 
 logger = logging.getLogger("severino.ahead")
 
@@ -59,9 +62,10 @@ SETTLES_LONGEST = 5.0
 STOPS_WITHIN = 5.0
 
 
-def _version() -> int:
-    """What this thread's connection last saw committed by any other, once
-    every write in progress has ended.
+def _version() -> tuple[int, int | None]:
+    """What this thread's connection last saw committed by any other, and the
+    revisions' sum, which its own commits move too, once every write in
+    progress has ended.
 
     A commit's last write to the log, which wakes the thread, comes before
     the commit is visible: the writer syncs the log and only then publishes
@@ -73,11 +77,13 @@ def _version() -> int:
     with connection.cursor() as cursor:
         cursor.execute("BEGIN IMMEDIATE")
         try:
-            cursor.execute("PRAGMA data_version")
-            (version,) = cursor.fetchone()
+            cursor.execute(
+                f"SELECT data_version, (SELECT SUM(value) FROM {Revision._meta.db_table}) FROM pragma_data_version"  # noqa: S608 - a model's own table
+            )
+            version, written = cursor.fetchone()
         finally:
             cursor.execute("ROLLBACK")
-    return int(version)
+    return version, written
 
 
 class Keeper:
@@ -97,9 +103,9 @@ class Keeper:
         self.within = SETTLES_WITHIN
 
     def start(self, duties: tuple[Duty, ...] = (), *, visits: bool = False) -> None:
-        """Start the thread, settling ``duties``, once it has read what it
-        measures later writes from; with ``visits``, it then visits each
-        listed page (``page_costs.visit_listed``)."""
+        """Start the thread, and return once it has read what it measures later
+        writes from. It then settles ``duties`` and, with ``visits``, visits
+        each listed page (``page_costs.visit_listed``), neither waited for."""
 
         self.duties = duties
         self._visits = visits
@@ -151,6 +157,8 @@ class Keeper:
         with the estate."""
 
         found = revisions.read()
+        # A write from here on is one a later pass finds, so requests may come.
+        self._started.set()
         if found is None:
             return set()
         was, self._seen = self._seen, dict(found.counts)
@@ -182,7 +190,7 @@ class Keeper:
             duty.settle(changed)
 
     def _run(self, writes: Watch) -> None:
-        version: int | None = None
+        version: tuple[int, int | None] | None = None
         due = -math.inf
         # The watch is open before the first read, so a commit after any read
         # ends the wait that follows it.
@@ -202,7 +210,6 @@ class Keeper:
                 except Exception:  # the next pass tries again
                     logger.exception("ahead.pass_failed")
                     due = monotonic() + RESTS
-                self._started.set()
                 if self._visits:
                     self._visits = False
                     try:

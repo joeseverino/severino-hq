@@ -31,9 +31,10 @@ from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
-from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
+from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, address_facts, stored_address
 from hq.platform.application.moments import Span, moment
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
 from hq.platform.application.projection import projection_scope
@@ -42,9 +43,10 @@ from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
 from hq.platform.application.security import agent_grantable, safe_next, web_principal
-from hq.platform.application.tables import RowEditor
+from hq.platform.application.tables import Fact, RowEditor
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
+from hq.platform.application.web_addresses import web_url
 from hq.platform.application.web_writes import scripted
 from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application.connections import tables as connection_tables
@@ -181,12 +183,14 @@ class AgentDeviceBlockView(CommandPress):
     success_url_name = "agent_policy"
 
 
-def _set(command: str, state: str, target: dict[str, str], *sets: str, primary: bool = False) -> PageAction | None:
-    """A row's control that sets one field of the record ``target`` names to
-    ``sets``' value, the record traveling in the body since its identifier
+def _set(
+    command: str, state: str, target: dict[str, str], name: str, value: str, primary: bool = False
+) -> PageAction | None:
+    """A row's control that sets the field ``name`` of the record ``target`` names to
+    ``value``, the record traveling in the body since its identifier
     may be any string."""
 
-    return PageAction.post(command, sends={**dict([sets] if sets else []), **target}, variant=state, primary=primary)
+    return PageAction.post(command, sends={name: value, **target}, variant=state, primary=primary)
 
 
 def _offered(*actions: PageAction | None) -> tuple[PageAction, ...]:
@@ -202,15 +206,15 @@ def access_action(paused: bool) -> PageAction | None:
 
 
 def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[PageAction, ...]:
-    """What may be done to one agent from its row: let it back in, or block or
-    remove it. Removal never lifts a block, so a blocked agent offers only that."""
+    """What may be done to one agent from its row: let it back in or block it, and remove it."""
 
     target = {"__target": standing.subject, "next": here}
     if standing.identity.blocked_at:
-        return _offered(_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True))
+        access = [_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True)]
+    else:
+        access = [_grant(standing, here), _set(SET_AGENT_BLOCK, "on", target, "blocked", "1")]
     return _offered(
-        _grant(standing, here),
-        _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"),
+        *access,
         PageAction.command(REMOVE_AGENT, standing.subject, query={"next": here}),
     )
 
@@ -340,6 +344,11 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         # with it open; another part asked at that address draws without it.
         if part == self.ENDPOINT_PART or (not part and "endpoint" in self.request.GET):
             context["endpoint"] = endpoint = listing.endpoint()
+            context["reached"] = endpoint and (
+                Fact("Address", Code(endpoint.url)),
+                Fact("Sign-in", endpoint.sign_in, url=web_url(endpoint.sign_in)),
+                Fact("Protocol", Code(endpoint.protocol)),
+            )
             context["endpoint_read"] = True
             context["offers"] = agent_tables.offers(endpoint) if endpoint else None
         if part == self.ENDPOINT_PART:
@@ -376,12 +385,20 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             for standing in by_client.values()
             if standing.activity.latest
         )
-        context["refused_count"] = sum(standing.activity.refused for standing in by_client.values())
         context["client_setup"] = agent_activity.CLIENT_SETUP
         context["mcp_address"] = mcp_address()
         context["placement"] = agent_devices.placement_posture()
         context["access_action"] = access_action(agent_access.agents_paused())
-        context["awaiting_count"] = len(awaiting_ids())
+        log, days = reverse("core:audit_list"), Span(agent_activity.RECENT)
+        context["band"] = (
+            Fact("Rules", context["rule_count"]),
+            Fact("Held for approval", len(awaiting_ids()) or None, url=with_query(log, {"awaiting": 1})),
+            Fact(
+                f"Refused in the last {days}",
+                sum(standing.activity.refused for standing in by_client.values()),
+                url=with_query(log, {"action": "denied"}),
+            ),
+        )
         return context
 
     @staticmethod
@@ -727,7 +744,8 @@ class PublicAddressView(View):
         context = {"address": address, "reading": None}
         principal = web_principal(request.user)
         try:
-            context["reading"] = stored_address(address, principal=principal)
+            context["reading"] = reading = stored_address(address, principal=principal)
+            context["facts"] = address_facts(reading) if reading else ()
         except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
             recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
             context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
@@ -747,7 +765,7 @@ class AddressFragmentLookUpView(AddressLookUpView):
     """The public-address fragment's own look-up: its script is answered with
     the fragment, which the page it was pressed on loads on its own."""
 
-    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))  # type: ignore[assignment]
+    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
 
     @override
     def went_to(self, answer):

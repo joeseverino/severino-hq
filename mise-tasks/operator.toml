@@ -19,7 +19,7 @@ description = "Redraw every docs screenshot from the showcase demo: mise run dev
 hide = true
 depends = [{ task = "setup:browser", args = ["webkit"] }, "demo:build"]
 extends = "heavy"
-run = "uv run --group browser python -m demo.screenshot"
+run = "uv run --group browser python -m tools.demo_shots"
 
 # `mise run fix` writes every derived file: the fix mode of each gate tagged
 # derived, in order on an empty database, so none waits for the heavy turn.

@@ -7,12 +7,12 @@ from django.views.generic import TemplateView
 from hq.platform.application.pages import PageMixin
 from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
+lazy from hq.platform.application.containers.facts import containers_band
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.entity_links import declared_link
-lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
 lazy from hq.platform.application.instances import acting_on, started
 lazy from hq.platform.application.machines import container_context
@@ -93,7 +93,7 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
         parts = {CONTAINERS_CARD: About(urls=(url,), cards=(CONTAINERS_CARD,)), **parts}
     principal = web_principal(request.user)
     found = grouped(problems_by_part(parts, principal))
-    card = [(rule_of(row["key"]), row) for row in found.get(CONTAINERS_CARD, ())]
+    card = [(row["rule"], row) for row in found.get(CONTAINERS_CARD, ())]
     drawn = {rule for rule, _row in card}
     source = (
         *(row for rule, row in card if rule not in (HARDENING, UPDATE)),
@@ -125,11 +125,7 @@ class ContainerListView(PageMixin, TemplateView):
         for item in found:
             groups.setdefault(item.standing.label, []).append(item)
         # The images' reading is as old as its oldest image's.
-        oldest = min(
-            (item.standing for item in found if item.standing.read_at),
-            key=lambda standing: standing.read_at,
-            default=None,
-        )
+        aged = {at: item.standing.reading for item in found if (at := item.standing.read_at)}
         # Each image to update offers the step its update stands on, as its
         # finding does, else says how the work HQ holds on it stands.
         back = self.request.get_full_path()
@@ -172,9 +168,9 @@ class ContainerListView(PageMixin, TemplateView):
             containers=found,
             every=every_container(found),
             need_sections=need_sections,
-            machines=len({item.machine.name for item in found}),
-            tally=tally(found),
-            reading=oldest.reading if oldest is not None else None,
+            band=containers_band(
+                tally(found), len({item.machine.name for item in found}), aged[min(aged)] if aged else None
+            ),
         )
         return context
 

@@ -1,34 +1,34 @@
-"""Safe links from derived state to canonical HQ workflows.
+"""What HQ offers a reader to press or open: a press of a command as one value
+(``Press``), what one reader is offered of it (``offer``), and links to pages.
 
-An action link does not execute anything. It explains which existing use case
-owns the next step and carries enough machine-readable identity for web, API,
-MCP, and topology to agree about it. The destination remains responsible for
-authorization and mutation; capability links are additionally filtered here so
-a projection never advertises authority its principal does not hold.
+An action link does not execute anything. It carries enough machine-readable
+identity for web, API, MCP and topology to agree about the use case it names,
+whose own command authorizes and runs it.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import MISSING, dataclass, fields
-from typing import Any, Protocol
+from collections.abc import Mapping, Sequence
+from dataclasses import KW_ONLY, MISSING, dataclass, field, fields, replace
+from typing import TYPE_CHECKING, Any
+
+lazy from hq.domains.control_plane.models import CapabilityRule
 
 from .contracts import Effect, route_url
+from .labels import lower_first
 from .references import Kind
 from .security import Principal
 from .ui import ended
 from .url_query import with_query
 from .workflow_contracts import ActionLink
-lazy from . import capabilities
-lazy from .command_routes import command_reach
+lazy from . import automation_runs, capabilities, capability_policy
+lazy from .asks import ASK
+lazy from .command_routes import command_reach, command_url
 lazy from .connections.catalog import permissions_missing
+lazy from .integration_specs import TARGET
 
-
-class ConnectionLinkSpec(Protocol):
-    """The route fields needed to render connection actions without a registry import."""
-
-    web_route: str
-    management_route: str
-    setup_route: str
-    documentation_url: str
+if TYPE_CHECKING:
+    from .cadence import ControllerSweepCommand
+    from .connections.contracts import ConnectionSpec
+    from .integration_specs import CapabilitySpec, Refused
 
 
 _CONNECTION_ROUTES = (
@@ -38,13 +38,13 @@ _CONNECTION_ROUTES = (
 )
 
 
-def connection_action_links(spec: ConnectionLinkSpec) -> tuple[ActionLink, ...]:
+def connection_action_links(spec: ConnectionSpec) -> tuple[ActionLink, ...]:
     """Resolve only the destinations a connection family declared."""
 
     actions = []
     seen: set[str] = set()
-    for name, label, field in _CONNECTION_ROUTES:
-        url = route_url(getattr(spec, field))
+    for name, label, route in _CONNECTION_ROUTES:
+        url = route_url(getattr(spec, route))
         if not url or url in seen:
             continue
         seen.add(url)
@@ -60,8 +60,8 @@ def read_link(
     """A link that only opens a page: a read, by GET, that runs no command;
     unusable with ``refused`` where what it stands for cannot be done here now.
 
-    The way every offer that is no command's is built, so only
-    ``command_action`` gives one an effect, a method or a capability.
+    The way every offer that is no command's is built, so only ``offer``
+    gives one an effect, a method or a capability.
     """
 
     return _built(
@@ -80,11 +80,11 @@ def _built(**values: Any) -> ActionLink:
     """The link whose fields the page or command factory has derived."""
 
     link = object.__new__(ActionLink)
-    for field in fields(ActionLink):
-        value = values.get(field.name, field.default)
+    for each in fields(ActionLink):
+        value = values.get(each.name, each.default)
         if value is MISSING:
-            raise TypeError(f"Missing link field: {field.name}")
-        object.__setattr__(link, field.name, value)
+            raise TypeError(f"Missing link field: {each.name}")
+        object.__setattr__(link, each.name, value)
     return link
 
 
@@ -101,13 +101,6 @@ def with_lead(link: ActionLink, *, leads: bool) -> ActionLink:
     """``link``, the press to make first only where it ``leads``."""
 
     return _built(**{**_fields_of(link), "recommended": leads})
-
-
-def held_back(link: ActionLink, refusal: str) -> ActionLink:
-    """``link``, drawn unusable with ``refusal``: a press its command allows
-    that what it would act on refuses now."""
-
-    return _built(**{**_fields_of(link), "refusal": refusal})
 
 
 def _fields_of(link: ActionLink) -> dict[str, Any]:
@@ -131,137 +124,161 @@ def pressing_each(presses: Sequence[ActionLink], url: str) -> ActionLink:
     )
 
 
-def command_action(
-    name: str,
-    capability: str,
-    url: str = "",
-    *,
-    target: str | Mapping[str, str] = "",
-    method: str = "",
-    query: Mapping[str, str] | None = None,
-    variant: str = "",
-    intent: str = "",
-    reason: str = "",
-    recommended: bool = False,
-) -> ActionLink:
-    """A link that runs a command, in the command's own words, unusable,
-    saying why, while the command would refuse it (``refused_when``).
+@dataclass(frozen=True, slots=True)
+class Press:
+    """A command HQ runs, the record it is about and what it is given: what a
+    detector, a page and a stored row all name a press by.
 
-    The one place an ``ActionLink`` names a capability (its constructor
-    refuses every caller), so its label, effect, address and method come from the
-    declaration and cannot drift from it.
-    """
+    It says nothing of who reads it, so an answer kept for several readers
+    holds presses, and ``offer`` says what one of them is shown. Its words are
+    its command's; ``intent`` says others only where those would mislead."""
 
-    spec = capabilities.command_spec(capability)
-    subject = "" if isinstance(target, Mapping) else target
-    if not url:
-        url, answers_get = command_reach(capability, target, variant)
-        method = "GET" if answers_get else "POST"
-        if url and query:
-            url = with_query(url, query)
+    capability: str
+    # The record it is about, or the fields that name one where its route takes several.
+    target: str | Mapping[str, str] = ""
+    # What its address carries: the fields its form opens holding, the
+    # workflow instance it is a step of, and where it returns to.
+    given: Mapping[str, str | tuple[str, ...]] = field(default_factory=dict)
+    _: KW_ONLY
+    # The mode of its command it runs, by the words the command declares for it.
+    variant: str = ""
+    intent: str = ""
+    # What it is for, by which a page places it (``ActionLink.name``), and why it is offered there.
+    name: str = "remedy"
+    reason: str = ""
+    # What its route is addressed by, where it takes other than the record's key (a zone's mail page).
+    at: Mapping[str, str] = field(default_factory=dict)
+    # Its command's refusal as the answer that keeps it read it (``asked``); empty, it is
+    # asked now. Loose, so an answer's schema that leaves a press out never builds a refusal's.
+    answered: tuple[Any, ...] = field(default=(), compare=False)
+    # Whether it opens its command's form to be filled, where a route of its own would run it at once.
+    form: bool = False
+    # Whether it asks for its work where its command has a route only for that (``asks.AskMixin``).
+    asks: bool = False
+    # The page that offers each of several presses in the same words, which
+    # stands for them where one row would repeat them.
+    page: ActionLink | None = None
+
+    def __post_init__(self) -> None:
+        if capabilities.capability_spec(self.capability) is None:
+            raise ValueError(f"{self.capability!r} is not a command HQ has.")
+        # A press is a key of the findings a cause folds, so what it holds is frozen.
+        object.__setattr__(self, "given", frozendict(self.given))
+        object.__setattr__(self, "at", frozendict(self.at))
+        if isinstance(self.target, Mapping):
+            object.__setattr__(self, "target", frozendict(self.target))
+
+    @property
+    def spec(self) -> CapabilitySpec:
+        return capabilities.command_spec(self.capability)
+
+    @property
+    def label(self) -> str:
+        return self.intent or self.spec.words(self.variant)
+
+    @property
+    def wanted(self) -> str:
+        """What pressing it does, mid-sentence, its record by its key ("restart nightly-backup")."""
+
+        if self.intent:
+            return lower_first(self.intent)
+        if automation_runs.runs_procedure(self.capability):
+            # Its words are its playbook's title, which its repository wrote.
+            return "run the playbook for it"
+        phrase = self.spec.wanted(self.variant)
+        return phrase.replace(TARGET, self.subject) if self.subject else phrase.replace(f" {TARGET}", "")
+
+    @property
+    def subject(self) -> str:
+        """The one record it is about, by its key; "" for one named by several fields."""
+
+        return "" if isinstance(self.target, Mapping) else self.target
+
+    @property
+    def reach(self) -> tuple[str, str]:
+        """Where it is pressed, and how; no address where its command is not mounted."""
+
+        named = dict(self.target) if isinstance(self.target, Mapping) else {}
+        if self.form:
+            url, answers_get = command_url(self.capability, self.subject, **named), True
+        else:
+            url, answers_get = command_reach(
+                self.capability, self.at or self.target, ASK if self.asks else self.variant
+            )
+        return with_query(url, self.given) if url and self.given else url, "GET" if answers_get else "POST"
+
+    @property
+    def refused(self) -> Refused | None:
+        """Why its command would be refused for its record now, whoever asks; None where it would run."""
+
+        return self.answered[0] if self.answered else capabilities.refusal(self.capability, self.target, self.given)
+
+    def asked(self) -> Press:
+        """It with its command's refusal read once, for a derivation that
+        keeps it to answer whoever reads it next: no reader's to vary."""
+
+        return replace(self, answered=(self.refused,))
+
+
+def offer(press: Press, reader: Principal) -> ActionLink | None:
+    """``press`` as ``reader`` is offered it: None where they may not run it
+    or it is not mounted; else its link, unusable with its ``refusal`` while
+    its command would be refused (``capabilities.refusal``), and ``held`` where
+    their call waits for a person.
+
+    The one place a press becomes a link, for every page, row and answer. It
+    is asked for the reader being answered, never inside an answer kept for
+    another."""
+
+    # A kept press may name a playbook's command its repository has since dropped.
+    spec = capabilities.capability_spec(press.capability)
+    decided = capability_policy.standing(spec, reader, press.subject or None) if spec else None
+    url, method = press.reach
+    if spec is None or decided is None or not url:
+        return None
+    refused = press.refused
     return _built(
-        name=name,
-        # ``variant`` picks one of the words the command declares for its
-        # modes; ``intent`` is a remedy's own words for what this press does
-        # ("Add an access list"), where the command's would not.
-        label=intent or spec.words(variant),
+        name=press.name,
+        label=press.label,
         effect=spec.effect,
         url=url,
-        method=method or "GET",
-        capability=capability,
-        target=subject,
-        reason=reason,
-        recommended=recommended,
-        # Why the command would be refused for ``target`` now, so every
-        # renderer draws it unusable with that reason instead of offering a
-        # press that fails.
-        refusal=refused.said if (refused := capabilities.refusal(capability, target, query)) else "",
+        method=method,
+        capability=press.capability,
+        target=press.subject,
+        reason=press.reason,
+        refusal=refused.said if refused else "",
         settles=bool(refused and refused.settles),
+        held=decided == CapabilityRule.Rule.APPROVE,
     )
-
-
-def capability_action_link(
-    name: str,
-    *,
-    principal: Principal,
-    variant: str = "",
-    subject: str = "",
-    subject_resource: str | None = None,
-) -> ActionLink | None:
-    """Link to a command only when its canonical contract permits ``principal``.
-
-    ``subject`` is the key of the record the link is offered beside, a record
-    of ``subject_resource`` (None for one no resource lists, as a connection
-    is). It is the target of a command about a record of that same resource.
-    A command about another resource's records is linked to its form, which
-    chooses one, since this key names none of them. One about no record
-    ignores it.
-    """
-
-    spec = _permitted_spec(name, principal)
-    if spec is None:
-        return None
-    target = subject if spec.target and spec.subject_resource == subject_resource else ""
-    link = command_action("command", name, target=target, variant=variant, reason="Its permissions were checked.")
-    return link if link.url else None
-
-
-def _permitted_spec(name: str, principal: Principal):
-    """The capability's spec when ``principal`` may run it, else None."""
-
-    if not name:
-        return None
-    spec = capabilities.capability_spec(name)
-    if spec is None:
-        return None
-    return spec if spec.permitted_to(principal) else None
 
 
 READ_NOW_CAPABILITY = "infrastructure.controller.refresh"
 
 
-def read_now_link(
-    principal: Principal,
-    *,
-    connection_refs: Iterable[str] = (),
-    kinds: Iterable[str] = (),
-    every_connection: bool = False,
-    name: str = "read_now",
-    recommended: bool = False,
-) -> ActionLink | None:
-    """A POST asking the controller to read connections, kinds or everything now.
+def read_now(read: ControllerSweepCommand, name: str = "read_now") -> Press:
+    """The press that asks the controller to read what ``read`` names now:
+    connections, kinds or everything. Each rides in its address as a
+    parameter ``read_now_payload`` reads back."""
 
-    None when ``principal`` may not ask. The subjects ride in the URL, a
-    parameter each, so every renderer posts the same request. Asked of
-    everything, it says the command's "all" words. ``name`` and
-    ``recommended`` are a remedy's, where a finding offers it.
-    """
-
-    spec = _permitted_spec(READ_NOW_CAPABILITY, principal)
-    destination = route_url("control_plane:read_now")
-    if spec is None or not destination:
-        return None
-    refs, types = tuple(connection_refs), tuple(kinds)
-    params = [
-        *(("connection_ref", ref) for ref in refs),
-        *(("kind", kind) for kind in types),
-        *((("every_connection", "1"),) if every_connection else ()),
-    ]
-    named = (*refs, *types)
-    return command_action(
-        name,
+    named = (*read.connection_refs, *read.kinds)
+    given = {
+        "connection_ref": tuple(read.connection_refs),
+        "kind": tuple(read.kinds),
+        "every_connection": "1" if read.every_connection else "",
+    }
+    return Press(
         READ_NOW_CAPABILITY,
-        with_query(destination, params),
-        method="POST",
-        target=named[0] if len(named) == 1 else "",
-        variant="all" if every_connection else "",
+        named[0] if len(named) == 1 else "",
+        {key: value for key, value in given.items() if value},
+        variant="all" if read.every_connection else "",
+        name=name,
         reason="Reads it again now.",
-        recommended=recommended,
+        asks=True,
     )
 
 
 def read_now_payload(*sources) -> dict[str, object]:
-    """The command ``read_now_link``'s URL, or a form, asks for: the inverse,
+    """The command ``read_now``'s address, or a form, asks for: the inverse,
     read from each ``QueryDict`` given."""
 
     def every(key: str) -> list[str]:
@@ -344,24 +361,6 @@ def topology_investigation_links(node_id: str) -> tuple[ActionLink, ...]:
     return links if all(link.url for link in links) else ()
 
 
-def action_with_return(action: ActionLink, route_name: str) -> ActionLink:
-    """Keep a command inside the workflow that discovered it."""
-
-    destination = route_url(route_name)
-    return carrying(action, {"next": destination}) if destination else action
-
-
-def carrying(action: ActionLink, query: Mapping[str, str]) -> ActionLink:
-    """``action`` with ``query`` on its address, where it has one."""
-
-    if not action.url:
-        return action
-    return _built(
-        **{field.name: getattr(action, field.name) for field in fields(action) if field.name != "url"},
-        url=with_query(action.url, query),
-    )
-
-
 def connection_relationship_link(spec_name: str, instance_id: str) -> ActionLink | None:
     """Focus the one derived topology node for a connection instance."""
 
@@ -401,18 +400,5 @@ def recommend_connection_action(
     else:
         return actions
 
-    return tuple(
-        _built(
-            **{
-                field.name: getattr(item, field.name)
-                for field in fields(item)
-                if field.name not in {"label", "reason", "recommended"}
-            },
-            label=label,
-            reason=reason,
-            recommended=True,
-        )
-        if item is preferred
-        else item
-        for item in actions
-    )
+    marked = _built(**{**_fields_of(preferred), "label": label, "reason": reason, "recommended": True})
+    return tuple(marked if item is preferred else item for item in actions)

@@ -1,22 +1,19 @@
 """What OSV knows against an image's packages, judged by what its update's release fixes.
 
-``containers.ImageStanding`` carries the readings and takes these from here,
-as it takes its words from ``container_words``.
+The readings are ``ImageFacts``, and ``ImageStandingWords`` says these in words.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import Any
 
 from ..display_words import Code
-from ..images import affected
-
-if TYPE_CHECKING:
-    from .running import ImageStanding
+from ..images import ImageRef, affected, version
 
 # Worst first; a level not named sorts after these.
 SEVERITIES = ("critical", "high", "medium", "moderate", "low")
-SERIOUS = ("critical", "high")
+SERIOUS: tuple[str, ...] = ("critical", "high")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,33 +56,104 @@ def fixed(standing: Any, target: str, checked: Mapping[str, Any] | None) -> tupl
     return ranked(item for item in standing.known_vulnerabilities if clear(item))
 
 
-class ImageFindings:
-    """The judgment of a standing's package findings; mixed into ``containers.ImageStanding``."""
+@dataclass(frozen=True, slots=True)
+class ImageFacts:
+    """What was read of one image at one version, which every judgment of it is made from."""
+
+    image: ImageRef
+    tag: str
+    pinned: bool
+    # The registry's digest for what runs (``sha256:…``), which is what a scan,
+    # a signature and an upgrade are about; and the machine's local image id.
+    digest: str = ""
+    image_id: str = ""
+    # When the image running was built, as the machine's copy says.
+    built: datetime | None = None
+    # Published tags of the same shape and a higher version, newest first:
+    # what a person updating by hand moves to, never what a repository's does.
+    newer: tuple[str, ...] = ()
+    # The digest the running tag names now, when it is not what runs: the tag
+    # was rebuilt or moved since this was pulled.
+    moved_to: str = ""
+    # Advisories that apply to this version, worst first.
+    advisories: tuple[Mapping[str, Any], ...] = ()
+    # Advisories whose ranges could not be read against this version.
+    unmatched: int = 0
+    # The GitHub repository it is built from, as a URL, and how that is known.
+    source: str = ""
+    source_from: str = ""
+    # What its publisher attached to the digest that runs (``registry.digest``)
+    # and its packages checked against OSV (``registry.vulnerabilities``).
+    # None where not read.
+    attested: Mapping[str, Any] | None = None
+    checked: Mapping[str, Any] | None = None
+    # Why the registry could not be read, when it could not.
+    unread: str = ""
+    read_at: datetime | None = None
+    upstream_read_at: datetime | None = None
+    # HQ's own image: the repository, and whether this digest is signed.
+    build: Mapping[str, Any] | None = None
+    # A repository HQ's GitHub App reads that builds this image: its own
+    # word on the last production deploy stands in for the registry's.
+    repository: Any = None
+    # Built on the machine that runs it, from Compose files a repository HQ
+    # reads: no registry holds it, so none is asked, and its update is that
+    # repository's (``app_updates``).
+    built_here: bool = False
+    # The container it runs as (``Container.address``), whose update names
+    # the release it moves to (``aim``); "" for an image no container runs.
+    address: str = ""
+    # That release as an example states it, where no container runs it.
+    aimed: Aim | None = None
 
     @property
-    def findings(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def aim(self) -> Aim | None:
+        """The release its update moves it to (``app_updates.update_target``):
+        the one every judgment of what a move fixes or brings, and every
+        version it names, is made against. None where no update names one, so
+        nothing claims a fix."""
+
+        return self.aimed
+
+    @property
+    def packages(self) -> int:
+        return len((self.attested or {}).get("packages") or ())
+
+    @property
+    def compared(self) -> bool:
+        """Its registry was read and its tag is a version, so with no update
+        naming a release it is known to be up to date, whatever else is known about it."""
+
+        return not self.unread and bool(version(self.tag)) and self.read_at is not None
+
+
+class ImageFindings(ImageFacts):
+    """The judgment of a standing's package findings."""
+
+    @property
+    def findings(self) -> tuple[Mapping[str, Any], ...]:
         """What OSV knows against its packages, worst first."""
 
         return ranked((self.checked or {}).get("findings") or ())
 
     @property
-    def serious_findings(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def serious_findings(self) -> tuple[Mapping[str, Any], ...]:
         return tuple(item for item in self.findings if item.get("severity") in SERIOUS)
 
     @property
-    def latest(self: ImageStanding) -> str:
+    def latest(self) -> str:
         """That release's tag, as every row names it, "" where there is none."""
 
         return Code(aim.tag) if (aim := self.aim) is not None else ""
 
     @property
-    def release(self: ImageStanding) -> Mapping[str, Any] | None:
+    def release(self) -> Mapping[str, Any] | None:
         """Its source's release of that tag, None where none is read."""
 
         return aim.release if (aim := self.aim) is not None else None
 
     @property
-    def fixable(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def fixable(self) -> tuple[Mapping[str, Any], ...]:
         """What is known against it that its update's release is clear of,
         whether its project's advisories or OSV told HQ of it: what to act on.
         The rest is shown, never raised, since nothing can be done about it yet."""
@@ -93,21 +161,21 @@ class ImageFindings:
         return fixed(self, aim.tag, aim.checked) if (aim := self.aim) is not None else ()
 
     @property
-    def urgent(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def urgent(self) -> tuple[Mapping[str, Any], ...]:
         """Its critical or high package findings its update's release fixes."""
 
         ids = {str(item.get("id", "")) for item in self.fixable}
         return tuple(item for item in self.serious_findings if str(item.get("id", "")) in ids)
 
     @property
-    def fix_unread(self: ImageStanding) -> bool:
+    def fix_unread(self) -> bool:
         """Whether its update's release's packages are not checked, so what
         it would fix is not known yet."""
 
         return (aim := self.aim) is not None and aim.checked is None
 
     @property
-    def unfixed(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def unfixed(self) -> tuple[Mapping[str, Any], ...]:
         """Critical or high, each once by its id, that no release is known to fix."""
 
         urgent = {str(item.get("id", "")) for item in self.urgent}
@@ -118,21 +186,21 @@ class ImageFindings:
         return tuple(found.values())
 
     @property
-    def packaged_fix(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def packaged_fix(self) -> tuple[Mapping[str, Any], ...]:
         """Of ``unfixed``, those whose package names a version that fixes it:
         fixed where the package is made, in no release of the image yet."""
 
         return tuple(item for item in self.unfixed if item.get("fixed"))
 
     @property
-    def actionable(self: ImageStanding) -> bool:
+    def actionable(self) -> bool:
         """Whether its update's release clears something known against it: what
         decides its state, its tone, its words, its count and its finding."""
 
         return bool(self.fixable)
 
     @property
-    def known_vulnerabilities(self: ImageStanding) -> tuple[Mapping[str, Any], ...]:
+    def known_vulnerabilities(self) -> tuple[Mapping[str, Any], ...]:
         """Everything serious known against it, each once by its id: its
         advisories, then every critical or high package finding, whether or
         not a release fixes it. Every count of its vulnerabilities (a row, a

@@ -1,8 +1,8 @@
 """audit:sdk-unused: each ``hq_sdk`` export no composed extension imports, as ``module.name``, so the
 next trim of the SDK starts from the list (docs/Plugins.md).
 
-An export is used when an extension's module imports it by name (``from hq_sdk.ui import Kpi``),
-reaches it as an attribute of an imported SDK module (``ui.Kpi``), or names its dotted path in a
+An export is used when an extension's module imports it by name (``from hq_sdk.tables import Fact``),
+reaches it as an attribute of an imported SDK module (``tables.Fact``), or names its dotted path in a
 string (``mock.patch("hq_sdk.reads.today")``). The extensions are the set the host composes, as
 ``tools/dev/extension_set.py`` picks it for this checkout, and the host's own example, which the
 plugin check runs on every change."""

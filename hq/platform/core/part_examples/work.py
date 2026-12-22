@@ -1,4 +1,4 @@
-"""The examples of a run's evidence, the part {% run_evidence %} draws."""
+"""The examples of a run's evidence, which a row's open line lists."""
 
 from typing import Any
 lazy from datetime import UTC, datetime
@@ -7,7 +7,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.run_evidence import RunEvidence
-lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Field
 
 
 def _event(
@@ -143,23 +143,17 @@ def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
     )
 
 
-# A run's evidence ({% run_evidence %}) in its row's open line, as Runs,
+# A run's evidence in its row's open line, as Runs,
 # a machine's page and a procedure's page draw it: a run with every field,
 # one with none, one whose names and messages run long, and one with many
 # tasks that stated readings: a swept kind's, the applier's, and one HQ
 # declares nothing of.
-# A run's own page: its evidence as its facts.
 RUN_EVIDENCE = Example(
-    '{% facts %}{% run_evidence evidence layout="facts" %}{% endfacts %}',
-    context=lambda: {"evidence": _example_runs()[0][3]},
-)
-# In each run's row of a declared table, its open line.
-RUN_EVIDENCE_IN_ROWS = Example(
     '{% section "Example runs" %}{% data_table table %}{% endsection %}',
     context=lambda: {
         "table": DataTable(
             "Example runs",
-            (TableColumn("Playbook"), TableColumn("State", kind="status"), TableColumn("Result")),
+            (Field("Playbook"), Field("State", kind="status"), Field("Result")),
             tuple(
                 tables.Row((Cell(title), Cell.state(state), Cell(note)), evidence=evidence)
                 for title, state, note, evidence in _example_runs()

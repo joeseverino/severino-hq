@@ -29,22 +29,23 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
+from hq.platform.application.approval_subjects import Change
+from hq.platform.application.checks import Need, Standing
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.dependency_updates import Updater, last_run, updated_by
 from hq.platform.application.domains import by_repository, records_of
 from hq.platform.application.freshness import READ_AGAIN
 from hq.platform.application.github_public import repository_key
+from hq.platform.application.labels import prose
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
 from hq.platform.application.records.commands import acts_on
-from hq.platform.application.records.fields import Notes, PublishedUrl, Slug, one_of
+from hq.platform.application.records.fields import Notes, OneOf, PublishedUrl, Slug
 from hq.platform.application.records.links import linked
 from hq.platform.application.records.saves import held, linked_saver, row
-from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import RefusalEnvelope, refusal_of, refuse
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
-from hq.platform.application.standards import Standing
 from hq.platform.application.ui import counted
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
@@ -54,6 +55,7 @@ lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
+lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
@@ -62,10 +64,10 @@ lazy from hq.platform.application.routes import reverse
 type ProjectName = Annotated[str, Describe(api="Project name.")]
 logger = logging.getLogger("severino.projects")
 
-_CATEGORY = one_of(PROJECT_CATEGORY_CHOICES)
-_STATUS = one_of(Project.Status.values)
-type ProjectCategory = Annotated[_CATEGORY, Describe(api="What type of project it is.")]
-type ProjectStatus = Annotated[_STATUS, Describe(api="Project status.")]
+_CATEGORY = OneOf(PROJECT_CATEGORY_CHOICES)
+_STATUS = OneOf(Project.Status.values)
+type ProjectCategory = Annotated[str, _CATEGORY, Describe(api="What type of project it is.")]
+type ProjectStatus = Annotated[str, _STATUS, Describe(api="Project status.")]
 type ProjectDescription = Annotated[str, Describe(api="Short description. Empty when none was written.")]
 type TechnologiesUsed = Annotated[str, Describe(api="Tools and technologies used.")]
 type RepositoryUrl = Annotated[str, Describe(api="Where its code lives. Empty for none.")]
@@ -151,15 +153,16 @@ def _updates(project: Project) -> dict[str, Any]:
     """
 
     repository = repository_for(project.repository_url)
-    read = repository is not None
     run = last_run(project.repository_url)
     updater = updated_by(project.dependency_updates, repository)
     return {
         "updated_by": updater.value if updater is not None else None,
-        "open_pulls": len(repository.update_pulls) if read else None,
-        "oldest_pull_days": repository.oldest_update_days if read else None,
+        "open_pulls": len(repository.update_pulls) if repository is not None else None,
+        "oldest_pull_days": repository.oldest_update_days if repository is not None else None,
         "unmatched_alerts": (
-            len(repository.unmatched_alerts) if read and repository.dependabot_alerts is not None else None
+            len(repository.unmatched_alerts)
+            if repository is not None and repository.dependabot_alerts is not None
+            else None
         ),
         "last_run": run.as_record() if run is not None else None,
     }
@@ -251,8 +254,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
     """
 
     repository = repository_for(repository_url)
-    connection_ref = repository.record.connection_ref if repository else ""
-    if not connection_ref:
+    if repository is None or not (connection_ref := repository.record.connection_ref):
         return None
     # Asked once for each refresh that runs, which its own key already holds
     # to once, so a key of its own is fresh each time.
@@ -318,7 +320,7 @@ def refresh_summary(result: dict[str, Any]) -> str:
             said.append("Read the last push from GitHub.")
         elif github:
             said.append(github["error"])
-    return " ".join(said)
+    return prose(*said)
 
 
 def _refresh(progress: Any, *, subject: str, principal: Principal) -> dict[str, Any]:
@@ -377,33 +379,42 @@ def set_dependency_updates(
     *,
     current: Project,
     expected_updated_at: str | None = None,
-) -> DependencyUpdatesSet | RefusalEnvelope:
-    """Opt a project's repository in to dependency updates, or out.
-
-    Only a project that names a repository, and turning updates on only while
-    the repository passes ``UPDATES_NEED``. The switch records intent; the run
-    that acts on it reads it later.
-    """
+) -> DependencyUpdatesSet:
+    """Opt a project's repository in to dependency updates, or out. The switch
+    records intent; the run that acts on it reads it later."""
 
     project = held(current, expected_updated_at)
-    refused = _updates_refusal(project, enabling=command.dependency_updates)
-    if refused:
-        return refuse(Code.PRECONDITION, refused)
-    if project.dependency_updates != command.dependency_updates:
-        project.dependency_updates = command.dependency_updates
-        project.full_clean()
-        project.save()
+    project.dependency_updates = command.dependency_updates
+    project.full_clean()
+    project.save()
     # A project serialized with its relationships is its record, as a read of one answers it.
     return {"ok": True, "project": cast(ProjectRecord, serialize_project(project, relationships=True))}
 
 
-def _updates_refusal(project: Project, *, enabling: bool) -> str:
-    """Why the switch cannot be set as asked; "" when it can."""
+NAMES_REPOSITORY = Need(
+    "names-repository", lambda project: bool(project.repository_url), "Add a repository to this project first"
+)
 
-    if not project.repository_url:
-        return "Add a repository to this project first."
-    if not enabling:
-        return ""
+
+def switched(command: DependencyUpdatesCommand | None, project: Project) -> Change | Refused | None:
+    """The switch as it stands and as it is asked for, which goes on only
+    while the repository passes ``UPDATES_NEED``."""
+
+    if command is None:
+        return None
+    if command.dependency_updates and (refused := _updates_refusal(project)):
+        return Refused(refused, settles=False)
+    return Change(
+        kind="projects",
+        key=project.slug,
+        before={"dependency_updates": project.dependency_updates},
+        after={"dependency_updates": command.dependency_updates},
+    )
+
+
+def _updates_refusal(project: Project) -> str:
+    """Why the switch cannot be turned on; "" when it can."""
+
     repository = repository_for(project.repository_url)
     if (updater := updated_by(False, repository)) is None and repository is not None:
         return "HQ has not read this repository's workflows yet. Turn it on once it has."

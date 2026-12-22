@@ -17,8 +17,10 @@ from hq.platform.application.url_query import with_query
 from ..entity_links import EntityLink
 from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
 from ..findings.steps import Remedy
+from ..labels import say
+from ..quoted import Quoted
 from ..tone import Tone
-from ..ui import counted, ended
+from ..ui import counted
 
 # How many of a backlog's things a finding says by name before it counts the rest.
 MOST_NAMED = 3
@@ -52,16 +54,14 @@ class Backlog:
             return ()
         first = named[:MOST_NAMED]
         more = count - len(first)
-        names = ", ".join(f"{link.label} ({link.detail})" if link.detail else link.label for link in first) + (
-            f" and {counted(more, 'other')}" if first and more > 0 else ""
-        )
+        names = Quoted(", ".join(f"{link.label} ({link.detail})" if link.detail else link.label for link in first))
         return (
             Finding(
                 rule=rule,
                 subject="",
                 claim=counted(count, self.one, self.many),
                 severity=Tone.ATTENTION,
-                gist=ended(names) if names else "",
+                gist=say(t"{names}{t' and {counted(more, "other")}' if more > 0 else ''}.") if names else "",
                 evidence=((self.counts, f"{count:,}"),),
                 primary=opens(self.opens_as, with_query(reverse(self.route), self.query)),
                 offers=tuple(opens(link.label, link.url) for link in first if link.url),
@@ -84,5 +84,6 @@ def named(records) -> tuple[EntityLink, ...]:
     """Each record by the name it goes by, linked to its own page."""
 
     return tuple(
-        EntityLink(getattr(record, "label", None) or str(record), record.get_absolute_url()) for record in records
+        EntityLink(Quoted(getattr(record, "label", None) or str(record)), record.get_absolute_url())
+        for record in records
     )

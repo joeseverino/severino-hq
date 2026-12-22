@@ -15,17 +15,16 @@ from typing import TYPE_CHECKING, Any
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.platform.application.routes import reverse
 
-from ..action_links import open_link
-from ..command_routes import command_reach
+from ..action_links import Press, open_link
+from ..checks import Check, Standing
 from ..entity_links import container_link
 from ..findings.standard import Help
-from ..findings.steps import Do, Does
+from ..findings.steps import Do
+from ..labels import prose
 from ..resource_capabilities import UPDATE_CAPABILITY
-from ..standards import INTENDED, Check, Standing
+from ..standards import INTENDED
 from ..ui import ended
-from ..url_query import with_query
 from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
@@ -229,7 +228,7 @@ def _security_options(_container, runtime, unmet):
         cautions.append("A program that needs setuid to work (sudo, su) can no longer gain root.")
     if "confined" in wanted:
         cautions.append("System calls the default profile blocks now fail.")
-    yield Change(tuple(sorted(wanted)), "security_opt", _listed("security_opt", kept), " ".join(cautions))
+    yield Change(tuple(sorted(wanted)), "security_opt", _listed("security_opt", kept), prose(*cautions))
 
 
 def _system_paths(container, _runtime, unmet):
@@ -477,11 +476,11 @@ _BUILDERS = (
 )
 
 
-def adopts(token: str, intent: str) -> Does:
+def adopts(token: str, intent: str) -> Press:
     """Take on the running container ``token`` names: HQ plans and hardens only what it watches."""
 
     record = {"kind": CONTAINER_KIND, "token": token}
-    return Does(ADOPT, record, intent=intent, url=reverse("control_plane:adopt_record", kwargs=record), method="POST")
+    return Press(ADOPT, record, intent=intent)
 
 
 def help_for(item: Container, check: Check) -> Help:
@@ -500,10 +499,10 @@ def help_for(item: Container, check: Check) -> Help:
     # failing several opens instead, by its kind since the row names it.
     page = container_link(item.machine.name, item.running.name, item.running.watcher).url
     at = next(iter(open_link("container", page)), None)
-    return Help(fixes=(*(replace(each, at=at) for each in fixes), *((step,) if step else ())))
+    return Help(fixes=(*(replace(each, page=at) for each in fixes), *((step,) if step else ())))
 
 
-def _intended(item: Container, check: Check) -> Does:
+def _intended(item: Container, check: Check) -> Press:
     """Its declaration's form, opened with ``check`` marked as one its job
     requires: as holding the socket, or among ``by_design`` with the reason
     the operator writes there, which saving confirms."""
@@ -511,8 +510,7 @@ def _intended(item: Container, check: Check) -> Does:
     asked = (
         {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
     )
-    url = with_query(command_reach(UPDATE_CAPABILITY, item.running.watcher)[0], asked)
-    return Does(UPDATE_CAPABILITY, item.running.watcher, intent=INTENDED_INTENT, url=url)
+    return Press(UPDATE_CAPABILITY, item.running.watcher, asked, intent=INTENDED_INTENT)
 
 
 INTENDED_INTENT = "Mark as intended"

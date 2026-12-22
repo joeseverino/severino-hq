@@ -18,18 +18,23 @@ from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.core.digests import digest
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import declare, managing_everything, operator
 from hq.platform.mcp.tasks import _held
 
+from ..adoption import unmanaged
 from ..approval_review import _CONTROL_FIELDS, asked, preview
 from ..approval_subjects import DECLARATIONS
-from ..approvals import ApproveCommand, approve
+from ..approvals import APPROVE
 from ..capabilities import capability_registry, command_spec, execute_capability
+from ..infrastructure import ManagedResourceCommand, saved
 from ..integration_specs import capability_fields
 from ..inventory_testing import store
 from ..payload_words import field_words
+from ..resource_operations import kept_live
 from ..resources import list_resource
 from ..security import mcp_principal, web_principal
+from .consent import pressed
+from .inventory_records import A_PROXY
 from .writers import keyed
 
 # What a Python dump of a dict or a list leaves in the text.
@@ -124,7 +129,7 @@ class HeldChangeTests(TestCase):
         person = operator(client)
 
         page = client.get(reverse("approvals:request", args=[held.pk]))
-        approve(ApproveCommand(str(held.pk)), principal=web_principal(person))
+        pressed(APPROVE, approval_id=str(held.pk), principal=web_principal(person))
 
         asset.refresh_from_db()
         self.assertEqual((asset.notes, asset.business_use_percentage), ("", 0))
@@ -141,14 +146,14 @@ class HeldChangeTests(TestCase):
         unchanged = "No value changes"
         known = {"item_name": "NAS", "notes": "Keep the spare", "vendor": ""}
         for payload, said in (
-            ({"item_name": "NAS 2"}, "from NAS to NAS 2"),
-            ({"notes": ""}, "Notes cleared, was Keep the spare"),
+            ({"item_name": "NAS 2"}, ": NAS to NAS 2"),
+            ({"notes": ""}, "Notes: cleared, was Keep the spare"),
             # How many first, so a line cut short never reads as one change.
             ({"notes": "", "item_name": "NAS 2"}, "2 changes: item name, notes"),
             ({"vendor": "Example"}, "Vendor: Example"),
             ({"notes": "Keep the spare", "vendor": ""}, unchanged),
             # What it was before is not known, so it is told however blank.
-            ({"serial_number": ""}, "Serial number cleared"),
+            ({"serial_number": ""}, "Serial number: cleared"),
         ):
             with self.subTest(payload=payload):
                 held = self.hold(payload, known)
@@ -160,25 +165,24 @@ class HeldChangeTests(TestCase):
     def test_a_cleared_value_is_said_in_the_sentence(self):
         said = str(asked(self.hold({"notes": ""}, {"notes": "Keep the spare", "name": "NAS"})))
 
-        self.assertTrue(said.endswith("wants to clear the notes of NAS"), said)
+        self.assertTrue(said.endswith("wants to clear the “Notes” of NAS"), said)
 
     def test_keeping_the_live_record_shows_what_is_declared_becoming_it(self):
         """No sweep reads which certificate HQ chose for a proxy, so it stays as declared."""
 
-        live = {"domain_names": ["photos.example.com"], "forward_host": "192.0.2.20"}
+        store("npm.proxy_host", A_PROXY)
+        (live,) = unmanaged()
+        declared = {**live.spec, "forward_host": "192.0.2.10", "certificate_resource": "example"}
+        kept = kept_live(None, declare("photos", "npm.proxy_host", declared))
         held = ApprovalRequest(
             capability="infrastructure.resource.accept_observed",
             target="photos",
             resource_kind="npm.proxy_host",
-            baseline={
-                "spec": {**live, "forward_host": "192.0.2.10", "certificate_resource": "example"},
-                "enabled": True,
-                "observed": live,
-            },
+            baseline=kept.baseline,
         )
 
         rows = [(row.label, row.before, row.after) for row in preview(held).rows]
-        self.assertEqual(rows, [("Forward host", "192.0.2.10", "192.0.2.20")])
+        self.assertEqual(rows, [("Forward host", "192.0.2.10", A_PROXY["forward_host"])])
 
 
 class HeldEditInTheQueueTests(TestCase):
@@ -198,6 +202,7 @@ class HeldEditInTheQueueTests(TestCase):
         ContentItem.objects.create(title="Example", slug="example")
         DocumentationRecord.objects.create(title="Example", doc_id="example")
         expense = Expense.objects.create(date=timezone.localdate(), vendor="Example", item="Example", total_cost=1)
+        managing_everything(("cloudflare_api", "example"))
         ids = {"account_id": "example", "database_id": "example", "connection_ref": "example"}
         store(inbox.READING, {**ids, "id": 7, "status": "new", "name": "Example", "message": "Hello"})
         reader, agent = web_principal(operator(Client())), mcp_principal()
@@ -331,13 +336,14 @@ class EveryCapabilityPreviewTests(TestCase):
     def test_a_declaration_s_edit_tells_what_it_sends_beside_its_settings(self):
         settings = {"domain": "photos.example.com", "answer": "192.0.2.10"}
         sent = {"key": "photos", "kind": "adguard.rewrite", "spec": settings, "enabled": False}
+        change = saved(ManagedResourceCommand(**sent), declare("photos", "adguard.rewrite", settings))
         shown = preview(
             ApprovalRequest(
                 capability="infrastructure.resource.update",
                 target="photos",
                 resource_kind="adguard.rewrite",
                 payload=sent,
-                baseline={"spec": settings, "enabled": True},
+                baseline=change.baseline,
             )
         )
 

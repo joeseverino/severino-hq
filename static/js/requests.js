@@ -155,3 +155,19 @@ const hqEvery = (() => {
   };
 })();
 window.hqEvery = hqEvery;
+
+// A row's open line (`{% open_line %}`), drawn after a row that has none; one
+// that has a line takes the entries into it, `prepend`ed or `append`ed.
+const hqOpenLine = (row, line, join) => {
+  const drawn = row.nextElementSibling;
+  if (!drawn?.matches("[data-row-detail]")) {
+    line.cells[0].colSpan = [...row.cells].reduce((width, cell) => width + cell.colSpan, 0);
+    row.after(line);
+    return;
+  }
+  const list = line.querySelector(".row-columns");
+  const held = drawn.cells[0].querySelector(":scope > .row-columns");
+  if (held) held[join](...list.children);
+  else drawn.cells[0].append(list);
+};
+window.hqOpenLine = hqOpenLine;

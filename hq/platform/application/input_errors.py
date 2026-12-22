@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
-from typing import Annotated, Any, get_args
+from typing import Annotated, Any, cast, get_args
 
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError as DjangoValidationError
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -21,6 +21,7 @@ from pydantic_core.core_schema import ErrorType
 from hq.platform.core.rules import RULE
 
 from .reasons import declared_words
+from .record_errors import Sentence
 from .refusal_codes import Code
 from .ui import ended
 
@@ -61,7 +62,7 @@ def posted_field_error(code: str, name: str) -> DjangoValidationError:
 class InputRefusal:
     """What an ``invalid_input`` error says: one sentence and its evidence."""
 
-    message: str
+    message: Sentence
     details: Any
 
 
@@ -139,17 +140,16 @@ def _unknown_as_extra(error: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**error, **_EXTRA} if error.get("type") == "unexpected_keyword_argument" else error
 
 
-def _message(subject: str, problems: list[tuple[str, str]]) -> str:
+def _message(subject: str, problems: list[tuple[str, str]]) -> Sentence:
     """``subject: field reason; field reason``: the one sentence for all of them."""
 
     # A problem with no field is about the input as a whole.
     named = [f"{where or 'the input'} {reason}" for where, reason in problems]
-    if not named:
-        return f"{subject}: the input is invalid."
-    shown = "; ".join(named[:_NAMED])
+    shown = "; ".join(named[:_NAMED]) or "the input is invalid"
     if len(named) > _NAMED:
         shown += f"; and {len(named) - _NAMED} more (see details)"
-    return ended(f"{subject}: {shown}")
+    # HQ's words for each reason, the names of what was asked and sent quoted in them.
+    return cast("Sentence", ended(f"{subject}: {shown}"))
 
 
 def _path(loc: Sequence[Any]) -> str:

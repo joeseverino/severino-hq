@@ -64,7 +64,6 @@ slotted(
                 "{% endswitch %}"
             ),
         },
-        classes=("scope-chip", "switch"),
         partial=SWITCH_PARTIAL,
         about=(
             "A row of links to the same view, each a `{% choice %}`, the current one marked, and under it the "

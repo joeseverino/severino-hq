@@ -10,11 +10,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from ..capabilities import Consent, Consented, _seal
+from ..capabilities import Consent, Consented, _seal, execute_capability
 from ..contracts import Effect
 from ..integration_specs import CapabilitySpec
 from ..integration_testing import commands_registered
 from ..security import Capability, Principal
+from .writers import keyed
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,18 @@ def consented(principal: Principal) -> Consented:
     """The consent an approved run hands a writer for ``principal``."""
 
     return _seal(Consent(principal, approved=True))
+
+
+# A person signed in to the browser, who may do everything.
+_OPERATOR = Principal("example-operator", "web", frozenset(Capability))
+
+
+def pressed(
+    name: str, target: str | int | None = None, /, *, principal: Principal = _OPERATOR, **payload: Any
+) -> dict[str, Any]:
+    """What the command ``name`` answers ``principal``, who presses it."""
+
+    return execute_capability(name, keyed(payload), principal=principal, target=target)
 
 
 # The name of the command ``another_command_writing`` registers.

@@ -40,7 +40,7 @@ def _within(name: str) -> bool:
     return any(name == module or name.startswith(f"{module}.") for module in EAGER)
 
 
-def _pulled_in(importer: str) -> bool:
+def _pulled_in(importer: str | None) -> bool:
     """Whether ``importer`` is another library loading because an ``EAGER`` module is, on this thread.
 
     The interpreter calls the filter as an import statement runs (PEP 810), so
@@ -49,7 +49,7 @@ def _pulled_in(importer: str) -> bool:
     that must load at once.
     """
 
-    library = importer.partition(".")[0]
+    library = (importer or "").partition(".")[0]
     frame: FrameType | None = sys._getframe(2)
     while frame is not None:
         if frame.f_code.co_name == "<module>":
@@ -60,13 +60,13 @@ def _pulled_in(importer: str) -> bool:
     return False
 
 
-def _lazy(importer: str, imported: str, _fromlist: tuple[str, ...] | None = None) -> bool:
+def _lazy(importer: str | None, imported: str, _fromlist: tuple[str, ...] | None = None) -> bool:
     """Whether ``importer``'s import of ``imported`` waits for its first use."""
 
     return not (_within(importer) or _within(imported) or _pulled_in(importer))
 
 
-def _as_written(_importer: str, _imported: str, _fromlist: tuple[str, ...] | None = None) -> bool:
+def _as_written(_importer: str | None, _imported: str, _fromlist: tuple[str, ...] | None = None) -> bool:
     """An explicit ``lazy`` import waits, as its source says; ``eagerly()``'s mark."""
 
     return True

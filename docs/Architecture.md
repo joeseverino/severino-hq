@@ -176,7 +176,7 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 
 | Step | Holds | Who acts |
 |---|---|---|
-| `Press` (kind `press`) | an `ActionLink` to an HQ capability, resolved once from the finding's `fixes` and its rule's remedy for the reader | HQ, on the reader's press |
+| `Press` (kind `press`) | an HQ capability, the record it is about and what it is given, from the finding's `fixes` and its rule's remedy, and no reader | HQ, on the reader's press |
 | `ByHand` (kind `run`) | a label, a command HQ never runs, why HQ does not, the machine it runs on, notes | the operator, at a shell |
 | `Do` (kind `do`) | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
@@ -187,18 +187,21 @@ How a finding is settled is its rule's `remedy`, one of a closed set
 `Plays`, the adopted playbook that lists the rule among those it `fixes`;
 `Outside`, a step done on a page outside HQ, which it links as the finding's
 primary; `Yours`, a judgment HQ cannot make. A finding that names a command
-itself (a `Does`) is settled as `Runs`. Only `Outside` and `Yours` hold a
+itself (a `Press`) is settled as `Runs`. Only `Outside` and `Yours` hold a
 reason, so a rule HQ settles has nowhere to say it cannot: resolution
-(`findings.derived._resolved`) draws a `Runs` or `Plays` press for every
-reader who may run it, refused with why where it cannot run now (held by a
-run, refused by its record, no playbook adopted on that machine), and
+(`findings.derived._resolved`) gives a `Runs` or `Plays` finding its press,
+refused with why where it cannot run now (held by a run, refused by its
+record, no playbook adopted on that machine). What is derived and stored holds
+presses; `offered_finding` asks `action_links.offer` of each for the reader
+being answered, on a page, the queue, the API and MCP alike. One who may not
+run it is told an operator can, and is never handed the call.
 `no_help_reason` is derived from the remedy and that refusal; `check` is the
 link that reads it again. A group of findings keeps one press where their
 rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
 is read (`plugins.checked_attention`), so the source reads as unreadable. The
 API's findings and MCP's `get_findings` carry the same steps, MCP writing each
-press as the tool call that runs it.
+press as the tool call that runs it, `held` where that call waits for a person.
 
 Every item also says why it is as urgent as it is, in one sentence on what HQ
 read and what makes that this urgent. The panel behind a card's
@@ -503,7 +506,7 @@ again each time a stored answer holding it is read back, so it holds nothing.
 Both are a `moments.Fresh`, which inside a derivation refuses to be copied
 into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
 since words fixed there would be stored stale. The text helpers (`say`,
-`ended`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
+`ended`, `prose`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
 `Reworded` of themselves instead, and a run (`labels.Listed`) holds an age as
 the value it is. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
 and leaves that answer unstored.
@@ -585,7 +588,9 @@ log, from any connection in this process or another, so the watch needs
 nothing from the writer; it is the wake alone. Woken, the thread takes the
 write lock and lets it go, which waits out the writer: the log's last write
 comes before its commit is visible. It then reads SQLite's
-`PRAGMA data_version`, which moves when any other connection commits. Once it moves, the thread reads the table revisions and finds the
+`PRAGMA data_version`, which moves when any other connection commits, and
+the revisions' sum, which moves with its own duties' writes too. Once either
+moves, the thread reads the table revisions and finds the
 tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
@@ -600,12 +605,21 @@ or a read request commits, when the moment the last ask named comes
 (`cadence.ask_soon`), so the request that wrote pays for none of it. Where no
 keeper runs (a management command, a test) the caller asks itself. The work
 whose cadence (`every=`) has come round, the host's and the extensions', is
-the other (`host_work.start_scheduled`): each piece starts on a job of its own
+another (`host_work.start_scheduled`): each piece starts on a job of its own
 once that long has passed since it last succeeded, or an hour after an attempt
 that failed since (`runner.due_at`), and a job whose process stopped or an
 approval nobody answered in time is marked as its moment comes. It is settled
 when a job or an approval is written and at the earliest of those moments, so
-no timer asks for it.
+no timer asks for it. The last is what a boot leaves to derive and to read
+(`host_work.LEFT_BY_START`), settled on the first turn: each piece of the
+host's own work that says it is due then (`due_at_start`) starts on a job, and
+one whose kind a job of the last process still holds is tried again as that
+job lapses.
+
+A web that is starting serves once the thread has read the revisions, and
+waits for no duty: a deploy stops the old web first, so whatever a start waits
+on is time nobody is served. A write from then on is found by a later pass.
+Until the first pass ends a request derives for itself, as below.
 
 A new process has remembered nothing. It has loaded none of the modules a page
 needs and compiled none of its templates, and after a release no answer is
@@ -1905,12 +1919,19 @@ every step is done, or once one failed that no press of the person's takes
 on. A finding a domain raises of an instance (`Finding.instance`) is its
 row, carrying the instance's held requests and the work under way as
 evidence; an instance no domain raises a finding of is drawn from its way,
-and one whose subject is gone from the newest work filed in it, as the step
-its workflow declares (`SequenceSpec.moved_on`). A held request that is the
+and one whose subject is gone from the work filed in it. A held request that is the
 press of no instance is filed as one of its own, of `change` (`change_flow`):
 its approval, then the work its call queued. Each held request is on the
 queue once, and its decisions are offered on the row it is evidence on to
 each reader who may see it (`attention.readable_by`).
+
+A workflow says what a subject is in one function, `SequenceSpec.subject`,
+from what it is handed (`sequences.Filed`): the instance's key, its open row
+with the work in it, the held request its reader may read and the one record
+it is of. A list calls it for each open row and each of the workflow's records
+(`SequenceSpec.records`), and one instance is read by calling it once with
+that instance's own (`SequenceSpec.subject_of`), so filing work costs the same
+however many workflows are open.
 
 A workflow is handed held requests one way, by its reader
 (`SequenceSpec.now`): those `held_answer` says that reader may read, and none
@@ -1935,7 +1956,7 @@ runs in the request, and the controller never claims one. How the worker
 holds its lease and reports: [The controller](#the-controller).
 
 Whether a run can be made now is one verdict,
-`automation_verdict.run_verdict`, the run command's `refused_when`: its
+`automation_verdict.run_verdict`, asked by the run command's `change`: its
 machines and the logins that reach them, the playbook as adopted and switched
 on, a worker that will take it, and the run in its way. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
@@ -1983,7 +2004,7 @@ refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`CapabilitySpec.measured`). So a
+validated and its hosts as they resolve then (`CapabilitySpec.change`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
 (`playbook_about.run_preview`, its command's `shown`): the
@@ -2030,8 +2051,8 @@ that:
   agent asks, as the apply does, since its `check_mode: false` tasks act with
   the apply's access; a read previews on the grant alone.
 - An approval of a preview applies only a preview. `check` is part of what a
-  held run is measured against (`run_subject`), so approving it never queues
-  a run that acts.
+  held run is measured against (`automation_runs.running`), so approving
+  it never queues a run that acts.
 - What a preview changes on a machine is bounded by its reviewed playbook: only
   the tasks its author marked `check_mode: false`, in the files an adoption
   reviewed. Nothing a caller sends adds one.
@@ -2142,7 +2163,7 @@ reason as its one step: a machine the playbook does not run on, or whose last
 pull named the apps it releases there and not this one (another playbook
 releases it), is refused by Approve and Apply at their own boundary
 (`applied_on`), which their presses ask before they are drawn
-(`refused_when`). The update's way from
+(their `change`). The update's way from
 its pull request to its health check is one declared sequence
 (`app_update_flow.UPDATE`, through `sequences.SequenceSpec`), each step read
 from the one record that holds it; the card's steps, the line it leads with

@@ -2,7 +2,9 @@
 sorted, a heading that sticks, a cut name drawn whole, and a toggle owed only
 to what a reader cannot see."""
 
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.figured import Figure
+from hq.platform.application.labels import Listed, human_bytes
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import with_script
@@ -151,9 +153,7 @@ class TableComponentTests(LayoutBrowserTests):
         rows = tuple(Row((Cell(f"Example {index}"),)) for index in range(60))
         self.pages = {
             **self.pages,
-            "headerless-probe": probe(
-                "{% data_table table %}", table=DataTable("Things", (TableColumn("Name"),), rows)
-            ),
+            "headerless-probe": probe("{% data_table table %}", table=DataTable("Things", (Field("Name"),), rows)),
         }
         self.open("headerless-probe", WIDE)
         self.assertEqual(self.page.evaluate(_STUCK_HEADING_TOP, self.css(SELECTORS["table_scroll"])), 0)
@@ -162,6 +162,7 @@ class TableComponentTests(LayoutBrowserTests):
     def test_any_table_sorts_by_a_heading(self):
         """A table whose server does not sort it sorts on the page: ascending,
         then descending, then as it came, each section keeping its own rows.
+        A column of figures sorts by their numbers, however its cell draws one.
         """
 
         self.open("services", 1440)
@@ -181,6 +182,22 @@ class TableComponentTests(LayoutBrowserTests):
         back = self.page.evaluate(SORT_BY, self.css([SELECTORS["table_scroll"], 0]))
         self.assertEqual(back["sort"], "none")
         self.assertEqual(back["values"], came)
+
+        mark = Cell.toned("Example", "good", icon="deploy", shown=False)
+        sizes = (
+            Cell(human_bytes(2 * 1024**3)),
+            Cell.toned(human_bytes(800 * 1024**2), "attention"),
+            Cell.saying(Listed(mark, Figure("Nearly 1 GB", 1024**3 - 1), join="spaced")),
+            Cell(human_bytes(900 * 1024)),
+        )
+        rows = tuple(Row((Cell(f"Example {at}"), size)) for at, size in enumerate(sizes))
+        table = DataTable("Example sizes", (Field("Name"), Field("Size")), rows)
+        self.pages = {**self.pages, "figures-probe": probe("{% data_table table %}", table=table)}
+        self.open("figures-probe", 1440)
+        up = self.page.evaluate(SORT_BY, self.css([SELECTORS["table_scroll"], 1]))
+        self.assertEqual(
+            [" ".join(said.split()[-2:]) for said in up["values"][0]], ["900 KB", "800 MB", "1 GB", "2.0 GB"]
+        )
 
     @with_script
     def test_a_table_whose_content_widens_after_it_is_drawn_still_fits_and_moves_no_column(self):

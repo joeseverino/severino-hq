@@ -17,6 +17,7 @@ lazy from django.utils.text import Truncator, slugify
 
 from hq.platform.application.role_choices import Role
 from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.core.columns import longest
 lazy from hq.platform.application.labels import capfirst, dotted, short_commit
 lazy from hq.platform.application.routes import reverse
 
@@ -59,7 +60,7 @@ def free_slug(record: models.Model, text: str, fallback: str) -> str:
     same as a fresh one; the column's uniqueness still decides a race.
     """
 
-    length = type(record)._meta.get_field("slug").max_length or 50
+    length = longest(type(record), "slug")
     base = (slugify(text) or fallback)[: length - 4].rstrip("-") or fallback
     taken = set(
         type(record)._default_manager.filter(slug__startswith=base).exclude(pk=record.pk).values_list("slug", flat=True)
@@ -203,8 +204,8 @@ class AuditLog(models.Model):
     def actor_label(self) -> str:
         """The operator, else the recorded machine actor, else an unauthenticated source."""
 
-        if self.user_id:
-            return self.user.get_username()
+        if (user := self.user) is not None:
+            return user.get_username()
         metadata = self.metadata or {}
         if actor := metadata.get("actor"):
             return str(actor)
@@ -565,7 +566,7 @@ class ServerError(models.Model):
         kind = type(exc)
         named = kind.__qualname__ if kind.__module__ == "builtins" else f"{kind.__module__}.{kind.__qualname__}"
         return {
-            "exception": named[-cls._meta.get_field("exception").max_length :],
+            "exception": named[-longest(cls, "exception") :],
             "message": Truncator(str(log_lines.logged_failure(exc))).chars(_MESSAGE_CHARS),
         }
 

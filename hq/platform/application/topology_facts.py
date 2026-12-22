@@ -28,7 +28,8 @@ lazy from .connections.lifecycle import connection_standing
 lazy from .connections.reachable import unfinished_work
 lazy from .connections.rows import connection_rows
 lazy from .derived_inputs import drift_near
-lazy from .facts import Subject, connection_facts, inventory_about, snapshots_of
+lazy from .estate import zone_read
+lazy from .facts import connection_facts, snapshots_of
 lazy from .history import near
 lazy from .infrastructure import declared_resources
 lazy from .moments import when
@@ -234,10 +235,7 @@ def _registration_facts(zone) -> tuple[tuple[str, str], ...]:
     """A zone's registration as the zone sweep last read it, or nothing when it was not read."""
 
     name = normalized_hostname(zone.spec.get("zone"))
-    registration: dict[str, Any] = {}
-    for _snapshot, record in inventory_about(ZONE_KIND, Subject.of(hostnames=(name,))):
-        registration = dict(record.get("registration") or {})
-    if not registration:
+    if not (registration := zone_read(name, "registration")):
         return ()
     return (
         ("domain", name),

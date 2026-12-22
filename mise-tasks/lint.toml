@@ -19,7 +19,7 @@ vars = { step = "ruff" }
 usage = 'flag "--fix" help="Write the fixes the tool makes instead of checking: fast runs it first"'
 
 ["lint:mypy"]
-description = "mypy type-checks the seams pyproject.toml names and the browser test package's calls, then every source module for code its types rule out"
+description = "mypy type-checks every source module, the browser test package and the SDK's consumer, and holds the seams pyproject.toml names to full annotations"
 hide = true
 # Quick though it names the whole tree: mypy's cache (.mypy_cache, which a
 # worktree copies) rechecks only a changed module and those whose imports'
@@ -37,10 +37,7 @@ sources = [
 outputs = []
 # django-stubs loads the host's settings.
 extends = "django"
-run = [
-  "uv run python -m mypy",
-  "uv run python -m mypy --config-file tools/lint/mypy-reach.toml",
-]
+run = "uv run python -m mypy"
 
 ["lint:ast-grep"]
 description = "ast-grep holds every Python module to the structural rules in tools/lint/ast-grep/rules, each over the scope its rule declares (code HQ runs: hq, hq_sdk and tools less their tests; test code: tests/, test_*.py, testing.py and *_testing.py; or every module), and each rule to its own cases"

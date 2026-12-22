@@ -14,14 +14,17 @@ lazy from hq.domains.jobs.runner import RETRY
 lazy from hq.platform.core.models import AuditLog
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
+from ..display_words import Code
 from ..drawings import Dot, Dots
 from ..findings.backup import OffSiteCopy, off_site_copies
-from ..labels import capfirst
+from ..labels import Listed, capfirst
+from ..linked import Linked
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
 from ..projection import iso, projected
-from ..tables import Cell, DataTable, Piece, TableColumn
-from ..tone import Tone
+from ..tables import Cell, DataTable, Fact, Field, Piece
+from ..tone import Phrase, Tone
+from ..ui import counted
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
@@ -97,6 +100,41 @@ class Work:
     off_site: tuple[OffSiteCopy, ...] = ()
 
     @property
+    def facts(self) -> tuple[Fact, ...]:
+        """Each off-site copy of its backups, and each credentials renderer's last run."""
+
+        several = len(self.renderers) > 1
+        return (
+            *(
+                Fact(
+                    "Off-site backup",
+                    copy.uploaded_at or Cell("No copy yet", muted=True),
+                    Listed(
+                        f"{counted(copy.copies, 'copy kept', 'copies kept')} in" if copy.copies else None,
+                        Linked(copy.connection_ref, copy.url),
+                        join="spaced",
+                    ),
+                )
+                for copy in self.off_site
+            ),
+            Fact("Credentials refresh", Cell(self.renderers_unread, muted=True)),
+            *(
+                Fact(
+                    "Credentials refresh",
+                    Phrase(each.result, each.tone),
+                    Listed(
+                        Code(each.name) if several else None,
+                        Listed("Tried", each.attempted, join="spaced") if each.attempted else None,
+                        Listed("Confirmed current", each.succeeded, join="spaced")
+                        if each.succeeded and each.succeeded != each.attempted
+                        else None,
+                    ),
+                )
+                for each in self.renderers
+            ),
+        )
+
+    @property
     def reading(self) -> Freshness:
         """How current the units' reading is, by its kind's cadence."""
 
@@ -124,11 +162,11 @@ def _unit(job: WorkUnit) -> Cell:
 
 
 _JOB_COLUMNS = (
-    TableColumn("Unit", kind="identifier", cell=_unit),
-    TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
-    TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda job: Cell.toned(job.result, job.tone)),
-    TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
+    Field("Unit", kind="identifier", value=_unit),
+    Field("Runs", kind="identifier", drop=3, value=lambda job: Cell(job.runs, readout=job.runs_unit)),
+    Field("Last run", kind="status", drop=2, value=lambda job: Cell(moment=job.last_run)),
+    Field("Result", kind="status", css="key-col", value=lambda job: Cell.toned(job.result, job.tone)),
+    Field("Next run", kind="status", css="optional-col", drop=1, value=lambda job: Cell(moment=job.next_run)),
 )
 
 
@@ -141,21 +179,21 @@ def _runs(item: Scheduled) -> Cell:
 
 
 _SCHEDULED_COLUMNS = (
-    TableColumn("Scheduled work", cell=lambda item: Cell(item.label)),
-    TableColumn("Schedule", kind="status", css="optional-col", drop=2, cell=lambda item: Cell(item.every)),
-    TableColumn("Recent runs", kind="status", drop=3, cell=_runs),
-    TableColumn(
+    Field("Scheduled work", value=lambda item: Cell(item.label)),
+    Field("Schedule", kind="status", css="optional-col", drop=2, value=lambda item: Cell(item.every)),
+    Field("Recent runs", kind="status", drop=3, value=_runs),
+    Field(
         "Last result",
         kind="status",
         css="key-col",
-        cell=lambda item: Cell.toned(item.result, item.tone),
+        value=lambda item: Cell.toned(item.result, item.tone),
     ),
-    TableColumn(
+    Field(
         "Next due",
         kind="status",
         css="optional-col",
         drop=1,
-        cell=lambda item: Cell(moment=item.next_due) if item.next_due else Cell("Now"),
+        value=lambda item: Cell(moment=item.next_due) if item.next_due else Cell("Now"),
     ),
 )
 
@@ -224,7 +262,7 @@ def _scheduled_label(unit: str) -> str:
     return next((work.label for work in outbound_work.host_work() if instance and work.name == instance), "")
 
 
-def _runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, bool]:
+def _unit_runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, bool]:
     """What a unit a trigger starts is, in the words HQ has for it: the
     scheduled work an instance of the job template names, else its unit file's
     title unless that repeats the ``shown`` words already beside it, else the
@@ -247,7 +285,7 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
     else:
         result, tone = _result(target)
     runs, runs_unit = (
-        _runs(starter.activates, target.title if target is not None else "", starter.title)
+        _unit_runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
         else ("Nothing", False)
     )

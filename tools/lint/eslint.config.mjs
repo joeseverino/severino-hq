@@ -167,6 +167,7 @@ export default [
         hqEvery: "readonly",
         hqFetch: "readonly",
         hqFragment: "readonly",
+        hqOpenLine: "readonly",
       },
     },
   },
@@ -194,7 +195,7 @@ export default [
     },
   },
   // Each file of the primitive declares its own names.
-  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off" } } },
+  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqOpenLine: "off" } } },
   { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off" } } },
   {
     files: PRIMITIVE,

@@ -8,6 +8,7 @@ an unknown signer.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 
@@ -44,7 +45,7 @@ def signers() -> tuple[Signer, ...]:
     if not lock.get("enabled"):
         return ()
     index = readings()
-    held = {}
+    held: dict[str, Any] = {}
     for machine in machine_catalog():
         for joined in index.about(machine.subject, kinds=(TAILNET_LOCK_KIND,)):
             for key in joined.keys:

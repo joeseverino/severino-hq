@@ -8,11 +8,13 @@ says.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from django.db.models import BigIntegerField
-from pydantic import Field
+from pydantic import Field, GetCoreSchemaHandler
+from pydantic_core import CoreSchema, core_schema
 
 from ..command_fields import Day, Describe
 
@@ -30,11 +32,23 @@ type PublishedAt = Annotated[Day | None, Describe(api="When it was published. Nu
 type PublishedUrl = Annotated[str, Describe(api="Where it is published. Empty for none.")]
 
 
-def one_of(choices: Iterable[Any], *, blank: bool = False) -> Any:
-    """The ``Literal`` of a model's choices (``(value, label)`` pairs or bare
-    values), so the schema says the set as its ``enum``; ``blank`` adds the
-    empty value a field left unset holds. Built from the declaration, a type
-    checker reads it as a value, so it is typed ``Any``."""
+@dataclass(frozen=True, slots=True, init=False)
+class OneOf:
+    """Holds a field to a declaration's values (``(value, label)`` pairs or
+    bare values), which the schema says as its ``enum``; ``blank`` adds the
+    empty value a field left unset holds: ``Annotated[str, OneOf(values)]``."""
 
-    values = [choice[0] if isinstance(choice, tuple) else choice for choice in choices]
-    return Literal[tuple([""] * blank + values)]
+    values: tuple[Any, ...]
+
+    def __init__(self, choices: Iterable[Any], *, blank: bool = False) -> None:
+        found = [choice[0] if isinstance(choice, tuple) else choice for choice in choices]
+        object.__setattr__(self, "values", tuple([""] * blank + found))
+
+    def __get_pydantic_core_schema__(self, _source: Any, _handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.literal_schema(list(self.values))
+
+
+def one_of(choices: Iterable[Any], *, blank: bool = False) -> Any:
+    """``OneOf``'s values as a ``Literal``, for a model built as it runs."""
+
+    return Literal[OneOf(choices, blank=blank).values]

@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 from hashlib import blake2s
 from typing import Any
 from uuid import UUID
@@ -52,7 +53,7 @@ from .projection import read_once
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
-from .tables import Cell, DataTable, Group, Row, TableColumn
+from .tables import Cell, DataTable, Field, Group, Row
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
@@ -276,8 +277,8 @@ class HistoryLine:
     def more_words(self) -> str:
         """The count of what its line leaves out, in what it counts."""
 
-        if self.burst:
-            noun, nouns, _ = self.burst[0].like
+        if self.burst and (like := self.burst[0].like):
+            noun, nouns, _ = like
             return counted(self.more, f"more {noun}", f"more {nouns}")
         return counted(self.more, "more change", "more changes")
 
@@ -358,8 +359,8 @@ class HistoryLine:
         """``title`` as what it names and the words after that name, so a page
         draws the name in bold and the words after it as text."""
 
-        if self.burst:
-            noun, nouns, happened = self.burst[0].like
+        if self.burst and (like := self.burst[0].like):
+            noun, nouns, happened = like
             return f"{counted(self.total, noun, nouns)} {happened}", ""
         head = self.head
         if head is not None and head.object_repr:
@@ -435,16 +436,16 @@ class HistoryGroup:
         return tuple(line for event in self.lines for line in event.lines if line.rest is None)
 
 
-def columns(*, hide_who: bool = False) -> tuple[TableColumn, ...]:
+def columns(*, hide_who: bool = False) -> tuple[Field[Any], ...]:
     """The headings of a table of history, without who did each where ``hide_who``."""
 
-    return tuple(TableColumn(heading, css=css) for heading, css in COLUMNS if not (hide_who and heading == WHO))
+    return tuple(Field(heading, css=css) for heading, css in COLUMNS if not (hide_who and heading == WHO))
 
 
 def table(
     label: str,
     groups: Iterable[HistoryGroup],
-    headings: tuple[TableColumn, ...],
+    headings: tuple[Field[Any], ...],
     *,
     selectable: bool = False,
     sorted_by: str | None = None,
@@ -489,11 +490,10 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
     said; on a phone only What and When stay, so What's second line says how it
     came out, in the action's own word, which the Action column says wider."""
 
-    folding = {"folded": folded} if folded else {"folds": line.fold if line.grouped else "", "folded": line.under}
+    folds, under = ("", folded) if folded else (line.fold if line.grouped else "", line.under)
     if line.rest is not None:
-        return Row((Cell(line.rest.more_words, line.url),), across=True, **folding)
-    if line.burst or line.moment is not None:
-        moment = line.burst[0] if line.burst else line.moment
+        return Row((Cell(line.rest.more_words, line.url),), across=True, folds=folds, folded=under)
+    if (moment := line.burst[0] if line.burst else line.moment) is not None:
         title = (
             Cell(line.title, line.url, role="data", fold=True)
             if line.burst
@@ -523,7 +523,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         if line.began is not None
         else Cell(moment=line.at, muted=True)
     )
-    return Row((title, when, *((person,) if who else ()), outcome, said), key=key, **folding)
+    return Row((title, when, *((person,) if who else ()), outcome, said), key=key, folds=folds, folded=under)
 
 
 def moments(*, since: datetime, until: datetime | None = None, limit: int = 200) -> tuple[Moment, ...]:
@@ -853,7 +853,7 @@ def who_did_each(*asked: Acts) -> list[dict[str, Attribution]]:
     found = read_once("|".join(keys), lambda: _who_did_each(asked, wanted))
     for key, each in zip(keys, found, strict=True):
         # Kept as a call asking for that part alone keeps it.
-        read_once(key, lambda each=each: [each])
+        read_once(key, partial(list, (each,)))
     return [dict(each) for each in found]
 
 

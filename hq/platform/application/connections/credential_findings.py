@@ -32,7 +32,7 @@ from .lifecycle import UNREPORTED_FACT
 lazy from ..moments import expiry_words
 
 if TYPE_CHECKING:
-    from ..topology_model import TopologyNode
+    from ..topology_model import TopologyRecord
 from ..labels import say
 lazy from .credential_mint import address_fields, operator_steps
 
@@ -91,7 +91,7 @@ def grant_pages(node: Any) -> tuple[ActionLink, ...]:
     )
 
 
-def _granted_on(_finding: Finding, node: TopologyNode | None) -> ActionLink:
+def _granted_on(_finding: Finding, node: TopologyRecord | None) -> ActionLink:
     """Where a connection's missing permission is granted: its provider's
     first page for it, else the connections page, whose step names it."""
 

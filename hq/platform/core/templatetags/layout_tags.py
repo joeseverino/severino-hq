@@ -17,13 +17,20 @@ KINDS = {
     "charts": "the flow at the width a chart keeps its scale, 30rem: a domain's charts",
     "pair": "two columns at most, like beside like: a table beside a table, a chart beside a chart",
     "split": "a main and its companion, sized to what it holds, sharing a row while both keep a readable width",
+    "row": "a line of small things (buttons, a name and its marks), wrapping where it is full",
 }
 
 
 def layout_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """The class and attributes the partial draws from what a page gave."""
 
-    css = {"flow": "section-flow", "charts": "domain-charts", "pair": "two-col", "split": "split"}
+    css = {
+        "flow": "section-flow",
+        "charts": "domain-charts",
+        "pair": "two-col",
+        "split": "split",
+        "row": "layout-row",
+    }
     named = {"id": given["id"]} | {
         option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")
     }
@@ -66,6 +73,8 @@ LAYOUT = Part(
     under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
     a table beside a table, a chart beside a chart, so each row ends together.
 
+    A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
+
     Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
     member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
     the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
@@ -76,7 +85,7 @@ LAYOUT = Part(
         '{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}'
     ),
     states=layout.LAYOUT_STATES,
-    classes=("domain-charts", "section-flow", "split", "two-col"),
+    classes=("domain-charts", "layout-row", "section-flow", "split", "two-col"),
     partial="partials/_layout.html",
     about="A run of a page's sections, laid out as its kind says.",
     options={

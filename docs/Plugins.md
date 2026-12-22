@@ -661,7 +661,7 @@ belongs on the extension's own pages, and an import that is due is a
 finding. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
-`Kpi` given one does; a count given as a value, an int or text, is refused.
+`Fact` given one does; a count given as a value, an int or text, is refused.
 A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
 (`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
 tone. A section leads the dashboard in its top row unless its integration
@@ -720,11 +720,11 @@ RULES = (
 
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
 command, in the words its declaration gives. A finding that runs a command on
-its own record carries it in `fixes` as `Does(<capability>, target=<identity>)`,
+its own record carries it in `fixes` as `Press(<capability>, target=<identity>)`,
 or the fields its route takes as a mapping for a command about no one record,
 pressed for a reader who may run it, in the command's words or its `intent`,
 and drawn with the command's own refusal while it would refuse
-(`refused_when`); the rule's remedy for it becomes that command. `Does`
+(`needs`); the rule's remedy for it becomes that command. `Press`
 refuses a command HQ does not have and one that is destructive. A rule emits `serious` or
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
@@ -734,10 +734,10 @@ title states what is wrong, with its count where it stands for several; the
 gist says what was read. Needs you groups items by what each asks of its
 reader, never by domain, so `PluginIntegration.attention_url` links nowhere
 and is removed at the next API version. A page of its own draws
-the entries `plugin_attention_items(reader=request.user)` gathers as the
-queue shows its reader, less what they dismissed on Needs you, its own alone
-as `plugin_attention_items(plugin.id, reader=request.user)`:
-`{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
+the rows of its reader's queue, less what they dismissed on Needs you, that
+`plugin_attention_items(reader=request.user)` answers, its own alone as
+`plugin_attention_items(plugin.id, reader=request.user)`:
+`{% include "partials/_work_queue.html" with items=rows only %}`.
 A test reads what its rules raise, as every door reads it, with
 `hq_sdk.testing.raised_by(plugin.id)`.
 
@@ -775,7 +775,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | Field | For |
 | --- | --- |
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.fixes` | what to do about it, in order: a `Does` names an HQ command, which HQ offers as a press to a reader who may run it, and a `Do` says a step in words |
+| `Finding.fixes` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
@@ -820,6 +820,26 @@ record, read inside the call's transaction; one shared with a create takes
 a stale write declares `expected_updated_at` to receive the caller's token. An
 outbound work's `run` likewise receives `subject` and `principal` only where
 it names them.
+
+What that record must hold for the command to run is the command's `needs`,
+each a `Need`:
+
+```python
+UNPINNED = Need("unpinned", lambda note: not note.pinned, "A pinned note stays")
+```
+
+HQ asks them as a press of the command is drawn, before a call is held, as
+Approve is drawn and pressed, and as the command runs, and refuses in the one
+sentence each time, so the handler holds no check of its own. A `Need` answers
+with a `Reading` where a refusal says what it read, and one it could not read
+(`Reading.unavailable`) is refused like one unmet. A
+`CommandExample` in the extension's tests names a record that keeps them and
+what breaks each, and `hq_sdk.testing.walked(self, EXAMPLES, under="example.")`
+holds every one of those places to it, for each command under that name.
+Commands that share a need, a change or an address share its example. Under
+test, a handler that refuses its record for what the command does not declare
+fails the call (`UndeclaredRefusal`), whichever test makes it. One whose field
+names nothing HQ has raises `RecordNotFound`, answered as 404.
 
 A handler refuses with one of the host's error codes, the ones the API
 reference lists on each operation (`Code` in
@@ -1101,7 +1121,7 @@ A block a frame does not list is the host's. An override of it is refused,
 rather than silently ignored the day the frame stops rendering it.
 
 A data table is declared whole in the view, as an `hq_sdk.tables.DataTable`
-of `TableColumn`s and `Row`s of `Cell`s, and drawn by `{% data_table table %}`,
+of `Field`s and `Row`s of `Cell`s, and drawn by `{% data_table table %}`,
 so its shape is in the HTML on first paint. No template writes a `<td>` or a
 `<th>`: HQ's template loaders refuse one, as they do each shape the table at
 the end of this section names.
@@ -1112,11 +1132,11 @@ def _row(note: Note) -> Row:
     return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=Listed(filed))))
 
 
-notes = DataTable("Notes", (TableColumn("Note"), TableColumn("Written")), tuple(map(_row, Note.objects.all())))
+notes = DataTable("Notes", (Field("Note"), Field("Written")), tuple(map(_row, Note.objects.all())))
 ```
 
 The table derives the width each column leaves at, by rank, from what it
-holds (`TableColumn(kind=)`: `prose`, `identifier`, `numeric`, `status` or
+holds (`Field(kind=)`: `prose`, `identifier`, `numeric`, `status` or
 `control`), unless one says `drop=`; the column that names the row and a
 `key-col` never leave. A cell says what it holds (a link, an entity, a
 moment, an amount, a state), what follows it on its line (`parts`, a
@@ -1195,7 +1215,7 @@ title the `{% title %}` part after the body
 (`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
 `hq plugin check` refuses one written by hand.
 
-A list page declares the same through `TableColumn(kind=)`, its
+A list page declares the same through `Field(kind=)`, its
 ranks derived from the columns unless one says `drop=`.
 
 A list page is `hq_sdk.tables.ListPageMixin` over a `TemplateView`. It names
@@ -1254,9 +1274,8 @@ beside its field, at the refusal's status, and a form sent with what it
 refuses answers 400.
 A service refuses in words the person reads by raising
 `hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
-and a record the call names that is not there by
-raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`.
-Neither sentence names what the caller sent. Any
+that never names what the caller sent. A record that is not there is its
+command's `target` to refuse. Any
 other exception's text stays in the log, and the person reads that the
 capability could not be executed.
 A form that posts beside another on its page takes its fields from its

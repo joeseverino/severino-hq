@@ -25,7 +25,6 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.fold import finding_key
 from .findings.model import Finding, opens
 from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
@@ -104,7 +103,7 @@ def _listed(row: WorkflowInstance) -> Instance | None:
     # A step read stalled while its work waits or runs says what it waits on, and stays.
     if (row.ended_at is None and not over(sequence)) or under_way(row):
         return Instance(spec, row, sequence)
-    ended = row.ended_at or work_ended(row, sequence)
+    ended = row.ended_at or work_ended(row, sequence.steps)
     return Instance(spec, row, sequence) if ended and not reached(ended + OUTCOME_SHOWN) else None
 
 
@@ -160,16 +159,8 @@ class Stands:
     said: str = ""
     # Whether the row's words are that work's own, which nothing in it repeats.
     own_words: bool = False
-
-
-def rows_of(findings: Iterable[Finding], *, queued: bool = False) -> dict[str, Stands]:
-    """How each of ``findings``, and what follows from each, stands as a row
-    (``stands``), by its key: on Needs you where ``queued``, else wherever a
-    page draws a problem."""
-
-    raised = tuple(findings)
-    beneath = {finding_key(each): stands(each) for finding in raised for each in finding.consequences}
-    return beneath | {finding_key(each): stands(each, queued=queued) for each in raised}
+    # Why its finding is not on Needs you, "" where nothing holds it back (``attention.held_back``).
+    held_back: str = ""
 
 
 def stands(finding: Finding, *, queued: bool = False) -> Stands:
@@ -181,8 +172,10 @@ def stands(finding: Finding, *, queued: bool = False) -> Stands:
     names = names_of(finding)
     listed = next((each for name in names if (each := instances().get(name)) is not None), None)
     name = listed.name if listed is not None else next(iter(names), "")
-    # One that holds only a request is named where that request is read (``attention.readable_by``).
-    public = finding.instance == name or any(row.runs for row in opened_from(finding) if row.name == name)
+    # What HQ lists holds a run, which any reader is told of. One that holds only
+    # a request is named where that request is read (``attention.readable_by``).
+    ran = listed is not None or any(row.runs for row in opened_from(finding) if row.name == name)
+    public = ran or finding.instance == name
     workflow, _, key = name.partition(":")
     spec, own = named(workflow), workflow == finding.rule
     lines = lines_of(finding.instance) if not own else None
@@ -397,8 +390,8 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
 # What a press is refused with when the instance its link names no longer offers it.
 STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
-# What a call is refused with that names a workflow instance HQ holds none of.
-NO_INSTANCE: Final = "No workflow instance answers to that name. The `sequences` read names each."
+# What a call is refused with that names a workflow HQ has none of.
+NO_WORKFLOW: Final = "No workflow answers to that name. The `sequences` read names each instance."
 # What a press of a workflow whose instances are its offers is refused with where none offers it.
 NOT_OFFERED: Final = "No workflow offers this press now."
 
@@ -419,7 +412,8 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
         # The request that asked for it is a step of the instance its work is in, wherever it was asked.
         left = held.instance_id
         _made_of(held, row)
-        WorkflowInstance.objects.filter(pk=left, operations=None, approvals=None).delete()
+        if left is not None:
+            WorkflowInstance.objects.filter(pk=left, operations=None, approvals=None).delete()
 
 
 def _made_of(work: OperationRequest | ApprovalRequest, row: WorkflowInstance) -> None:
@@ -468,8 +462,8 @@ def _offered(instance: str, capability: str, reader: Principal) -> tuple[Sequenc
 
     name, _, key = instance.partition(":")
     spec = named(name)
-    if spec is None or (spec.offering is None and spec.subject_of(key) is None):
-        raise RecordNotFound(NO_INSTANCE)
+    if spec is None:
+        raise RecordNotFound(NO_WORKFLOW)
     offers = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
     if not offers:
         if spec.presses(capability):

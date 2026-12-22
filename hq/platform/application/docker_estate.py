@@ -55,7 +55,7 @@ def reference_tag(reference: str) -> str:
     return text if ":" in text.rsplit("/", 1)[-1] else f"{text}:latest"
 
 
-def image_verdicts(records: Iterable[Mapping[str, Any]]) -> list[tuple[str, ...]]:
+def image_verdicts(records: Iterable[Mapping[str, Any]]) -> list[tuple[str, str, str, str, str, str]]:
     """``(fact, container, reference, running id, tagged id, service)`` for each container
     on an image the machine's tag no longer names, or on an untagged image.
 

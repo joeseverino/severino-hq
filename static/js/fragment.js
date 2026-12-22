@@ -174,6 +174,7 @@ const hqFragment = (() => {
   // line. One that declares neither keeps what it held.
   const fail = (region, error) => {
     region.removeAttribute("aria-busy");
+    shown.delete(region);
     if (error?.signIn) {
       explain(region, "Your session has ended.", { href: error.signIn, label: "Sign in again" });
     } else if (region.dataset.fragmentFailure) {
@@ -510,7 +511,7 @@ const hqFragment = (() => {
         if (error.name === "AbortError") return {};
         throw error;
       });
-      if (!page) return false;
+      if (!page || question.controller.signal.aborted) return false;
       const landed = response.redirected ? response.url : url;
       let answers;
       try {

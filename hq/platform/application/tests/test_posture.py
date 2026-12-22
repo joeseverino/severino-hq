@@ -7,11 +7,12 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import connection
 
+from ..checks import Standing
 from ..connections.catalog import connection_catalog
 from ..inventory_testing import store
 from ..posture import estate_posture
 from ..security import cli_principal
-from ..standards import CheckResult, Standing
+from ..standards import CheckResult
 
 
 def standing(check_id: str) -> CheckResult:

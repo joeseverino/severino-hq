@@ -3,7 +3,8 @@
 import itertools
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
@@ -21,6 +22,7 @@ from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.projection import projection_scope, read_once, seeded
 from hq.platform.core import ahead
+from hq.platform.core.duties import Duty
 from hq.platform.core.models import UpstreamReading
 
 from .test_derivations import declared
@@ -384,6 +386,20 @@ def signaling(function: Callable[[], Any], *, calls: int = 1) -> tuple[Callable[
     return signaled, called
 
 
+@contextmanager
+def past_its_first_pass(*duties: Duty) -> Iterator[None]:
+    """The keeper running, its first pass ended, which its first visits follow."""
+
+    ended = threading.Event()
+    with (
+        mock.patch.object(ahead.page_costs, "visit_listed", lambda _between: ended.set()),
+        ahead.keeping(duties, visits=True),
+    ):
+        if not ended.wait(30):
+            raise AssertionError("The first pass never ended.")
+        yield
+
+
 class KeeperThreadTests(TransactionTestCase):
     """The thread the web application runs: woken by a commit, stopped with it."""
 
@@ -416,8 +432,9 @@ class KeeperThreadTests(TransactionTestCase):
                 self.assertEqual(read(), 1)
             self.assertEqual(dict(ran), {})
 
-    def test_the_first_visits_never_hold_the_start_and_end_with_the_thread(self):
+    def test_neither_a_duty_nor_the_first_visits_hold_the_start_and_both_end_with_the_thread(self):
         started, steps = threading.Event(), []
+        duty = Duty((), lambda: steps.append(started.wait(10)))
 
         def walk(between):
             # The start has returned while this runs.
@@ -428,13 +445,26 @@ class KeeperThreadTests(TransactionTestCase):
         with (
             mock.patch.object(ahead, "STOPS_WITHIN", 60.0),
             mock.patch.object(ahead.page_costs, "visit_listed", walk),
-            ahead.keeping(visits=True),
+            ahead.keeping((duty,), visits=True),
         ):
             started.set()
             thread = ahead.KEEPER._thread
 
         self.assertFalse(thread.is_alive())
-        self.assertTrue(steps and all(steps))
+        self.assertGreater(len(steps), 1)
+        self.assertTrue(all(steps))
+
+    def test_the_pages_are_told_what_a_duty_wrote_though_nothing_else_commits(self):
+        from hq.platform.core import live
+
+        told = threading.Event()
+
+        def heard(tables: frozenset[str]) -> None:
+            if UpstreamReading._meta.db_table in tables:
+                told.set()
+
+        with mock.patch.object(live.HUB, "told", heard), ahead.keeping((Duty((), _write),)):
+            self.assertTrue(told.wait(10))
 
     def test_a_duty_never_waits_for_the_thread_to_derive(self):
         # What makes the duty due: an ask from inside the pass's first
@@ -449,7 +479,6 @@ class KeeperThreadTests(TransactionTestCase):
         before the pass's second question."""
 
         from hq.platform.application import derived_flight as flight
-        from hq.platform.core.duties import Duty
 
         derivations.forget()
         armed, registered, settled, answered = (threading.Event() for _ in range(4))
@@ -487,7 +516,7 @@ class KeeperThreadTests(TransactionTestCase):
             with projection_scope():
                 for ask in questions:
                     ask()
-            with ahead.keeping((duty,)):
+            with past_its_first_pass(duty):
                 armed.set()
                 _write("asked" if asked else "written")
                 self.assertTrue(answered.wait(30), "The pass never asked both questions.")
@@ -792,7 +821,7 @@ class ServedWhileRefreshedTests(TransactionTestCase):
                 first()
                 page()
             answered = []
-            with ahead.keeping():
+            with past_its_first_pass():
                 try:
                     write()
                     self.assertTrue(started.wait(30), "The pass never began.")
@@ -826,7 +855,7 @@ class ServedWhileRefreshedTests(TransactionTestCase):
             page = register(slow)
             with projection_scope():
                 page()
-            with ahead.keeping():
+            with past_its_first_pass():
                 try:
                     _write()
                     self.assertTrue(started.wait(30), "The pass never began.")
@@ -859,7 +888,7 @@ class ServedWhileRefreshedTests(TransactionTestCase):
             with projection_scope():
                 first()
                 inner()
-            with ahead.keeping():
+            with past_its_first_pass():
                 try:
                     _write()
                     self.assertTrue(started.wait(30), "The pass never began.")

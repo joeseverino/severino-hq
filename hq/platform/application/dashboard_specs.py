@@ -15,6 +15,7 @@ from .infrastructure import managed
 from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, ResourceSpec, typed_keys
 from .labels import capfirst
 from .plugins import ATTENTION_ORDER
+from .record_needs import SWITCHED_ON
 from .resources import TEXT_FILTER, BoundedQuery, one_of
 from .security import Capability
 
@@ -111,7 +112,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             glance.DashboardMachineCommand,
             glance.select_dashboard_machine,
             managed(MACHINE_KIND),
-            execution_notes=("Refuse a record that is not an enabled machine.",),
+            needs=(SWITCHED_ON,),
             label="Show a machine on the dashboard",
             verb="Show on dashboard",
             wants="show {target} on the dashboard",

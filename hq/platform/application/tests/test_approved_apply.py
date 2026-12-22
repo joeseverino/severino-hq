@@ -11,13 +11,14 @@ from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare
 
-from ..approvals import ApproveCommand, RejectCommand, approve, reject
+from ..approvals import APPROVE, REJECT
 from ..capabilities import execute_capability
 from ..conditions import DRIFTED, holding
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..report_testing import bridged
 from ..security import mcp_principal
+from .consent import pressed
 from .test_approvals import (
     GATED_KIND,
     POLICY_KEY,
@@ -58,7 +59,7 @@ class ApprovedChangeAppliesTests(TestCase):
 
     def approved(self, document):
         held = self.ask(document)
-        approve(ApproveCommand(str(held.id)), principal=an_operator())
+        pressed(APPROVE, approval_id=str(held.id), principal=an_operator())
         return held
 
     def claim(self):
@@ -122,7 +123,7 @@ class ApprovedChangeAppliesTests(TestCase):
     def test_a_rejected_change_applies_nothing(self):
         held = self.ask(policy_document("group:elsewhere"))
 
-        reject(RejectCommand(str(held.id)), principal=an_operator())
+        pressed(REJECT, approval_id=str(held.id), principal=an_operator())
 
         self.assertFalse(OperationRequest.objects.exists())
         self.resource.refresh_from_db()

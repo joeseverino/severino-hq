@@ -20,7 +20,7 @@ lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
-lazy from hq.platform.application.outbound_work import START, job_names
+lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
 
@@ -76,7 +76,7 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
 
 
 def changes_said(object_type: str, changes: Any) -> str:
-    """What a row's ``changes`` moved, in one short line: "State from queued to claimed"."""
+    """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
 
     rows = change_rows(object_type, changes)
     said = [row.said for row in rows[:FIELDS_SAID]]
@@ -90,8 +90,8 @@ def _titled() -> dict[str, str]:
     declares, each titled where it is bound."""
 
     return {
-        operation: operation.title
-        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, START, TAKE, DECLARE)
+        operation: operation.words
+        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, TAKE, DECLARE)
     }
 
 

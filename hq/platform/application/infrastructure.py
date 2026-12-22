@@ -5,7 +5,6 @@ from dataclasses import asdict, dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
@@ -23,10 +22,10 @@ from hq.domains.control_plane.provider_adapters.declarations import (
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     enabled_controller_actions,
+    observed_spec,
     registry_label,
     resolve_provider_spec,
     shown_spec,
-    spec_withheld,
     unswept,
     validate_spec,
 )
@@ -35,9 +34,10 @@ lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContex
 lazy from hq.domains.control_plane.providers import last_reported
 
 from .adoption import Live, live_read, require_writable
-from .approval_subjects import DECLARATIONS
+from .approval_subjects import DECLARATIONS, Change, Declaration
+from .checks import require
 from .command_fields import Checked, Choices, Describe, stored_in
-from .command_target import Target, stored
+from .command_target import Target
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import command_adapter
 from .labels import any_of, capfirst
@@ -49,6 +49,7 @@ from .security import Principal
 from .tone import Tone, Toned
 lazy from .absence import NOT_CHECKED
 lazy from .answers.managed import HealthPart, ManagedResourceItem
+lazy from .approvals import baseline_of
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consent, Consented, consent
@@ -59,6 +60,7 @@ lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
+lazy from .record_needs import EDITED_HERE, declaring
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
 lazy from .run_reads import OperationItem
@@ -77,7 +79,7 @@ DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.
 # The kinds a person or agent authors here: every declarable one but a kind
 # only its source writes (``ProviderSpec.sourced``), through ``save_sourced``,
 # so no write here sets what that source's own command holds back.
-AUTHORED_KINDS = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
+AUTHORED_KINDS: tuple[str, ...] = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -118,7 +120,8 @@ def _declarations() -> TypeAdapter[Any]:
         )
         # The branch says only what its kind's spec is; the command says the rest.
         branches.append(with_config(ConfigDict(extra="allow"))(branch))
-    return TypeAdapter(Union[tuple(branches)])  # noqa: UP007 - built from a tuple of types
+    declared: Any = Union[tuple(branches)]  # noqa: UP007 - built from a tuple of types
+    return TypeAdapter(declared)
 
 
 @stored_in(ManagedResource)
@@ -394,8 +397,11 @@ def _health(state: ResourceState, label: str, reason: str = "", message: str = "
     return {"state": state, "label": label, "reason": reason, "message": message}
 
 
-def controller_contract(resource: ManagedResource) -> dict[str, Any]:
-    """Return the minimal desired-only contract consumed by a controller."""
+def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
+    """Return the minimal desired-only contract consumed by a controller, refused for work whose record is gone."""
+
+    if resource is None:
+        raise ValueError("The record this work was for is no longer in HQ.")
 
     def resource_status(key: str, kinds: tuple[str, ...]) -> BaseModel | None:
         found = ManagedResource.objects.filter(key=key, kind__in=kinds).first()
@@ -430,74 +436,70 @@ def controller_contract(resource: ManagedResource) -> dict[str, Any]:
     }
 
 
-def _can_change_the_public_internet(kind: str) -> bool:
-    """Whether declaring this could actually alter something publicly visible.
-
-    The public-DNS switch guards only what the controller could act on: a
-    domain declaration has no reconcile, and gating it would stop the operator
-    saying what HQ owns while preventing no change to anything.
-    """
-
-    # A provider whose every action is locked cannot act, by construction.
-    return any(action_kind == kind for action_kind, _ in enabled_controller_actions())
-
-
-def _refuse_withheld(held_kind: str) -> None:
-    """Refuse to rewrite a record of a withheld kind, which the command's kinds
-    leave out (``DECLARABLE``), as it is locked."""
-
-    if spec_withheld(held_kind):
-        raise PolicyError("This record is changed from its own page, not here.")
-
-
 def managed(*kinds: str) -> Target[ManagedResource]:
     """A record HQ manages, one of ``kinds`` where a command takes only those."""
 
+    def find(key: str | int) -> ManagedResource | None:
+        # From the one read of them all, so a page of presses sends no statement for each.
+        return next(
+            (each for each in declared_resources() if each.key == str(key) and (not kinds or each.kind in kinds)), None
+        )
+
     if not kinds:
-        return Target(noun="record", find=stored(ManagedResource, "key"), resource=DECLARATIONS)
+        return Target(noun="record", find=find, resource=DECLARATIONS)
     return Target(
         noun=any_of(PROVIDERS[kind].label for kind in kinds),
-        find=stored(ManagedResource, "key", kind__in=kinds),
+        find=find,
         resource=DECLARATIONS,
         query=(("kind", kinds[0]),) if len(kinds) == 1 else (("kinds", ",".join(kinds)),),
     )
 
 
-def _refuse_authored(
-    command: ManagedResourceCommand, held: ManagedResource, validated_spec: dict[str, Any], *, consented: Consented
-) -> None:
-    """Refuse an authored or edited declaration HQ may not act on.
+def saved(command: ManagedResourceCommand | None, current: ManagedResource | None) -> Change | None:
+    """What saving ``command`` over ``current``, or as a new record, writes;
+    None as a press is drawn, which has no command yet (``CapabilitySpec.change``)."""
 
-    An adopted spec is never asked: it asserts exactly what the provider
-    already holds, so nothing anybody would agree to, publish or manage has
-    changed.
-    """
+    if command is None:
+        return None
+    about = command if current is None else current
+    return Change(
+        kind=about.kind,
+        key=about.key,
+        read=baseline_of(current) if current is not None else {},
+        declares=(_declaration(command, current),),
+    )
 
-    # A record only its source writes keeps what that source wrote: a write
-    # here may switch it off or on, and makes or changes nothing else.
-    if {command.kind, held.kind} - {"", *AUTHORED_KINDS} and (command.kind, command.key, validated_spec) != (
-        held.kind,
-        held.key,
-        held.spec,
-    ):
-        raise PolicyError("HQ writes this record from its source. Here it is only switched off or on.")
-    # Asked of the kind to be written and of the record's kind as it is
-    # locked, so a gated record is not rewritten as another kind either.
-    consent(consented).require(command.kind)
-    consent(consented).require(held.kind)
-    if not command.enabled:
-        return
-    if (
-        PROVIDERS[command.kind].public_effect
-        and _can_change_the_public_internet(command.kind)
-        and not settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS
-    ):
-        raise PolicyError(
-            "Public DNS changes are off in HQ's settings. Turn them on there "
-            "to allow them, or save this record switched off."
-        )
-    # A declaration HQ would act on needs a connection that manages.
-    require_writable(command.kind, validated_spec)
+
+def applied(_command: object, current: ManagedResource) -> Change:
+    """What making the live record what HQ declares changes there."""
+
+    live = observed_spec(current) or {}
+    return Change(
+        kind=current.kind,
+        key=current.key,
+        before=live,
+        after=current.spec,
+        label="Live record changes" if live else "Would be applied",
+        read=baseline_of(current),
+        again=True,
+    )
+
+
+def removed(_command: object, current: ManagedResource) -> Change:
+    """What removing a record takes away."""
+
+    return Change(
+        kind=current.kind,
+        key=current.key,
+        before=current.spec,
+        after={},
+        label="Would be removed",
+        read=baseline_of(current),
+    )
+
+
+def _declaration(command: ManagedResourceCommand, was: ManagedResource | None) -> Declaration:
+    return Declaration(kind=command.kind, key=command.key, spec=command.spec, enabled=command.enabled, was=was)
 
 
 @transaction.atomic
@@ -604,26 +606,27 @@ def _save(
     resource = ManagedResource() if current is None else held(current, expected_updated_at)
     # HQ's copy as the change found it, which an apply by hand may only replace.
     replaced = {} if created else dict(resource.spec)
-    _refuse_withheld(resource.kind)
+    if not created:
+        require((EDITED_HERE,), resource)
     # The declaration as it will be written, validated whole by its type: a
     # caller's fields over the record as locked, or a command built in HQ.
     command = command_adapter(ManagedResourceCommand).validate_python(
         asdict(command) if created else {**as_sent(resource, ManagedResourceCommand), **written(command, sent)}
     )
-    validated_spec = command.spec
+    declaration = _declaration(command, None if created else resource)
+    # An adopted spec is never asked: it asserts exactly what the provider
+    # holds, so nothing anybody would agree to, publish or manage has changed.
     if consented is not None:
-        _refuse_authored(command, resource, validated_spec, consented=consented)
+        require(declaring(declaration), declaration)
+        # Asked of the kind to be written and of the record's kind as it is
+        # locked, so a gated record is not rewritten as another kind either.
+        for kind in {command.kind, resource.kind or command.kind}:
+            consent(consented).require(kind)
     provider = PROVIDERS[command.kind]
-    changed = (
-        created
-        or resource.key != command.key
-        or resource.kind != command.kind
-        or resource.spec != validated_spec
-        or resource.enabled != command.enabled
-    )
+    changed = not declaration.already
     resource.key = command.key
     resource.kind = command.kind
-    resource.spec = validated_spec
+    resource.spec = command.spec
     resource.enabled = command.enabled
     # Desired state is the authored spec plus whatever it resolves to, so a
     # certificate whose target moved is out of date without having been

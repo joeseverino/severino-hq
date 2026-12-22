@@ -194,6 +194,9 @@ func (w Web) container() container {
 	if w.Copy != nil {
 		box.label, box.background = w.Copy.Label, true
 		runDir, appEnvSource = w.Copy.RunDir, w.Copy.AppEnv
+		// The rehearsal waits on a line of its log (rehearsalVisited),
+		// whatever level the host logs at.
+		box.tell("SEVERINO_LOG_LEVEL", "INFO")
 	}
 	for _, declared := range Volumes {
 		source := declared.Name

@@ -14,12 +14,13 @@ from hq.platform.core.testing import operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 from hq_sdk.testing import plain
 
-from ..approvals import APPROVE, DELETING_FLAGS, ApproveCommand, approve
+from ..approvals import APPROVE, DELETING_FLAGS
 from ..capabilities import capability_registry, command_spec, execute_capability, validate_command
 from ..capability_policy import Rule, decide, field_name, matrix, set_rule
 from ..certificates import UPLOAD
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, cli_principal, web_principal
+from .consent import pressed
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
 from .writers import keyed
 
@@ -121,23 +122,22 @@ class DestructiveDefaultTests(PolicyTestCase):
 
         self.assertEqual(held["status"], "awaiting_approval")
         self.assertTrue(Project.objects.filter(pk=project.pk).exists())
-        approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
         self.assertFalse(Project.objects.filter(pk=project.pk).exists())
 
     def test_pausing_agents_also_stops_what_one_is_waiting_on(self):
         from ..agent_access import AgentAccessCommand, set_agents_paused
-        from ..approvals import ApprovalError
 
         project = Project.objects.create(name="Kept")
         held = self.delete(agent(capabilities=DELETES), project.slug)
 
         set_agents_paused(AgentAccessCommand(paused=True), principal=self.operator)
-        with self.assertRaises(ApprovalError):
-            approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        refused = pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
+        self.assertEqual(refused["error"]["code"], "precondition")
         self.assertTrue(Project.objects.filter(pk=project.pk).exists())
 
         set_agents_paused(AgentAccessCommand(paused=False), principal=self.operator)
-        approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
         self.assertFalse(Project.objects.filter(pk=project.pk).exists())
 
     def test_a_held_call_whose_subject_cannot_be_read_is_refused_not_run(self):
@@ -194,7 +194,7 @@ class AgentRuleTests(PolicyTestCase):
 
         self.assertEqual(held["status"], "awaiting_approval")
         self.assertFalse(Project.objects.filter(name="Held").exists())
-        approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
         self.assertTrue(Project.objects.filter(name="Held").exists())
 
     def test_a_held_change_to_a_record_goes_stale_if_the_record_moves(self):
@@ -203,8 +203,8 @@ class AgentRuleTests(PolicyTestCase):
         held = execute_capability("project.update", keyed({"name": "Renamed"}), principal=agent(), target=project.slug)
         Project.objects.filter(pk=project.pk).update(description="changed underneath")
 
-        with self.assertRaisesMessage(Exception, "This changed after the agent asked"):
-            approve(ApproveCommand(held["approval"]["id"]), principal=self.operator)
+        refused = pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
+        self.assertIn("This changed after the agent asked", refused["error"]["message"])
         self.assertEqual(
             ApprovalRequest.objects.get(pk=held["approval"]["id"]).state,
             ApprovalRequest.State.STALE,

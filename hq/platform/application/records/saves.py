@@ -31,7 +31,9 @@ from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
-from django.db.models import Model
+from django.db.models import ForeignKey, Model
+
+from hq.platform.core.columns import column
 
 from ..absence import Absent
 from ..answer_fields import CallMessage
@@ -43,6 +45,7 @@ from ..host_sections import load
 from ..json_schemas import Written, as_written
 from ..labels import Listed
 from ..record_errors import RecordNotFound, Sentence, StaleRecord
+from ..refusal_codes import Code
 from ..security import Principal
 from .declaration import Records
 lazy from ..projection import answered, iso
@@ -67,7 +70,7 @@ def saved_type(resource: str) -> Any:
     records = records_of(resource)
     spec = resource_registry()[resource]
     record = masked_kind(spec, listed=False) or masked_kind(spec, listed=True)
-    saved: Any = TypedDict(  # type: ignore[operator]
+    saved: Any = TypedDict(  # type: ignore[misc]  # built per registered resource
         _saved_name(records),
         {"ok": Literal[True], "created": Created, records.noun: record, "message": CallMessage},
     )
@@ -88,8 +91,8 @@ class Link:
     key: str
     missing: Sentence
 
-    def not_found(self) -> RecordNotFound:
-        return RecordNotFound(self.missing)
+    def not_found(self, field: str) -> ValidationError:
+        return ValidationError({field: ValidationError(self.missing, code=Code.NOT_FOUND)})
 
 
 def held[Row: Model](record: Row, expected_updated_at: str | None) -> Row:
@@ -118,7 +121,7 @@ def as_sent(record: Model, command: type) -> dict[str, Any]:
 
     values: dict[str, Any] = {}
     for name, names, _read in _row_fields(command):
-        field = record._meta.get_field(name)
+        field = column(record, name)
         if names is None:
             values[name] = field.value_from_object(record)
             continue
@@ -166,9 +169,9 @@ def row(record: Any, shape: Any, **given: Any) -> Any:
 
 
 def _linked(record: Model, name: str, names: Names) -> Any:
-    field = record._meta.get_field(name)
+    field = column(record, name)
     key = _key(names)
-    if key == field.target_field.name:
+    if isinstance(field, ForeignKey) and key == field.target_field.name:
         return getattr(record, field.attname)
     linked = getattr(record, name)
     # Only a doc says whether it may be shared.
@@ -231,7 +234,7 @@ def written(command: Any, sent: frozenset[str] | None) -> dict[str, Any]:
 
 def linked_saver(
     resource: str,
-    serialize: Callable[[Any], dict[str, Any]],
+    serialize: Callable[[Any], Mapping[str, Any]],
     *,
     links: Mapping[str, Link] = MappingProxyType({}),
 ) -> Save:
@@ -296,9 +299,9 @@ def _saved(
             continue
         field = model._meta.get_field(name)
         if field.many_to_many:
-            sets[name] = _linked_set(field.related_model, link, values.pop(name))
+            sets[name] = _linked_set(field, link, values.pop(name))
         else:
-            values[name] = _linked_one(field.related_model, link, values.pop(name))
+            values[name] = _linked_one(field, link, values.pop(name))
     for name, value in values.items():
         setattr(record, name, value)
     record.full_clean()
@@ -308,21 +311,21 @@ def _saved(
     return record
 
 
-def _linked_set(model: type[Model], link: Link, values: tuple) -> list[Any]:
+def _linked_set(field: Any, link: Link, values: tuple) -> list[Any]:
     """The records a write links to: every one named, or a refusal."""
 
-    found = list(model._default_manager.filter(**{f"{link.key}__in": values}))
+    found = list(field.related_model._default_manager.filter(**{f"{link.key}__in": values}))
     if set(values) - {getattr(record, link.key) for record in found}:
-        raise link.not_found()
+        raise link.not_found(field.name)
     return found
 
 
-def _linked_one(model: type[Model], link: Link, value: Any) -> Any:
+def _linked_one(field: Any, link: Link, value: Any) -> Any:
     """The one record a write links to, None when it names none."""
 
     if value in (None, ""):
         return None
     try:
-        return model._default_manager.get(**{link.key: value})
+        return field.related_model._default_manager.get(**{link.key: value})
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-        raise link.not_found() from exc
+        raise link.not_found(field.name) from exc

@@ -121,7 +121,8 @@ class ServiceFacet:
         for kind, spec in OBSERVATIONS.items():
             if spec.facet == self.id:
                 kinds.append(kind)
-                providers.append(spec.provider)
+                if spec.provider:
+                    providers.append(spec.provider)
         if not providers or connected_kinds() & set(kinds):
             return Phrase("")
         held = {row.provider for row in connection_rows()}

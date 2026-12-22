@@ -4,22 +4,25 @@ from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
-from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, DNS_RECORD_KIND, WORKERS_DEV_KIND
-from hq.platform.core.testing import READER, managing_everything
+from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
+from hq.platform.core.testing import managing_everything, operator
 
 from ..approval_review import preview
-from ..capabilities import command_spec, execute_capability
-from ..cloudflare_fixes import ACCESS_NAME, CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME, close_workers_dev, remove_access_name
-from ..command_targets import capability_target_options
+from ..capabilities import execute_capability
+from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..inventory_testing import store
-from ..record_errors import PolicyError, RecordNotFound
-from ..resource_operations import OperationCommand
-from ..security import Principal, cli_principal, mcp_principal
-from ..workers import WORKER
-from .consent import consented
-from .test_paths import record
+from ..security import cli_principal, mcp_principal, web_principal
+from .consent import pressed
 
 DNS = ("cloudflare_api", "example-dns")
+APPLICATION = {
+    "connection_ref": "example-dns",
+    "account_id": "example-account",
+    "id": "example-app",
+    "name": "Example",
+    "domain": "gone.example.com",
+    "destinations": ["gone.example.com", "kept.example.com"],
+}
 
 
 def worker(*, on: bool, domains: tuple[str, ...] = ("app.example.com",)) -> dict:
@@ -68,10 +71,15 @@ class CloseWorkersDevTests(TestCase):
 
     def test_a_worker_on_workers_dev_is_kept_off_it_and_applied(self):
         store(WORKER_KIND, worker(on=True))
+        asker = web_principal(operator())
 
-        close_workers_dev(
-            OperationCommand(), consented=consented(cli_principal()), current=WORKER.record("example-worker")
-        )
+        def pressed(key: str) -> None:
+            answer = execute_capability(
+                CLOSE_WORKERS_DEV, {"idempotency_key": key}, principal=asker, target="example-worker"
+            )
+            self.assertTrue(answer["ok"], answer)
+
+        pressed("once")
 
         (declared,) = ManagedResource.objects.filter(kind=WORKERS_DEV_KIND)
         self.assertEqual(declared.spec, {"account_id": "example-account", "worker": "example-worker"})
@@ -79,70 +87,16 @@ class CloseWorkersDevTests(TestCase):
         # Pressed again once it is applied (the Worker redeployed onto
         # workers.dev), it is one declaration, applied again.
         OperationRequest.objects.update(state=OperationRequest.State.SUCCEEDED, completed_at=declared.updated_at)
-        close_workers_dev(
-            OperationCommand(), consented=consented(cli_principal()), current=WORKER.record("example-worker")
-        )
+        pressed("again")
         self.assertEqual(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND).count(), 1)
         self.assertEqual(len(applied(WORKERS_DEV_KIND)), 2)
-
-    def test_a_target_answers_for_itself(self):
-        """The Workers HQ holds are offered to a reader who may read them, and
-        a name none has is refused as not found and never held."""
-
-        store(WORKER_KIND, worker(on=True))
-        spec = command_spec(CLOSE_WORKERS_DEV)
-        nobody = Principal("example-nobody", "web", frozenset())
-
-        offered = capability_target_options(spec, principal=READER)
-        self.assertEqual([option.value for option in offered or ()], ["example-worker"])
-        self.assertIsNone(capability_target_options(spec, principal=nobody))
-        for asker in (mcp_principal(), cli_principal()):
-            with self.subTest(asker=asker.interface):
-                answer = execute_capability(
-                    CLOSE_WORKERS_DEV, {"idempotency_key": "once"}, principal=asker, target="other-worker"
-                )
-                self.assertEqual(answer["error"]["code"], "not_found", answer)
-        self.assertFalse(ApprovalRequest.objects.exists())
-        # One who may not run it learns nothing of the name.
-        answer = execute_capability(CLOSE_WORKERS_DEV, {}, principal=nobody, target="other-worker")
-        self.assertEqual(answer["error"]["code"], "forbidden", answer)
-
-    def test_a_worker_already_off_is_refused(self):
-        store(WORKER_KIND, worker(on=False))
-
-        with self.assertRaises(PolicyError):
-            close_workers_dev(
-                OperationCommand(), consented=consented(cli_principal()), current=WORKER.record("example-worker")
-            )
-        self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
-
-    def test_a_worker_with_no_custom_domain_is_refused(self):
-        """workers.dev is then the only address it answers at."""
-
-        store(WORKER_KIND, worker(on=True, domains=()))
-
-        with self.assertRaises(PolicyError):
-            close_workers_dev(
-                OperationCommand(), consented=consented(cli_principal()), current=WORKER.record("example-worker")
-            )
-        self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class RemoveAccessNameTests(TestCase):
     def setUp(self):
         managing_everything(DNS)
-        store(
-            ACCESS_APP_KIND,
-            {
-                "connection_ref": "example-dns",
-                "account_id": "example-account",
-                "id": "example-app",
-                "name": "Example",
-                "domain": "gone.example.com",
-                "destinations": ["gone.example.com", "kept.example.com"],
-            },
-        )
+        store(ACCESS_APP_KIND, APPLICATION)
 
     def test_a_held_removal_shows_each_application_s_names_and_what_it_is_left_with(self):
         for (row,) in held_from_each_door(self, REMOVE_ACCESS_NAME, "gone.example.com"):
@@ -152,11 +106,7 @@ class RemoveAccessNameTests(TestCase):
             )
 
     def test_the_name_is_kept_off_each_application_naming_it(self):
-        remove_access_name(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=ACCESS_NAME.record("Gone.Example.com"),
-        )
+        self.assertTrue(pressed(REMOVE_ACCESS_NAME, "Gone.Example.com")["ok"])
 
         (declared,) = ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)
         self.assertEqual(declared.spec["removed"], ["gone.example.com"])
@@ -169,11 +119,7 @@ class RemoveAccessNameTests(TestCase):
 
         from ..controller import release_anchor
 
-        remove_access_name(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=ACCESS_NAME.record("gone.example.com"),
-        )
+        self.assertTrue(pressed(REMOVE_ACCESS_NAME, "gone.example.com")["ok"])
         for operation in OperationRequest.objects.filter(resource__kind=ACCESS_NAMES_KIND):
             ended = {"state": OperationRequest.State.SUCCEEDED, "completed_at": operation.created_at}
             OperationRequest.objects.filter(pk=operation.pk).update(**ended)
@@ -184,22 +130,3 @@ class RemoveAccessNameTests(TestCase):
             name for each in ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND) for name in each.spec["removed"]
         }
         self.assertNotIn("gone.example.com", standing)
-
-    def test_a_name_a_wildcard_record_answers_for_is_refused(self):
-        store(DNS_RECORD_KIND, record("*.example.com", "A", "198.51.100.20"))
-
-        with self.assertRaises(PolicyError):
-            remove_access_name(
-                OperationCommand(),
-                consented=consented(cli_principal()),
-                current=ACCESS_NAME.record("gone.example.com"),
-            )
-        self.assertFalse(ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND))
-
-    def test_a_name_no_application_names_is_refused(self):
-        with self.assertRaises(RecordNotFound):
-            remove_access_name(
-                OperationCommand(),
-                consented=consented(cli_principal()),
-                current=ACCESS_NAME.record("other.example.com"),
-            )

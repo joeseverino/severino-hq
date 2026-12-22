@@ -5,7 +5,6 @@ from typing import override
 from urllib.parse import parse_qs
 
 from django import forms
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.template import Context, Template
@@ -16,21 +15,13 @@ from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.tests.browser.answers import answered
+from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.tests.browser.serving import NONCE, ORIGIN
+from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import BrowserGate
 from tools.browser.probes.settle import PAINTED
-
-# A page of HQ's sheets and app.js, after the fragment.js it builds on, with
-# the form a posting button posts.
-_PAGE = """{% load stylesheet_tags %}<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title>
-{% stylesheets %}{% include "scripts/fragment.html" %}
-<script defer src="{{ static }}js/app.js" nonce="{{ nonce }}"></script></head>
-<body><main class="content">{{ content }}</main>
-<form id="hq-post" method="post" hidden></form></body></html>"""
 
 # A settings form as an extension draws one: a table of rows in a section's
 # frame, each with a select in a control cell and a row's own posting button,
@@ -52,7 +43,7 @@ def _accounts() -> DataTable:
             label="Group", choices=[("", "No example group"), ("example", "Example")], required=False
         )
     remove = PageAction._built(label="Remove", url="/example/remove/", method="post")
-    columns = (TableColumn("Account", kind="identifier"), TableColumn("Group", kind="control"))
+    columns = (Field("Account", kind="identifier"), Field("Group", kind="control"))
     rows = tuple(
         Row((Cell(f"Example account {row}"), Cell(field=form[f"group-{row}"])), actions=(remove,))
         for row in range(1, 25)
@@ -61,12 +52,10 @@ def _accounts() -> DataTable:
 
 
 def _page(content, title="Example", **values):
-    """``content``, through HQ's tags, alone in a page's main."""
+    """``content``, through HQ's tags, on a page with the form a posting button posts."""
 
     drawn = Template("{% load table_tags %}" + content).render(Context(values))
-    return Template(_PAGE).render(
-        Context({"static": settings.STATIC_URL, "nonce": NONCE, "csp_nonce": NONCE, "content": drawn, "title": title})
-    )
+    return part_page(title, drawn, after='<form id="hq-post" method="post" hidden></form>')
 
 
 # Where each part below the closing row stands, and how tall the row is.
@@ -137,10 +126,9 @@ class CommandFormBrowserTests(BrowserGate):
     @override
     def respond(self, route):
         if route.request.method == "POST" and route.request.url.endswith("/example/remove/"):
-            # A row's posting button answered with no page, so the one it was
+            # A row's posting button left with no answer, so the page it was
             # pressed on stays to be read.
-            self.posted.append(parse_qs(route.request.post_data or ""))
-            return route.fulfill(status=204)
+            return self.posted.append(parse_qs(route.request.post_data or ""))
         if route.request.method == "POST":
             self.posted.append(parse_qs(route.request.post_data or ""))
             return self.fulfill(route, self.pages["example/done"])
@@ -210,8 +198,9 @@ class CommandFormBrowserTests(BrowserGate):
     def test_a_rows_posting_button_posts_its_own_form_and_marks_nothing(self):
         self.open_settings()
 
-        with self.page.expect_response(lambda response: response.request.method == "POST"):
+        with self.page.expect_request(lambda request: request.method == "POST"):
             self.page.get_by_role("button", name="Remove").first.click(no_wait_after=True)
+        self.page.evaluate(PAINTED)
 
         self.assertEqual(len(self.posted), 1)
         self.assertFalse(self.page.evaluate(_MARKED, self.css(SELECTORS["save_bar"])))

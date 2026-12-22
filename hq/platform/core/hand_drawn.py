@@ -71,6 +71,7 @@ def _counted_folds(source: Source) -> Iterator[int]:
     """Each part a row holds back inside a tag that decides by a count."""
 
     opened: list[bool] = []
+    line = 1
     for token in Lexer(source.text).tokenize():
         if token.token_type is TokenType.BLOCK:
             name, counted = token.contents.partition(" ")[0], bool(_BY_A_COUNT.search(token.contents))
@@ -82,7 +83,8 @@ def _counted_folds(source: Source) -> Iterator[int]:
                 opened.pop()
         elif token.token_type is TokenType.TEXT and any(opened):
             for match in _HELD_BACK.finditer(token.contents):
-                yield source.at(token.lineno + token.contents.count("\n", 0, match.start()))
+                yield source.at(line + token.contents.count("\n", 0, match.start()))
+        line += token.contents.count("\n")
 
 
 _COUNT_IN_PARENTHESES = re.compile(r"\(\{\{[^}]*\|length\s*\}\}\)")
@@ -263,7 +265,7 @@ SHAPES = (
         instead='{% section "Heading" %}body{% endsection %}, or a <div> for one that only groups a layout',
         find=tagged("section"),
         refuses=("<section><h2>A</h2>B</section>",),
-        keeps=('<div class="stack">A</div>',),
+        keeps=('<div class="prose">A</div>',),
         drawn_by={"partials/_topology_map.html": "the map's details pane, a live region titled by the node it shows"},
     ),
     Shape(
@@ -389,15 +391,14 @@ SHAPES = (
     Shape(
         name="list",
         said="A list or a band of facts drawn by hand, where the list or the facts part draws it.",
-        instead='{% list kind="down|dots|prose|chips|codes|labeled" %}<li>...</li>{% endlist %}, or {% facts %}',
+        instead='{% list kind="down|dots|prose|chips|codes|labeled" %}<li>...</li>{% endlist %}, or {% facts items=... %}',
         find=lambda source: (
             start
             for find in (
                 tagged("ul|ol|dl"),
                 tagged(
                     r"[\w-]+",
-                    r"[\s}]class=[\"'](?:[^\"']*\s)?(?:(?:stack|dot|prose|code|address)-list|link-chips"
-                    r"|facts-(?:band|list|inline))(?:[\s\"']|$)",
+                    r"[\s}]class=[\"'](?:[^\"']*\s)?(?:(?:stack|dot|prose|code|address)-list|link-chips)(?:[\s\"']|$)",
                 ),
             )
             for start in find(source)
@@ -407,7 +408,7 @@ SHAPES = (
             '<ul class="example-links"><li>A</li></ul>',
             '<span class="dot-list"><span>A</span></span>',
         ),
-        keeps=('{% list kind="dots" %}<li>A</li>{% endlist %}', '<div class="stack">A</div>'),
+        keeps=('{% list kind="dots" %}<li>A</li>{% endlist %}', '<div class="prose">A</div>'),
         drawn_by={
             "partials/_list.html": "the list part itself",
             "partials/_facts.html": "the facts part itself",
@@ -491,7 +492,7 @@ SHAPES = (
     Shape(
         name="split-count",
         said="A count split from its words, where the counted filter writes them as one.",
-        instead='{{ n|counted:"thing" }}, the figure and its words as one, or {% fact "Label" value=n %}',
+        instead='{{ n|counted:"thing" }}, the figure and its words as one, or a `Fact` whose label is a `Counted`',
         find=matched(
             r"<strong>(?![^<]*\|counted\b)\{\{\s*(?:(?:[\w.]*[._])?(?:count|counts|total)\b[\w.]*|[\w.]*[a-z][^\Wsu]s"
             r"|[\w.]+\|length)(?:\|\w+(?::[^\s|]+)?)*\s*\}\}</strong>\s*[a-z]"

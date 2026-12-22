@@ -27,6 +27,7 @@ from hq.platform.application.describe import Describe, listed
 from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, Kept, ListRead, ResourceSpec
 from hq.platform.application.records.commands import EDIT
 from hq.platform.application.resources import BoundedQuery, limit_words
+from hq.platform.application.sealed_secrets import SEALS
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
@@ -119,8 +120,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             feeds.SubscriptionCommand,
             feeds.add_subscription,
             subject_resource="calendar",
+            needs=(SEALS, feeds.ROOM),
             execution_notes=(
-                "Refuse an address that is not https or webcal, and any address when HQ cannot seal it.",
+                "Refuse an address that is not https or webcal.",
                 "Seal the address to the controller and ask for a read of the feed now.",
             ),
             label="Subscribe to a calendar",

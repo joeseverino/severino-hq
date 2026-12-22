@@ -15,7 +15,7 @@ process walks the listed pages the same way once (``visit_listed``).
 import logging
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from importlib import import_module
@@ -81,7 +81,8 @@ def walk(pages: list[str]) -> dict[str, Any]:
 
 def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     """Ask each listed page once, while ``between``, run before each, says to go on; how many
-    were asked. A starting process does, so no reader's visit is its first (ahead.keeping)."""
+    were asked. A starting process does, so no reader's visit is its first (ahead.keeping), and
+    a release's rehearsal waits for what it logs at the end (rehearse.go, rehearsalVisited)."""
 
     started, visited = time.monotonic(), 0
     try:
@@ -90,12 +91,12 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
                 _answer(client, page)
                 visited += 1
     except _NoOperator:
-        return 0
+        logger.debug("ahead.first_visits_no_operator")
     logger.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
     return visited
 
 
-def as_operator(pages: list[str], between: Callable[[], bool] = lambda: True) -> Iterator[tuple[str, Client]]:
+def as_operator(pages: list[str], between: Callable[[], bool] = lambda: True) -> Generator[tuple[str, Client]]:
     """Each of ``pages`` while ``between``, run before each, says to go on, with a client that
     reads as the active operator who signed in last."""
 
@@ -159,7 +160,7 @@ def cost(client: Client, page: str) -> dict[str, int]:
         "status": response.status_code,
         "queries": queries(sent),
         "repeated_queries": repeated(sent),
-        "rows": rows.count,
+        "rows": rows.records,
         "html_bytes": len(body),
         "row_html_bytes": rows.html_bytes,
     }
@@ -225,7 +226,7 @@ class Rows(NamedTuple):
     """The records a page's tables hold, and the bytes of HTML their rows take, each record's
     held-back line included: what the page spends per record, apart from what it spends once."""
 
-    count: int
+    records: int
     html_bytes: int
 
 

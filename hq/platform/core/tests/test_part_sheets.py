@@ -17,6 +17,7 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
+from hq.platform.application.pieces import Partial
 from hq.platform.core import included_parts
 from hq.platform.core.template_contract import FRAMES, parts
 from hq.platform.core.template_parts import Part
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[4]
 TEMPLATES = ROOT / "templates"
 # Modules that declare, list or check the parts, which name a partial without drawing a page.
 _DECLARING = (
+    "hq/platform/application/pieces.py",
     "hq/platform/core/hand_drawn.py",
     "hq/platform/core/included_actions.py",
     "hq/platform/core/included_parts.py",
@@ -36,6 +38,8 @@ _DECLARING = (
     "hq/platform/core/part_examples/",
     "hq/platform/core/templatetags/",
 )
+# Cells several pages share, whose places are the modules that import it.
+_CELLS = "hq/domains/control_plane/cells.py"
 _EXTENDS = re.compile(r"\{%\s*extends\b.*?%\}", re.DOTALL)
 # What a frame draws, which every page extends, reaches every page, as does
 # what Django's form renderer draws for every form.
@@ -60,7 +64,7 @@ def one_place_rules() -> list[str]:
     included = {name: _EXTENDS.sub("", Source(text).text) for name, text in templates.items()}
     modules = {name: text for folder in ("hq", "hq_sdk") for name, text in _read(ROOT / folder, "*.py").items()}
     owner = {name: part for part in every for name in part.files()}
-    # A module draws a part it imports by name too, as a table's piece (`tables.Piece`).
+    # A module draws a part by its name too, as a cell's piece (`tables.Piece`).
     imported = {id(value): name for name, value in vars(included_parts).items() if isinstance(value, Part)}
     seen: dict[str, set[str]] = {}
 
@@ -84,11 +88,16 @@ def one_place_rules() -> list[str]:
             found = {other for other, text in included.items() if other not in own and tagged.search(text)}
             if part and id(part) in imported:
                 quoted += rf"|from hq\.platform\.core\.included_\w+ import [^\n]*\b{imported[id(part)]}\b"
-            seen[name] = set().union(*(places(other) for other in found)) | {
+            quoted += "".join(rf"|\bPartial\.{piece.name}\b" for piece in Partial if piece.partition("#")[0] in own)
+            drawing = {
                 module
                 for module, text in modules.items()
                 if not module.startswith(_DECLARING) and re.search(quoted, text)
             }
+            if _CELLS in drawing:
+                shared_by = {module for module, text in modules.items() if re.search(r"\bcells import\b", text)}
+                drawing = drawing - {_CELLS} | shared_by
+            seen[name] = drawing.union(*(places(other) for other in found))
         return seen[name]
 
     classes: dict[str, str] = {}

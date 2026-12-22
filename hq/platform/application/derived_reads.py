@@ -92,7 +92,7 @@ def list_action_items(
     with projection_scope():
         queue = dashboard.readable_queue(principal)
         items = filter_items(queue, query=query, status=status or "", source=source or "")
-    return page_of(dashboard.marked(items, principal), limit, each=dashboard.listed_item)
+    return page_of(items, limit, each=dashboard.listed_item)
 
 
 # ----- Machines ---------------------------------------------------------------
@@ -172,7 +172,7 @@ def _domains() -> list[DomainRow]:
     }
     registrations = {item.subject: item for item in estate.registrations}
     members = services_by_zone(estate.domains)
-    found = []
+    found: list[DomainRow] = []
     for name in estate.domains:
         registration = registrations.get(name)
         found.append(

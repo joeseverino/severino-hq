@@ -19,8 +19,10 @@ class Registration(TypedDict):
     """The domain's registration as last read: when it runs out and whether it renews."""
 
     expires: Annotated[str, Describe("When the registration runs out, an ISO 8601 date-time.")]
-    source: Annotated[str, Describe("Where the date was read from.")]
-    auto_renew: Annotated[bool, Describe("Whether the registrar renews it on its own.")]
+    source: Annotated[str, Describe("Where the date was read from: the registrar by name, or `the public registry`.")]
+    auto_renew: Annotated[
+        bool | None, Describe("Whether the registrar renews it on its own; null when the registrar was not read.")
+    ]
 
 
 class DomainRow(TypedDict):

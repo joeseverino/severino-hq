@@ -7,20 +7,12 @@
   {% notice tone="error" %}{% title %}Your sign-in refuses HQ's manager key, which it took before{% endnotice %}
   {% include "partials/_operator_steps.html" with steps=card.steps %}
 {% elif card.registered %}
-  {% facts %}
-    {% fact "Client" %}<code>{{ card.manager }}</code>{% endfact %}
-    {% fact "Key" %}<code>{{ card.key_id }}</code>{% endfact %}
-    {% if card.held_by %}{% fact "Held by" %}{{ card.held_by }}{% endfact %}{% endif %}
-  {% endfacts %}
+  {% facts items=card.facts %}
 {% elif card.steps %}
   {% include "partials/_operator_steps.html" with steps=card.steps %}
 {% else %}
   <p>HQ's controller makes its key at its next apply.</p>
 {% endif %}
-{% if card.last %}
-  {% facts %}
-    {% fact "Last check" %}{% status card.last.get_state_display pill=False %}{% detail %}<small>{{ card.last.updated_at|when_text }}</small>{% if card.last.result.message %}<small>{{ card.last.result.message }}</small>{% endif %}{% endfact %}
-  {% endfacts %}
-{% endif %}
+{% if card.checked %}{% facts items=card.checked %}{% endif %}
 {% aside %}{% include "partials/_page_action.html" with action=check %}
 {% endsection %}

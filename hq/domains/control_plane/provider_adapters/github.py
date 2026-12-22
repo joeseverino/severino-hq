@@ -14,7 +14,7 @@ from pydantic import Field
 
 from hq.platform.application.deploy_outcomes import ENDED_STATES
 from hq.platform.application.describe import Describe
-from hq.platform.application.labels import capfirst, short_commit
+from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
@@ -57,7 +57,7 @@ def _plugin_state(item: Mapping[str, Any]) -> str:
     if not approved or approved == running:
         return f"Live at {running}" if running else "Live"
     stage = str(item.get("stage", "")).strip()
-    return " ".join(ended(said) for said in (f"Runs {running}, latest approved is {approved}", stage) if said)
+    return prose(ended(f"Runs {running}, latest approved is {approved}"), ended(stage))
 
 
 def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:

@@ -5,25 +5,15 @@ This page only renders while no domain is managed: once one is, there is
 somewhere to go and going there beats listing it. So the copy speaks to the
 one situation it is ever seen in.
 {% endcomment %}
-{% if zones %}
+{% if facts %}
   <p class="page-lede">
     HQ can see these domains at Cloudflare and manages none of them yet.
     Managing one changes nothing at Cloudflare.
   </p>
-  {% card element="div" %}{% facts layout="band" label="Domains at Cloudflare" %}
-    {% for zone in zones %}
-      {% fact zone.zone %}<a href="{{ zone.url }}">{{ zone.records|length|counted:"record" }}</a>{% detail %}
-        {% if zone.adopt %}
-          {% include "partials/_page_action.html" with action=zone.adopt only %}
-        {% elif zone.observed_only %}
-          <small>Read only</small>
-        {% endif %}
-      {% endfact %}
-    {% endfor %}
-  {% endfacts %}{% endcard %}
+  {% card element="div" %}{% facts layout="band" label="Domains at Cloudflare" items=facts %}{% endcard %}
 {% else %}
   {% include "partials/_empty_state.html" with message="No domains yet." remedy=page.remedy %}
 {% endif %}
 
-{% include "partials/_sweep_freshness.html" with inventory=inventory only_kind="cloudflare.zone" inline=False %}
+{% include "partials/_sweep_freshness.html" with inventory=inventory only_kind="cloudflare.zone" %}
 {% endblock %}

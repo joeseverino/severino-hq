@@ -123,7 +123,7 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
             subject=subject,
             delivery_id=arrived["delivery_id"],
             source=source,
-            received_at=moment(arrived["received_at"]),
+            received_at=moment(arrived["received_at"]) or timezone.now(),
             outcome=InboundOutcome.APPLIED if applied else InboundOutcome.IGNORED,
             reads=list(kinds),
         )
@@ -140,9 +140,9 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
         "unwanted": unwanted,
         "ignored": sum(event.outcome == InboundOutcome.IGNORED for event in new.values()),
     }
-    for subject, kinds in asked.items():
-        if kinds:
-            ask(reads=kinds, subject=subject)
+    for subject, named in asked.items():
+        if named:
+            ask(reads=named, subject=subject)
     return {"ok": True, **counts, "asked": list(dict.fromkeys(kind for kinds in asked.values() for kind in kinds))}
 
 

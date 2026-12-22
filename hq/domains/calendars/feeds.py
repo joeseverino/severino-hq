@@ -38,20 +38,20 @@ from hq.platform.application import references
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.asks import AskedAnswer, asked_read
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
+from hq.platform.application.checks import Need
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.command_target import Target, stored
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
 from hq.platform.application.derivations import reached
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.projection import projected
-from hq.platform.application.record_errors import PolicyError
+from hq.platform.application.record_errors import worded
 from hq.platform.application.records.saves import held
 from hq.platform.application.routes import reverse
 from hq.platform.application.sealed_secrets import sealed_slots, set_secret
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.web_addresses import web_url
-from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
 lazy from hq.platform.application.cadence import ask
 lazy from hq.platform.application.facts import loaded, stored_snapshot
@@ -153,17 +153,20 @@ def _write(resource: ManagedResource, name: str, said: str) -> None:
     resource.save()
 
 
+# What HQ must hold for one more calendar to be subscribed to.
+ROOM = Need(
+    "subscription-room",
+    lambda _subject: ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).count() < SUBSCRIPTIONS,
+    worded(f"HQ subscribes to {SUBSCRIPTIONS} calendars at most. Remove one first"),
+)
+
+
 @transaction.atomic
 def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> SubscriptionSaved:
     """Subscribe to a calendar: its record, its address sealed to the
-    controller, and a read asked for at once. Refused before anything is
-    written when HQ has no key to seal to."""
+    controller, and a read asked for at once."""
 
     address = feed_address(command.address)
-    if not secrets.sealing_available():
-        raise PolicyError(secrets.NO_SEAL_KEY)
-    if ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).count() >= SUBSCRIPTIONS:
-        raise PolicyError(f"HQ subscribes to {SUBSCRIPTIONS} calendars at most. Remove one first.")
     name = command.name.strip()
     resource = ManagedResource(key=_free_key(name), kind=SUBSCRIPTION_KIND)
     _write(resource, name, f"Subscribed to the calendar {name}")

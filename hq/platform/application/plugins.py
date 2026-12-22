@@ -27,18 +27,18 @@ from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview, ended
-lazy from .action_items import item_key, with_aside_state
+lazy from .action_items import item_key
 lazy from .action_links import open_link, read_link
-lazy from .dashboard import work_queue
-lazy from .domains import domain_attention_items
+lazy from .dashboard import QueueItem, readable_queue
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
-lazy from .security import Capability, Principal, host_capabilities
+lazy from .security import Capability, Principal, host_capabilities, web_principal
 lazy from .sequences import lines_of
+lazy from .tables import Fact
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 51
+PLUGIN_API_VERSION = 52
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -633,6 +633,12 @@ def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any
     )
 
 
+def card_figures(cards: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
+    """Checked dashboard cards as the figures a band draws."""
+
+    return tuple(Fact(card["label"], card["value"], card.get("detail", ""), card["url"]) for card in cards)
+
+
 def card_tone(card: Mapping[str, Any]) -> str:
     """The tone a card's words carry: its value's, else its line's, as a reader of its data reads it."""
 
@@ -806,30 +812,20 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
 
 def plugin_attention_items(
     source_id: str | None = None, *, reader: AbstractBaseUser | AnonymousUser
-) -> tuple[dict[str, Any], ...]:
-    """What the installed extensions' finding rules raise on ``reader``'s
-    queue now, or the one ``source_id`` names: the queue's own entries
-    (``domains.domain_attention_items``) less what ``reader`` dismissed, so a
-    page lists what Needs you shows them, and an item dismissed there is gone
-    here too until it comes back there (``action_items.with_aside_state``).
+) -> tuple[QueueItem, ...]:
+    """The rows of ``reader``'s queue the installed extensions' finding rules
+    raise, or the one ``source_id`` names: the queue as they read it
+    (``dashboard.readable_queue``) less what they dismissed, so a page lists
+    what Needs you shows them, and an item dismissed there is gone here too
+    until it comes back there.
 
     A notice reports something and asks for nothing, so it is not a
     decision: it is in the queue's own section and nowhere under this name.
     """
 
     sources = {plugin.id for plugin in installed_plugins()} if source_id is None else {source_id}
-    dismissed = {
-        row["key"]
-        for row in with_aside_state([row for row in work_queue() if row["source_id"] in sources], reader)
-        if row["aside"]
-    }
-    return tuple(
-        entry
-        for entry in domain_attention_items()
-        if entry["source_id"] in sources
-        and not entry["finding"].notice
-        and item_key(entry["source_id"], finding_key(entry["finding"])) not in dismissed
-    )
+    rows = readable_queue(web_principal(reader), only=lambda row: row["source_id"] in sources and not row["notice"])
+    return tuple(row for row in rows if not row["aside"])
 
 
 def plugin_outbound_work() -> tuple[Any, ...]:

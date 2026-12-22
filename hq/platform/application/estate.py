@@ -6,6 +6,7 @@ joined readings. The dashboard card, the estate's action items and the command
 center read ``estate_reading``; none keeps a list of its own.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -18,18 +19,19 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.names import in_zone
 
 from .action_links import read_link
-from .card_items import Counted, Kpi
+from .card_items import Counted
 from .certificate_expiry import WARN_DAYS, serving
 from .connections.lifecycle import UNREADABLE, Lifecycle
-from .display_words import Code
 from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import days_until
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
 from .projection import projected
+from .quoted import Quoted
 from .resources import EmptyQuery
 from .security import Capability, Principal
+from .tables import Fact
 from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
@@ -42,6 +44,7 @@ lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .machines import MachineState, in_states
 lazy from .service_list import listed_services
+lazy from .zone_insights import earliest
 lazy from .zones import ZONE_KIND
 
 if TYPE_CHECKING:
@@ -71,8 +74,9 @@ class Expiry:
     covers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        # A hostname, said as written wherever it opens a line.
-        object.__setattr__(self, "subject", Code(self.subject))
+        # A hostname and what holds it, said as written wherever they stand in a line.
+        object.__setattr__(self, "subject", Quoted(self.subject))
+        object.__setattr__(self, "source", Quoted(self.source))
 
     @property
     def days(self) -> int:
@@ -165,25 +169,35 @@ def connection_states() -> tuple[ConnectionState, ...]:
     return tuple(sorted(found, key=lambda item: item.ref))
 
 
+PUBLIC_REGISTRY = "the public registry"
+
+
+def zone_read(name: str, part: str) -> dict[str, Any]:
+    """One ``part`` of the domain ``name`` ("posture", "registration") as its zone was last read, else empty."""
+
+    records = [record for _, record in inventory_about(ZONE_KIND, Subject.of(hostnames=(name,)))]
+    return dict(records[-1].get(part) or {}) if records else {}
+
+
+def registrar_named(registration: Mapping[str, Any]) -> str:
+    """The registrar by the name it reports beside its dates, so a reader knows which one, else "the registrar"."""
+
+    return str(registration.get("registrar") or "").strip() or "the registrar"
+
+
 def _registrations(domains: tuple[str, ...]) -> tuple[Expiry, ...]:
     """Each domain's registration expiry: the registrar's, else the public registry's."""
 
     index = readings()
     found = []
     for name in domains:
-        subject = Subject.of(hostnames=(name,))
-        registration: dict[str, Any] = {}
-        for _snapshot, record in inventory_about(ZONE_KIND, subject):
-            registration = dict(record.get("registration") or {})
-        expires = None if registration.get("unread") else moment(registration.get("expires_at"))
-        auto_renew = bool(registration.get("auto_renew")) if expires else None
-        if expires is None:
-            expires = min(
-                (when for item in index.about(subject, facets=("registration",)) if (when := moment(item.expires))),
-                default=None,
-            )
-        if expires is not None:
-            found.append(Expiry(name, "Registration", expires, subject_link("zone", name), auto_renew))
+        link, registration = subject_link("zone", name), zone_read(name, "registration")
+        public = index.about(Subject.of(hostnames=(name,)), facets=("registration",))
+        if (expires := moment(registration.get("expires_at"))) is not None:
+            renews = bool(registration.get("auto_renew"))
+            found.append(Expiry(name, registrar_named(registration), expires, link, renews))
+        elif (expires := moment(earliest(item.expires for item in public))) is not None:
+            found.append(Expiry(name, PUBLIC_REGISTRY, expires, link))
     return tuple(sorted(found, key=lambda item: item.expires))
 
 
@@ -336,7 +350,7 @@ def overview(*, principal: Principal) -> DomainOverview:
     )
 
 
-def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
+def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
     """The estate card's figures, as the dashboard draws them from the reading
     and the catalog from example inputs."""
 
@@ -397,7 +411,7 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
         "hq.estate.connections": "link",
     }
     return tuple(
-        Kpi(
+        Fact(
             label=labels.get(card["id"], card["label"]),
             value=card.get("value", ""),
             detail=notes.get(card["id"]) or card.get("detail", ""),

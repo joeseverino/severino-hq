@@ -24,26 +24,23 @@ lazy from django.utils import timezone
 
 from hq.domains.control_plane.bridge_names import JobState as StateName
 from hq.platform.application.json_schemas import MESSAGE
-lazy from hq.domains.jobs.models import Job, JobState, live as live_job
+lazy from hq.domains.jobs.models import LAPSE, Job, JobState, live as live_job
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
-lazy from hq.platform.core import bindings
-lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
+from .checks import Need, broken, require
 from .command_target import Target
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
 from .freshness import READ_AGAIN
-from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen, declared, requested
+from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import read_once
 from .record_errors import RecordConflict
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
-from .titled import Titled
 from .ui import ended
-lazy from .cadence import request_boot_reads
 lazy from .domains import host_specs
 lazy from .plugins import Composition, composition, plugin_outbound_work
 lazy from .routes import reverse
@@ -87,10 +84,9 @@ class OutboundWork:
     target: Target[Any] | None = None
     # The resource it writes to, where that is not its target's.
     subject_resource: str | None = None
-    # Why the work cannot be asked for a subject now, from what HQ holds ("" when
-    # it can): the control is drawn unusable with it, and an ask is refused with
-    # it before any job is recorded.
-    refuse: Callable[[str], str] | None = None
+    # What HQ must hold for it to be asked, each of its record's name, None for
+    # work about none (``CapabilitySpec.needs``).
+    needs: tuple[Need, ...] = ()
     # A change somewhere else, never a read of HQ; given as its value's string too.
     effect: Effect = Effect.REMOTE_WRITE
     execution_notes: tuple[str, ...] = ()
@@ -112,7 +108,8 @@ class OutboundWork:
     # only that is not stored (``inbound``); None: it always might.
     reads_due: Callable[[str], bool] | None = None
     # For the host's own work HQ starts once it serves, where this says it is
-    # due then: derived work a boot leaves, which no boot waits on.
+    # due then: what a boot leaves to derive or to read, which no boot waits
+    # on. It says so until the work is done, not until it is started.
     due_at_start: Callable[[], bool] | None = None
 
     def __post_init__(self) -> None:
@@ -147,8 +144,6 @@ def validate(work: object) -> OutboundWork:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} reads only, so it is no outbound work.")
     if work.reads and work.offered:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered, so no ask of a reading starts it.")
-    if work.refuse is not None and not callable(work.refuse):
-        raise ImproperlyConfigured(f"Outbound work {work.name!r} refuse is not callable.")
     # Checked as what was given: a declaration does not have to respect the annotation.
     every: object = work.every
     if every is not None:
@@ -271,7 +266,7 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         # A job holds the name of what it is about, never the record.
         work.target and replace(work.target, find=partial(_name_held, work.target)),
         work.subject_resource,
-        refused_when=_refused(work) if work.refuse else None,
+        needs=work.needs,
         execution_notes=(
             *work.execution_notes,
             "Runs in the background, one at a time.",
@@ -283,24 +278,6 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
 
 def _name_held(target: Target[Any], name: str | int) -> str | None:
     return None if target.find(name) is None else str(name)
-
-
-def _refusal(work: OutboundWork, subject: str) -> str:
-    return (work.refuse(subject) if work.refuse else "") or ""
-
-
-def _refused(work: OutboundWork) -> RefusedWhen:
-    """The work's ``refuse`` as its capability declares it (``refused_when``),
-    which says what HQ holds that its reader changes, so never settles by
-    itself: None for work about one record asked of none, whose link chooses
-    its record, and the choice is answered when it is made."""
-
-    def why(named: Named, _asker: object) -> Refused | None:
-        subject = named if isinstance(named, str) else ""
-        said = "" if work.takes_subject and not subject else _refusal(work, subject)
-        return Refused(said, settles=False) if said else None
-
-    return why
 
 
 class WorkRequested(AskedAnswer):
@@ -328,7 +305,7 @@ def request_work(work: OutboundWork, subject: str, *, principal: Principal) -> W
     A caller with a request to answer gets a job on its own thread. A command
     line has no thread that outlives it, so there the work runs to its end
     before the answer. Reached only as a capability, which has authorized the
-    caller and asked its refusal (``refused_when``).
+    caller and asked what it needs.
     """
 
     waited = principal.interface in WAITING_INTERFACES
@@ -365,9 +342,7 @@ def run_now(name: str, subject: str = "", *, principal: Principal) -> Job:
     work = _named(name)
     if work.offered:
         principal.require(work.required_capability)
-    reason = _refusal(work, subject)
-    if reason:
-        raise ValueError(reason)
+    require(work.needs, subject or None)
     return run(
         work.name,
         work.label,
@@ -446,7 +421,7 @@ def _start(work: OutboundWork) -> bool:
     principal = _scheduler()
     if work.offered:
         principal.require(work.required_capability)
-    if _refusal(work, ""):
+    if broken(work.needs, None) is not None:
         return False
     try:
         start(
@@ -461,29 +436,19 @@ def _start(work: OutboundWork) -> bool:
     return True
 
 
-# HQ's start, a door of its own: what it writes is HQ's, under this operation.
-START = Titled("hq.start", "Asked for what HQ reads as it starts")
+def start_due_at_start() -> datetime | None:
+    """Start the host's own work due as HQ starts, each on a job of its own,
+    and say when to try again: None unless a job the last process left live
+    still holds its kind, which is until that job lapses."""
 
-
-def start_due_at_start() -> tuple[str, ...]:
-    """Start the host's own work due as HQ starts serving, each on a job of its
-    own, and ask for what a new image reads (``request_boot_reads``); the
-    names started. Best effort: HQ serves without it, and its next start asks
-    again."""
-
-    started = []
-    with connections_of_its_own(), bindings.audit_operation(operation=START, principal=_scheduler()):
-        for work in host_work():
-            try:
-                if work.due_at_start is not None and work.due_at_start() and start_for_host(work.name):
-                    started.append(work.name)
-            except Exception:  # serving never waits on derived work
-                logger.exception("outbound_work.not_started name=%s", work.name)
+    held = []
+    for work in host_work():
         try:
-            request_boot_reads()
-        except Exception:  # nor on the controller
-            logger.exception("outbound_work.boot_reads_not_asked")
-    return tuple(started)
+            if work.due_at_start is not None and work.due_at_start() and not start_for_host(work.name):
+                held.append(work.name)
+        except Exception:  # one piece that cannot start leaves the rest to start
+            logger.exception("outbound_work.not_started name=%s", work.name)
+    return LAPSE.next(Job.objects.filter(kind__in=held), timezone.now())
 
 
 def start_due() -> datetime | None:
@@ -541,7 +506,7 @@ def ask(
     standing = standing_of(job_run(job)) if job is not None else Standing()
     if job is not None and not standing.live and standing.state != FAILED:
         standing = Standing()
-    reason = "" if standing.live else _refusal(work, subject)
+    unmet = None if standing.live else broken(work.needs, subject or None)
     return Ask(
         work.words,
         reverse("jobs:ask", args=[name]),
@@ -553,7 +518,7 @@ def ask(
         title=title,
         primary=primary,
         compact=compact,
-        refusal=reason,
+        refusal=unmet.said if unmet is not None else "",
     )
 
 

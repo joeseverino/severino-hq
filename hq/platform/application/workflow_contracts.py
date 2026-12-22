@@ -18,7 +18,7 @@ class ActionLink:
     __pydantic_config__ = _OWN_CONFIG
 
     def __init__(self, _factory: Never) -> None:
-        raise TypeError("Build a link through read_link or command_action.")
+        raise TypeError("Build a link through read_link, or offer a Press.")
 
     name: Annotated[
         str,
@@ -48,5 +48,11 @@ class ActionLink:
         Describe(
             "Whether its refusal ends by itself while HQ watches, such as checks running or a run in the way, "
             "so nothing about it is the reader's to do. False when it would run."
+        ),
+    ] = False
+    held: Annotated[
+        bool,
+        Describe(
+            "Whether a call of its command from this reader waits for an operator's approval rather than running."
         ),
     ] = False

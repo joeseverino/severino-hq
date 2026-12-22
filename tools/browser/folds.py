@@ -1,7 +1,7 @@
 """Folds as a reader opens them: a row that heads rows folded under it, and
 a fold within a fold, which the survey opens to judge what it holds."""
 
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from tools.browser.gate import with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.reading import probe
@@ -15,10 +15,10 @@ def _event() -> DataTable:
     """An event that heads the row folded under it, its message too long for a phone."""
 
     columns = (
-        TableColumn("What"),
-        TableColumn("When", css="date-col key-col"),
-        TableColumn("Who", css="optional-col", drop=1),
-        TableColumn("Message", drop=2),
+        Field("What"),
+        Field("When", css="date-col key-col"),
+        Field("Who", css="optional-col", drop=1),
+        Field("Message", drop=2),
     )
     rows = (
         Row(
@@ -98,7 +98,7 @@ class FoldBrowserTests(LayoutBrowserTests):
         # a row its sort puts first.
         table = DataTable(
             "Events",
-            (TableColumn("What"), TableColumn("When")),
+            (Field("What"), Field("When")),
             (
                 Row((Cell("Example second", fold=True), Cell("Nov 2")), folds="example-second"),
                 Row((Cell("Example item"), Cell("Nov 2")), folded="example-second"),
@@ -135,7 +135,7 @@ class FoldBrowserTests(LayoutBrowserTests):
 
         # A row of four columns heading a fold, and a long reason across the
         # table under it.
-        columns = (TableColumn("Name"), TableColumn("State"), TableColumn("Read"), TableColumn("When"))
+        columns = (Field("Name"), Field("State"), Field("Read"), Field("When"))
         heads = Row((Cell("Example connection", fold=True), Cell("Ok"), Cell("12"), Cell("Nov 1")), folds="example")
         table = DataTable("Readings", columns, (heads, Row((Cell(REASON),), folded="example", across=True)))
         self.pages = {**self.pages, "reason-probe": probe("{% data_table table %}", table=table)}

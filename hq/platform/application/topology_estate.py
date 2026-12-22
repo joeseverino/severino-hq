@@ -614,14 +614,15 @@ def _named(joined: Joined, about: str) -> str:
 def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any], str]) -> tuple[str, ...]:
     """The nodes that took this reading, from the most specific source the record names."""
 
+    provider = joined.spec.provider or ""
     if joined.spec.read_by == "hq":
-        node_id = Kind.REGISTRY.of(joined.spec.provider)
+        node_id = Kind.REGISTRY.of(provider)
         nodes.setdefault(
             node_id,
             TopologyNode(
                 id=node_id,
                 kind="registry",
-                label=joined.spec.provider.upper(),
+                label=provider.upper(),
                 subtitle="Public registry",
                 kind_key="registry",
             ),
@@ -636,7 +637,7 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
         )
     if joined.connection_ref and joined.connection_ref in by_ref:
         return tuple(by_ref[joined.connection_ref])
-    found = by_provider.get(joined.spec.provider, [])
+    found = by_provider.get(provider, [])
     if joined.controller_id:
         narrowed = [node_id for node_id in found if nodes[node_id].controller_id == joined.controller_id]
         found = narrowed or found
@@ -647,7 +648,7 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
         own = controller if controller in nodes else machine(joined.controller_id)
         if own:
             return (own,)
-    return _unreported(nodes, by_ref, joined.connection_ref or joined.spec.provider, joined.spec.provider)
+    return _unreported(nodes, by_ref, joined.connection_ref or provider, provider)
 
 
 def _holding(provider, record, by_ref, by_provider, nodes) -> tuple[str, ...]:

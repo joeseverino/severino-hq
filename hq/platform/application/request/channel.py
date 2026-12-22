@@ -1,6 +1,7 @@
 """How a request reached HQ: the channel it arrived on, and the client address the forwarded chain proves."""
 
 from dataclasses import dataclass
+from typing import Final
 
 from hq.platform.core.network import PROXY, client_ip, forwarded_hops, split_host_port
 
@@ -48,7 +49,7 @@ ELSEWHERE_CHANNEL = Channel(
     "elsewhere", "Unrecognized", "This address is in none of the ranges HQ accepts.", Tone.SERIOUS
 )
 # What HQ does with the chain a peer outside its trusted proxies forwarded.
-UNTRUSTED_FORWARDER = "Not a trusted proxy, so HQ ignores the address it forwarded."
+UNTRUSTED_FORWARDER: Final = "Not a trusted proxy, so HQ ignores the address it forwarded."
 
 
 def encryption(channel: Channel, secure: bool) -> str:

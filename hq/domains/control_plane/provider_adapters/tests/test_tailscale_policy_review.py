@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from hq.platform.application.approval_review import preview
+from hq.platform.application.approval_subjects import Change
 
+KIND = "tailscale.policy"
 LIVE = {
     "grants": [{"src": ["example-laptop"], "dst": ["example-server"], "ip": ["443"]}],
     "tests": [{"src": "example-laptop", "accept": ["example-server:443"], "deny": ["example-server:22"]}],
@@ -20,13 +22,19 @@ OPENED = {
 }
 
 
+def _spec(document: dict) -> dict:
+    return {"document": json.dumps(document)}
+
+
 def held(before: dict, after: dict) -> SimpleNamespace:
     return SimpleNamespace(
         capability="infrastructure.resource.update",
-        resource_kind="tailscale.policy",
+        resource_kind=KIND,
         target="access-policy",
-        baseline={"spec": {"document": json.dumps(before)}},
-        payload={"spec": {"document": json.dumps(after)}},
+        baseline=Change(
+            kind=KIND, key="access-policy", before=_spec(before), after=_spec(after), worded_by=KIND
+        ).baseline,
+        payload={"spec": _spec(after)},
     )
 
 

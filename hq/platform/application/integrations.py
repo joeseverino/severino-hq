@@ -286,7 +286,7 @@ def compile_integration_graph(
     resources: Iterable[ResourceSpec],
     connections: Iterable[ConnectionSpec],
     search: Iterable[SearchDefinition] = (),
-    sections: Mapping[str, Iterable[str]] = frozendict(),
+    sections: Mapping[str, tuple[str, ...]] = frozendict(),
 ) -> IntegrationGraph:
     violations: list[IntegrationViolation] = []
     capability_index = _validated_index(

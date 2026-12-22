@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from django.utils import timezone
 
 from hq.platform.application import reach
+from hq.platform.application.images import ImageRef
 
 MACHINE = "docker-host-01"
 # Made up, at the length a home LAN's addresses run to.
@@ -218,3 +219,11 @@ def iso(age=timedelta(0)):
 
 # The login HQ's dependency update run opens its pull requests as.
 UPDATER = "severino-hq[bot]"
+
+
+def image_ref(image: str) -> ImageRef:
+    """An image the estate declares, read as HQ reads one; it writes none HQ cannot read."""
+
+    if (ref := ImageRef.parse(image)) is None:
+        raise ValueError(f"{image!r} is no image reference.")
+    return ref

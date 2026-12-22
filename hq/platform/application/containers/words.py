@@ -1,13 +1,12 @@
 """A container's standing in the words its row and its page show.
 
 Split by column: what is known against the version that runs, and whether a
-newer one is published. ``containers.ImageStanding`` carries the facts and takes
-these from here, so each phrase has one owner.
+newer one is published, so each phrase has one owner.
 """
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.utils.text import get_text_list
 
@@ -15,13 +14,11 @@ from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
-from ..labels import capfirst, dotted
-from ..tone import Phrase
+from ..labels import capfirst, dotted, prose
+from ..tone import Phrase, Tone
 from ..ui import counted, ended
+from .image_findings import SERIOUS, ImageFindings
 lazy from ..upgrades import weigh
-
-if TYPE_CHECKING:
-    from .running import ImageStanding
 
 # Whether a newer version is published, apart from what is known against it,
 # and whether moving to it is worth doing (``ImageStandingWords.held_back``).
@@ -33,11 +30,11 @@ UPDATE_UNKNOWN = "unknown"
 NO_FIX = "no fix yet"
 
 
-class ImageStandingWords:
-    """The reading of a standing's facts; mixed into ``containers.ImageStanding``."""
+class ImageStandingWords(ImageFindings):
+    """The reading of a standing's facts."""
 
     @property
-    def checkable(self: ImageStanding) -> bool:
+    def checkable(self) -> bool:
         """Whether anything was checked for vulnerabilities: its source's
         advisories, or its packages against OSV. A source named but never
         read has checked nothing."""
@@ -45,13 +42,13 @@ class ImageStandingWords:
         return self.upstream_read_at is not None or bool(self.checked)
 
     @property
-    def awaiting_read(self: ImageStanding) -> bool:
+    def awaiting_read(self) -> bool:
         """Whether its source is known and its advisories are only not read yet."""
 
         return bool(self.source) and not self.checkable
 
     @property
-    def vulnerabilities(self: ImageStanding) -> str:
+    def vulnerabilities(self) -> str:
         """What is known against the version that runs, in a few words."""
 
         if self.awaiting_read:
@@ -64,7 +61,7 @@ class ImageStandingWords:
         return said if self.actionable or self.fix_unread else f"{said}, {self.unfixed_said}"
 
     @property
-    def vulnerabilities_note(self: ImageStanding) -> str:
+    def vulnerabilities_note(self) -> str:
         """The sentence behind ``vulnerabilities``, where it needs one."""
 
         if self.advisories:
@@ -89,14 +86,14 @@ class ImageStandingWords:
         return self.checked_against
 
     @property
-    def unfixed_said(self: ImageStanding) -> str:
+    def unfixed_said(self) -> str:
         """Why nothing raises what no release fixes, as a reading says it:
         no release carries a fix its packages name, or no fix is published."""
 
         return "no release yet" if self.packaged_fix else NO_FIX
 
     @property
-    def checked_against(self: ImageStanding) -> str:
+    def checked_against(self) -> str:
         """What was checked for what is known against it, as a reason says it."""
 
         parts = [
@@ -106,16 +103,37 @@ class ImageStandingWords:
         return f"Checked {get_text_list(parts, 'and')}" if parts else ""
 
     @property
-    def _packages_checked(self: ImageStanding) -> str:
+    def _packages_checked(self) -> str:
         """How many packages OSV was asked about, of the ones its publisher
         lists where it asked about fewer, so it agrees with that list."""
 
-        checked = int(self.checked.get("checked") or 0)
+        checked = int((self.checked or {}).get("checked") or 0)
         listed = self.packages
         return f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
 
     @property
-    def vulnerabilities_said(self: ImageStanding) -> Answer:
+    def worst(self) -> str:
+        found = self.known_vulnerabilities
+        return str(found[0].get("severity", "")) if found else ""
+
+    @property
+    def serious(self) -> bool:
+        return self.worst in SERIOUS
+
+    @property
+    def vulnerability_tone(self) -> str:
+        """What is known against it as a tone: good only once its packages were
+        checked, since its project's advisories alone miss what its image adds,
+        and neutral while what is known has no fix to move to."""
+
+        if self.actionable:
+            return Tone.SERIOUS if self.serious else Tone.ATTENTION
+        if self.known_vulnerabilities:
+            return Tone.NEUTRAL
+        return Tone.GOOD if self.checked else ""
+
+    @property
+    def vulnerabilities_said(self) -> Answer:
         """``vulnerabilities`` as a fact says it, over its sentence, listing
         what is known against it, in its tone."""
 
@@ -128,14 +146,14 @@ class ImageStandingWords:
         )
 
     @property
-    def recommended(self: ImageStanding) -> bool:
+    def recommended(self) -> bool:
         """Whether moving to its update's release is worth doing: it brings no
         known vulnerability of its own. Everything that offers the move reads this."""
 
         return self.aim is not None and not self.held_back
 
     @property
-    def held_back(self: ImageStanding) -> str:
+    def held_back(self) -> str:
         """Why its update's release is no move to make, "" where it is one or none is named."""
 
         if (aim := self.aim) is None:
@@ -144,7 +162,7 @@ class ImageStandingWords:
         return f"{self.latest} has a known vulnerability of its own" if introduces else ""
 
     @property
-    def update_state(self: ImageStanding) -> str:
+    def update_state(self) -> str:
         """Whether an update names a release and it is worth moving to, whatever
         is known against this one: for a pulled image, the one judgment its
         row, its count and its finding read (``app_updates.has_update``)."""
@@ -166,7 +184,7 @@ class ImageStandingWords:
         return UP_TO_DATE if self.compared else UPDATE_UNKNOWN
 
     @property
-    def update_note(self: ImageStanding) -> str:
+    def update_note(self) -> str:
         """Why the update state is unknown or its update's release held back,
         or "" when it is known."""
 
@@ -192,9 +210,7 @@ def named(advisories: tuple[Mapping[str, Any], ...]) -> tuple[EntityLink, ...]:
     return tuple(
         replace(
             declared_link(str(each.get("id", "")), str(each.get("url", "")), "dependency"),
-            detail=" ".join(
-                filter(None, (str(each.get("severity") or ""), f"in {each['package']}" if each.get("package") else ""))
-            )
+            detail=prose(str(each.get("severity") or ""), f"in {each['package']}" if each.get("package") else "")
             or "advisory",
         )
         for each in advisories

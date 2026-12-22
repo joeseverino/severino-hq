@@ -302,11 +302,12 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         from dataclasses import replace
 
-        from ..action_links import command_action
+        from ..action_links import Press, offer
 
         sweep(A_PORTAINER)
         view = connection_catalog(principal=cli_principal())[0].connections[0]
-        deletes = command_action("remove", "calendar.entry.delete", "/example/remove/", method="POST")
+        deletes = offer(Press("calendar.entry.delete", "1", name="remove"), cli_principal())
+        self.assertIsNotNone(deletes)
 
         self.assertNotIn(deletes, replace(view, actions=(*view.actions, deletes)).row_actions)
 
@@ -769,7 +770,7 @@ class OutwardLinkChoiceTests(TestCase):
         offered, _ = outward_links(None)
 
         self.assertEqual(
-            [item["href"] for item in link_choices(self.user)],
+            [item["href"] for item, _chosen in link_choices(self.user)],
             [item["href"] for item in offered],
         )
 

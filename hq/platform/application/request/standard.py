@@ -21,11 +21,12 @@ from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, tr
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 
 from .. import tailnet
+from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
 from ..freshness import PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
 from ..posture import EDGE, FIREWALL, SIGN_IN, STANDARD, advanced
-from ..standards import Break, Check, Examples, Measurement, Reading, Standing, measure
+from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
     ELSEWHERE_CHANNEL,
@@ -171,7 +172,7 @@ def _name(facts: RequestFacts) -> Reading:
 
 
 def _channel(facts: RequestFacts) -> Reading:
-    return Reading.judged(facts.channel.id == "tailnet", evidence=facts.address, detail=facts.channel.detail)
+    return Reading.judged(facts.channel.id == "tailnet", evidence=facts.address, note=facts.channel.detail)
 
 
 def _proxied(facts: RequestFacts) -> bool:
@@ -207,7 +208,7 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
     if source is None or target is None:
         missing = "your device" if source is None else "HQ's machine"
         return Reading.unavailable(
-            f"{capfirst(missing)} not found",
+            note=f"{capfirst(missing)} not found",
             evidence=f"port {port}",
             detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
         )
@@ -227,7 +228,7 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
         for rule in verdict.rules
     )
     evidence = ", ".join(tailnet.as_devices(verdict.via, owners)) or f"port {port}"
-    return Reading.judged(verdict.allowed, evidence=evidence, detail=verdict.detail, rules=rules)
+    return Reading.judged(verdict.allowed, evidence=evidence, note=verdict.detail, rules=rules)
 
 
 def _scheme_port(facts: RequestFacts) -> int:
@@ -265,7 +266,7 @@ def _device(facts: RequestFacts) -> Reading:
     if device.authorized is None:
         return Reading.unavailable(evidence=named, detail=f"HQ has not read whether {named} has been approved.")
     if not device.authorized:
-        return Reading.unmet(named, detail=f"{named} is on the tailnet but has not been approved.")
+        return Reading.unmet(named, note=f"{named} is on the tailnet but has not been approved.")
     expiry = (
         ended(f" Its node key {_expiry_phrase(device.key_expires)}")
         if device.key_expires
@@ -293,10 +294,10 @@ def _lock(facts: RequestFacts) -> Reading:
     lock = facts.lock
     # The device sweep's own word that lock filters this node, which holds
     # with no lock reading, or against an older one that read lock off.
-    if device.lock_error:
+    if device is not None and device.lock_error:
         return Reading.unmet(
             "Unsigned",
-            detail=f"{facts.named(device)} has no valid tailnet lock signature, so other devices ignore it. {device.lock_error}",
+            note=f"{facts.named(device)} has no valid tailnet lock signature, so other devices ignore it. {device.lock_error}",
         )
     if not lock.get("enabled"):
         return Reading.unavailable("Lock off", detail="Tailnet lock is off, so node keys are not signed.")
@@ -340,7 +341,7 @@ def _agent_device(facts: RequestFacts) -> Reading:
     said = detail.format(agent=identity.agent, approver=identity.approved_by or "An operator")
     if standing is Standing.UNAVAILABLE:
         return Reading.unavailable(evidence=evidence, detail=said)
-    return Reading.judged(standing is Standing.MET, evidence=evidence, detail=said)
+    return Reading.judged(standing is Standing.MET, evidence=evidence, note=said)
 
 
 def _owner(facts: RequestFacts) -> Reading:
@@ -419,7 +420,7 @@ def _proxy_headers(facts: RequestFacts) -> Reading:
     return Reading.judged(
         agrees,
         evidence=dotted(f"{client_header}={real_host or 'missing'}", f"{scheme_header}={scheme or 'missing'}"),
-        detail=(
+        note=(
             f"{proxy}'s {client_header} and {scheme_header} headers match the address and scheme HQ used."
             if agrees
             else f"{proxy}'s {client_header} or {scheme_header} header differs "
@@ -567,7 +568,7 @@ def _transport(facts: RequestFacts) -> Reading:
         detail = "TLS encrypts this request. The caller is not on the tailnet."
     else:
         detail = "This request reached HQ without TLS."
-    return Reading.judged(tls or over_tailnet, evidence=encryption(facts.channel, tls), detail=detail)
+    return Reading.judged(tls or over_tailnet, evidence=encryption(facts.channel, tls), note=detail)
 
 
 GATE = Check(

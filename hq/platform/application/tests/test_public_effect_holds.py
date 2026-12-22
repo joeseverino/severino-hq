@@ -14,7 +14,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import declare, managing_everything
 
 from ..approval_subjects import DECLARATIONS
-from ..capabilities import capability_registry, declared_refusal, execute_capability
+from ..capabilities import capability_registry, execute_capability, refused_now
 from ..default_hold import may_be_held_by_default
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, could_hold
@@ -104,7 +104,9 @@ class HoldTests(TestCase):
                     resource = declared(kind)
                     target = resource.key if spec.target is not None else None
                     key = resource.key if target else fresh_key()
-                    payload = record_payload(key, kind) if "spec" in fields else least_payload(spec, fields)
+                    # A write over the record moves something in it, or there is no change to hold.
+                    written = {**record_payload(key, kind), "enabled": target is None}
+                    payload = written if "spec" in fields else least_payload(spec, fields)
 
                     result = execute_capability(name, keyed(payload), principal=agent(key), target=target)
 
@@ -113,10 +115,10 @@ class HoldTests(TestCase):
                         continue
                     # A call its command refuses for this record is answered
                     # with that refusal and never held; any other waits.
-                    refused = declared_refusal(spec, target or "", agent(key)) if target else None
+                    refused = refused_now(spec, target or "", agent(key)) if target else None
                     self.assertEqual(
                         result.get("status") or result["error"]["message"],
-                        refused.message if refused else "awaiting_approval",
+                        refused.said if refused else "awaiting_approval",
                         result,
                     )
                     self.assertEqual(ManagedResource.objects.get(key=resource.key).generation, resource.generation)

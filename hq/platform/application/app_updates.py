@@ -34,6 +34,7 @@ from .projection import projected, projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
+lazy from .action_links import Press
 lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, merged_in, moves_in, opened_in
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
@@ -41,7 +42,6 @@ lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
 lazy from .findings.model import Fact, opens
-lazy from .findings.steps import Does
 lazy from .labels import capfirst, dotted, lower_first, say, short_commit
 lazy from .pages import PageAction
 lazy from .sequence_steps import Lines, Sequence
@@ -185,7 +185,7 @@ class AppUpdate:
     def brings_said(self) -> Answer:
         # Its checks' own scan refused what it brings, as their refusal names it.
         if (known := self.checks_said.refused) is not None and known.found:
-            return Answer(Phrase(known.counted, Tone.SERIOUS), known.found)
+            return Answer(Phrase(known.counted, Tone.SERIOUS), each=known.found)
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), each=named(self.brings))
@@ -271,8 +271,8 @@ def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], Ima
     to what it runs is applied, whatever a reading of GitHub or Renovate's
     report still names; one that names no image (a rebuild) stands."""
 
-    left = [move for move in moves if (image := target(move)) is None or not _runs(item, image)]
-    return min(left, key=lambda move: version(image.tag if (image := target(move)) else ""), default=None)
+    left = [(image, move) for move in moves if (image := target(move)) is None or not _runs(item, image)]
+    return min(left, key=lambda each: version(each[0].tag if each[0] else ""))[1] if left else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,12 +358,9 @@ def _update(
     checks: Mapping[int, tuple[CheckRun, ...]],
 ) -> AppUpdate:
     pins = tuple(
-        _pin(
-            str(image.get("service") or ""),
-            ImageRef.parse(str(image["before"])) if image.get("before") else None,
-            ImageRef.parse(str(image.get("after") or "")),
-        )
+        _pin(str(image.get("service") or ""), ImageRef.parse(str(image.get("before") or "")), after)
         for image in change.get("images") or ()
+        if (after := ImageRef.parse(str(image.get("after") or ""))) is not None
     )
     moved = tuple(
         item
@@ -458,10 +455,10 @@ class UpdateAction:
     instance: str = ""
 
     @property
-    def remedy(self) -> Does:
+    def remedy(self) -> Press:
         if self.instance:
             return UPDATE.pressing(self.instance, self.capability, self.target, posted=True)
-        return Does(self.capability, self.target, method="POST")
+        return Press(self.capability, self.target)
 
     def control(self, back: str) -> PageAction | None:
         """Its control, drawn unusable with its capability's reason while the press would be refused."""
@@ -492,6 +489,16 @@ class Approval:
     waits: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Placed:
+    """Which update a container's is (``placed``): its kind, the subject its
+    way is keyed by, and the open instance whose work moves it, None before any is filed."""
+
+    kind: UpdateKind
+    way: str
+    row: WorkflowInstance | None = None
+
+
 @dataclass(frozen=True)
 class UpdateState:
     """Where one container's update stands, and the one thing to do about it,
@@ -500,6 +507,8 @@ class UpdateState:
     kind: UpdateKind
     # Why it stands there, in one sentence.
     words: str
+    # The subject its way is keyed by (``placed``).
+    way: str
     # The press it stands on, offered while nothing holds it back.
     action: UpdateAction | None = None
     approval: Approval = Approval()
@@ -522,8 +531,6 @@ class UpdateState:
     # Where its step is taken while it offers no press: the plan of a move
     # a person makes, the deploy of an image its repository deploys.
     step: ActionLink | None = None
-    # The container it is of, by its address.
-    address: str = ""
     # What it moves its app from and to (``move_of``).
     move: Move = field(default_factory=lambda: Move(what=""))
 
@@ -585,29 +592,6 @@ class UpdateState:
 
         return self.kind in (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD)
 
-    @property
-    def identity(self) -> str:
-        """The key HQ files its work under, "" where it files none."""
-
-        return self.way if self.kind in (UpdateKind.OPEN, UpdateKind.MERGED) else ""
-
-    @property
-    def way(self) -> str:
-        """The subject its way is keyed by, the same for every container one
-        change moves: the instance its work is filed in, and before any is,
-        its pull request while one is open, Renovate's branch while it holds
-        one, its app once merged, else its container."""
-
-        if self.row is not None:
-            return self.row.key
-        if self.update is not None:
-            return self.update.pull_request
-        if self.managed is None:
-            return self.address
-        if self.branch is not None:
-            return f"{self.managed.repository}@{self.branch.branch}"
-        return f"{self.managed.repository}:{self.managed.app}"
-
     @cached_property
     def flow(self) -> Sequence:
         """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
@@ -627,6 +611,27 @@ class UpdateState:
         return UPDATE.lines(self.flow)
 
 
+def placed(item: Container, among: Iterable[WorkflowInstance] | None = None) -> Placed | None:
+    """Which update ``item``'s is, decided here alone, the same for every
+    container one change moves: by the open instance ``among`` these (every
+    one for None) that moves it, else its pull request, its app once merged,
+    Renovate's branch while it holds one, or its container. None for none."""
+
+    if (update := update_of(item)) is not None:
+        row = opened_in(UPDATE.open().values() if among is None else among, update)
+        return Placed(UpdateKind.OPEN, row.key if row is not None else update.pull_request, row)
+    if _ahead(item.standing):
+        return Placed(UpdateKind.DEPLOYS, item.address)
+    if (managed := managed_by(item)) is None:
+        return Placed(UpdateKind.BY_HAND if _unmatched(item) is None else UpdateKind.UNMATCHED, item.address)
+    if _behind(item, repositories()[managed.repository], managed.app):
+        row = merged_in(UPDATE.open().values() if among is None else among, item)
+        return Placed(UpdateKind.MERGED, row.key if row is not None else f"{managed.repository}:{managed.app}", row)
+    if (held := held_of(item)) is not None:
+        return Placed(UpdateKind.HELD, f"{managed.repository}@{held[0].branch}")
+    return None
+
+
 def update_state(item: Container) -> UpdateState | None:
     """Where ``item``'s update stands: decided here alone, from the open pull
     request, its repository's default branch, Renovate's last run and the
@@ -635,14 +640,15 @@ def update_state(item: Container) -> UpdateState | None:
     a release its rules hold back is no update. Read once per projection."""
 
     with projection_scope():
-        return read_once(f"app_updates.update_state:{item.address}", lambda: _addressed(item))
+        return read_once(f"app_updates.update_state:{item.address}", lambda: state_as(item, placed(item)))
 
 
-def _addressed(item: Container) -> UpdateState | None:
-    state = _standing(item)
-    if state is None:
+def state_as(item: Container, stands: Placed | None) -> UpdateState | None:
+    """Where ``item``'s update stands, as the one ``stands`` says it is."""
+
+    if stands is None:
         return None
-    state = replace(state, address=item.address, move=_move(item, state))
+    state = replace(state := _standing(item, stands), move=_move(item, state))
     if not state.target:
         return state
     return replace(state, target=Code(state.target), later=later_in_line(state.target, item.standing.newer))
@@ -706,19 +712,20 @@ def _target_of(item: Container) -> str:
     return _offered(held[1]) if (held := held_of(item)) is not None else ""
 
 
-def _standing(item: Container) -> UpdateState | None:
-    plan = plan_to(item, update_target(item))
+def _standing(item: Container, stands: Placed) -> UpdateState:
+    kind, way, row = stands.kind, stands.way, stands.row
+    plan = plan_for(item)
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
         fixes = ended(f"Fixes {lower_first(update.fixes_said.short)}") if update.fixes else ""
-        row = opened_in(update.repository, update.pull_request, update.branch)
         return UpdateState(
-            UpdateKind.OPEN,
+            kind,
             fixes,
+            way,
             UpdateAction(
                 APPROVE,
                 {"repository": update.repository, "number": str(update.number), "head_sha": update.head},
-                row.key if row is not None else update.pull_request,
+                way,
             ),
             approval_of(update, row),
             update=update,
@@ -726,40 +733,38 @@ def _standing(item: Container) -> UpdateState | None:
             target=pin.after.tag if pin else "",
             row=row,
         )
-    if _ahead(built := item.standing):
+    if kind == UpdateKind.DEPLOYS:
+        built = item.standing
         branch = built.repository.default_branch or "its branch"
         words = ended(f"{capfirst(branch)} is ahead of production")
         deploy = Approval(
             Refused(ended(f"Deploy {branch} from {built.repository.name}"), settles=False),
             clears="Deploy it through its release",
         )
-        return UpdateState(UpdateKind.DEPLOYS, words, approval=deploy, step=deploy_from(built.repository.name))
+        return UpdateState(kind, words, way, approval=deploy, step=deploy_from(built.repository.name))
     managed = managed_by(item)
     if managed is None:
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
             unmatched_by = Approval(Refused(why, settles=False), clears="Match its Compose files")
-            return UpdateState(UpdateKind.UNMATCHED, words, approval=unmatched_by, plan=plan, target=_target(plan))
-        return UpdateState(UpdateKind.BY_HAND, BY_HAND, plan=plan, step=_planned(item, plan), target=_target(plan))
+            return UpdateState(kind, words, way, approval=unmatched_by, plan=plan, target=_target(plan))
+        return UpdateState(kind, BY_HAND, way, plan=plan, step=_planned(item, plan), target=_target(plan))
     repository = repositories()[managed.repository]
-    if _behind(item, repository, managed.app):
+    if (held := held_of(item)) is None or kind == UpdateKind.MERGED:
         head = head_of(managed.repository)
         pinned = _pinned_at_head(item, repository)
-        row = merged_in(item)
-        key = row.key if row is not None else f"{managed.repository}:{managed.app}"
         return UpdateState(
-            UpdateKind.MERGED,
+            kind,
             ended(f"Merged in {managed.repository}, not applied"),
-            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}, key),
+            way,
+            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}, way),
             apply_of(managed.repository, head, merged_of(managed.repository, managed.app), row),
             managed=managed,
             plan=plan,
             target=pinned.tag if pinned else "",
             row=row,
         )
-    if (held := held_of(item)) is None:
-        return None
     branch, upgrade = held
     action = UpdateAction(OPEN, {"repository": managed.repository, "app": managed.app})
     said = ended(f"Asks Renovate to open a pull request from {branch.branch}")
@@ -769,8 +774,9 @@ def _standing(item: Container) -> UpdateState | None:
     else:
         words, waits = ended(f"Renovate opened pull request #{branch.pull_request}"), None
     return UpdateState(
-        UpdateKind.HELD,
+        kind,
         words,
+        way,
         action,
         Approval(said=said),
         pull=open_standing(managed.repository, branch) or waits,
@@ -887,7 +893,7 @@ def plan_for(item: Container) -> Plan | None:
     the pin its pull request or its default branch names, else the newest
     release published, so the move a card titles is the one whose risk it says."""
 
-    return state.plan if (state := update_state(item)) is not None else None
+    return read_once(f"app_updates.plan:{item.address}", lambda: plan_to(item, update_target(item)))
 
 
 def of_app(repository: str, app: str) -> tuple[Container, ...]:
@@ -923,9 +929,10 @@ def _behind(item: Container, repository: Repository, app: str) -> bool:
 def merged_as(item: Container) -> tuple[str, str]:
     """What its repository's default branch moves ``item`` to: the pin its
     head holds as written, "" where none does, and then the newest commit
-    that changed its app's directory."""
+    that changed its app's directory; "" for each where no repository holds it."""
 
-    managed = managed_by(item)
+    if (managed := managed_by(item)) is None:
+        return "", ""
     repository = repositories()[managed.repository]
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return pinned.reference(), ""

@@ -431,11 +431,11 @@ class RelationGroup:
         )
 
     @property
-    def read_as(self) -> str:
-        """The kind of list its ends are: sentences read down, one to a line, and names along a line."""
+    def read_down(self) -> bool:
+        """Whether its ends are sentences, one to a line, where names read along one."""
 
         said = (OBSERVATIONS.get(item.entity.kind) for item in self.items)
-        return "down" if any(spec and spec.counts for spec in said) else "dots"
+        return any(spec and spec.counts for spec in said)
 
     @property
     def shared(self) -> Relationship | None:

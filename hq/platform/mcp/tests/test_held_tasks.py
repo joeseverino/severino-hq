@@ -22,11 +22,12 @@ from pydantic import Field, TypeAdapter
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
 from hq.platform.application.approval_review import asked
-from hq.platform.application.approvals import ApproveCommand, RejectCommand, approve, reject
+from hq.platform.application.approvals import APPROVE, REJECT
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, mcp_principal, web_principal
 from hq.platform.application.site import site_url
+from hq.platform.application.tests.consent import pressed
 from hq.platform.core.testing import declare, operator
 
 from ..identity import set_principal
@@ -170,7 +171,7 @@ class HeldTaskTests(TestCase):
     def test_an_approved_change_stays_working_until_it_is_applied(self):
         created, _ = self._held_task()
 
-        approved = approve(ApproveCommand(created.task_id), principal=self.person)
+        approved = pressed(APPROVE, approval_id=created.task_id, principal=self.person)
         queued = self._read(created.task_id)
         operation = OperationRequest.objects.get()
         claim_next_operation(CONTROLLER, capabilities=(("tailscale.policy", "reconcile"),))
@@ -189,7 +190,7 @@ class HeldTaskTests(TestCase):
     def test_the_task_completes_with_the_call_answer_once_the_change_is_applied(self):
         created, _ = self._held_task()
 
-        approved = approve(ApproveCommand(created.task_id), principal=self.person)
+        approved = pressed(APPROVE, approval_id=created.task_id, principal=self.person)
         _apply(success=True)
         read = self._read(created.task_id)
 
@@ -205,7 +206,7 @@ class HeldTaskTests(TestCase):
     def test_a_change_that_fails_to_apply_completes_as_a_tool_error(self):
         created, _ = self._held_task()
 
-        approve(ApproveCommand(created.task_id), principal=self.person)
+        pressed(APPROVE, approval_id=created.task_id, principal=self.person)
         _apply(success=False)
         read = self._read(created.task_id)
 
@@ -224,7 +225,7 @@ class HeldTaskTests(TestCase):
 
         writer = Principal(self.agent.actor, self.agent.interface, self.agent.capabilities | {"write_projects"})
         created = self._session(steps, principal=writer)
-        approved = approve(ApproveCommand(created.task_id), principal=self.person)
+        approved = pressed(APPROVE, approval_id=created.task_id, principal=self.person)
         read = self._read(created.task_id, principal=writer)
 
         self.assertEqual(read["status"], "completed")
@@ -235,7 +236,7 @@ class HeldTaskTests(TestCase):
     def test_the_task_completes_as_a_refusal_once_an_operator_rejects(self):
         created, _ = self._held_task()
 
-        reject(RejectCommand(created.task_id, note="Not this week."), principal=self.person)
+        pressed(REJECT, approval_id=created.task_id, note="Not this week.", principal=self.person)
         read = self._read(created.task_id)
 
         # A rejection is the call refused, not a protocol failure.
@@ -321,7 +322,7 @@ class HeldTaskTests(TestCase):
 
     def test_a_cancel_of_a_decided_hold_cancels_the_controller_s_work_it_queued_until_that_starts(self):
         created, _ = self._held_task()
-        approve(ApproveCommand(created.task_id), principal=self.person)
+        pressed(APPROVE, approval_id=created.task_id, principal=self.person)
 
         async def steps(client):
             cancelled = await _task(client, "tasks/cancel", created.task_id)

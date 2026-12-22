@@ -42,13 +42,14 @@ from . import agent_devices
 from .agent_devices import DeviceStanding
 from .agent_registry import identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
+from .checks import Need, require
 from .command_fields import REGISTERED, Describe
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
 from .projection import projected
-from .record_errors import PolicyError
+from .record_errors import InputError
 from .records.saves import held
 from .refusal_codes import Code
 from .refusal_status import Refusal
@@ -305,6 +306,13 @@ class AgentRemoved(TypedDict):
     rules: Annotated[int, Describe("How many of its own rules were removed with it.")]
 
 
+UNBLOCKED = Need(
+    "agent-unblocked",
+    lambda agent: agent.blocked_at is None,
+    "Allow this agent before you remove it. A blocked agent stays listed so its block holds",
+)
+
+
 def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current: AgentIdentity) -> AgentRemoved:
     """Remove one agent HQ has seen, by its subject, with its devices and its own rules. People only.
 
@@ -316,8 +324,7 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current:
     person(principal)
     with transaction.atomic():
         row = held(current, None)
-        if row.blocked_at is not None:
-            raise PolicyError("Allow this agent before you remove it. A blocked agent stays listed so its block holds.")
+        require((UNBLOCKED,), row)
         rules, _ = CapabilityRule.objects.filter(subject=_subject(row)).delete()
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
@@ -551,12 +558,22 @@ def accepted() -> frozenset[str] | None:
         return frozenset()
 
 
+def _declares() -> bool:
+    return bool(settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE)
+
+
+# What HQ must hold for a client's grant to be written.
+DECLARES_API = Need(
+    "api-declared", lambda _client: _declares(), "HQ signs in through no Pocket ID, so it declares no API there"
+)
+
+
 def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
     """Write HQ's API as the catalog and ``grants`` (else the grants held) say
     now, as ``principal``. False while HQ names no issuer or no resource, so it
     declares none; unchanged, it writes nothing."""
 
-    if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE):
+    if not _declares():
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     permissions = catalog()
@@ -616,14 +633,13 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
 
     machine = sorted(set(command.machine))
     if unknown := set(machine) - agent_grantable():
-        raise PolicyError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
+        raise InputError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
     api = declared()
     grants = {**(api.spec.get("grants") or {} if api else {})}
     grants.pop(current, None)
     if command.delegated or machine:
         grants[current] = {"delegated": command.delegated, "machine": machine}
-    if not declare(principal=principal, grants=dict(sorted(grants.items()))):
-        raise PolicyError("HQ signs in through no Pocket ID, so it declares no API there.")
+    declare(principal=principal, grants=dict(sorted(grants.items())))
     return {"ok": True, "client_id": current, "delegated": command.delegated, "machine": machine}
 
 
@@ -651,10 +667,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AgentBlockCommand,
             set_agent_blocked,
             AGENT,
-            execution_notes=(
-                "Refuse a client HQ has never seen.",
-                "Set the state rather than toggle it, so asking twice changes nothing.",
-            ),
+            execution_notes=("Set the state rather than toggle it, so asking twice changes nothing.",),
             label="Block or allow an agent",
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
@@ -668,9 +681,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AgentRemoveCommand,
             remove_agent,
             AGENT,
+            needs=(UNBLOCKED,),
             execution_notes=(
-                "Refuse a client HQ has never seen.",
-                "Refuse a blocked agent, so removing it never lifts its block.",
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
                 "Withdraw its client's grant on HQ's API once no agent of that client is left.",
             ),
@@ -687,7 +699,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             agent_devices.set_device_approved,
             agent_devices.DEVICE,
             execution_notes=(
-                "Refuse a device no agent has called from.",
                 "Only the user an agent acts for approves the device it called from.",
                 "Set the state rather than toggle it, so asking twice changes nothing.",
             ),
@@ -704,10 +715,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             agent_devices.AgentDeviceBlockCommand,
             agent_devices.set_device_blocked,
             agent_devices.DEVICE,
-            execution_notes=(
-                "Refuse a device no agent has called from.",
-                "Set the state rather than toggle it, so asking twice changes nothing.",
-            ),
+            execution_notes=("Set the state rather than toggle it, so asking twice changes nothing.",),
             label="Block or allow an agent's device",
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
@@ -721,6 +729,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AgentGrantCommand,
             set_agent_grant,
             CLIENT,
+            needs=(DECLARES_API,),
             execution_notes=(
                 "For a signed-in person, grant every permission but own_device, each one a release adds included.",
                 "As itself, grant exactly the permissions named; refuse one no agent may hold.",

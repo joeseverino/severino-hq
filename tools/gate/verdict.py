@@ -426,7 +426,7 @@ def by_gate(name: str, step: Step) -> dict[str, Step]:
     return gates or {name if step.label == name else f"{name} {step.label}": step}
 
 
-def annotations(name: str, steps: list[Step], tests: str = "") -> list[str]:
+def error_lines(name: str, steps: list[Step], tests: str = "") -> list[str]:
     """GitHub's error for each gate that failed: the command that reruns it, then its failed tests or its last
     lines. Past ANNOTATED the last one names the rest."""
 
@@ -564,7 +564,7 @@ class Gate:
         self.keep(steps, line, named, tails)
         # A gate under another leaves them to it, which names what failed in both.
         if named and os.environ.get("GITHUB_ACTIONS") and not os.environ.get(REPORTS):
-            path.with_suffix(".annotations").write_text("\n".join(annotations(name, steps, tests)) + "\n")
+            path.with_suffix(".annotations").write_text("\n".join(error_lines(name, steps, tests)) + "\n")
         for task, said in tails.items():
             print(f"[{name}] {task} ended on:", *(f"[{name}]   {said_line}" for said_line in said), sep="\n")
         if not self.shows_all:

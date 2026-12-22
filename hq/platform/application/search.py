@@ -1,6 +1,6 @@
 """Canonical search use case shared by web, CLI, TUI, and MCP adapters."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from django.db.models import CharField, F, IntegerField, QuerySet, Value
 from django.db.models.functions import Cast
@@ -133,7 +133,7 @@ def _global_items(
     if not hits:
         return []
     records = definition.records([object_id for object_id, _ in hits])
-    found = [
+    found: list[dict[str, Any]] = [
         {
             "id": object_id,
             "title": definition.title(record),

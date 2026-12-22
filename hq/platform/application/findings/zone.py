@@ -15,6 +15,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
 
+from ..action_links import Press
 from ..display_words import Code
 from ..entity_links import entity_link
 from ..mail_policy import SPF_LOOKUP_LIMIT, mail_overview
@@ -23,14 +24,14 @@ from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do, Does, Outside, Runs, Yours
+from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..infrastructure import enabled_resources
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
 lazy from ..zones import ZONE_KIND, zone_catalog
 
 if TYPE_CHECKING:
-    from ..topology_model import TopologyNode
+    from ..topology_model import TopologyRecord
     from ..workflow_contracts import ActionLink
 
 ACME_LEFT_OVER = "acme-challenge-left-over"
@@ -220,12 +221,12 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 evidence=(("Policy", "Deliver it anyway"),),
                 fixes=(
-                    Does(
+                    Press(
                         UPDATE_CAPABILITY,
                         managed,
                         variant=MAIL_POLICY,
                         intent="Set DMARC policy",
-                        url=_mail_page(zone),
+                        at={"zone": zone.zone},
                     ),
                 )
                 if managed
@@ -236,23 +237,23 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _zone_named(finding: Finding, node: TopologyNode | None) -> str:
+def _zone_named(finding: Finding, node: TopologyRecord | None) -> str:
     return node.label if node is not None else finding.subject.removeprefix(Kind.ZONE.of(""))
 
 
-def _dns_records(finding: Finding, node: TopologyNode | None) -> ActionLink:
+def _dns_records(finding: Finding, node: TopologyRecord | None) -> ActionLink:
     """The domain's DNS records at Cloudflare, where a left-over one is deleted."""
 
     return opens("Open its DNS records", cloudflare_zone(_zone_named(finding, node), "dns", "records"))
 
 
-def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
+def _tls_settings(finding: Finding, node: TopologyRecord | None) -> ActionLink:
     """The domain's SSL/TLS settings at Cloudflare, where its posture is set."""
 
     return opens("Open its SSL/TLS settings", cloudflare_zone(_zone_named(finding, node), "ssl-tls"))
 
 
-def _declared_zone(finding: Finding, node: TopologyNode | None) -> str:
+def _declared_zone(finding: Finding, node: TopologyRecord | None) -> str:
     """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
 
     name = normalized_hostname(_zone_named(finding, node))

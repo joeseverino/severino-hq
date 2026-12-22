@@ -230,6 +230,14 @@ class APILinkTests(InProcessAPITestCase):
                     transaction.set_rollback(True)
                     self.scenario.__exit__(None, None, None)
 
+                def _repr_step(self, rule: Any, data: dict[str, Any], result: Any) -> str:
+                    # Hypothesis replays a failure last and says each step by the name its result was kept under
+                    # (hypothesis/stateful.py, _last_names). Schemathesis keeps no result that no link leads on
+                    # from (state_machine.py, _add_results_to_targets), so that step has no name, and the report
+                    # would end as FlakyStrategyDefinition in place of the failure. Schemathesis's own runner
+                    # words its steps itself for this too (engine/run/stateful/_executor.py, _repr_step).
+                    return f"state.{rule.function.__name__}()"
+
                 def before_call(self, case: Any) -> None:
                     # A new key for each change, as a client sends it: the walk keeps what each step wrote.
                     if case.method.upper() == "POST":

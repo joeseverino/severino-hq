@@ -1,20 +1,10 @@
 {% extends "page.html" %}
 {% block page %}
 {% if tailnet.known %}
-  {% card element="div" %}{% facts layout="band" label="Tailnet policy" %}
-    {% fact "Grants" value=tailnet.policy.grants|length %}
-    {% if tailnet.policy.acls %}{% fact "ACL rules" value=tailnet.policy.acls|length %}{% endif %}
-    {% fact "Groups" value=tailnet.policy.groups|length %}
-    {% fact "Tags" value=tailnet.policy.tags|length %}
-    {% fact "Policy tests" value=tailnet.policy.tests|length %}
-  {% endfacts %}{% endcard %}
+  {% card element="div" %}{% facts layout="band" label="Tailnet policy" items=tailnet.band %}{% endcard %}
 
   {% section "Settings" %}{% if tailnet.settings %}
-    {% facts %}
-      {% for setting in tailnet.settings %}
-        {% fact setting.label %}{% if setting.addresses %}{% include "control_plane/_policy_names.html" with names=setting.addresses %}{% else %}{{ setting.value }}{% endif %}{% if setting.problem_url %} {% status "Problem" tone="attention" href=setting.problem_url %}{% endif %}{% endfact %}
-      {% endfor %}
-    {% endfacts %}
+    {% facts items=tailnet.setting_facts %}
   {% endif %}{% endsection %}
 
   {% section "Grants" counts=tailnet.grants %}

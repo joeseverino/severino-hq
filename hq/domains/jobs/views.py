@@ -17,7 +17,7 @@ from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, Row, TableColumn
+from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
@@ -71,18 +71,18 @@ class JobListView(ListPageMixin, TemplateView):
     page_title = "Runs"
     table_search_placeholder = "Search runs and results…"
     table_columns = (
-        TableColumn("Run", "title", kind="prose", cell=_title),
-        TableColumn(
+        Field("Run", sort="title", kind="prose", value=_title),
+        Field(
             "State",
-            "failed",
+            sort="failed",
             css="key-col",
             kind="status",
-            cell=lambda row: Cell.state(run_word(row["state_label"])),
+            value=lambda row: Cell.state(run_word(row["state_label"])),
         ),
-        TableColumn("Started", "created_at", cell=lambda row: Cell(moment=moment(row["created_at"]))),
-        TableColumn("Duration", kind="numeric", cell=lambda row: Cell(_ran_for(row["duration_seconds"]))),
-        TableColumn("Result", kind="prose", cell=lambda row: Cell(row["headline"] or "")),
-        TableColumn("Requested by", kind="prose", cell=lambda row: Cell(row["by"], cut=bool(row["by"]))),
+        Field("Started", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
+        Field("Duration", kind="numeric", value=lambda row: Cell(_ran_for(row["duration_seconds"]))),
+        Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
+        Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),
     )
 
     @override
@@ -176,7 +176,7 @@ class RunView(RecordPageMixin, TemplateView):
         context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
         context["page_facts"] = short_run(self.record["id"])
         context["following_run"] = self.following_run
-        context.update(run_context(self.record, user=self.request.user), workflow=self.workflow)
+        context.update(run_context(self.record, workflow=self.workflow, user=self.request.user), workflow=self.workflow)
         return context
 
 
@@ -218,10 +218,10 @@ class WorkAskView(AskMixin, View):
     back_to = "jobs:list"
     runs = RouteNamed()
 
+    @property
     @override
-    def setup(self, request, *args, **kwargs):
-        super().setup(request, *args, **kwargs)
-        self.capability = kwargs["name"]
+    def capability(self) -> str:
+        return self.kwargs["name"]
 
     @cached_property
     def work(self):

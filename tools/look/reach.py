@@ -6,7 +6,7 @@ An entry is reached by a template its page draws, as Django's test rendering
 announces each, and by a changed rule of a sheet it can match: one whose
 markup holds every class and data attribute some way of the rule requires
 (``css_blocks.required``), less those a script writes as it runs
-(``_scripted``). A rule a way of which requires nothing else (an element,
+(``scripted``). A rule a way of which requires nothing else (an element,
 ``:root``, a state only a script sets) reaches every entry, as does an
 at-rule that holds declarations rather than rules (``@font-face``,
 ``@property``, ``@keyframes``), and a statement outside every rule
@@ -16,11 +16,9 @@ either side, so a rule a change deletes reaches the entries it styled. A file
 the base holds as it is is read whole.
 """
 
-import functools
 import os
 import re
 import subprocess
-from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,7 +26,7 @@ from django.utils.text import Truncator
 
 from hq.platform.core.stylesheets import SHEETS
 from hq.platform.core.tests.browser.catalog.drawings import drawings
-from hq.platform.core.tests.css_blocks import Block, blocks_of, required, written
+from hq.platform.core.tests.css_blocks import Block, blocks_of, required, scripted, written
 from tools.task import FAST_BASE, ROOT
 
 # The at-rules that group rules, each of which is drawn only as its rules are.
@@ -40,16 +38,6 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 _COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
 # The one way of a rule that requires nothing: it matches on any page.
 _ANY = frozenset({frozenset[str]()})
-# HQ's scripts, and each way one writes a class or a data attribute onto the markup it is handed.
-_SCRIPTS = "static/js"
-_WRITES = re.compile(
-    r"(?:classList\.(?:add|toggle|replace)\(|className\s*\+?=|setAttribute\(\s*[\"'`]class[\"'`])(?P<names>[^;]*)"
-    r"|(?:set|toggle)Attribute\(\s*[\"'`](?P<attribute>data-[\w-]+)"
-    r"|\bdataset(?:\.(?P<key>\w+)|\[\s*[\"'`](?P<quoted>\w+)[\"'`]\s*\])\s*=(?!=)"
-)
-_LITERAL = re.compile(r"[\"'`]([\w-]+)[\"'`]")
-# A name a template literal builds from a variable, by the prefix it is built on (`tone-${tone}`).
-_BUILT = re.compile(r"`([\w-]*-)\$\{")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +72,7 @@ def _sheet(path: str) -> Reach:
     hunks = _hunks(base, path)
     whole = not hunks and was is not None
     if whole:
-        hunks = [((), range(1, tip.count("\n") + 2))]
+        hunks = [(range(0), range(1, tip.count("\n") + 2))]
     ways: set[frozenset[str]] = set()
     rules: list[str] = []
     for text, lines in [(was or "", [old for old, _ in hunks]), (tip, [new for _, new in hunks])]:
@@ -103,7 +91,7 @@ def _sheet(path: str) -> Reach:
     return Reach(entries, f"{path}: {said} reach{'es' * (len(rules) == 1)} {reached}")
 
 
-def _hunks(base: str, path: str) -> list[tuple[Iterable[int], Iterable[int]]]:
+def _hunks(base: str, path: str) -> list[tuple[range, range]]:
     """Each changed run of lines of ``path`` since ``base``: (its lines there, its lines here)."""
 
     done = subprocess.run(
@@ -185,26 +173,8 @@ def _ways(blocks: list[Block], index: int) -> frozenset[frozenset[str]]:
         if blocks[at].style:
             ways = {way | theirs for way in ways for theirs in required(blocks[at].prelude)}
         at = blocks[at].parent
-    scripted = _scripted()
-    return frozenset(frozenset(word for word in way if not written(word, scripted)) for way in ways)
-
-
-@functools.cache
-def _scripted() -> frozenset[str]:
-    """What HQ's scripts write onto a page's markup as they run, as ``written``
-    reads it: each class a ``classList`` change or a ``className`` names (a
-    name built from a variable by its prefix), and each data attribute an
-    attribute change or a ``dataset`` key names. Every other word is the
-    server's: lint:js refuses markup a script builds, so a script draws only
-    what a template's ``<template>`` holds, which its page's words include."""
-
-    words: set[str] = set()
-    for script in (ROOT / _SCRIPTS).rglob("*.js"):
-        for write in _WRITES.finditer(script.read_text(encoding="utf-8")):
-            names = write.group("names") or ""
-            words.update(_LITERAL.findall(names), _BUILT.findall(names))
-            words.update(filter(None, (write.group("attribute"), write.group("key"), write.group("quoted"))))
-    return frozenset(words)
+    by_script = scripted()
+    return frozenset(frozenset(word for word in way if not written(word, by_script)) for way in ways)
 
 
 def _count(entries: tuple[str, ...]) -> str:

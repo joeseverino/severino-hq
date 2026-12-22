@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from django.utils.text import get_text_list
 from pydantic import Field, with_config
@@ -19,6 +19,9 @@ from .run_readings import Reading, worded, wording
 from .tone import UNDER_WAY, Tally, Tone, Toned
 from .ui import agreed, counted
 lazy from .labels import dotted, lower_first
+
+if TYPE_CHECKING:
+    from .run_reads import StatedReading
 
 
 class TaskOutcome(Toned):
@@ -111,7 +114,7 @@ class RunEvidence:
     lease_until: datetime | None = None
     attempts: int = 0
     events: tuple[dict[str, Any], ...] = ()
-    stated: tuple[dict[str, Any], ...] = ()
+    stated: tuple[StatedReading, ...] = ()
     # The certificate's fingerprint, and each name's answer (``matches_expected``).
     expected: str = ""
     consumers: tuple[dict[str, Any], ...] = ()
@@ -303,7 +306,7 @@ def run_event(reported: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def stated(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+def stated(result: dict[str, Any]) -> tuple[StatedReading, ...]:
     """Each reading a run's playbook stated, as ``RunEvidence``'s ``stated``:
     by machine then kind, each A to Z, with its records."""
 

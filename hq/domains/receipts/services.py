@@ -219,7 +219,7 @@ def _hold_file(receipt: Receipt, upload: UploadedFile) -> None:
 def _uploaded(receipt: Receipt, sha256: str) -> StoredReceiptFile:
     """Record the file's arrival by name, size and digest, and answer the same."""
 
-    told = {"name": receipt.original_filename, "size_bytes": receipt.size_bytes, "sha256": sha256}
+    told: StoredReceiptFile = {"name": receipt.original_filename, "size_bytes": receipt.size_bytes, "sha256": sha256}
     record_event(
         action=AuditLog.Action.UPLOADED,
         obj=receipt,

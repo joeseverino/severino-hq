@@ -14,8 +14,9 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 lazy from django.contrib.auth import get_user_model
-lazy from django.contrib.auth.base_user import AbstractBaseUser
+lazy from django.contrib.auth.models import User
 
+from hq.platform.core.columns import longest
 from hq.platform.core.models import LinkedAccount
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
@@ -58,7 +59,7 @@ def claimed_tailnet_login(payload: Mapping[str, Any]) -> str:
     if not isinstance(value, str):
         return ""
     value = value.strip()
-    return value if len(value) <= LinkedAccount._meta.get_field("login").max_length else ""
+    return value if len(value) <= longest(LinkedAccount, "login") else ""
 
 
 def tailnet_agreement(owner: str, *, names: Iterable[str], signed: str) -> str:
@@ -143,7 +144,7 @@ def sign_in_subject(issuer: str, subject: str) -> str:
 
 
 @projected
-def signed_in_as(key: str) -> AbstractBaseUser | None:
+def signed_in_as(key: str) -> User | None:
     """The person whose sign-in key is ``key`` with their role, or None for none or nobody HQ knows.
 
     An answer reads them once: admission, the audit and a role each ask.

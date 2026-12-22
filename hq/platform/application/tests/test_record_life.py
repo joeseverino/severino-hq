@@ -18,17 +18,17 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.tests.consent import consented
+from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.testing import managing_everything
 
-from ..adoption import AdoptCommand, adopt
+from ..adoption import ADOPT
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
 from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..inventory import record_identity
-from ..record_errors import PolicyError, RecordNotFound
+from ..record_errors import PolicyError
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, accept_observed, request_reconcile, request_removal
 from ..security import cli_principal
@@ -135,10 +135,10 @@ if HYPOTHESIS:
 
         @rule(key=declarations)
         def keep_what_is_live(self, key):
-            # Refused when no sweep has listed it: there is nothing live to keep.
+            # Refused when no sweep has listed it since: there is nothing live to keep.
             try:
                 accept_observed(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
-            except RecordNotFound:
+            except PolicyError:
                 return
             # What it kept is what HQ read, so unless AdGuard changed since,
             # the press settles it.
@@ -163,11 +163,8 @@ if HYPOTHESIS:
 
         @rule(target=declarations, domain=sampled_from(DOMAINS))
         def adopt_by_hand(self, domain):
-            try:
-                saved = adopt(AdoptCommand(kind=KIND, hostname=domain), principal=self.principal)
-            except RecordNotFound, PolicyError:
-                return multiple()
-            return saved["resource"]["key"]
+            saved = pressed(ADOPT, kind=KIND, hostname=domain)
+            return saved["resource"]["key"] if saved["ok"] else multiple()
 
         # What happens at AdGuard without HQ.
 

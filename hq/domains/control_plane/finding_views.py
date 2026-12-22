@@ -34,7 +34,7 @@ class FindingsView(PageMixin, TemplateView):
         every = estate_findings(principal=principal)
         raised = tuple(finding for finding in every if not active_rule or finding.rule == active_rule.name)
         # The queue's own cards: one renderer for a problem wherever it is drawn.
-        return principal, active_rule, every, raised, estate_rows(raised)
+        return principal, active_rule, every, raised, estate_rows(raised, principal)
 
     @override
     def get_page_actions(self):
@@ -70,7 +70,7 @@ class FindingsView(PageMixin, TemplateView):
                 "finding_coverage": coverage() if not raised and not active_rule else None,
                 # The checks are one source of the queue; what else waits is
                 # named beside their verdict, so the two pages never disagree.
-                "waiting_elsewhere": waiting(principal, self.request.user.pk) if not raised and not active_rule else 0,
+                "waiting_elsewhere": waiting(principal) if not raised and not active_rule else 0,
             }
         )
         return context

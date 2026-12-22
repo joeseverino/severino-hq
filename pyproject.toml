@@ -632,74 +632,12 @@ venv = ".venv"
 ignore = [".claude/worktrees"]
 
 [tool.mypy]
-# The interpreter it runs on is the one requires-python admits. Every module
-# below but the browser gate's package and dev:look's modules (their override
-# says why) is held to the strict flags; an import they follow is read for its types and never
-# reported, so the flags reach nothing else. Every other source module is
-# held to its reach alone, by tools/lint/mypy-reach.toml's pass.
-files = [
-    "hq/platform/application/security.py",
-    "hq/platform/application/plugins.py",
-    "hq/platform/application/composed_providers.py",
-    "hq/platform/application/outbound_work.py",
-    "hq/platform/application/capabilities.py",
-    "hq/platform/application/resources.py",
-    "hq/platform/application/*_specs.py",
-    "hq/platform/application/sensitivity.py",
-    "hq/platform/application/domains.py",
-    "hq/platform/application/host_sections.py",
-    "hq/platform/application/pages.py",
-    "hq/platform/application/tables.py",
-    "hq/platform/application/ui.py",
-    "hq/platform/application/card_items.py",
-    "hq/platform/application/command_routes.py",
-    "hq/platform/application/records/commands.py",
-    "hq/domains/control_plane/bridge_actions.py",
-    "hq/domains/control_plane/bridge_application.py",
-    "hq/domains/control_plane/bridge_contract.py",
-    "hq/domains/control_plane/bridge_registry.py",
-    "hq/domains/control_plane/connection_shapes.py",
-    "hq/platform/core/unix_server.py",
-    "hq/platform/core/part_examples",
-    "hq/platform/core/templatetags",
-    "hq/platform/core/included_actions.py",
-    "hq/platform/core/included_parts.py",
-    "hq/platform/core/included_queue.py",
-    "hq/platform/core/template_parts.py",
-    "hq/platform/application/sequences.py",
-    "hq/platform/application/sequence_steps.py",
-    "hq/platform/application/*_flow.py",
-    "hq/platform/application/attention.py",
-    "hq/platform/application/certificate_renewal.py",
-    "hq/platform/application/automation_sources.py",
-    "hq/platform/core/management/commands/seed.py",
-    "hq/platform/core/seeds.py",
-    "hq/domains/control_plane/connection_kinds.py",
-    "hq/domains/control_plane/credential_reads.py",
-    "hq/domains/control_plane/names.py",
-    "hq/domains/control_plane/observations",
-    "hq/domains/control_plane/provider_adapters",
-    "hq/domains/control_plane/provider_spec.py",
-    "hq/domains/control_plane/providers.py",
-    "hq_sdk",
-    "hq/platform/api",
-    "hq/platform/mcp",
-    "tests/sdk_consumer",
-    "hq_runner",
-    "hq_bridge",
-    "tools/credentials.py",
-    "hq/platform/core/tests/browser",
-    "tools/browser",
-    "tools/look/asked.py",
-    "tools/look/base.py",
-    "tools/look/changed.py",
-    "tools/look/look.py",
-    "tools/look/records.py",
-    "tools/look/report.py",
-    "tools/look/states.py",
-    "tools/look/tables.py",
-]
-exclude = "(^|/)(tests\\.py|test_[^/]*\\.py|migrations/)"
+# One pass over every source module, each body checked whether or not it is
+# annotated, with the interpreter requires-python admits. A test module's
+# names are resolved as the test runner loads it.
+files = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "demo", "manage.py", "hq/platform/core/tests/browser", "tests/sdk_consumer"]
+# The tests, but the browser gate's package and the SDK's consumer.
+exclude = "(^|/)(tests/(?!browser/|sdk_consumer/)|tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
 # django-stubs' plugin, with its cache keyed on what it adds (its docstring).
 plugins = ["tools/lint/mypy_django.py", "tools/lint/mypy_sentence.py"]
@@ -709,17 +647,82 @@ warn_unused_ignores = true
 strict_equality = true
 warn_unreachable = true
 check_untyped_defs = true
-enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "explicit-override"]
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+disable_error_code = ["import-untyped"]
+
+# The seams, whose every definition is annotated in full. mypy matches a
+# module pattern only by whole names (`.*`), so each module is named.
+[[tool.mypy.overrides]]
+module = [
+    "hq.domains.control_plane.bridge_actions",
+    "hq.domains.control_plane.bridge_application",
+    "hq.domains.control_plane.bridge_contract",
+    "hq.domains.control_plane.bridge_registry",
+    "hq.domains.control_plane.connection_kinds",
+    "hq.domains.control_plane.connection_shapes",
+    "hq.domains.control_plane.credential_reads",
+    "hq.domains.control_plane.names",
+    "hq.domains.control_plane.observations.*",
+    "hq.domains.control_plane.provider_adapters.*",
+    "hq.domains.control_plane.provider_spec",
+    "hq.domains.control_plane.providers",
+    "hq.platform.api.*",
+    "hq.platform.application.app_update_flow",
+    "hq.platform.application.attention",
+    "hq.platform.application.audit_specs",
+    "hq.platform.application.automation_sources",
+    "hq.platform.application.capabilities",
+    "hq.platform.application.card_items",
+    "hq.platform.application.certificate_renewal",
+    "hq.platform.application.change_flow",
+    "hq.platform.application.command_routes",
+    "hq.platform.application.composed_providers",
+    "hq.platform.application.dashboard_specs",
+    "hq.platform.application.deploy_flow",
+    "hq.platform.application.domains",
+    "hq.platform.application.finding_flow",
+    "hq.platform.application.host_sections",
+    "hq.platform.application.inbound_flow",
+    "hq.platform.application.infrastructure_specs",
+    "hq.platform.application.integration_specs",
+    "hq.platform.application.outbound_work",
+    "hq.platform.application.pages",
+    "hq.platform.application.plugins",
+    "hq.platform.application.records.commands",
+    "hq.platform.application.resources",
+    "hq.platform.application.restart_flow",
+    "hq.platform.application.security",
+    "hq.platform.application.sensitivity",
+    "hq.platform.application.sequence_steps",
+    "hq.platform.application.sequences",
+    "hq.platform.application.tables",
+    "hq.platform.application.ui",
+    "hq.platform.application.unit_flow",
+    "hq.platform.core.included_actions",
+    "hq.platform.core.included_parts",
+    "hq.platform.core.included_queue",
+    "hq.platform.core.management.commands.seed",
+    "hq.platform.core.part_examples.*",
+    "hq.platform.core.seeds",
+    "hq.platform.core.template_parts",
+    "hq.platform.core.templatetags.*",
+    "hq.platform.core.unix_server",
+    "hq.platform.mcp.*",
+    "hq_bridge.*",
+    "hq_runner.*",
+    "hq_sdk.*",
+    "tests.sdk_consumer.*",
+    "tools.credentials",
+]
+enable_error_code = ["explicit-override"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 disallow_untyped_decorators = true
 disallow_any_generics = true
 warn_return_any = true
 
-# The browser gate's package, and dev:look's modules built on it, are held to
-# calls that exist and to overrides that say so: their bodies are checked as
-# written, without the annotations the seams above must carry. mypy matches
-# a module pattern only by whole names (`.*`), so each of dev:look's is named.
+# The browser gate's package, and dev:look's modules built on it, say so where
+# they override.
 [[tool.mypy.overrides]]
 module = [
     "hq.platform.core.tests.browser.*",
@@ -733,17 +736,13 @@ module = [
     "tools.look.states",
     "tools.look.tables",
 ]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disallow_untyped_decorators = false
-disallow_any_generics = false
-warn_return_any = false
+enable_error_code = ["explicit-override"]
 
-# Playwright, ansible-runner and ansible-core are in optional groups, which lint:mypy does
-# not install; each reads as Any whether or not it is installed, so one result
-# holds. Neither ansible package ships types.
+# Playwright and ansible-runner are in optional groups, which lint:mypy does not
+# install; each reads as Any whether or not it is installed, so one result
+# holds. ansible-runner ships no types.
 [[tool.mypy.overrides]]
-module = ["playwright.*", "ansible_runner.*", "ansible.*"]
+module = ["playwright.*", "ansible_runner.*"]
 follow_imports = "skip"
 ignore_missing_imports = true
 

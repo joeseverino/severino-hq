@@ -140,7 +140,7 @@ def status_pill(
         attributes.append(("title", title))
     if tip:
         attributes += [("tabindex", "0"), ("data-tip", tip)]
-    attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", value) for name, value in data.items()]
+    attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", str(value)) for name, value in data.items()]
     element = "a" if href else "span"
     return format_html("<{}{}>{}</{}>", element, html_attributes(dict(attributes)), label, element)
 

@@ -70,7 +70,7 @@ class RouteExposure:
     """One route to one name, and who it lets in."""
 
     hostname: str
-    level: str
+    level: Level
     line: str
     via: str
     # Who the route lets in: the internet for open and gated, the tailnet or
@@ -83,7 +83,7 @@ class RouteExposure:
 
     @property
     def label(self) -> str:
-        return self.reach.label if self.level == PRIVATE else Level(self.level).label
+        return self.reach.label if self.level == PRIVATE else self.level.label
 
     @property
     def short(self) -> str:
@@ -106,7 +106,7 @@ class Exposure:
     known: bool = True
 
     @property
-    def level(self) -> str:
+    def level(self) -> Level:
         if self.routes:
             return self.routes[0].level
         return UNROUTED if self.known else UNKNOWN
@@ -114,11 +114,11 @@ class Exposure:
     @property
     def label(self) -> str:
         worst = self.worst
-        return worst.label if worst is not None else Level(self.level).label
+        return worst.label if worst is not None else self.level.label
 
     @property
     def tone(self) -> str:
-        return Level(self.level).tone
+        return self.level.tone
 
     @property
     def short(self) -> str:
@@ -149,11 +149,11 @@ class Exposure:
         return f"{worst.label} as {worst.hostname}{gate}{partial}"
 
 
-def worse(one: str, other: str) -> str:
+def worse(one: Level, other: Level) -> Level:
     return one if LEVELS.index(one) <= LEVELS.index(other) else other
 
 
-def status_at(status: str, level: str) -> str:
+def status_at(status: Tone, level: Level) -> Tone:
     """How urgent a problem of ``status`` is at exposure ``level``.
 
     Only exposure lowers it: a serious problem nothing routes to is
@@ -258,7 +258,7 @@ def _answer_reach(route: Route) -> Reach:
     return LOCAL_NETWORK if found is UNKNOWN_REACH else found
 
 
-def route_level(hostname: str, route: Route) -> str:
+def route_level(hostname: str, route: Route) -> Level:
     """Open, gated or private: which networks this route admits a request from."""
 
     if route_reach(route) is not PUBLIC:

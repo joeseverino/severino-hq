@@ -59,11 +59,7 @@ class ControllerContractTests(TestCase):
             bridge_client.call("claim", controller_id="example-controller", capability=CERTIFICATE)["operation"]
         )
 
-    @patch(
-        "hq.platform.application.resource_operations.certificate_renewal_allowed",
-        return_value=(True, "active"),
-    )
-    def test_a_renewal_carries_its_verification_policy(self, _policy):
+    def test_a_renewal_carries_its_verification_policy(self):
         request_certificate_renewal(
             OperationCommand(),
             consented=consented(cli_principal()),

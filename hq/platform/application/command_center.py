@@ -154,11 +154,12 @@ def _offered(item: DiscoveryItem, principal: Principal) -> tuple[DiscoveryItem, 
 
     if (way := taken_by(item.name)) is None:
         return (item,)
+    of = way.by_instance()
     return tuple(
-        replace(item, url=way.press_url(key, item.name, offer.on), summary=way.about(found[1]))
+        replace(item, url=way.press_url(key, item.name, offer.on), summary=way.about(of[key][1]))
         for key, offers in way.offers(item.name, principal).items()
         for offer in offers
-        if (found := way.subject_of(key)) is not None
+        if key in of
     ) or (item,)
 
 

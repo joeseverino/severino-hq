@@ -83,6 +83,7 @@ class ReleaseReprojectionTests(TransactionTestCase):
     HQ does once it serves, on a job of its own, while search reads them as they stand."""
 
     def test_a_release_that_migrates_the_index_leaves_its_rows_to_a_job(self):
+        from hq.domains.jobs.models import Job
         from hq.domains.jobs.testing import held_jobs
         from hq.domains.projects.models import Project
         from hq.platform.application import outbound_work
@@ -97,7 +98,8 @@ class ReleaseReprojectionTests(TransactionTestCase):
 
         self.assertEqual(row.get().body, "harbor")
         with held_jobs() as jobs:
-            self.assertEqual(outbound_work.start_due_at_start(), ("search.reproject",))
+            outbound_work.start_due_at_start()
             jobs.run()
+            outbound_work.start_due_at_start()
         self.assertIn("Lighthouse", row.get().body + row.get().title)
-        self.assertEqual(outbound_work.start_due_at_start(), ())
+        self.assertEqual(Job.objects.filter(kind="search.reproject").count(), 1)

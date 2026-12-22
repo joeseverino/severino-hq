@@ -9,8 +9,10 @@
    cards pair up 2+2 instead of leaving one orphaned, and below two 320px
    tracks it is one column with no breakpoint. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a pair, like beside like, at most two to a row; the layout part's pair, {% layout kind="pair" %} */
-.two-col { container: pair / inline-size; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, (100% - var(--layout-gap)) / 2)), 1fr)); gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, (100% - var(--layout-gap)) / 2)), 1fr)); gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
 
+/* A line of small things that wraps. */
+.layout-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 /* A main panel with a companion, each sized in width to what it holds. They
    share a row while both keep a readable width and wrap to a column when
    they cannot, at whatever width the page or card gives them: no breakpoint,
@@ -99,9 +101,7 @@
 :is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > * { align-self: start; }
 :is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > .section:not(details) { display: flex; }
 
-/* Sections stacked in one column of a pair, at the pair's own gap. */
-.stack { display: grid; gap: var(--layout-gap); align-content: start; min-width: 0; }
-.two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section), .card { padding: var(--surface-inset, var(--space-8) var(--space-9)); }
+.two-col > div, .card { padding: var(--surface-inset, var(--space-8) var(--space-9)); }
 /* A card is as narrow as the column or track it is placed in, never as wide
    as its longest line, so on a phone its content wraps inside it rather than
    pushing it past the screen's edge. */

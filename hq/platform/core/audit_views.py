@@ -11,18 +11,21 @@ from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
-from hq.platform.application.doors import Attribution, door_words
+from hq.platform.application.display_words import Code
+from hq.platform.application.doors import NOBODY, Attribution, door_words
 from hq.platform.application.entity_links import entity_link, record_label
 from hq.platform.application.integration_specs import BEFORE_FIELD, SINCE_FIELD
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import Listed, dotted
+from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import Kind, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
-from hq.platform.application.tables import TableColumn
+from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.playbook_models import SourceProposal
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
@@ -52,7 +55,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
     table_selectable = True
     # The columns every table of history draws, each sorted here by its field.
     table_columns = tuple(
-        TableColumn(label, sort, css=css)
+        Field(label, sort=sort, css=css)
         for (label, css), sort in zip(
             history.COLUMNS, ("object_type", "created_at", "user__username", "action", "message"), strict=True
         )
@@ -206,21 +209,21 @@ _NAMES: Mapping[str, Kind] = {
 }
 
 
-def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> dict[str, tuple[str, str]]:
-    """Each metadata fact the rows above leave unsaid, by its label: its value
-    in words, and the page of the thing it names where it names one. An agent
+def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> tuple[Fact, ...]:
+    """Each metadata fact the rows above leave unsaid: its value in words,
+    linked to the page of the thing it names where it names one. An agent
     the Who row names by the name it chose for itself is still said here as
     the client id it was verified as."""
 
     stated = _STATED_ABOVE if said.words_as_stored(str(metadata.get("actor") or "")) else _STATED_ABOVE - {"actor"}
-    rows = {}
+    rows = []
     for key, value in sorted(metadata.items()):
         if key in stated:
             continue
         kind = _NAMES.get(key)
         link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None
-        rows[path_words((key,))] = (link.label, link.url) if link is not None else (value_words(value), "")
-    return rows
+        rows.append(Fact(path_words((key,)), link or value_words(value)))
+    return tuple(rows)
 
 
 # The metadata an event's page says in rows of their own rather than under
@@ -324,17 +327,32 @@ class AuditLogDetailView(PageMixin, DetailView):
         event = self.object
 
         metadata = event.metadata or {}
-        context["who"] = attributed = who(event)
+        attributed = who(event)
         context["changes"] = approval_review.ChangePreview(
             label="Changes", rows=change_rows(event.object_type, metadata.get("changes")), lines=(), made=True
         )
-        context["message"] = message_of(event)
-        # The operation's name and id are one fact, stated in its own row.
-        context["operation"] = operation_words(event)
+        subject = _subject(event)
         # A row about the operation itself has its id as its object's, already said there.
-        context["operation_id"] = event.operation_id if event.operation_id != event.object_id else ""
-        if subject := _subject(event):
-            context["about"] = (subject_words(subject, web_principal(self.request.user)), about_url(subject))
+        operation_id = Code(event.operation_id) if event.operation_id != event.object_id else None
+        known = [
+            Fact("When", event.created_at),
+            Fact("Who", attributed.asker, Linked(attributed.approved, attributed.approval_url)),
+            Fact(
+                "Object",
+                event.object_type
+                and Listed(
+                    Quoted(event.object_repr or event.type_label),
+                    Cell(f"#{event.object_id}" if event.object_id else "", muted=True),
+                    join="spaced",
+                ),
+            ),
+            Fact(
+                "About",
+                subject and Linked(subject_words(subject, web_principal(self.request.user)), about_url(subject)),
+            ),
+            Fact("Operation", Listed(operation_words(event), operation_id, join="spaced")),
+            Fact("Message", Quoted(message_of(event))),
+        ]
         # Everything else in the metadata, minus what those rows already say.
         context["extra"] = metadata_rows(metadata, attributed)
 
@@ -343,13 +361,19 @@ class AuditLogDetailView(PageMixin, DetailView):
             (rejected,) = history.who_did_each(
                 history.asking(SourceProposal, (proposal,), changed="rejected_at"),
             )
+            by = f" by {proposal.author}" if proposal.author else ""
+            known += [
+                Fact("Commit read", Quoted(f"{scan.revision} on {proposal.branch}{by}")),
+                Fact("Commit adopted", Code(adopted_revision())),
+                Fact("Rejected by", rejected.get(str(proposal.pk), NOBODY).words),
+                Fact("Rejected", proposal.rejected_at),
+            ]
             context.update(
                 scan=scan,
-                rejected_by=rejected.get(str(proposal.pk)),
-                adopted_revision=adopted_revision(),
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
+        context["facts"] = known
         context["other_entries"] = self._other_entries(event)
         return context
 

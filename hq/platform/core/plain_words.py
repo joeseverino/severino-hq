@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import override
@@ -214,13 +214,15 @@ def main(arguments: list[str]) -> int:
 
     flags = {"--whole", "--changed"} & set(arguments)
     given = [Path(path) for path in arguments if path not in flags]
+    tree: Sequence[Path | str] = given
+    tree_flags: tuple[str, ...] = ()
     if "--whole" in flags:
         paths, tree, tree_flags = [Path(path) for path in WHOLE], TREE, (_TREE_GLOB,)
     elif "--changed" in flags:
-        tree, tree_flags = [path for path in given if within(path, TREE)], ()
-        paths = [path for path in tree if within(path, WHOLE)]
+        read_here = [path for path in given if within(path, TREE)]
+        paths, tree = [path for path in read_here if within(path, WHOLE)], read_here
     else:
-        paths, tree, tree_flags = given, given, ()
+        paths = given
     status, found, read = _found(paths, tree, tree_flags)
     if status:
         return status

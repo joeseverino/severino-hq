@@ -431,8 +431,9 @@ def _listen(principal, streams, watching=()):
         for _ in range(streams - agent_limits.limits().listening(agent_subject(principal))):
             held = agent_admission.stream_opened(principal, watching=watching)
             _expect(held, isinstance(held, Slot), "opened")
-            for resource in watching:
-                held.changed(resource)
+            if isinstance(held, Slot):
+                for resource in watching:
+                    held.changed(resource)
 
 
 def _from(principal, device_name):

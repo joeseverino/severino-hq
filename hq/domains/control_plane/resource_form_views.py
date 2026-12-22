@@ -13,9 +13,10 @@ from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
-from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
+from hq.platform.application.labels import SAVE_CHANGES, Listed, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.pages import page_context
 from hq.platform.application.provider_forms import (
@@ -27,13 +28,14 @@ from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
+from hq.platform.application.tables import Cell, Fact
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.core import secrets
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .models import ManagedResource, OperationRequest
-from .provider_spec import NameContext
+from .provider_spec import NameContext, expiry_phrase
 from .providers import (
     PROVIDERS,
     controller_action_policy,
@@ -335,8 +337,8 @@ def _form_context(request, resource) -> NameContext:
     hostname = request.GET.get("hostname", "").strip()
     if not hostname and resource is not None:
         provider = PROVIDERS.get(resource.kind)
-        if provider is not None and provider.hostnames is not None:
-            first = read_spec(resource.kind, resource.spec, lambda spec: next(iter(provider.hostnames(spec)), ""))
+        if provider is not None and (hostnames := provider.hostnames) is not None:
+            first = read_spec(resource.kind, resource.spec, lambda spec: next(iter(hostnames(spec)), ""))
             hostname = first or ""
     return name_context(hostname)
 
@@ -378,11 +380,18 @@ class CertificateUploadView(CapabilityCommandMixin, FormView):
 
     def get_context_data(self, **kwargs):
         resource = get_object_or_404(ManagedResource, key=self.kwargs["key"])
+        held = getattr(resource, "material", None)
         return {
             **super().get_context_data(**kwargs),
             "resource": resource,
             "store_ready": secrets.sealing_available(),
-            "material": getattr(resource, "material", None),
+            "material": (
+                Fact("Covers", Listed(*map(Cell.chip, held.domains), join="spaced")),
+                Fact("Expiry", expiry_phrase(held.not_after)),
+                Fact("Fingerprint", Code(f"{held.fingerprint_sha256[:16]}…")),
+            )
+            if held
+            else (),
             **page_context(
                 f"Certificate for {resource.key}",
                 "A certificate and key issued by your offline CA. HQ installs it "

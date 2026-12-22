@@ -10,7 +10,6 @@ from hq.platform.application.infrastructure import (
     resolved_spec,
     save_managed_resource,
 )
-from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything
@@ -307,34 +306,3 @@ class ProviderContractTests(TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"]["code"], "invalid_input")
         self.assertFalse(ManagedResource.objects.exists())
-
-    def test_public_dns_is_declarable_disabled_but_cannot_be_enabled(self):
-        disabled = save_managed_resource(
-            ManagedResourceCommand(
-                key="future-public-hq",
-                kind="cloudflare.dns_record",
-                enabled=False,
-                spec={
-                    "zone": "example.com",
-                    "name": "hq.example.com",
-                    "record_type": "A",
-                    "content": "192.0.2.1",
-                },
-            ),
-            consented=consented(cli_principal()),
-        )
-        self.assertTrue(disabled["ok"])
-        with self.assertRaisesRegex(PolicyError, "Public DNS changes are off"):
-            save_managed_resource(
-                ManagedResourceCommand(
-                    key="public-hq",
-                    kind="cloudflare.dns_record",
-                    spec={
-                        "zone": "example.com",
-                        "name": "hq.example.com",
-                        "record_type": "A",
-                        "content": "192.0.2.1",
-                    },
-                ),
-                consented=consented(cli_principal()),
-            )

@@ -579,14 +579,20 @@ class HostRehearsalRecord(ObservationRecord):
     extensions: tuple[ComposedExtension, ...] = Field(
         default=(), max_length=REHEARSAL_EXTENSIONS, description="Each extension its image composed."
     )
-    memory_before: int | None = Field(
-        default=None, ge=0, description="Its web container's cgroup memory.current before the walk, in bytes."
+    memory_anon: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup `anon` once its first visits ended, in bytes."
+    )
+    memory_file: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup `file` once its first visits ended, in bytes."
     )
     memory_peak: int | None = Field(
         default=None, ge=0, description="Its web container's cgroup memory.peak after the walk, in bytes."
     )
     ready_ms: int | None = Field(
         default=None, ge=0, description="Milliseconds from its web container's start to its first ready answer."
+    )
+    ready_cpu_us: int | None = Field(
+        default=None, ge=0, description="Microseconds of CPU its web container used by its first ready answer."
     )
 
 

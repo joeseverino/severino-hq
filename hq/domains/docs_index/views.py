@@ -11,20 +11,25 @@ from django.views.generic import (
 
 from hq.domains.docs_index.services import SYNC
 from hq.platform.application import related
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.printable import format_html
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.status_pill import status_pill
-from hq.platform.application.tables import Cell, TableColumn
+from hq.platform.application.tables import Cell, Fact, Field
+from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, RecordDeleteMixin, RecordFormMixin
 
 from .forms import ManifestImportForm
 from .models import DocStatus, DocumentationRecord
 
 DOCS_TRAIL = (("Docs", reverse_lazy("docs_index:list")),)
+
+LAST_CHANGED = Field("Last changed", lambda row: stamp_day(row["last_reviewed"]), sort="last_reviewed", quiet=True)
 
 
 class DocsListView(ListPageMixin, TemplateView):
@@ -35,22 +40,18 @@ class DocsListView(ListPageMixin, TemplateView):
     table_selectable = True
     # The ID sits beside a title of a dozen words, which it leaves the room.
     table_columns = (
-        TableColumn(
+        Field(
             "Title",
-            "title",
+            sort="title",
             css="key-col",
-            cell=lambda row: Cell.of(entity_link("document", row["doc_id"], label=row["title"])),
+            value=lambda row: Cell.of(entity_link("document", row["doc_id"], label=row["title"])),
         ),
-        TableColumn("ID", "doc_id", cell=lambda row: Cell(row["doc_id"], readout=True)),
-        TableColumn("Type", "doc_type", cell=lambda row: Cell(row["doc_type_label"])),
-        TableColumn("Environment", "environment", cell=lambda row: Cell(row["environment_label"])),
-        TableColumn("Status", "status", cell=lambda row: Cell.state(row["state"])),
-        TableColumn("Sensitivity", "sensitivity", cell=lambda row: Cell.chip(row["sensitivity_label"])),
-        TableColumn(
-            "Last changed",
-            "last_reviewed",
-            cell=lambda row: Cell(moment=stamp_day(row["last_reviewed"]), form="day", muted=True),
-        ),
+        Field("ID", sort="doc_id", value=lambda row: Cell(row["doc_id"], readout=True)),
+        Field("Type", sort="doc_type", value=lambda row: Cell(row["doc_type_label"])),
+        Field("Environment", sort="environment", value=lambda row: Cell(row["environment_label"])),
+        Field("Status", sort="status", value=lambda row: Cell.state(row["state"])),
+        Field("Sensitivity", sort="sensitivity", value=lambda row: Cell.chip(row["sensitivity_label"])),
+        LAST_CHANGED,
     )
     table_search_placeholder = "Search IDs, titles, systems, paths, and notes…"
 
@@ -94,9 +95,16 @@ class DocsDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_context_data(self, **kwargs):
-        found = self.stored
+        found, record = self.stored, self.record
         return super().get_context_data(**kwargs) | {
-            "safe_for_ai_export": found.is_safe_for_ai_export,
+            "facts": (
+                Fact("System / service", Quoted(record["system"])),
+                Fact("Obsidian path", Code(record["obsidian_path"])),
+                Fact("GitHub path", Code(record["github_path"])),
+                Fact("External URL", Quoted(record["external_url"]), url=web_url(record["external_url"])),
+                LAST_CHANGED.fact(record),
+                Fact("Safe for AI export", "Yes" if found.is_safe_for_ai_export else Cell("No", name=True)),
+            ),
             "related": related.related(
                 related.projects(found.related_projects.all()),
                 related.assets(found.related_assets.all()),

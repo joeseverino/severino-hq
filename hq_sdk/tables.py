@@ -6,20 +6,33 @@ from hq.platform.application.entity_links import EntityLink, record_link
 from hq.platform.application.labels import Listed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.page_reads import Remedy
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, RowEditor, TableColumn, quiet
+from hq.platform.application.tables import (
+    Below,
+    Cell,
+    DataTable,
+    Fact,
+    Field,
+    Group,
+    Row,
+    RowEditor,
+    facts,
+    quiet,
+)
 
 __all__ = [
     "Below",
     "Cell",
     "DataTable",
     "EntityLink",
+    "Fact",
+    "Field",
     "Group",
     "ListPageMixin",
     "Listed",
     "Remedy",
     "Row",
     "RowEditor",
-    "TableColumn",
+    "facts",
     "quiet",
     "record_link",
 ]

@@ -94,8 +94,8 @@ def offered_links() -> list[dict[str, str]]:
     ]
 
 
-def link_choices(user=None) -> list[dict[str, object]]:
-    """Every outward link, each marked with whether it has been chosen.
+def link_choices(user=None) -> list[tuple[dict[str, str], bool]]:
+    """Every outward link, each with whether it has been chosen.
 
     The same list the panel shows, so the chooser cannot offer something the
     panel would not render or miss something it would.
@@ -103,7 +103,7 @@ def link_choices(user=None) -> list[dict[str, object]]:
 
     chosen = pinned(user, DASHBOARD_LINK)
     offered = offered_links()
-    return [{**item, "chosen": item["href"].lower() in chosen} for item in offered]
+    return [(item, item["href"].lower() in chosen) for item in offered]
 
 
 def operator_links() -> list[dict[str, str]]:

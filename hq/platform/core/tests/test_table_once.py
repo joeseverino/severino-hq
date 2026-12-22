@@ -14,7 +14,7 @@ from hq.platform.application.labels import Listed
 from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import with_class
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row
 from hq.platform.core.testing import SignedInTestCase
 
 # The bytes a row of `test_a_rows_bytes_hold_to_their_budget`'s table
@@ -70,10 +70,10 @@ class RowBytesTests(SimpleTestCase):
 
         rows = 20
         columns = (
-            TableColumn("Connection", kind="identifier"),
-            TableColumn("Reads", drop=2),
-            TableColumn("Reaches", drop=1),
-            TableColumn("State", kind="status"),
+            Field("Connection", kind="identifier"),
+            Field("Reads", drop=2),
+            Field("Reaches", drop=1),
+            Field("State", kind="status"),
         )
         html = _drawn(DataTable("Things", columns, tuple(row(n) for n in range(rows))))
         body = re.search(r"<tbody>.*</tbody>", html, re.DOTALL).group(0)
@@ -98,7 +98,7 @@ class EmptyListBytesTests(SignedInTestCase):
 class LoneGroupTests(SimpleTestCase):
     def test_a_lone_groups_heading_stands_only_where_it_says_more_than_its_rows(self):
         rows = (Row((Cell("example-01"),)), Row((Cell("example-02"),)))
-        columns = (TableColumn("Name"),)
+        columns = (Field("Name"),)
         drawn = {
             name: len(with_class(_drawn(DataTable("Things", columns, groups=groups)), "row-group"))
             for name, groups in {

@@ -1,6 +1,7 @@
 """The examples of a page's own parts: its head, its asks, its frame and its dialogs."""
 
 from typing import Any
+lazy from dataclasses import replace
 lazy from datetime import UTC, datetime, timedelta
 lazy from uuid import UUID
 
@@ -12,7 +13,7 @@ lazy from django.http import HttpRequest
 lazy from django.template import engines
 lazy from django.test import RequestFactory
 
-from hq.platform.core.part_examples import DRAWN_AT, forms
+from hq.platform.core.part_examples import forms
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.platform.application.absence import Unreadable
@@ -21,12 +22,14 @@ lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAI
 lazy from hq.platform.application.command_center import DiscoveryItem
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
+lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
-lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
 lazy from hq.platform.core import source
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
+lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
@@ -36,7 +39,7 @@ def _asked(label: str, *asks: Ask) -> dict[str, DataTable]:
     rows = tuple(
         Row((Cell(name),), asks=(ask,)) for name, ask in zip(("example-main", "example-backup"), asks, strict=False)
     )
-    return {"table": DataTable(label, (TableColumn("Name", kind="identifier"),), rows)}
+    return {"table": DataTable(label, (Field("Name", kind="identifier"),), rows)}
 
 
 def _signed_in() -> dict[str, Any]:
@@ -562,34 +565,29 @@ JOB_PROGRESS_STATES = {
 }
 
 
+def _reading_ages() -> tuple[Fact, ...]:
+    hourly = ReadCadence(timedelta(hours=1), timedelta(hours=1))
+    stale = Freshness(STALE, DRAWN_AT - timedelta(days=3), hourly)
+    ticking = replace(hourly, heartbeat=True)
+    never = Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example")
+    tried = {"reading": stale, "tried": DRAWN_AT - timedelta(minutes=1)}
+    return (
+        Fact("Example heartbeat", Cell.reading(reading=Freshness(CURRENT, DRAWN_AT - timedelta(minutes=1), ticking))),
+        Fact("Example stale", Cell.reading(reading=stale)),
+        Fact("Example failing", Cell(piece=Piece(Partial.READING_AGE, tried, words="Could not be read"))),
+        Fact("Example moment", Cell.reading(at=DRAWN_AT - timedelta(hours=2))),
+        Fact("Example never", Cell.reading(reading=never)),
+        Fact("Example unread", Cell.reading(unread=Unreadable("The registry keeps ghcr.io/example/app private"))),
+    )
+
+
 READING_AGE_STATES = {
     # A reading's age in each state that says something: a heartbeat on
     # time, out of date, a try that failed, the moment alone, none, and none
     # with why. Any other reading on time says nothing.
     "states": Example(
-        '{% section "Example readings 4" %}{% facts %}'
-        '{% fact "Example heartbeat" %}{% include "partials/_reading_age.html" with reading=heartbeat only %}{% endfact %}'
-        '{% fact "Example stale" %}{% include "partials/_reading_age.html" with reading=stale only %}{% endfact %}'
-        '{% fact "Example failing" %}{% include "partials/_reading_age.html" with reading=stale tried=tried only %}'
-        "{% endfact %}"
-        '{% fact "Example moment" %}{% include "partials/_reading_age.html" with at=at only %}{% endfact %}'
-        '{% fact "Example never" %}{% include "partials/_reading_age.html" with reading=never only %}{% endfact %}'
-        '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
-        "{% endfacts %}{% endsection %}",
-        lambda: {
-            "unread": Unreadable("The registry keeps ghcr.io/example/app private"),
-            "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
-            "heartbeat": Freshness(
-                CURRENT,
-                DRAWN_AT - timedelta(minutes=1),
-                ReadCadence(timedelta(hours=1), timedelta(hours=1), heartbeat=True),
-            ),
-            "tried": DRAWN_AT - timedelta(minutes=1),
-            "stale": Freshness(
-                STALE, DRAWN_AT - timedelta(days=3), ReadCadence(timedelta(hours=1), timedelta(hours=1))
-            ),
-            "at": DRAWN_AT - timedelta(hours=2),
-        },
+        '{% section "Example readings 4" %}{% facts items=readings %}{% endsection %}',
+        lambda: {"readings": _reading_ages()},
     ),
 }
 

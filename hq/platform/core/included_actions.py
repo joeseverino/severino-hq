@@ -2,14 +2,12 @@
 can do: an ask, a page's action, the gap where a change cannot be offered,
 and a held request's card with its decisions."""
 
-from hq.platform.core.part_examples import pages, tags
+from hq.platform.core.part_examples import pages, tags, work
 from hq.platform.core.template_parts import Purpose, included as _part
 
 ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
-    *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
-    *("ask-sentence", "ask-why", "ask-word", "is-refused"),
     purpose=Purpose.CONTROLS,
     public=True,
     rules="""
@@ -153,4 +151,23 @@ APPROVAL_CARD = _part(
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,
+)
+
+RUN_EVIDENCE = _part(
+    "run_evidence",
+    "What a run of automation shows for itself, from a `run_evidence.RunEvidence` or a run's record.",
+    purpose=Purpose.CONTROLS,
+    rules="""
+    What a run of automation shows for itself is a declared row's `evidence` (`Row(evidence=)`), which its open
+    line lists. That is its machines, its correlation id, its lease while a worker holds it, and
+    each task's outcome, each under its label. Runs draws it in a
+    run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
+    a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts
+    (`run_pages.pieces`). A section shows it only to a reader who may open Runs
+    (`service_context.recent_work`). A section's rows end with what may be done to each record
+    through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
+    button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
+    for them.
+    """,
+    example=work.RUN_EVIDENCE,
 )

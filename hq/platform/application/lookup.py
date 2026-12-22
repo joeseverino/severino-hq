@@ -8,7 +8,7 @@ are ``read`` capabilities, so every interface reaches this one implementation.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
@@ -26,15 +26,19 @@ lazy from hq.domains.control_plane.observations.public_registry import (
     ReverseDnsRecord,
 )
 
+from . import tables
 from .answer_fields import ObservedAt
 from .command_fields import Checked, Describe
 from .contracts import Effect
+from .display_words import Code
 from .integration_specs import CapabilitySpec, command_adapter
+from .labels import Listed
 from .projection import iso
+from .quoted import Quoted
 from .reach import is_documentation, is_public, network_of
 from .reasons import Reason
 from .security import Capability, Principal
-from .tables import Cell, DataTable, TableColumn
+from .tables import Cell, DataTable, Fact
 lazy from .facts import kept_by
 lazy from .inventory import keep
 lazy from .public_registry import read_address
@@ -195,9 +199,9 @@ class NameAnswer(TypedDict):
 
 # The public records a name answers with, each by its type, its name and what it says.
 NAME_ANSWERS = (
-    TableColumn("Type", kind="identifier", cell=lambda answer: Cell(answer["type"], readout=True)),
-    TableColumn("Name", kind="identifier", drop=1, cell=lambda answer: Cell(answer["name"])),
-    TableColumn("Answer", kind="identifier", cell=lambda answer: Cell(answer["value"], readout=True)),
+    tables.Field("Type", kind="identifier", value=lambda answer: Cell(answer["type"], readout=True)),
+    tables.Field("Name", kind="identifier", drop=1, value=lambda answer: Cell(answer["name"])),
+    tables.Field("Answer", kind="identifier", value=lambda answer: Cell(answer["value"], readout=True)),
 )
 
 
@@ -315,7 +319,23 @@ def _answer(parsed: Any, named: ReverseDnsRecord, held: AddressHolderRecord | No
     return answer
 
 
-def stored_address(address: str, *, principal: Principal) -> dict[str, Any] | None:
+def address_facts(read: Mapping[str, Any]) -> tuple[Fact, ...]:
+    """An address as the public registries know it: its names and whom it was allocated to."""
+
+    held = read.get("allocation") or {}
+    prefixes = map(Code, held.get("prefixes") or ())
+    return (
+        Fact("Address", Listed(Code(read["address"]), Cell(f"IPv{read['version']}", muted=True), join="spaced")),
+        Fact("Reverse DNS", Listed(*map(Code, read.get("hostnames") or ()), join="spaced")),
+        Fact("Allocated to", Cell(Quoted(held.get("organization") or held.get("name") or ""), name=True)),
+        Fact("Block", Listed(*prefixes, Cell(held.get("country") or "", muted=True), join="spaced")),
+        Fact("Range", Quoted(held.get("range") or "")),
+        Fact("Registry handle", Code(held.get("handle") or "")),
+        Fact("Note", Cell(read.get("note") or "", muted=True)),
+    )
+
+
+def stored_address(address: str, *, principal: Principal) -> AddressLookedUp | None:
     """What HQ already holds about an address. Asks no one and writes nothing."""
 
     # The address panel's GET reads this outside the runner, so it checks here

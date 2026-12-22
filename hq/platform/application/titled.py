@@ -11,9 +11,9 @@ from typing import Self
 class Titled(str):
     """An operation's name, as audit rows store and bindings take it, with its title."""
 
-    title: str
+    words: str
 
     def __new__(cls, name: str, title: str) -> Self:
         named = super().__new__(cls, name)
-        named.title = title
+        named.words = title
         return named

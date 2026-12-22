@@ -35,9 +35,9 @@ lazy from hq.platform.search_index.services import reproject
 
 from .labels import lower_first
 from .moments import Span
-from .outbound_work import OutboundWork
+from .outbound_work import OutboundWork, start_due_at_start
 from .ui import counted, ended
-lazy from . import approvals, automation_logins, automation_runs, outbound_work, public_registry
+lazy from . import approvals, automation_logins, automation_runs, cadence, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
 lazy from .inbound import prune_events
 lazy from .playbook_reach import reachable
@@ -155,6 +155,10 @@ def _reproject_due() -> bool:
     )
 
 
+def _boot_reads(_progress: Any) -> dict[str, Any]:
+    return {"asked": cadence.request_boot_reads()}
+
+
 def start_scheduled() -> datetime | None:
     """Settle what ran out unanswered, start the host's and the extensions'
     work whose cadence has come round, each as its own job so each says how
@@ -180,6 +184,8 @@ def start_scheduled() -> datetime | None:
 # unanswered, on the keeper's turn: a job queued, beating or ended, or an
 # approval asked for or answered, moves when it next has work.
 SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest"), start_scheduled)
+# Starts what a boot leaves to derive and to read, on the keeper's first turn.
+LEFT_BY_START = Duty((), start_due_at_start)
 
 
 DAILY = timedelta(days=1)
@@ -223,6 +229,7 @@ def outbound() -> tuple[OutboundWork, ...]:
         _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
         _reading(automation_runs.READS, "Playbook reads", _run_reads, _read_by_run()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
+        _own("hq.start", "Reads at start", _boot_reads, due_at_start=cadence.boot_reads_due),
         _own(
             "sign_in.read",
             "Sign-in key read",

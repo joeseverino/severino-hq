@@ -109,7 +109,7 @@ def _starts(entry: Entry) -> Iterator[date]:
 
     if not entry.repeat:
         return iter((entry.starts_on,))
-    return _STEPS[entry.repeat](entry)
+    return _STEPS[Entry.Repeat(entry.repeat)](entry)
 
 
 def _daily(entry: Entry) -> Iterator[date]:
@@ -154,7 +154,7 @@ _STEPS = {
 
 def occurrence(entry: Entry, day: date) -> CalendarEvent:
     last = day + timedelta(days=_span_days(entry))
-    if entry.all_day:
+    if entry.starts_at is None:
         starts: date = day
         ends: date | None = last + timedelta(days=1) if last > day else None
     else:
@@ -381,7 +381,7 @@ def list_agenda(
     return {**paged, "start": iso(first), "end": iso(last), "items": shown}
 
 
-def get_entry(uid: str) -> dict[str, Any]:
+def get_entry(uid: str) -> EntryRecord:
     return serialize_entry(ENTRY.record(uid))
 
 

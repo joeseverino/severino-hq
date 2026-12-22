@@ -203,7 +203,7 @@ def _changes(before: dict | None, after: dict, secret: frozenset) -> dict:
     """
     if before is None:
         return {}
-    changed = {}
+    changed: dict[str, list[Any] | dict[str, Any]] = {}
     for name, new in after.items():
         if name not in before or before[name] == new:
             continue

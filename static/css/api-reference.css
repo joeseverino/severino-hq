@@ -120,7 +120,7 @@
   --scalar-color-orange: var(--attn);
   --scalar-color-yellow: var(--warn);
   --scalar-color-red: var(--danger);
-  --scalar-color-purple: var(--tone-special-ink);
+  --scalar-color-purple: var(--series-6);
   --scalar-color-query: var(--accent-2);
   --scalar-color-alert: var(--warn);
   --scalar-color-danger: var(--danger);

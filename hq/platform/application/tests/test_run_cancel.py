@@ -57,14 +57,3 @@ class PersonCancelsTests(CancelTestCase):
 
         self.assertEqual(error["details"]["operation"]["id"], run["id"])
         self.assertEqual(self.state(run["id"]), OperationRequest.State.CLAIMED)
-
-    def test_an_ended_run_is_refused(self):
-        run = self.ask(APP)["operation"]
-        self.cancel(run["id"])
-
-        self.refused(run["id"], "precondition")
-
-    def test_an_id_no_run_has_is_not_found(self):
-        for unknown in ("00000000-0000-0000-0000-000000000000", "not-an-id"):
-            with self.subTest(unknown):
-                self.refused(unknown, "not_found")

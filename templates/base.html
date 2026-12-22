@@ -43,7 +43,7 @@
     its own confirmation of what its command changes.
     {% endcomment %}
     <form id="hq-post" method="post" hidden>{% write_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="{% confirmation_field %}" value="on"></form>
-    {% include "partials/_modal.html" with id="command-center" title="Search" body_template="partials/_command_center.html" modal_class="command-center-modal" %}
+    {% include "partials/_modal.html" with id="command-center" title="Search" body_template="partials/_command_center.html" modal_class="command-center-modal" body_focus=True %}
     {% comment %}
     Empty until opened. The panel behind it reads the tailnet inventory and
     evaluates the access policy, and this dialog is on every page, so it

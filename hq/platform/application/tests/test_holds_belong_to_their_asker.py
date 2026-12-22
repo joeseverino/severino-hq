@@ -23,7 +23,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import operator
 
 from ..approval_review import asked
-from ..approvals import ApproveCommand, RejectCommand, approve, lapse_expired, reject
+from ..approvals import APPROVE, REJECT, lapse_expired
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, run_capability
 from ..dashboard import readable_queue
@@ -32,6 +32,7 @@ from ..record_errors import RecordNotFound
 from ..security import MCP_INTERFACE, Capability, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
 from ..tokens import token_principal
+from .consent import pressed
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
 GRANT = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})
@@ -118,7 +119,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         self.assertNotIn(held, told(other))
         self.assertNotIn(str(row.pk), told(other))
         # Refused, it ended with no work, and is still the asker's alone.
-        reject(RejectCommand(held, "Not on a Friday."), principal=person)
+        pressed(REJECT, approval_id=held, note="Not on a Friday.", principal=person)
         row.refresh_from_db()
         self.assertIsNotNone(row.ended_at)
         self.assertIn("Not on a Friday.", told(FIRST))
@@ -128,7 +129,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         ask_reconcile(FIRST)
         held = str(ApprovalRequest.objects.get(state="pending").pk)
         row = ApprovalRequest.objects.get(pk=held).instance
-        approve(ApproveCommand(held), principal=person)
+        pressed(APPROVE, approval_id=held, principal=person)
         for stands in ("running", "ended"):
             with self.subTest(stands):
                 self.assertIn('"Approved"', told(FIRST))

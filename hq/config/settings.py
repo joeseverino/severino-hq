@@ -262,7 +262,7 @@ SEVERINO_OUTBOUND_IN_REQUEST = "refuse"
 # claimed twice, script that gets onto the page cannot create a policy of its
 # own to reach a sink with, which is the property that makes a single
 # audited sink worth more than a blanket ban nobody could satisfy.
-SECURE_CSP = {
+SECURE_CSP: dict[str, list[str]] = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.NONCE, CSP.STRICT_DYNAMIC, CSP.SELF],
     "style-src-elem": [CSP.SELF],
@@ -552,7 +552,8 @@ SEVERINO_STRICT_FETCH = DEBUG or RUNNING_TESTS
 SEVERINO_STRICT_PRINT = DEBUG or RUNNING_TESTS
 # Whether a derivation that reads a host table it did not declare is refused
 # at that read (``application.derivations``); elsewhere it learns the table,
-# keyed on it from then on, and logs it.
+# keyed on it from then on, and logs it. A command whose handler refuses for
+# what it does not declare fails there too (``capabilities.UndeclaredRefusal``).
 SEVERINO_STRICT_READS = RUNNING_TESTS
 if RUNNING_TESTS:
     from hq.config.warning_policy import enforce as _enforce_warning_policy

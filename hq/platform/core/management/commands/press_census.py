@@ -21,7 +21,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, override
+from typing import Any, override
 
 from django import forms
 from django.contrib import messages
@@ -44,7 +44,7 @@ from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules
 from hq.platform.application.findings.derived import estate_findings
-from hq.platform.application.findings.steps import Plays, Press, Runs
+from hq.platform.application.findings.steps import OfferedPress, Plays, Runs
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
 from hq.platform.application.security import web_principal
@@ -86,7 +86,7 @@ class Left:
 
 class Command(BaseCommand):
     help = "Every press offered for a finding, what pressing it leaves, and which workflow files that work."
-    requires_system_checks: ClassVar[list[str]] = []
+    requires_system_checks = ()
 
     @override
     def add_arguments(self, parser):
@@ -150,7 +150,7 @@ class Command(BaseCommand):
         )
 
     def _sequences(self) -> None:
-        rows = [
+        rows: list[tuple[str, ...]] = [
             (spec.name, step.title, step.by, step.takes, _effect(step.takes))
             for spec in sequences.declared()
             for step in spec.steps
@@ -175,7 +175,7 @@ class Command(BaseCommand):
             drawn: list[tuple[str, ActionLink | _Head]] = [
                 (finding.rule, link)
                 for finding in found
-                for link in (step.link for step in finding.steps if isinstance(step, Press))
+                for link in (step.link for step in finding.steps if isinstance(step, OfferedPress))
             ]
             drawn.extend(_record_presses(owner))
             drawn.extend(_command_presses())

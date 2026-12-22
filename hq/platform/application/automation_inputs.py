@@ -79,7 +79,8 @@ def input_type(operation_id: str, inputs: Mapping[str, AdoptedInput]) -> type[Ba
         if spec.type == "list":
             if spec.elements is None:
                 raise ValueError(f"the list input {name} names no type for its elements")
-            annotation: Any = tuple[_scalar(spec.elements, spec.choices, spec.bound), ...]
+            element: Any = _scalar(spec.elements, spec.choices, spec.bound)
+            annotation: Any = tuple.__class_getitem__((element, ...))
         else:
             annotation = _scalar(spec.type, spec.choices, spec.bound)
         described = Annotated[annotation, Describe(spec.description)] if spec.description else annotation

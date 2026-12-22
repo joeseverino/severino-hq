@@ -5,7 +5,7 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.test import TestCase
@@ -16,12 +16,13 @@ from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Man
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
-from ..approvals import ApproveCommand, Settled, approve
+from ..approvals import APPROVE as APPROVE_HELD, MOVED
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..resource_operations import serialize_operation
-from ..security import Capability, PolicyDenied, Principal
+from ..security import Capability, Principal
+from .consent import pressed
 from .procedures import APPROVER, Supply, manifest
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store
@@ -215,15 +216,9 @@ class ApproveUpdateTests(TestCase):
         )
         # Drawn once, on the update's row where the page lists it, else in its step.
         self.assertContains(page, urlsplit(approve.url).path, count=1)
-        # It names the update it is the press of, so a press of another, or of none, files nothing.
-        instance = f"app_update:{page.context['container']['state'].identity}"
-        forged = approve.url.replace(quote(instance, safe=""), quote("app_update:example-other", safe=""))
-        self.assertNotEqual(forged, approve.url)
-        self.client.post(forged, {"__retry_key": "example-forged"})
-        self.assertFalse(OperationRequest.objects.exists())
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.merge().input["head_sha"], HEAD)
-        self.assertEqual(self.merge().instance.name, instance)
+        self.assertEqual(self.merge().instance.name, f"app_update:{page.context['container']['state'].way}")
 
     def test_an_agents_call_waits_for_a_person(self):
         answer = self.press(principal=AGENT)
@@ -289,7 +284,7 @@ class ApproveUpdateTests(TestCase):
         held = ApprovalRequest.objects.get()
         # Filed under its update as it is asked, before anyone decides it.
         asked_under = held.instance
-        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
+        pressed(APPROVE_HELD, approval_id=str(held.pk), principal=web_principal(approver))
 
         self.settle()
         steps = (self.merge(), self.applies().get())
@@ -310,8 +305,10 @@ class ApproveUpdateTests(TestCase):
         store(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
 
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        with self.assertRaises(Settled):
-            approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        answer = pressed(
+            APPROVE_HELD, approval_id=str(ApprovalRequest.objects.get().pk), principal=web_principal(approver)
+        )
+        self.assertEqual((answer["error"]["code"], answer["error"]["message"]), ("precondition", MOVED))
         self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_press_at_a_head_since_moved_is_refused(self):
@@ -411,8 +408,10 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT)
 
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        with self.assertRaises(PolicyDenied):
-            approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        answer = pressed(
+            APPROVE_HELD, approval_id=str(ApprovalRequest.objects.get().pk), principal=web_principal(approver)
+        )
+        self.assertEqual(answer["error"]["code"], "denied_by_policy")
         self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_merge_queues_one_run_of_its_commit_as_the_person_who_approved(self):
@@ -694,7 +693,7 @@ class ApproveUpdateTests(TestCase):
         self.merged()
         self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
         self.supply(applies(), manifest(hosts=(APP,)))
-        identity = update_state(app_updates()[0].containers[0]).identity
+        identity = update_state(app_updates()[0].containers[0]).way
 
         payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
         asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer

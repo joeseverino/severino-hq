@@ -1,22 +1,18 @@
 """The open problems as ``get_findings`` answers them: each action the tool call that carries it out.
 
 An agent cannot follow a web path, so each action is a call built from what the
-finding holds, never read back out of a URL but for the workflow instance a
-press names there, which no other field of the finding holds. One none of these
-derives is left out.
+finding holds, never read back out of a URL. One none of these derives is left out.
 """
 
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
-from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ConfigDict, with_config
 
-from hq.platform.application.action_links import INVESTIGATIONS, READ_NOW_CAPABILITY
+from hq.platform.application.action_links import INVESTIGATIONS, READ_NOW_CAPABILITY, Press
 from hq.platform.application.answer_fields import SchemaVersion
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.call_envelope import InstanceName
-from hq.platform.application.capabilities import command_spec
 from hq.platform.application.describe import Describe
 from hq.platform.application.findings.derived import (
     NODE_READ,
@@ -26,14 +22,14 @@ from hq.platform.application.findings.derived import (
     narrowed_findings,
 )
 from hq.platform.application.findings.model import Finding, SaidEvidence, said_fact
-from hq.platform.application.findings.steps import ByHand, Do, Press
+from hq.platform.application.findings.steps import ByHand, Do, OfferedPress
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
 from hq.platform.application.sequence_steps import INSTANCE
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 11
+AGENT_FINDINGS_SCHEMA_VERSION = 12
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -133,6 +129,7 @@ class AgentPress(TypedDict):
     refusal: Annotated[
         str, Describe("Why HQ would refuse the call now, in its command's words; empty when it would take it.")
     ]
+    held: Annotated[bool, Describe("Whether the call waits for an operator's approval rather than running.")]
 
 
 type AgentStep = AgentPress | Annotated[dict[str, Any], Written(ByHand)] | Annotated[dict[str, Any], Written(Do)]
@@ -173,16 +170,19 @@ class AgentFindings(TypedDict):
     findings: Annotated[list[AgentFinding], Describe("The problems, most severe first.")]
 
 
-def _command(
-    label: str, capability: str, target: str, payload: dict[str, Any] | None = None, url: str = ""
-) -> CapabilityCall:
-    # A target where the capability takes one, or execute_capability refuses the call.
-    spec = command_spec(capability)
-    takes = bool(target) and bool(spec.target)
-    arguments: CapabilityArguments = {"name": capability, "target": target if takes else None, "payload": payload or {}}
-    # The workflow instance the press belongs to, which its address names.
-    if instance := next(iter(parse_qs(urlsplit(url).query).get(INSTANCE, ())), ""):
-        arguments["instance"] = instance
+def _call(press: Press, label: str, payload: dict[str, Any] | None = None) -> CapabilityCall:
+    """``press`` as the call that makes it: its record where its command takes
+    one, else the fields that name it, and the workflow instance it is a step of."""
+
+    spec = press.spec
+    named = {} if isinstance(press.target, str) else dict(press.target)
+    arguments: CapabilityArguments = {
+        "name": press.capability,
+        "target": press.subject or None if spec.target else None,
+        "payload": payload or named,
+    }
+    if instance := press.given.get(INSTANCE):
+        arguments["instance"] = str(instance)
     return {"label": label, "tool": "execute_capability", "arguments": arguments, "effect": spec.effect}
 
 
@@ -217,7 +217,7 @@ def _check(finding: Finding) -> list[Call]:
     if finding.read_now is None:
         return [again]
     payload = {field: value for field, value in asdict(finding.read_now).items() if value}
-    return [_command(CONTROLLER_REFRESH.words(), READ_NOW_CAPABILITY, "", payload), again]
+    return [_call(Press(READ_NOW_CAPABILITY), CONTROLLER_REFRESH.words(), payload), again]
 
 
 def _unique[T: Call](calls: list[T | None]) -> list[T]:
@@ -240,13 +240,14 @@ def _steps(finding: Finding) -> tuple[list[AgentStep], list[ActionLink]]:
     steps: list[AgentStep] = []
     pages: list[ActionLink] = []
     for step in finding.steps:
-        if not isinstance(step, Press):
+        if not isinstance(step, OfferedPress):
             steps.append(as_written(step))
-        elif not (link := step.link).capability:
-            pages.append(link)
+        elif step.press is None:
+            pages.append(step.link)
         else:
-            call = _command(link.label, link.capability, link.target, url=link.url)
-            steps.append({"kind": "press", "call": call, "refusal": link.refusal})
+            link = step.link
+            call = _call(step.press, link.label)
+            steps.append({"kind": "press", "call": call, "refusal": link.refusal, "held": link.held})
     return steps, pages
 
 
@@ -257,7 +258,7 @@ def agent_finding(finding: Finding) -> AgentFinding:
         "evidence": [said_fact(*fact) for fact in finding.evidence],
         "steps": steps,
         "check": _check(finding),
-        "offers": _unique([_read(link, finding) for link in (*finding.offers, *pages)]),
+        "offers": _unique([_read(link, finding) for link in (*finding.offers, *pages) if isinstance(link, ActionLink)]),
         "investigations": _unique([_trace(link, finding) for link in finding.investigations]),
     }
 

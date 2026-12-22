@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 lazy import django
 lazy from django.conf import settings
@@ -463,7 +464,8 @@ def weigh(argv: list[str]) -> int:
         if not serial and (not labels or any(map(names_a_tree, labels))):
             return min(workers * BROWSER, CAPACITY)
         # Loaded without a word: the run says what it found.
-        runner = get_runner(settings, options["testrunner"])(**(options | {"parallel": workers, "verbosity": 0}))
+        chosen: dict[str, Any] = options | {"parallel": workers, "verbosity": 0}
+        runner = get_runner(settings, options["testrunner"])(**chosen)
         suite = runner.build_suite(labels)
         # build_suite cuts the workers to the test classes it found, as the run does.
         tokens = max(runner.parallel, 1) * (BROWSER if any(map(drives_a_browser, tests_in(suite))) else ONE)

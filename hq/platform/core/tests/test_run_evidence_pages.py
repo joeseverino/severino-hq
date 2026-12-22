@@ -140,13 +140,15 @@ class RunEvidenceMachineTests(TestCase):
         from django.template import engines
 
         from hq.platform.application.run_evidence import RunEvidence
+        from hq.platform.application.tables import Cell, DataTable, Field, Row
 
         evidence = RunEvidence(
             hosts=hosts,
             events=tuple({"host": host, "task": "Example task", "outcome": "ok"} for host in acted_on),
             stated=tuple({"host": host, "kind": "example.reading", "records": [{}]} for host in acted_on),
         )
-        html = engines["django"].from_string("{% run_evidence evidence %}").render({"evidence": evidence})
+        table = DataTable("Example runs", (Field("Example"),), (Row((Cell("Example run"),), evidence=evidence),))
+        html = engines["django"].from_string("{% data_table table %}").render({"table": table})
         return _evidence(html)
 
     def test_a_run_names_its_machine_on_each_line_only_when_it_spans_several(self):

@@ -216,7 +216,7 @@ class _Held:
 
 
 @require_GET
-async def stream(request: HttpRequest) -> HttpResponse:
+async def stream(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     """The page's stream: an event naming the read sets that changed, from
     the change the page last heard (``Last-Event-ID``, or ``after`` when it
     opens one afresh)."""

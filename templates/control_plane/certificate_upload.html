@@ -2,11 +2,7 @@
 {% block page %}
 {% if material %}
   {% section "Current certificate" %}
-    {% facts %}
-      {% fact "Covers" %}{% for domain in material.domains %}{% status domain chip=True %}{% endfor %}{% endfact %}
-      {% fact "Expiry" %}{{ material.not_after|expiry }}{% endfact %}
-      {% fact "Fingerprint" %}<code>{{ material.fingerprint_sha256|slice:":16" }}…</code>{% endfact %}
-    {% endfacts %}
+    {% facts items=material %}
     {% muted element="p" %}Uploading again replaces it. The key is never shown.{% endmuted %}
   {% endsection %}
 {% endif %}

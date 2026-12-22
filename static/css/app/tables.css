@@ -97,7 +97,7 @@
 .data-table .row-group > th { background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); font-weight: 650; text-align: left; }
 /* A row or group a reader should weigh first (a row's `data-attention`, row_group attention=) is washed in the caution tone, and a group's words beside its name, which say why, are its ink. */
 .data-table tr[data-attention] > * { background: var(--tone-wash); }
-.data-table .row-group[data-attention] .count { color: var(--tone-ink); }
+.data-table .row-group[data-attention] .count { color: var(--tone-mark); }
 /* A totals row is ruled off and weighted, a conclusion about the rows above; a table is the only way a total lands under its column. */
 .data-table tfoot td {
   border-top: 1px solid var(--line);
@@ -194,8 +194,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
    what holds it (its form, its ask), which draws none. */
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + *,
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) > * + * > .btn { margin-inline-start: var(--space-4); }
-/* What a control cell says beside its controls wraps as words do, on a line of its own: a note, or the sentence linked to the setup a change needs (`_write_gap.html`), which is a link and no control's label. */
-.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p, [data-write-gap]) { display: block; margin: 0; white-space: normal; }
+/* What a control cell says beside its controls wraps as words do: a note, on a line of its own, or the sentence linked to the setup a change needs (`_write_gap.html`), in the cell's own line, where its target's padding moves nothing (cuts.css). */
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p, [data-write-gap]) { margin: 0; white-space: normal; }
+.data-table > tbody > tr > [data-kind="control"]:not(.select-column) > :is(.muted, p) { display: block; }
 /* That sentence is long, so its cell keeps the measure a long value keeps. */
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(> [data-write-gap]) { box-sizing: content-box; min-inline-size: min(var(--row-words), var(--share)); }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column):has(.btn) { padding-block: calc(var(--row-pad) - var(--control-rise)); }

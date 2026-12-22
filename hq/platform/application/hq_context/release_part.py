@@ -10,10 +10,14 @@ from django.conf import settings
 
 from .. import deploy_outcomes
 from ..absence import Absent, NotRead, Unreadable
-from ..card_items import Answer, Kpi
-from ..labels import short_commit
+from ..card_items import Answer
+from ..display_words import Code
+from ..labels import Commit, Listed, capfirst, dotted, say, short_commit
+from ..linked import Linked
 from ..moments import moment
 from ..projection import iso
+from ..quoted import Quoted
+from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
 lazy from ..github_estate import repository_for
 lazy from ..plugins import installed_plugins
@@ -95,6 +99,56 @@ class Release:
             return None
         return False
 
+    def facts(self, container: Any) -> tuple[Fact, ...]:
+        """Its repository's branch, its image and what is known of it, and what is composed into it."""
+
+        repository, image = self.repository, None
+        ahead = None if self.behind is None else "Ahead of production" if self.behind else "In production"
+        if self.image:
+            pinned = Cell("pinned by digest", muted=True, tip=Code(self.digest)) if self.digest else None
+            named = (
+                Cell(Code(container.standing.image.short), readout=True, title=Code(self.image)) if container else None
+            )
+            image = Listed(named, pinned, join="spaced")
+        unread = self.vulnerabilities_unread
+        known = Cell.reading(unread=unread, muted=True) if unread else capfirst(self.vulnerabilities)
+        alerts = (
+            Linked(repository.alerts_said, repository.alerts_url) if repository and web_url(repository.url) else None
+        )
+        branch = (
+            Fact(
+                capfirst(repository.default_branch or "Branch"),
+                ahead or Cell("Not read", muted=True),
+                dotted(
+                    Commit(self.head) if self.behind else None,
+                    Linked(repository.name, repository.url),
+                    Cell.reading(reading=repository.reading),
+                ),
+            )
+            for repository in ([repository] if repository else ())
+        )
+        return (
+            *branch,
+            Fact("Image", image, Listed("Built", self.built, join="spaced") if self.image and self.built else None),
+            Fact("Verification", self.verification if self.image else None),
+            Fact(
+                "Vulnerabilities",
+                Listed(known, alerts) if self.image else None,
+                None if unread or not self.image else self.vulnerabilities_note,
+            ),
+            Fact(
+                "Extensions",
+                Listed(
+                    *(
+                        Listed(Quoted(name), Cell(version, muted=True), join="spaced")
+                        for name, version in self.extensions
+                    )
+                )
+                if self.extensions
+                else Cell("None composed into this build", muted=True),
+            ),
+        )
+
     @property
     def standing(self) -> Phrase:
         """Where the release stands, in a few words and their tone; empty while HQ cannot tell."""
@@ -102,7 +156,7 @@ class Release:
         if self.runs_deployed is False:
             return Phrase("Not the deployed release", Tone.SERIOUS)
         if self.behind:
-            return Phrase(f"{self.repository.default_branch or 'Its branch'} is ahead", Tone.ATTENTION)
+            return Phrase(say(t"{Code(self.repository.default_branch or 'Its branch')} is ahead"), Tone.ATTENTION)
         if self.behind is False:
             return Phrase("Up to date", Tone.GOOD)
         return Phrase("")
@@ -145,21 +199,21 @@ def release(container: Any) -> Release:
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
         started=moment(str(((container.runtime if container is not None else None) or {}).get("started_at") or "")),
-        vulnerabilities=standing.vulnerabilities if read else "",
-        vulnerabilities_note=standing.vulnerabilities_note if read else "",
+        vulnerabilities=standing.vulnerabilities if standing is not None and read else "",
+        vulnerabilities_note=standing.vulnerabilities_note if standing is not None and read else "",
         vulnerabilities_unread=None if read else _unread(standing),
         repository=repository(container),
         extensions=tuple((plugin.name, plugin.version) for plugin in installed_plugins()),
     )
 
 
-def release_tile(release: Release) -> Kpi:
+def release_tile(release: Release) -> Fact:
     said = (
         Answer.of(f"Runs {short_commit(release.commit)}", release.standing)
         if release.commit
         else Answer("Not stamped", ("This build does not say which commit it is.",))
     )
-    return Kpi(
+    return Fact(
         "Release",
         said,
         # The release itself where it is one production deployed, else them all.

@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any, Final
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .entity_links import EntityLink, declared_link
 from .findings.steps import Do
-from .labels import capfirst, dotted, lower_first, restates
-from .ui import ended
+from .labels import Listed, capfirst, dotted, lower_first, prose, restates
+from .ui import ended, unended
 lazy from .moments import Span, when
 lazy from .projection import iso
 
@@ -96,13 +96,20 @@ class Step:
     def line(self) -> str:
         """What it says beyond its mark as one line, where it folds its parts under it."""
 
-        return str(dotted(self.words, self.detail))
+        return str(dotted(self.words, self._detail(followed=self.ended is not None)))
 
     @property
     def detail(self) -> str:
-        """Its sentence and what its work said."""
+        """Its sentence and what its work said, under its title's line where that says its word."""
 
-        return str(dotted(self.standing.note, self.standing.stated))
+        return str(self._detail(followed=self.ended is not None and not self.words))
+
+    def _detail(self, *, followed: bool) -> Listed[str]:
+        """``detail`` as a run, its sentence without its stop where more
+        follows it: what its work said, or when it finished (``followed``)."""
+
+        note, stated = self.standing.note, self.standing.stated
+        return dotted(unended(note) if stated or followed else note, stated)
 
     @property
     def ended(self) -> datetime | None:
@@ -137,13 +144,14 @@ class Step:
 @dataclass(frozen=True, slots=True)
 class Sequence:
     """One subject's way through a workflow: its key (``<workflow>:<subject>``),
-    what it is of, each step in order, and the read set a page asks again on
-    while a step is under way."""
+    what it is of, each step in order, the read set a page asks again on
+    while a step is under way, and whether the workflow ended there."""
 
     key: str
     about: str
     steps: tuple[Step, ...]
     follows: str = ""
+    ended: bool = False
 
     @property
     def anchor(self) -> str:
@@ -161,8 +169,11 @@ class Sequence:
 
     @property
     def next(self) -> Step | None:
-        """The one step that is the person's to take: the first not done they move."""
+        """The one step that is the person's to take: the first not done they
+        move, None once the workflow ended, which leaves no step to take."""
 
+        if self.ended:
+            return None
         return next((step for step in self.steps if not step.done and step.by == PERSON), None)
 
     @property
@@ -218,7 +229,7 @@ class Sequence:
             if yours and yours.standing.label and not yours.standing.note
             else "",
         )
-        return " ".join(ended(line) for line in lines if line)
+        return prose(*map(ended, lines))
 
 
 @dataclass(frozen=True, slots=True)

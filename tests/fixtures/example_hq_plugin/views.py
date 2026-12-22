@@ -2,8 +2,8 @@ from django.shortcuts import render
 
 from hq_sdk.outbound import ask
 from hq_sdk.pages import page_context
-from hq_sdk.tables import Cell, DataTable, Listed, Row, TableColumn
-from hq_sdk.ui import Counted, Kpi
+from hq_sdk.tables import Cell, DataTable, Fact, Field, Listed, Row
+from hq_sdk.ui import Counted
 from hq_sdk.web import capability_required
 
 from .outbound import ARCHIVED, LOOKUP, NOTES, stored
@@ -28,9 +28,7 @@ def index(request):
         "example_hq_plugin/index.html",
         {
             **page_context("Example Notes", "A minimal plugin composed entirely from the HQ UI contract."),
-            "example_metrics": (Kpi(Counted(len(NOTES), "Note"), detail="Two notes and an archived one"),),
-            "notes": DataTable(
-                "Notes", (TableColumn("Note", kind="identifier"), TableColumn("The registry lists")), notes
-            ),
+            "example_metrics": (Fact(Counted(len(NOTES), "Note"), detail="Two notes and an archived one"),),
+            "notes": DataTable("Notes", (Field("Note", kind="identifier"), Field("The registry lists")), notes),
         },
     )

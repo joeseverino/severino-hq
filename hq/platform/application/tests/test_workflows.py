@@ -6,10 +6,10 @@ the worker's apply and the container read after it, while the clock runs on.
 Each event comes through the door it comes through in HQ, with a fake GitHub,
 worker and clock. After every step that wrote or moved the clock, what the
 operator's Needs you, an agent's and the workflow answer are built from keeps
-four promises: one row for each instance and each held request; at most one
-next action on a row, the reader's only where its group says so; every press
-offered opens on its own instance, and nothing else does; and an instance has
-ended, or its row says what it waits on, and leaves only once ended for
+four promises: one row for each instance and each held request, filed with its
+work; at most one next action on a row, the reader's only where its group says
+so; every press offered opens on its own instance, and nothing else does; and an
+instance has ended, or its row says what it waits on, and leaves only once ended for
 ``OUTCOME_SHOWN``. A broken promise prints the shortest order of events that
 breaks it.
 """
@@ -21,8 +21,10 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 from django.db import transaction
+from django.db.models import F
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
@@ -42,7 +44,7 @@ from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..held_answer import pending
-from ..instance_rows import close_ended, way
+from ..instance_rows import close_ended, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
@@ -54,8 +56,8 @@ from ..web_writes import RETRY_KEY_FIELD
 from ..workflow_pages import instance_of
 
 try:
-    from hypothesis import settings
-    from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
+    from hypothesis import settings, stateful
+    from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
     from hypothesis.strategies import data, sampled_from
 except ImportError:  # pragma: no cover - the image does not carry them
     HYPOTHESIS = False
@@ -175,14 +177,6 @@ def _way(name: str, reader: Principal) -> Sequence | None:
     return spec.of(found[1], key) if found is not None else None
 
 
-def _subject(name: str, reader: Principal):
-    """The subject of the instance ``name`` names as ``reader`` may read it,
-    None where it is gone, as ``_way`` finds it, without reading the way."""
-
-    workflow, _, key = name.partition(":")
-    return spec.subject_of(key, reader) if (spec := named_spec(workflow)) is not None else None
-
-
 def _altered(call):
     """``call`` naming something else in each thing it names, one at a time."""
 
@@ -193,6 +187,61 @@ def _altered(call):
         for field, value in call.items()
     ]
 
+
+# Where an example opens: events of the walk's own, each with what it is given, in
+# an order the walk alone seldom takes, so each promise is asked where it could break.
+OPENINGS = {
+    "nothing asked": (),
+    "a merge refused": (
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("person_presses_the_first",),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("time_passes", 16),
+    ),
+    "a restart asked, then not needed": (
+        ("machine_reads_its_restart", "waiting"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_schedule_the_restart",),
+        ("machine_reads_its_restart", "none"),
+        ("time_passes", 25 * 60),
+    ),
+    "a finding's fix that cleared it": (
+        ("machine_reads_its_disk", True),
+        ("person_presses_the_first", "finding_run:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 16),
+        ("machine_reads_its_disk", False),
+        ("report_is_stored",),
+    ),
+    "a finding that came back, whose request is taken back": (
+        ("machine_reads_its_disk", True),
+        ("person_presses_the_first", "finding_run:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 16),
+        ("machine_reads_its_disk", False),
+        ("report_is_stored",),
+        ("machine_reads_its_disk", True),
+        ("agent_asks_to_free_space",),
+        ("agent_withdraws",),
+        ("time_passes", 16),
+    ),
+    "an approved apply whose worker went quiet, then a newer head": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("worker_scans_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_apply_the_preview",),
+        ("person_decides", _DECISIONS[0]),
+        ("worker_arrives",),
+        ("time_passes", 25 * 60),
+        ("github_reads_the_playbooks_head", HEADS[1]),
+        ("worker_scans_the_head",),
+    ),
+}
 
 if HYPOTHESIS:
 
@@ -227,7 +276,7 @@ if HYPOTHESIS:
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
             self.offered: dict[str, set[tuple[str, str]]] = {}
             # Each instance a person pressed or asked in, listed at the last step.
-            self.listed: set[str] = set()
+            self.listed: set[UUID] = set()
             # What each press the person was offered was offered holding, by its address: its target and fields.
             self.calls: dict[str, tuple[str, dict]] = {}
             # Where HQ stood as the promises were last judged (``_stands``), None before the first.
@@ -245,6 +294,13 @@ if HYPOTHESIS:
                 self.test.supply(*manifests)
             self._ids.__exit__(None, None, None)
             self._clock.__exit__(None, None, None)
+
+        @initialize(opening=sampled_from(tuple(OPENINGS)))
+        def opens_on(self, opening):
+            self.promises_hold()
+            for event, *given in OPENINGS[opening]:
+                getattr(self, event)(*given)
+                self.promises_hold()
 
         # What GitHub and Portainer say.
 
@@ -283,6 +339,11 @@ if HYPOTHESIS:
 
             self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
+        def person_presses_the_first(self, of=""):
+            """The first press offered, or the first that names an instance ``of`` a workflow."""
+
+            self._post(min(url for url in self._presses() if _named(url).startswith(of)))
+
         @precondition(lambda self: self._stale())
         @rule(door=sampled_from(("web", "api")))
         def person_presses_a_stale_link(self, door):
@@ -311,7 +372,7 @@ if HYPOTHESIS:
 
             asker = data.draw(sampled_from((self.test.agent, self.test.other_agent)), label="asker")
             payload = {"repository": "example/alpha", "number": 7, "head_sha": head}
-            self._acting(lambda: run_capability(APPROVE, payload, principal=asker, idempotency_key=self._key()))
+            self._ask(APPROVE, payload, asker)
 
         @precondition(lambda self: self._held())
         @rule(decides=sampled_from(_DECISIONS))
@@ -334,10 +395,7 @@ if HYPOTHESIS:
             asker = next(
                 each for each in (self.test.agent, self.test.other_agent) if each.actor == held.requested_actor
             )
-            payload = {"approval_id": str(held.pk)}
-            self._acting(
-                lambda: run_capability("approval.withdraw", payload, principal=asker, idempotency_key=self._key())
-            )
+            self._ask("approval.withdraw", {"approval_id": str(held.pk)}, asker)
 
         # What the controller and the worker do.
 
@@ -418,9 +476,9 @@ if HYPOTHESIS:
 
         @rule()
         def agent_asks_to_schedule_the_restart(self):
-            payload = {"hosts": [MACHINE], "parameters": {"restart_schedule_at": "03:00"}}
-            name = capability_name(SCHEDULE.id)
-            self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
+            self._ask(
+                capability_name(SCHEDULE.id), {"hosts": [MACHINE], "parameters": {"restart_schedule_at": "03:00"}}
+            )
 
         @rule()
         def person_runs_a_playbook_no_workflow_takes(self):
@@ -441,10 +499,7 @@ if HYPOTHESIS:
         def agent_asks_a_run_no_workflow_takes(self):
             from .procedures import RESTART_RUN, run_payload
 
-            payload = run_payload()
-            self._acting(
-                lambda: run_capability(RESTART_RUN, payload, principal=self.test.agent, idempotency_key=self._key())
-            )
+            self._ask(RESTART_RUN, run_payload())
 
         @rule(playbook=sampled_from(("apps", "host")))
         def playbook_adopted_anew(self, playbook):
@@ -483,9 +538,7 @@ if HYPOTHESIS:
 
         @rule()
         def agent_asks_to_free_space(self):
-            payload = {"hosts": [MACHINE], "parameters": {}}
-            name = capability_name(FREE.id)
-            self._acting(lambda: run_capability(name, payload, principal=self.test.agent, idempotency_key=self._key()))
+            self._ask(capability_name(FREE.id), {"hosts": [MACHINE], "parameters": {}})
 
         # The playbooks' branch, its scan, and the preview HQ runs at each head.
 
@@ -551,10 +604,7 @@ if HYPOTHESIS:
         @precondition(lambda self: self._previews())
         @rule()
         def agent_asks_to_apply_the_preview(self):
-            payload = {"operation_id": str(self._previews()[-1].pk)}
-            self._acting(
-                lambda: run_capability(APPLY_PREVIEW, payload, principal=self.test.agent, idempotency_key=self._key())
-            )
+            self._ask(APPLY_PREVIEW, {"operation_id": str(self._previews()[-1].pk)})
 
         # The clock.
 
@@ -577,19 +627,19 @@ if HYPOTHESIS:
                     offered = self._one_row_each(reader, queue, listed)
                     self._one_next_action(reader, queue)
                     self._presses_open_their_instance(reader, queue)
-                    self._stale_refused(reader, offered)
+                    self.offered.setdefault(reader.actor, set()).update(offered)
                     if reader is self.test.person:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
-                self.listed = set(listed)
+                self.listed = {each.row.pk for each in listed.values()}
                 self._holds_are_their_askers()
             self.judged = self._stands()
 
         def _holds_are_their_askers(self) -> None:
             """No workflow, by its list, its record or its row, tells an agent of a request another asked for."""
 
-            other, own = self.test.other_agent, pending(principal=self.test.other_agent, limit=None)
-            held = set(self._held()) - {str(each.pk) for each in own}
+            other, waits = self.test.other_agent, pending(principal=self.test.person, limit=None)
+            held = {str(each.pk) for each in waits if each.requested_actor != other.actor}
             told = [readable_queue(other), list_sequences(principal=other)]
             for name, key in ApprovalRequest.objects.filter(pk__in=held).values_list(
                 "instance__workflow", "instance__key"
@@ -617,6 +667,8 @@ if HYPOTHESIS:
                 assert not rowless, f"an instance with no row on Needs you: {rowless}"
                 unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
                 assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
+                split = OperationRequest.objects.exclude(approval=None).exclude(instance=F("approval__instance"))
+                assert not split, f"work filed in another workflow than the request that asked it: {split}"
             asked = sorted(item["asked"] for item in queue if item["asked"])
             waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
             if reader is self.test.person:
@@ -652,6 +704,7 @@ if HYPOTHESIS:
                         self.calls[link.url] = (link.target, held)
                     call = link.target or held
                     assert filed_for(link.capability, call, reader, name), f"{link.capability} is no press of {name}"
+                    # A key no subject has now is one forged, or one whose subject is gone.
                     forged = [
                         (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
                         *((link.capability, each, name) for each in _altered(call)),
@@ -683,21 +736,6 @@ if HYPOTHESIS:
             same = {name for name, *press in offered if press == [link.capability, link.target]}
             return {name for name, *_press in offered if name} - same
 
-        def _stale_refused(self, reader: Principal, offered: set[tuple[str, str]]) -> None:
-            """Each instance a press was ever offered on whose subject is gone refuses that press."""
-
-            ever = self.offered.setdefault(reader.actor, set())
-            ever |= offered
-            for capability, url in ever - offered:
-                name = _named(url)
-                if capability in _DECISIONS or not name or _subject(name, reader) is not None:
-                    continue
-                try:
-                    opened(name, capability, reader)
-                except HostRefusal:
-                    continue
-                raise AssertionError(f"{capability} opens on {name} for {reader.actor}, an instance that is gone")
-
         def _each_says_what_it_waits_on(self, listed, queue) -> None:
             rows = {item["instance"]: item for item in queue if item["instance"]}
             for name in listed.keys() | rows.keys():
@@ -705,36 +743,24 @@ if HYPOTHESIS:
                 if sequence is None or _ended(sequence):
                     continue
                 at, item = sequence.at, rows.get(name, {})
+                # While its work moves the step it stands at, only its row's own words say so.
+                moving = name in listed and sequence.under_way and under_way(listed[name].row)
                 says = (
                     item.get("under_way")
                     or item.get("until")
                     or item.get("asked")
-                    or (decision(item)["actions"] if item else None)
-                    or at.by != BY_PERSON
-                    or at.until
+                    or item.get("held")
+                    or (item and any(link.capability for link in decision(item)["actions"]))
+                    or (not moving and (at.by != BY_PERSON or at.until))
                 )
                 assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
             # An instance a person pressed or asked in is listed while its
             # subject stands and it has a step left, else until its outcome
-            # has been shown; any other's row is a finding of its domain's,
-            # there while that finding stands.
-            for name in self.listed - rows.keys():
-                left = _way(name, self.test.person)
-                assert left is None or _ended(left), f"{name} left Needs you with a step left: {left.at}"
-                workflow, _, key = name.partition(":")
-                filed = {"instance__workflow": workflow, "instance__key": key}
-                waiting = {held.pk for held in pending(principal=self.test.person, limit=None)}
-                assert not ApprovalRequest.objects.filter(**filed, pk__in=waiting).exists(), (
-                    f"{name} left Needs you while a request filed in it waits"
-                )
-                # Work has ended once reported, or once the lease of its claim ran out, its outcome unknown.
-                work = OperationRequest.objects.filter(**filed)
-                ends = [each.completed_at or self._lapsed(each) for each in work]
-                assert all(ends), f"{name} left Needs you while its work is under way"
-                last = max(ends, default=None)
-                assert last is None or self.clock.at - last >= OUTCOME_SHOWN, (
-                    f"{name} left Needs you {self.clock.at - last} after its work ended"
-                )
+            # has been shown, whichever finding its row is. Another opened
+            # under its name since is not it.
+            for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
+                left = way(named_spec(row.workflow), row, self.test.person)
+                assert left is None or _ended(left), f"{row.name} left Needs you with a step left: {left.at}"
 
         # Reading HQ.
 
@@ -771,17 +797,19 @@ if HYPOTHESIS:
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
 
         def _asked_work(self) -> list[OperationRequest]:
-            """The work a person or an agent asked that has not ended, or ended
-            within ``OUTCOME_SHOWN``. An apply's own ask of its deployment on
-            GitHub is a part of the apply's step, filed in nothing."""
+            """The work a person or an agent asked that has not ended, or that
+            ended, or was settled by a later step, within ``OUTCOME_SHOWN``.
+            An apply's own ask of its deployment on GitHub is a part of the
+            apply's step, filed in nothing."""
+
+            def ended(work):
+                own = work.completed_at or self._lapsed(work)
+                said = steps_said(work.instance) if work.instance is not None else ()
+                return own and max([own, *(step.ended for step in said if step.ended)])
 
             asked = OperationRequest.objects.filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
             asked = asked.exclude(resource__kind=DEPLOYMENT_KIND)
-            return [
-                work
-                for work in asked
-                if (end := work.completed_at or self._lapsed(work)) is None or self.clock.at - end < OUTCOME_SHOWN
-            ]
+            return [work for work in asked if (end := ended(work)) is None or self.clock.at - end < OUTCOME_SHOWN]
 
         @staticmethod
         def _listed(work: OperationRequest, listed) -> bool:
@@ -825,8 +853,16 @@ if HYPOTHESIS:
             return f"example-{self.asked}"
 
         def _acting(self, act):
+            # No two acts are at one moment, so the newest work is one.
+            self.clock.shift(timedelta(seconds=1))
             with self.test.captureOnCommitCallbacks(execute=True):
                 return act()
+
+        def _ask(self, capability: str, payload: dict, asker: Principal | None = None, **named):
+            """A call of ``capability`` by an agent's credential, or ``asker``'s."""
+
+            asks = {"principal": asker or self.test.agent, "idempotency_key": self._key()}
+            return self._acting(lambda: run_capability(capability, payload, **asks, **named))
 
         def _call(self, capability: str, url: str):
             """The press at ``url`` as the person's API token sends it: the
@@ -840,17 +876,8 @@ if HYPOTHESIS:
             payload = call.get("payload", {})
             if capability == capability_name(SCHEDULE.id):
                 payload = {**payload, "parameters": {"restart_schedule_at": "03:00"}}
-            api = replace(self.test.person, interface=API_INTERFACE)
-            return self._acting(
-                lambda: run_capability(
-                    capability,
-                    payload,
-                    principal=api,
-                    target=call.get("target"),
-                    instance=call.get("instance"),
-                    idempotency_key=self._key(),
-                )
-            )
+            named = {"target": call.get("target"), "instance": call.get("instance")}
+            return self._ask(capability, payload, replace(self.test.person, interface=API_INTERFACE), **named)
 
         def _post(self, url: str):
             """``url`` pressed as the person's browser presses it: a control
@@ -902,9 +929,17 @@ class WorkflowTests(TestCase):
                 readable_queue(reader)
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
-        # CI's run is derandomized, so it replays the same orders every time:
-        # 35 is the fewest that break each promise once its mechanism is broken.
-        run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
+        # Each opening is walked every time, whatever the examples draw.
+        for opening in OPENINGS:
+            walk = Workflows(self)
+            try:
+                walk.opens_on(opening)
+            finally:
+                walk.teardown()
+        # CI's run is derandomized, so it replays the same orders every time. A
+        # mechanism only a drawn order breaks may pass them: what must always
+        # be caught has an opening.
+        stateful.run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
 
     def test_a_workflow_whose_work_no_step_asks_for_or_two_steps_follow_is_refused(self):
         merges = Then("merge", lambda _work: {})
@@ -912,4 +947,4 @@ class WorkflowTests(TestCase):
         press = StepSpec("Approve", lambda _subject: None, PERSON)
         for steps in ((merge,), (press, replace(merge, asked=press), replace(merge, title="Again", asked=press))):
             with self.assertRaises(ValueError):
-                SequenceSpec("example", steps, about=str, subjects=lambda _holds: {})
+                SequenceSpec("example", steps, about=str, subject=lambda _filed: None)

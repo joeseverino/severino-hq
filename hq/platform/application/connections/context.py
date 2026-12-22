@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache, partial
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -21,7 +21,8 @@ from hq.platform.core.models import AuditLog
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
 
-from ..action_links import read_now_link
+from ..action_links import offer, read_now
+from ..cadence import ControllerSweepCommand
 from ..derived_reads import serialize_check, serialize_measurement, serialize_path, tally
 from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
@@ -477,7 +478,9 @@ def _rows(
                     else read_through(connection.instance.kind, connection.instance.label),
                     fix=fix if fix is not None and fix.needed else None,
                     last_event=events.get(ref),
-                    refresh=(read_now_link(principal, connection_refs=(ref,)) if ref in controller_refs else None),
+                    refresh=(
+                        offer(read_now(ControllerSweepCommand((ref,))), principal) if ref in controller_refs else None
+                    ),
                     read_requested_at=pending.get(ref),
                     reach=reach.get(ref),
                     used_for=used_for.get(group.spec.name, ""),
@@ -553,7 +556,7 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             # staler half: the newest would describe every row as current.
             oldest=min(
                 (row.instance for row in rows if row.instance.observed_at),
-                key=lambda instance: instance.observed_at,
+                key=attrgetter("observed_at"),
                 default=None,
             ),
             estate_posture=estate,
@@ -561,7 +564,7 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             posture=(connection_security_posture(inputs, standard, connection=found) if found is not None else estate),
             hq_path=walked,
             caller_path=asked.path if asked is not None and walked is not None else None,
-            read_all=read_now_link(principal, every_connection=True),
+            read_all=offer(read_now(ControllerSweepCommand(every_connection=True)), principal),
             reading_everything_since=everything,
             answers_request=request is not None,
         )

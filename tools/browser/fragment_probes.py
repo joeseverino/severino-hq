@@ -18,29 +18,19 @@ from hq.platform.core import ahead
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.tests.browser.answers import sent
-from hq.platform.core.tests.browser.serving import NONCE
-
-# fragment.js and ask.js, each through the part that draws the frames it
-# clones, as base.html loads them.
-_FRAGMENT_JS = render_to_string("scripts/fragment.html", {"csp_nonce": NONCE})
-_ASK_JS = render_to_string("scripts/ask.html", {"csp_nonce": NONCE})
+from hq.platform.core.tests.browser.catalog.common import part_page
 
 # A live region that names its parts, a disclosure and a menu, a
 # placeholder behind a closed disclosure, and one whose address answers a
-# whole page. The page hears what commits from the change it was drawn after
-# (``_STREAM``, filled in as it is answered).
-_FRAGMENT_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body data-live="{{_STREAM}}"><main>
-<section data-fragment="/probe-strip/" data-fragment-live="queue">
+# whole page.
+_FRAGMENT_PROBE = """<section data-fragment="/probe-strip/" data-fragment-live="queue">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
 <div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>as drawn</div></div>
 </section>
 <details data-probe="fold"><summary>More</summary>
 <div data-fragment="/probe-slot/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>
 </details>
-<div data-fragment="/probe-page/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>
-</main></body></html>"""
+<div data-fragment="/probe-page/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>"""
 
 _PROBE_STRIP = """<section data-fragment="/probe-strip/">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
@@ -49,16 +39,12 @@ _PROBE_STRIP = """<section data-fragment="/probe-strip/">
 
 # A form answered in place whose submitting button shares a field's name,
 # between that field and another.
-_FORM_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<form action="/probe-sent/" data-fragment-target="sent">
+_FORM_PROBE = """<form action="/probe-sent/" data-fragment-target="sent">
 <input name="key" value="field">
 <button name="key" value="button">Send</button>
 <input name="note" value="last">
 </form>
-<div id="sent" data-fragment="/probe-sent/">waiting</div>
-</main></body></html>"""
+<div id="sent" data-fragment="/probe-sent/">waiting</div>"""
 
 # One write form per kind of answer, each drawn with the tag every write form
 # carries its retry key from, answered in place.
@@ -74,22 +60,13 @@ def _keyed_probe():
         Template(form.replace("{answer}", answer)).render(RequestContext(RequestFactory().get("/probe/"), {}))
         for answer in _KEYED_ANSWERS
     )
-    return f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-{forms}
-<div id="sent" data-fragment="/probe-sent/">waiting</div>
-</main></body></html>"""
+    return part_page("Probe", f'{forms}<div id="sent" data-fragment="/probe-sent/">waiting</div>')
 
 
 # A region that asks to add its answers to history, which nothing restores.
-_PUSH_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<div id="pushed" data-fragment data-fragment-links data-fragment-history="push">
+_PUSH_PROBE = """<div id="pushed" data-fragment data-fragment-links data-fragment-history="push">
 <a data-probe="push" href="/probe-push/?turn=2">Next</a>
-</div>
-</main></body></html>"""
+</div>"""
 
 
 def _turns_page(turn, read):
@@ -98,18 +75,15 @@ def _turns_page(turn, read):
     field holds that read's value."""
 
     fields = "".join(f'<input name="{name}" value="{read}">' for name in ("note", "other", "fresh"))
-    return f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body data-live="/live/"><main>
-<section id="board" data-fragment data-fragment-live="estate">
+    board = f"""<section id="board" data-fragment data-fragment-live="estate">
 <p data-probe="read">{read}</p>
 <div id="turns" data-fragment data-fragment-links data-fragment-history="replace">
 <p data-probe="turn">Turn {turn}</p><a data-probe="next" href="/probe-turns/?turn={turn + 1}">Next</a>
 </div>
 <form method="post" action="/probe-note/">{fields}
 <select name="kind"><option value="a" selected>A</option><option value="b">B</option></select></form>
-</section>
-</main></body></html>"""
+</section>"""
+    return part_page("Probe", board, live="/live/")
 
 
 # What the board shows: its read, its turn and its fields, the keyboard's
@@ -152,11 +126,15 @@ def _stored():
 # The probes whose answer never changes, by their address.
 _FIXED = {
     "/probe-slot/": "<p>read when opened</p>",
-    "/probe-page/": _FRAGMENT_PROBE,
-    "/probe-form/": _FORM_PROBE,
+    "/probe-page/": part_page("Probe", _FRAGMENT_PROBE),
+    "/probe-form/": part_page("Probe", _FORM_PROBE),
     "/probe-sent/": '<div id="sent" data-fragment="/probe-sent/">sent</div>',
-    "/probe-push/": _PUSH_PROBE,
+    "/probe-push/": part_page("Probe", _PUSH_PROBE),
 }
+
+
+# What opens a probe's dialog.
+_OPENER = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
 
 
 def _dialog_probe():
@@ -167,12 +145,7 @@ def _dialog_probe():
     dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
         RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
-    return f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>
-{dialog}
-</main></body></html>"""
+    return part_page("Probe", _OPENER + dialog)
 
 
 # A dialog's panel, fetched from its own address when the dialog opens: first
@@ -190,28 +163,16 @@ def _asking_dialog_probe():
         RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
     return (
-        f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/"><main>
-<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>
-{dialog}
-</main></body></html>""",
+        part_page("Probe", _OPENER + dialog, live="/live/"),
         _PANEL.format(ask=ask, said="as last read"),
         _PANEL.format(ask="", said="as it is now"),
     )
 
 
-# A page about one thing: the content draws its ask, and the page's own head
-# its note, first as last read and then as it is now.
-_ASKING_HEAD = """<main class="content" id="content">
-{head}
-<p data-probe="said">{said}</p>
-{control}
-</main>"""
-
-
 def _asking_head_probe():
+    """A page about one thing: the content draws its ask, and the page's own
+    head its note, first as last read and then as it is now."""
+
     visit = PageVisit("page", "example")
     head = render_to_string(
         "partials/_page_head.html",
@@ -221,12 +182,8 @@ def _asking_head_probe():
     control = Template('{% include "partials/_visit_refresh.html" with visit=visit %}').render(
         RequestContext(RequestFactory().get("/probe/"), {"visit": visit})
     )
-    scripts = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/">"""
     return [
-        scripts + _ASKING_HEAD.format(head=head, said=said, control=control) + "</body></html>"
+        part_page("Probe", f'{head}<p data-probe="said">{said}</p>{control}', live="/live/")
         for said in ("as last read", "as it is now")
     ]
 
@@ -255,12 +212,8 @@ def _followed_dialog_probe(*, in_main):
     dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
         RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
-    opener = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
-    main = f'<main class="content" id="content">{opener}{dialog if in_main else ""}</main>'
-    page = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/">{main}{"" if in_main else dialog}</body></html>"""
+    inside, after = (dialog, "") if in_main else ("", dialog)
+    page = part_page("Probe", _OPENER + inside, after=after, live="/live/")
     return page, f'<div data-fragment="/probe-followed-panel/">{panel}</div>'
 
 
@@ -321,9 +274,10 @@ _DECLINED = "Example declined: it needs a connection that manages."
 _HELD = "Example held: another run holds it."
 # Another page, saying the refusal among its messages. Read again, it would
 # not: a message is said once.
-_ELSEWHERE = """<!doctype html><html><head><title>Elsewhere</title></head><body>
-<main class="content" id="elsewhere"><ul class="messages"><li>{% notice tone="error" %}{{ refused }}{% endnotice %}</li></ul></main>
-</body></html>"""
+_ELSEWHERE = (
+    '<main class="content" id="elsewhere"><ul class="messages"><li>'
+    '{% notice tone="error" %}{{ refused }}{% endnotice %}</li></ul></main>'
+)
 
 # What each press leaves of the rows.
 _PRESSED = {("ABC", "C", "up"): "ACB", ("ABC", "B", "up"): "BAC", ("ABC", "B", "delete"): "AC"}
@@ -416,12 +370,9 @@ def noted_page(saved=""):
     form = Template(
         '{% include "partials/_form.html" with form=form verb="Save" action="/probe-noted/save/" in_place=True only %}'
     ).render(RequestContext(RequestFactory().get("/probe-noted/"), {"form": _NoteForm(initial={"note": saved})}))
-    return f"""<!doctype html><html><head><meta charset="utf-8"><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<div id="noted" data-fragment="/probe-noted/"><p role="status" data-probe="saved">{f"Saved {saved}." if saved else ""}</p>
-{form}</div>
-</main></body></html>"""
+    region = f"""<div id="noted" data-fragment="/probe-noted/"><p role="status" data-probe="saved">{f"Saved {saved}." if saved else ""}</p>
+{form}</div>"""
+    return part_page("Probe", region)
 
 
 # What the reader is told and where: the form's own line, the announcer,

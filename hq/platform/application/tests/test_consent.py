@@ -14,10 +14,11 @@ from django.test import TestCase
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.core.testing import declare
 
-from ..approvals import ApproveCommand, approve
+from ..approvals import APPROVE
 from ..capabilities import execute_capability
 from ..infrastructure import ManagedResourceCommand
 from ..security import Capability, Principal, mcp_principal
+from .consent import pressed
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, policy_document
 from .writers import keyed
 
@@ -59,7 +60,7 @@ class ConsentTests(TestCase):
             "infrastructure.resource.update", payload, principal=mcp_principal(), target=POLICY_KEY
         )
         with mock.patch.object(approvals, "execute_approved", return_value={"ok": True}) as handed:
-            approve(ApproveCommand(asked["approval"]["id"]), principal=an_operator())
+            pressed(APPROVE, approval_id=asked["approval"]["id"], principal=an_operator())
         (real,) = handed.call_args.args
         fields = {
             "spec": spec,

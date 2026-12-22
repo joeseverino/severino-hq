@@ -1,6 +1,5 @@
 """Contact submissions' commands and resource, declared on their domain in application/domains.py."""
 
-from dataclasses import replace
 from typing import Annotated, NotRequired, TypedDict
 
 from pydantic import Field, create_model
@@ -87,6 +86,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execute_contact_review,
             contact_submissions.MESSAGE,
             keeps=Kept(contact_submissions.review_of),
+            needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Read the selected submission and validate its new review state.",
                 "Queue the review fields for HQ to write through the Cloudflare API connection.",
@@ -102,8 +102,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_CONTACTS,
             DeleteCommand,
             execute_contact_delete,
-            # One already gone is what a delete asks for, so its id is all it takes.
-            replace(contact_submissions.MESSAGE, find=int),
+            contact_submissions.DELETED_MESSAGE,
+            needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Require confirmation that exactly matches the selected submission ID.",
                 "Queue the deletion for HQ to apply through the Cloudflare API connection.",

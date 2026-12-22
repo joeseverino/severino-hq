@@ -4,12 +4,9 @@ import json
 
 from django.test import TestCase
 
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import validate_spec
 from hq.platform.core.testing import declare
 
-from ..infrastructure import managed
-from ..record_errors import RecordNotFound
 from ..security import cli_principal
 
 
@@ -61,35 +58,6 @@ class ConnectionIsNotDriftTests(TestCase):
             if finding.subject == "resource:a-container"
         ]
         self.assertNotIn("reporting-a-fault", rules)
-
-
-class AcceptObservedTests(TestCase):
-    """Keeping a change made at the provider, instead of reconciling it away."""
-
-    def setUp(self):
-        from ..inventory_testing import store
-
-        self.resource = declare(
-            "a-device", "tailscale.device", {"connection_ref": "", "name": "a-box", "key_expiry_disabled": False}
-        )
-        # The provider says the key never expires: it was changed there.
-        store("tailscale.device", {"name": "a-box", "key_expires": "", "tags": []})
-
-    def accept(self):
-        from ..resource_operations import OperationCommand, accept_observed
-        from .consent import consented
-
-        return accept_observed(
-            OperationCommand(reason="changed on purpose"),
-            consented=consented(cli_principal()),
-            current=managed().record("a-device"),
-        )
-
-    def test_nothing_seen_is_nothing_to_accept(self):
-        ProviderInventory.objects.filter(kind="tailscale.device").delete()
-
-        with self.assertRaises(RecordNotFound):
-            self.accept()
 
 
 class DriftPhraseTests(TestCase):

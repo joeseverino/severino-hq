@@ -11,7 +11,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -27,17 +26,16 @@ from .projection import projected
 from .readings import stored
 from .security import Principal, cli_principal
 from .sequence_steps import INSTANCE, PERSON
-from .sequences import Example, Holds, Read, SequenceSpec, StepSpec, named
+from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, named
+lazy from .action_links import Press
 lazy from .capabilities import command_spec
-lazy from .command_routes import named_at, runs_at
-lazy from .findings.derived import estate_findings, finding_key, rule_of
+lazy from .findings.derived import finding_key, raised_findings, rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
     from .automation_manifest import OperationManifest
     from .findings.model import Finding, LookInto
-    from .workflow_contracts import ActionLink
 
 
 @dataclass(frozen=True)
@@ -97,24 +95,24 @@ def _read_at(key: str) -> datetime | None:
 
 def said_of(key: str) -> str:
     """The finding ``key`` as every row says it, which work started from it
-    is titled by; "" where it stands no more."""
+    is titled by; "" where it stands no more, and for no key."""
 
-    return found.said if (found := _found(key)) is not None else ""
+    return found.said if key and (found := _found(key)) is not None else ""
 
 
 def _found(key: str) -> Finding | None:
-    every = estate_findings(principal=cli_principal(), rule=rule_of(key))
+    every = raised_findings(principal=cli_principal(), rule=rule_of(key))
     return next((finding for finding in every if finding_key(finding) == key), None)
 
 
-def _asks_still(way: FindingRun, _held: ApprovalRequest) -> bool:
+def _asks_still(way: FindingRun, _capability: str) -> bool:
     """Whether a run asked from a finding is still wanted: the finding
     stands, or its check could not run and so says nothing of it."""
 
     rule = rule_of(way.key)
     # A finding another folds or stands for is told only where its rule is asked alone, and the reverse.
     for asked in (rule, ""):
-        for finding in estate_findings(principal=cli_principal(), rule=asked):
+        for finding in raised_findings(principal=cli_principal(), rule=asked):
             if finding_key(finding) == way.key or (finding.rule == COULD_NOT_RUN.name and finding.part == rule):
                 return True
     return False
@@ -165,28 +163,24 @@ def at_work(finding: Finding) -> bool:
     if (row := _carried().get(key)) is not None and (spec := named(row.workflow)) is not None:
         sequence = spec.live(row) if row.ended_at is None else None
         return sequence.at_work if sequence is not None else unread(finding) is not None
-    way = FINDING_RUN.now().get(key)
+    way = FINDING_RUN.being(own) if (own := FINDING_RUN.open().get(key)) is not None else None
     return way is not None and FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), key).at_work
 
 
 def finding_offers(capability: str, principal: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
     """Each finding ``principal`` sees that offers a press of ``capability``
-    now, or the one ``key`` names, by its key, with each such press, read from
-    its own link (``_offered_at``); a playbook's run names the inputs the
-    finding fills too. A press of any other command is filed only where its
-    link named its finding."""
+    now, or the one ``key`` names, by its key, with each such press; a
+    playbook's run names the inputs the finding fills too. A press of any
+    other command is filed only where its link named its finding."""
 
-    manifest = playbook_named(capability)
-    if manifest is not None:
-        named = (*manifest.fixes, *manifest.investigates)
-    elif key:
-        named = (rule_of(key),)
-    else:
+    if not command_spec(capability).permitted_to(principal):
         return {}
+    manifest = playbook_named(capability)
+    every = (*manifest.fixes, *manifest.investigates) if manifest is not None else ()
     return {
         found: offers
-        for rule in dict.fromkeys(named)
-        for finding in (estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
+        for rule in dict.fromkeys((rule_of(key),) if key else every)
+        for finding in (raised_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
         if key in ("", found := finding_key(finding))
         if (offers := tuple(_offered(finding, capability, manifest)))
     }
@@ -197,28 +191,24 @@ def _offered(finding: Finding, capability: str, manifest: OperationManifest | No
     (``SequenceSpec.naming``), a cause folding several findings building its
     one over every member's machine (``fold._steps``)."""
 
-    instance = [f"{NAME}:{finding_key(finding)}"]
-    for link in (*finding.offers, *finding.presses):
-        if link.refusal or parse_qs(urlsplit(link.url).query).get(INSTANCE) != instance:
+    instance = f"{NAME}:{finding_key(finding)}"
+    for press in (*finding.offers, *finding.presses):
+        if not isinstance(press, Press) or press.capability != capability or press.given.get(INSTANCE) != instance:
             continue
-        if (offer := _offered_at(link)).command != capability:
-            continue
-        if manifest is not None and isinstance(offer.on, Mapping):
-            offer = replace(offer, on={**offer.on, **_filled(manifest, finding.look_into)})
-        yield offer
+        if press.refused is None:
+            yield _offered_as(press, manifest, finding.look_into)
 
 
-def _offered_at(link: ActionLink) -> Offer:
-    """The press ``link`` is, as its address answers it: the command its route
-    runs, where one does, on the link's record, or on the fields that
-    address names."""
+def _offered_as(press: Press, manifest: OperationManifest | None, look_into: LookInto) -> Offer:
+    """``press`` as its instance offers it: on its record, or on the fields
+    of its command it is given and those the finding fills."""
 
-    command = runs_at(link.url) or link.capability
-    spec = command_spec(command)
-    if spec.target:
-        return Offer(command, link.target)
-    named: dict[str, Any] = named_at(link.url)
-    return Offer(command, {name: value for name, value in named.items() if name in capability_fields(spec)})
+    if press.spec.target:
+        return Offer(press.capability, press.subject)
+    named = {**(press.target if isinstance(press.target, Mapping) else {}), **press.given}
+    known = capability_fields(press.spec)
+    filled = _filled(manifest, look_into) if manifest is not None else {}
+    return Offer(press.capability, {name: value for name, value in named.items() if name in known} | filled)
 
 
 def _filled(manifest: OperationManifest, look_into: LookInto) -> dict[str, Any]:
@@ -242,14 +232,11 @@ def _started() -> dict[str, WorkflowInstance]:
     return {row.key: row for row in recent_rows() if row.workflow == NAME}
 
 
-def _subjects(holds: Holds) -> dict[str, FindingRun]:
-    """Each finding a run was started from, by its key, with the newest run, or whose run is asked among ``holds``."""
+def _subject(filed: Filed) -> FindingRun | None:
+    """The finding work was started from, with the newest run or the one asked; None for neither."""
 
-    return {key: _reads(row, holds.get(key)) for key, row in _started().items() if row.runs or key in holds}
-
-
-def _reads(row: WorkflowInstance, held: ApprovalRequest | None) -> FindingRun:
-    return FindingRun(row.key, next(iter(row.runs), None), held)
+    run = next(iter(filed.runs), None)
+    return FindingRun(filed.key, run, filed.held) if run is not None or filed.held is not None else None
 
 
 def _about(way: FindingRun) -> str:
@@ -264,9 +251,7 @@ FINDING_RUN = SequenceSpec(
     NAME,
     (RUN, SETTLED),
     about=_about,
-    subjects=_subjects,
-    filed_as=lambda way: way.key,
-    reads=_reads,
+    subject=_subject,
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
     needs=_asks_still,

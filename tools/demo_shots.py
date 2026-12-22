@@ -10,6 +10,7 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 from demo.serve import serving
+from tools.demo_pages import Visit
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "var" / "demo"
@@ -56,12 +57,11 @@ SHOTS = (
 )
 
 
-def _open(page: Page, origin: str, shot: Shot) -> None:
+def _open(page: Page, waiting: Visit, origin: str, shot: Shot) -> None:
     page.set_viewport_size({"width": shot.width, "height": shot.height})
-    page.goto(f"{origin}{shot.page}", wait_until="networkidle")
+    waiting.goto(f"{origin}{shot.page}")
     if shot.follow:
-        link = page.locator(shot.follow).first
-        page.goto(f"{origin}{link.get_attribute('href')}", wait_until="networkidle")
+        waiting.goto(f"{origin}{page.locator(shot.follow).first.get_attribute('href')}")
     # The docs picture HQ itself, so the demo's own corner chip stays out of them.
     # A constructed sheet, which the page's style-src-elem does not govern.
     page.evaluate(
@@ -97,9 +97,9 @@ def main() -> int:
         return 1
     with serving(SITE) as origin, sync_playwright() as playwright:
         browser = playwright.webkit.launch()
-        page = browser.new_page(device_scale_factor=SCALE, color_scheme="light")
+        page, waiting = Visit.opened(browser, device_scale_factor=SCALE, color_scheme="light")
         for shot in SHOTS:
-            _open(page, origin, shot)
+            _open(page, waiting, origin, shot)
             clip = _clip(page, shot)
             page.screenshot(
                 path=str(OUT / shot.path), full_page=clip is not None, clip=clip, animations="disabled", caret="hide"

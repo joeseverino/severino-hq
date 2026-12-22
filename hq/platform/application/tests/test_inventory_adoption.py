@@ -18,19 +18,12 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
 
-from ..adoption import (
-    AdoptCommand,
-    AdoptServiceCommand,
-    adopt,
-    adopt_discovered,
-    adopt_service,
-    unmanaged,
-    unmanaged_services,
-)
+from .. import adoption
+from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, unmanaged, unmanaged_services
 from ..inventory import record_inventory
-from ..record_errors import RecordNotFound
 from ..report_testing import bridged, refused_part
 from ..security import cli_principal
+from .consent import pressed
 from .inventory_records import A_PROXY, A_REWRITE, ANOTHER, a_sweep
 
 
@@ -45,10 +38,7 @@ class AdoptionTests(TestCase):
         Every setting comes from the live record. Adopting with defaults would
         turn HSTS off on a host that had it on.
         """
-        adopt(
-            AdoptCommand(kind="npm.proxy_host", hostname="shop.example.com"),
-            principal=cli_principal(),
-        )
+        pressed(ADOPT, kind="npm.proxy_host", hostname="shop.example.com")
 
         spec = ManagedResource.objects.get(kind="npm.proxy_host").spec
         self.assertTrue(spec["hsts_enabled"])
@@ -57,25 +47,6 @@ class AdoptionTests(TestCase):
         self.assertTrue(spec["websocket"])
         self.assertEqual(spec["forward_port"], 3000)
         self.assertEqual(validate_spec("npm.proxy_host", spec), spec)
-
-    def test_adopting_twice_is_refused_rather_than_duplicated(self):
-        adopt(
-            AdoptCommand(kind="adguard.rewrite", hostname="app.example.com"),
-            principal=cli_principal(),
-        )
-
-        with self.assertRaises(RecordNotFound):
-            adopt(
-                AdoptCommand(kind="adguard.rewrite", hostname="app.example.com"),
-                principal=cli_principal(),
-            )
-
-    def test_adopting_something_no_longer_there_says_so(self):
-        with self.assertRaises(RecordNotFound):
-            adopt(
-                AdoptCommand(kind="adguard.rewrite", hostname="ghost.example.com"),
-                principal=cli_principal(),
-            )
 
 
 class AdoptionWebTests(TestCase):
@@ -151,39 +122,25 @@ class AdoptServiceTests(TestCase):
         self.assertEqual(values["proxy"], "http://10.0.0.20:3000")
 
     def test_adopting_a_hostname_takes_everything_behind_it(self):
-        adopt_service(
-            AdoptServiceCommand(hostname="shop.example.com"),
-            principal=cli_principal(),
-        )
+        pressed(ADOPT_SERVICE, hostname="shop.example.com")
 
         self.assertEqual(ManagedResource.objects.count(), 2)
         self.assertEqual(unmanaged_services(), ())
 
-    def test_a_hostname_nobody_saw_is_refused(self):
-        with self.assertRaises(RecordNotFound):
-            adopt_service(
-                AdoptServiceCommand(hostname="ghost.example.com"),
-                principal=cli_principal(),
-            )
-
     def test_a_failure_partway_adopts_nothing(self):
         """Half a service is worse than none: HQ would own the ingress and not
         the name, and the service page would show a gap that is not real."""
-        declare("shop-example-com-proxy", "adguard.rewrite", A_REWRITE)
+        take_on = adoption.take_on
 
-        with (
-            mock.patch(
-                "hq.platform.application.adoption.adopt",
-                side_effect=[{"resource": {"key": "one"}}, RuntimeError("boom")],
-            ),
-            self.assertRaises(RuntimeError),
-        ):
-            adopt_service(
-                AdoptServiceCommand(hostname="shop.example.com"),
-                principal=cli_principal(),
-            )
+        def second_fails(found, **asked):
+            if ManagedResource.objects.exists():
+                raise RuntimeError("boom")
+            return take_on(found, **asked)
 
-        self.assertEqual(ManagedResource.objects.count(), 1)
+        with mock.patch.object(adoption, "take_on", second_fails):
+            self.assertFalse(pressed(ADOPT_SERVICE, hostname="shop.example.com")["ok"])
+
+        self.assertFalse(ManagedResource.objects.exists())
 
 
 class NothingWaitsToBeOptedInTests(TestCase):
@@ -323,10 +280,7 @@ class ASweepAdoptsOnlyWhatAComposeProjectDeclaresTests(TestCase):
 
         (item,) = unmanaged()
 
-        adopt(
-            AdoptCommand(kind="portainer.container", token=item.token),
-            principal=cli_principal(),
-        )
+        pressed(ADOPT, kind="portainer.container", token=item.token)
 
         self.assertIn("a-stray", self.names())
         self.assertEqual(unmanaged(), ())

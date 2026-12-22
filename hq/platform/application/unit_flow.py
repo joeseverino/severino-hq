@@ -119,7 +119,7 @@ UNIT_WAY = SequenceSpec(
     (SCHEDULE, RUN),
     about=lambda way: way.unit.label,
     record=UNIT_KIND,
-    subject=_way,
+    subject=lambda filed: _way(filed.record),
     finds=STALLED_RULE,
     examples={
         "due": Example("standard", "severino-hq-backup-timer", SCHEDULE, IDLE),

@@ -125,4 +125,4 @@ def _asks(run: OperationRequest) -> dict[str, OperationRequest]:
     with written_with(AuditLog._meta.db_table, frozenset({OperationRequest._meta.db_table})):
         made = made_under(run, OperationRequest).filter(action=OperationRequest.Action.RECONCILE)
         made = made.filter(resource__kind=DEPLOYMENT_KIND).select_related("resource").order_by("created_at")
-    return {str(each.resource.spec.get("environment") or ""): each for each in made}
+    return {str(each.resource.spec.get("environment") or ""): each for each in made if each.resource is not None}

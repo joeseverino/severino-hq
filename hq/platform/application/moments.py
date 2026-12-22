@@ -122,7 +122,8 @@ def when_day(value: date) -> Sentence:
     if isinstance(value, datetime):
         value = _local(value)
     # A date's words are HQ's, whatever the date.
-    return cast("Sentence", _written(value, DAY_FORMAT if value.year == this_year() else DAY_YEAR_FORMAT))
+    written = _written(value, DAY_FORMAT if value.year == this_year() else DAY_YEAR_FORMAT)
+    return cast("Sentence", Figure(written, epoch(value)))
 
 
 # How near now a moment is said as how far it lies ("3 minutes ago", "in 3
@@ -242,7 +243,7 @@ class Reworded(Fresh, Phrase):
         return (Reworded, (self.words, *self.args))
 
 
-def rewords[**P, R: str](words: Callable[P, R]) -> Callable[P, R]:
+def rewords[**P, R](words: Callable[P, R]) -> Callable[P, R]:
     """A text helper (``say``, ``ended``, ``capfirst``) that, handed
     ``Fresh`` words where the text may be kept (``answer_clock.kept``),
     answers a ``Reworded`` of itself, so it is worded afresh as well."""
@@ -250,7 +251,7 @@ def rewords[**P, R: str](words: Callable[P, R]) -> Callable[P, R]:
     @wraps(words)
     def said(*args: P.args, **kwargs: P.kwargs) -> R:
         if not kwargs and kept() and any(map(_fresh, args)):
-            return cast(R, Reworded(said, *args))
+            return cast(R, Reworded(cast("Callable[..., str]", said), *args))
         return words(*args, **kwargs)
 
     return said

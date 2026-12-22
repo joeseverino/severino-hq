@@ -11,7 +11,7 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.platform.application.labels import Listed, capfirst, dotted
+from hq.platform.application.labels import Listed, capfirst, dotted, prose
 
 from .freshness import OUT_OF_DATE
 from .labels import say
@@ -153,7 +153,7 @@ def _as_last_read(found: Health, service: Any) -> Health:
     return Health(
         Tone.SERIOUS if found.state == Tone.SERIOUS else Tone.ATTENTION,
         OUT_OF_DATE,
-        " ".join(part for part in (said, found.detail) if part),
+        prose(said, found.detail),
     )
 
 
@@ -186,7 +186,7 @@ def _with_own_findings(found: Health) -> Health:
     if not tone.acted_on:
         return found
     if found.state in (Tone.ATTENTION, Tone.SERIOUS):
-        return Health(Tone.worst((found.state, tone)), found.label, " ".join(filter(None, (found.detail, ended(said)))))
+        return Health(Tone.worst((found.state, tone)), found.label, prose(found.detail, ended(said)))
     return Health(tone, said, found.detail, counts=hq_context.counts(problems))
 
 

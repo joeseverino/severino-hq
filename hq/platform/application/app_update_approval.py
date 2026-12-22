@@ -9,12 +9,13 @@ binds them and what each may do: docs/Architecture.md, "Approving an app update"
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Annotated, Any, Final, NamedTuple
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils.text import get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -27,10 +28,11 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
+from .command_target import Addressed
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Named, Refused, RefusedWhen
+from .integration_specs import CapabilitySpec, Refused
 from .projection import projected
-from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import HostRefusal, PolicyError, Sentence, StaleRecord, worded
 from .records.fields import RecordId
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -51,15 +53,16 @@ lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
     AppUpdate,
-    UpdateState,
+    Managed,
     app_updates,
+    head_of,
     managed_by,
     merged_as,
     merged_of,
     update_state,
 )
 lazy from .approval_review import ChangePreview
-lazy from .approval_subjects import ApprovalSubject, every_call
+lazy from .approval_subjects import Change, every_call
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     may_run,
@@ -67,7 +70,7 @@ lazy from .automation_runs import (
     queue_follow_up,
     queue_run,
 )
-lazy from .automation_verdict import CHANGED, held_words, outdated, run_verdict, runnable
+lazy from .automation_verdict import CHANGED, held_words, outdated, run_verdict
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
@@ -76,11 +79,12 @@ lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import declare, save_carried, save_managed_resource
-lazy from .instance_rows import Carried, Move, carried, handed, named_by
+lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
+lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
 lazy from .web_addresses import web_url
@@ -105,7 +109,7 @@ class ApproveUpdateCommand:
 
 # The page a playbook is adopted on, as its refusal names it.
 PLAYBOOKS: Final = "Playbooks"
-APPROVE = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
+APPROVE: str = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
 APPLY = "app_update.apply"
 
 
@@ -128,33 +132,35 @@ def applier() -> OperationManifest:
     return found[0]
 
 
-def _updates(command: ApproveUpdateCommand) -> tuple[AppUpdate, ...]:
-    """The open update of each app the pull request moves."""
+def _updates(named: Mapping[str, Any]) -> tuple[AppUpdate, ...] | None:
+    """The open update of each app the pull request ``named`` moves."""
 
-    return tuple(
-        update for update in app_updates() if (update.repository, update.number) == (command.repository, command.number)
-    )
+    pull = (named.get("repository"), named.get("number"))
+    return tuple(update for update in app_updates() if (update.repository, str(update.number)) == pull) or None
 
 
-def _measured(command: ApproveUpdateCommand, _target: object = None) -> ApprovalSubject | None:
+def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, ...]) -> Change | Refused:
     """What an approval is of: the head, every pin before and after, what the
     new pins fix and bring, and the run that applies the merge, so a moved
-    head, a changed pin or a new adoption stales it."""
+    head, a changed pin or a new adoption stales it. One HQ is moving
+    already is answered with where it stands (``approve_update``)."""
 
-    updates = _updates(command)
-    if not updates:
-        return None
-    try:
+    first, items, then = updates[0], _moved(updates), None
+    if command is not None and first.head != command.head_sha:
+        raise StaleRecord("The update has a new head commit since you reviewed it. Review it again.")
+    if _at_work(items) is None:
+        row = opened_in(SEQUENCE.open().values(), first)
+        for update in updates:
+            if (held := approval_of(update, row).held) is not None:
+                return held
         manifest = applier()
-        then = _bound(manifest, applied_on(manifest, _moved(updates)))
-    except PolicyError:
-        then = None
+        then = _bound(manifest, applied_on(manifest, items))
     # The open pull request, by the `owner/name#number` its reading is titled.
-    return ApprovalSubject(
-        OPEN_PULL_REQUEST,
-        f"{command.repository}#{command.number}",
-        {
-            "head": updates[0].head,
+    return Change(
+        kind=OPEN_PULL_REQUEST,
+        key=f"{first.repository}#{first.number}",
+        read={
+            "head": first.head,
             "pins": [
                 {
                     "app": update.app,
@@ -170,6 +176,7 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
             "brings": sorted({str(each.get("id", "")) for update in updates for each in update.brings}),
             "then": then,
         },
+        again=True,
     )
 
 
@@ -236,28 +243,38 @@ def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
         raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
 
 
-def opened_in(repository: str, pull_request: str, branch: str) -> WorkflowInstance | None:
-    """The open instance that moves the pull request ``pull_request`` names,
-    or the fix HQ proposes from its ``branch``; None before any is filed."""
+def rows_naming(moving: AppUpdate | Managed) -> tuple[WorkflowInstance, ...]:
+    """The open instances that may move the app of ``moving``, or are that update: each that names it, alone."""
 
-    for row in SEQUENCE.open().values():
+    named = Q(carries__moves__icontains=f'"{moving.app}"')
+    if isinstance(moving, AppUpdate):
+        named |= Q(carries__names__pull_request=moving.pull_request) | Q(carries__names__branch=moving.branch)
+    open_named = rows().filter(named, workflow=SEQUENCE.name, ended_at=None)
+    return tuple(open_named.filter(carries__names__repository=moving.repository))
+
+
+def opened_in(among: Iterable[WorkflowInstance], update: AppUpdate) -> WorkflowInstance | None:
+    """The open instance ``among`` these that moves ``update``'s pull request,
+    or the fix HQ proposes from its branch; None before any is filed."""
+
+    for row in among:
         names = carried(row).names
-        if names.get("repository") == repository and (
-            names.get("pull_request") == pull_request or (branch and names.get("branch") == branch)
+        if names.get("repository") == update.repository and (
+            names.get("pull_request") == update.pull_request or (update.branch and names.get("branch") == update.branch)
         ):
             return row
     return None
 
 
-def merged_in(item: Container) -> WorkflowInstance | None:
-    """The open instance that brought what its repository's default branch
-    moves ``item`` to: the one moving its app to that pin, or, where none
+def merged_in(among: Iterable[WorkflowInstance], item: Container) -> WorkflowInstance | None:
+    """The open instance ``among`` these that brought what its repository's
+    default branch moves ``item`` to: the one moving its app to that pin, or, where none
     names it, whose merge made or is making the commit that changed it."""
 
     managed, (pin, commit) = managed_by(item), merged_as(item)
-    for row in SEQUENCE.open().values():
+    for row in among:
         held = carried(row)
-        if held.names.get("repository") != managed.repository:
+        if managed is None or held.names.get("repository") != managed.repository:
             continue
         if (managed.app, pin) in {(move.what, move.pin) for move in held.moves} and (pin or _brings(row, held, commit)):
             return row
@@ -293,24 +310,19 @@ def moves_in(row: WorkflowInstance) -> tuple[Move, ...]:
 
 
 @transaction.atomic
-def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> OperationAsked:
+def approve_update(
+    command: ApproveUpdateCommand, *, consented: Consented, current: tuple[AppUpdate, ...]
+) -> OperationAsked:
     """Merge the update's pull request at the head reviewed, handing on the
     run that applies the merge where the app runs once GitHub made it."""
 
-    manifest = _applier_for(consented)
-    updates = _updates(command)
-    if not updates:
-        raise RecordNotFound("No open app update is that pull request.")
-    if updates[0].head != command.head_sha:
-        raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
-    items = _moved(updates)
+    items = _moved(current)
     if (repeated := _at_work(items)) is not None:
         return repeated
-    hosts = applied_on(manifest, items)
-    runnable(manifest, hosts)
+    manifest = _applier_for(consented)
 
     save = partial(save_managed_resource, consented=consented)
-    pull, carries, flow = _merging(manifest, updates, command.head_sha, hosts, save)
+    pull, carries, flow = _merging(manifest, current, command.head_sha, applied_on(manifest, items), save)
     return request_step(pull, OperationRequest.Action.MERGE, consented=consented, carries=carries, flow=flow)
 
 
@@ -328,7 +340,7 @@ def _merging(
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
     pull = declare(PULL_REQUEST_KIND, spec, "repository", "number", save=save)
-    row = opened_in(repository, pull_request, updates[0].branch)
+    row = opened_in(rows_naming(updates[0]), updates[0])
     flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=_bound(manifest, hosts))
     return pull, {"head_sha": head}, flow
 
@@ -392,13 +404,10 @@ def _applier_for(consented: Consented) -> OperationManifest:
 
 def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
     """The playbook that would apply a change to ``items`` and the machines it
-    runs on, as a press fixes them for the steps after it (``merge_fix``),
-    refused as an approval of it would be."""
+    runs on, as a press fixes them for the steps after it (``merge_fix``)."""
 
     manifest = _applier_for(consented)
-    hosts = applied_on(manifest, items)
-    runnable(manifest, hosts)
-    return _bound(manifest, hosts)
+    return _bound(manifest, applied_on(manifest, items))
 
 
 def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
@@ -480,21 +489,43 @@ class ApplyUpdateCommand:
     ]
 
 
+def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
+    """The containers of the app ``named`` that run something older than its default branch pins."""
+
+    repository = named.get("repository", "")
+    return (merged_of(repository, named.get("app", "")) if repository in repositories() else ()) or None
+
+
+def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) -> Change | Refused:
+    """What an apply is of: the head, and the run that applies it. One HQ is
+    moving already is answered with where it stands (``apply_update``)."""
+
+    if (managed := managed_by(items[0])) is None:
+        raise StaleRecord("HQ no longer reads the repository that holds its Compose files. Look again.")
+    head, then = head_of(managed.repository), None
+    if command is not None and head != command.head_sha:
+        raise StaleRecord("Its default branch has a new head since you looked. Look again.")
+    if _at_work(items) is None:
+        row = merged_in(SEQUENCE.open().values(), items[0])
+        if (held := apply_of(managed.repository, head, items, row).held) is not None:
+            return held
+        manifest = applier()
+        then = _run_input(manifest, head, applied_on(manifest, items))
+    return Change(kind=APPLY, key="", read={"app": managed.app, "head": head, "then": then}, again=True)
+
+
 @transaction.atomic
-def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> OperationAsked:
+def apply_update(
+    command: ApplyUpdateCommand, *, consented: Consented, current: tuple[Container, ...]
+) -> OperationAsked:
     """Run the playbook that applies app updates at the default branch's head,
     where a container of the app still runs a pin from before it."""
 
-    manifest = _applier_for(consented)
-    items = merged_of(command.repository, command.app)
-    if not items:
-        raise RecordNotFound("Every container of that app runs what its default branch pins.")
-    if (repositories()[command.repository].head or {}).get("sha") != command.head_sha:
-        raise PolicyError("Its default branch has a new head since you looked. Look again.")
-    if (repeated := _at_work(items)) is not None:
+    if (repeated := _at_work(current)) is not None:
         return repeated
-    hosts = applied_on(manifest, items)
-    row = merged_in(items[0])
+    manifest = _applier_for(consented)
+    hosts = applied_on(manifest, current)
+    row = merged_in(rows_naming(Managed(command.repository, command.app, "", "")), current[0])
     flow = SEQUENCE.flow(row.key if row is not None else f"{command.repository}:{command.app}")
     bound = _run_input(manifest, command.head_sha, hosts)
     return queue_run(manifest, bound, reason="", consented=consented, flow=flow)
@@ -534,44 +565,8 @@ def apply_merged(merge: OperationRequest) -> dict[str, str]:
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}
 
 
-def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]) -> RefusedWhen:
-    """Why a press of ``capability`` on what it names is held back now, as the
-    update of a container ``offered_on`` gives it stands (``update_state``):
-    None where no update offers that press, which the handler answers."""
-
-    def held(named: Named, _asker: object) -> Refused | None:
-        if not isinstance(named, Mapping):
-            return None
-
-        def offers(state: UpdateState | None) -> bool:
-            press = state.action if state is not None else None
-            return (
-                press is not None
-                and press.capability == capability
-                and all(named.get(field) == value for field, value in press.target.items())
-            )
-
-        states = (update_state(item) for item in offered_on(named))
-        return next((state.approval.held for state in states if offers(state) and state.approval.held), None)
-
-    return held
-
-
-def _approved_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
-    """The containers of every update the pull request ``named`` moves."""
-
-    pull = (named.get("repository", ""), named.get("number", ""))
-    return tuple(
-        item
-        for update in app_updates()
-        if (update.repository, str(update.number)) == pull
-        for item in update.containers
-    )
-
-
-def _applied_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
-    repository = named.get("repository", "")
-    return merged_of(repository, named.get("app", "")) if repository in repositories() else ()
+# What each command that ends in a run of that playbook asks of its caller.
+RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -584,21 +579,20 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             ApproveUpdateCommand,
             approve_update,
-            refused_when=_held(APPROVE, _approved_on),
+            addressed=Addressed(
+                find=_updates, missing="No open app update is that pull request.", by=("repository", "number")
+            ),
+            change=_approving,
             waits=every_call,
             approves=True,
-            measured=_measured,
             shown=_shown,
             execution_notes=(
-                "Refuse unless one adopted playbook applies app updates and you may run it.",
-                "Refuse an update whose head moved, whose diff GitHub did not give, or whose checks are not passing.",
-                "Refuse while an approval at that head merges or applies, or once it merged.",
+                RUNS_ITS_PLAYBOOK,
                 (
                     "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
                     "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
                     "a step of the update."
                 ),
-                "An agent's call waits for an operator's approval.",
             ),
             label="Approve update",
             verb="Approve",
@@ -611,15 +605,16 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             ApplyUpdateCommand,
             apply_update,
-            refused_when=_held(APPLY, _applied_on),
+            addressed=Addressed(
+                find=_behind,
+                missing="Every container of that app runs what its default branch pins.",
+                by=("repository", "app"),
+            ),
+            change=_applying,
             waits=every_call,
             execution_notes=(
-                "Refuse unless one adopted playbook applies app updates and you may run it.",
-                "Refuse an app whose containers each run what the default branch pins, or a head that moved.",
-                "Refuse while a run of that head waits or works, or once one applied it, until the app is read again.",
-                "Refuse where a container of the app runs on a machine the playbook does not run on.",
+                RUNS_ITS_PLAYBOOK,
                 "Queue one run of the playbook with the head as its revision, as you.",
-                "An agent's call waits for an operator's approval.",
             ),
             label="Apply update",
             verb="Apply",
@@ -820,7 +815,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
 RECEIPT_KIND = StatedKind("Pull", _receipt)
 
 
-def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:
+def pull_applied(stated: Iterable[StatedReading]) -> bool:
     """Whether a run's readings say every machine's pull applied the revision it asked."""
 
     receipts = [_read(PullReceipt, record) for each in stated if each["kind"] == RECEIPT for record in each["records"]]
@@ -916,7 +911,11 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, row: W
     except HostRefusal as refusal:
         return Approval(Refused(str(refusal), settles=False), clears="Check its playbook")
     if in_way is not None and (busy := held_words(in_way.details)) is not None:
-        return Approval(Refused(busy.sentence, settles=True), clears=busy.waits, run=opens(busy.link, busy.href))
+        return Approval(
+            Refused(busy.sentence, settles=True, details=in_way.details),
+            clears=busy.waits,
+            run=opens(busy.link, busy.href),
+        )
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)
