@@ -18,6 +18,7 @@ from ..entity_links import EntityLink
 from ..labels import say, short_digests
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
+from ..quoted import Quoted
 from ..references import Kind, Reference
 from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode, TopologyRecord
@@ -306,7 +307,10 @@ class Finding:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
         about = "" if self.names_itself else self.named
-        return say(t"{Code(about)}: {cast(Phrase, self.claim)}") if about else self.claim
+        if not about:
+            return self.claim
+        name = about if isinstance(about, Quoted) else Code(about)
+        return say(t"{name}: {cast(Phrase, self.claim)}")
 
     @property
     def said_here(self) -> str:

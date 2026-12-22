@@ -488,7 +488,7 @@ def title(held: ApprovalRequest) -> str:
     never its title."""
 
     hosts = held.baseline.get("hosts")
-    on = _named(held) if held.target else hosts if isinstance(hosts, list) else ()
+    on = Quoted(_named(held)) if held.target else hosts if isinstance(hosts, list) else ()
     return titled(capabilities.capability_title(held.capability), on or _about(held))
 
 
@@ -525,6 +525,8 @@ def titled(what: str, on: str | Iterable[object]) -> str:
     """What work is and where, the same words while it is asked, runs and
     once it ended: "Write a note on scratch-host"."""
 
+    if isinstance(on, Quoted) and on:
+        return say(t"{Phrase(what)} on {on}")
     where = on if isinstance(on, str) else ", ".join(map(str, on))
     return f"{what} on {where}" if where else what
 

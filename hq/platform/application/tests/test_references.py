@@ -83,9 +83,8 @@ def fact(page, term: str) -> tuple[str, list]:
 
 
 def an_expense(**fields) -> Expense:
-    return Expense.objects.create(
-        date=date(2026, 3, 1), vendor="Example Registrar", item="Renewal", total_cost=Decimal("12.00"), **fields
-    )
+    said = {"vendor": "Example Registrar", "item": "Renewal", **fields}
+    return Expense.objects.create(date=date(2026, 3, 1), total_cost=Decimal("12.00"), **said)
 
 
 class ReferenceTextTests(TestCase):

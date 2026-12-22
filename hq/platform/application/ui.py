@@ -29,7 +29,7 @@ from .chart_numbers import (
 from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor
 from .figured import UNITS, Figure
-from .labels import Listed, dotted, longest_run, plural
+from .labels import Listed, dotted, longest_run, plural, recast
 from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
@@ -190,11 +190,10 @@ def ended(text: str | Listed[str]) -> str:
 
     if isinstance(text, Code | Quoted):
         return text
-    stripped = str(text or "").rstrip()
-    said = strip_tags(stripped).rstrip() if hasattr(text, "__html__") else stripped
-    if not said or said[-1] in ".!?":
-        return stripped
-    return f"{stripped}."
+    whole = str(text or "") if isinstance(text, Listed) or not text else text
+    said = strip_tags(whole).rstrip() if hasattr(text, "__html__") else str(whole).rstrip()
+    stop = "" if not said or said[-1] in ".!?" else "."
+    return recast(whole, lambda each: f"{each.rstrip()}{stop}")
 
 
 @rewords
@@ -203,7 +202,7 @@ def unended(text: str) -> str:
     follows on: its closing full stop left out. A ``Code`` or ``Quoted`` value
     is left as written, as ``ended`` leaves it."""
 
-    return text if isinstance(text, Code | Quoted) else str(text).rstrip().removesuffix(".")
+    return text if isinstance(text, Code | Quoted) else recast(text, lambda each: each.rstrip().removesuffix("."))
 
 
 PAGE_SECTION_ID = re.compile(r"[a-z][a-z0-9-]*\Z")

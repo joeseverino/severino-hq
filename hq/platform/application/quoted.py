@@ -11,3 +11,16 @@ class Quoted(str):
     """
 
     __slots__ = ()
+
+
+# Where a sentence's own words leave out a text it quotes: no word, so the words either side never run together.
+QUOTES = "\N{HORIZONTAL ELLIPSIS}"
+
+
+def own_words(text: str) -> str:
+    """What HQ says in ``text`` itself, each ``Quoted`` value left out of it."""
+
+    if isinstance(text, Quoted):
+        return QUOTES
+    ours = getattr(text, "ours", None)
+    return str.__str__(text) if ours is None else ours

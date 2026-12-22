@@ -13,7 +13,7 @@ from typing import Literal, Self, cast
 from django.db.models.enums import ChoicesType, TextChoices
 
 lazy from .display_words import Code
-lazy from .quoted import Quoted
+lazy from .quoted import Quoted, own_words
 
 
 class Tone(StrEnum):
@@ -107,20 +107,30 @@ class Phrase(str):
     state in its own: a figure that is itself a change, a count that asks
     something of a reader. Words everywhere, so the tone cannot be handed on
     apart from them. Words whose case is their own (a ``Code`` version, a
-    ``Quoted`` text) keep that kind in ``as_written``, and words that say a
-    number (a ``Figure``) keep it in ``figure``."""
+    ``Quoted`` text) keep that kind in ``as_written``, words that say a
+    number (a ``Figure``) keep it in ``figure``, and a sentence that says
+    ``Quoted`` text keeps in ``ours`` what it says besides (``own_words``)."""
 
     tone: Tone | Literal[""]
     as_written: bool
     figure: Decimal | float | int | None
+    ours: str | None
 
     def __new__(
-        cls, words: str, tone: str = "", *, as_written: bool = False, figure: Decimal | float | None = None
+        cls,
+        words: str,
+        tone: str = "",
+        *,
+        as_written: bool = False,
+        figure: Decimal | float | None = None,
+        ours: str | None = None,
     ) -> Self:
         made = str.__new__(cls, words)
         made.tone = cast(Tone | Literal[""], tone_of(tone))
         made.as_written = as_written or isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))
         made.figure = getattr(words, "figure", figure)
+        kept = own_words(words) if ours is None else ours
+        made.ours = None if kept == str.__str__(words) else kept
         return made
 
 

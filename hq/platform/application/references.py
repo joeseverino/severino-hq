@@ -35,7 +35,8 @@ lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
 lazy from .findings.steps import Do, Yours
-lazy from .labels import capfirst, dotted, lower_first, plural
+lazy from .labels import capfirst, dotted, lower_first, plural, say
+lazy from .quoted import Quoted
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology
 
@@ -868,10 +869,10 @@ def _names_nothing(reference: Reference | None, named: Mapping[Reference, Entity
 
 
 def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models.Model], str]) -> Dangling:
-    name = getattr(row, field.name_attname) or getattr(row, field.attname)
+    name = Quoted(getattr(row, field.name_attname) or getattr(row, field.attname))
     about = reference_to(row) if _keys_of(field.model) else None
     return Dangling(
-        title=f"{'Links' if about else f'{source(row)} links'} to {name}, which HQ does not have",
+        title=say(t"{t'Links' if about else t'{Quoted(source(row))} links'} to {name}, which HQ does not have"),
         url=entity_links.page_of(row),
         kind=str(field.model._meta.verbose_name),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",

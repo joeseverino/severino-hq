@@ -1,11 +1,17 @@
 """A view model refuses, as it is built, a value a machine wrote."""
 
+import pickle
+from copy import copy
+
 from django.test import SimpleTestCase, override_settings
 
 from ..display_words import in_words
 from ..findings.model import Finding
+from ..labels import as_later, capfirst, dotted, lower_first, prose, say
+from ..quoted import Quoted
 from ..service_context import Cell
-from ..tone import Tone
+from ..tone import Phrase, Tone
+from ..ui import ended, unended
 
 DIGEST = "example/app:1.2@sha256:" + "0f" * 32
 # What a host or a registry hands HQ, in shapes a page refuses.
@@ -16,6 +22,32 @@ class InWordsTests(SimpleTestCase):
     def test_a_label_is_never_a_fields_name(self):
         with self.assertRaises(ValueError):
             in_words("confirm_prune", "Example", label=True)
+
+    def test_a_quoted_name_is_exempt_in_a_sentence_and_the_words_around_it_are_not(self):
+        """Through each step that rebuilds a sentence on its way to the check."""
+
+        markup = 'title="example"'
+        steps = (
+            lambda text: text,
+            ended,
+            unended,
+            capfirst,
+            lower_first,
+            as_later,
+            lambda text: say(t"Beside {text}"),
+            lambda text: prose(text, "and more"),
+            lambda text: str(dotted(text, "more")),
+            lambda text: pickle.loads(pickle.dumps(text)),
+            copy,
+        )
+        for number, step in enumerate(steps):
+            with self.subTest(step=number):
+                in_words(step(say(t"an update of {Quoted(markup)} waits.")), "Example")
+                for ours in (say(t"an update of {Phrase(markup)} waits."), f"an update of {Quoted(markup)} waits."):
+                    with self.assertRaises(ValueError):
+                        in_words(step(ours), "Example")
+                with self.assertRaises(ValueError):
+                    in_words(step(say(t'its title="ours" of {Quoted(markup)}')), "Example")
 
 
 class ConstructionTests(SimpleTestCase):

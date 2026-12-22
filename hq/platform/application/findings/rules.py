@@ -39,6 +39,7 @@ from ..containers import findings as container_findings
 from ..display_words import refused
 from ..labels import say
 from ..process_caches import kept
+from ..quoted import Quoted
 from ..tone import Tone
 from . import (
     backup as backup_findings,
@@ -244,7 +245,7 @@ def _placed(found: tuple[Finding, ...], principal: Principal) -> tuple[Finding, 
         if finding.about is not None and link is None:
             continue
         if link is not None and link.url and finding.subject_link is None:
-            finding = replace(finding, subject_link=read_link("subject", link.label, link.url))
+            finding = replace(finding, subject_link=read_link("subject", Quoted(link.label), link.url))
         placed.append(finding)
     return tuple(placed)
 

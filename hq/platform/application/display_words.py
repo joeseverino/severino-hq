@@ -19,7 +19,7 @@ from typing import Any, Literal, Union, dataclass_transform, get_args, get_origi
 from django.conf import settings
 from django.db import models
 
-from .quoted import Quoted
+from .quoted import Quoted, own_words
 
 logger = logging.getLogger("severino.print")
 
@@ -71,14 +71,15 @@ def _machine_text(text: str, *, label: bool = False) -> str:
     """What a machine wrote in ``text``, named, or "" when it is words.
 
     A ``label`` (a heading, a fact's name) is also refused as a snake_case key.
-    What a person wrote outside HQ (``Quoted``) is words, and ``Code`` is
-    drawn as code.
+    What a person wrote outside HQ (``Quoted``) is words, alone or as a part
+    of a sentence that says it, and ``Code`` is drawn as code.
     """
 
     if isinstance(text, Quoted | Code):
         return ""
+    ours = own_words(text)
     for name, shape in MACHINE_TEXT.items():
-        if found := shape.search(text):
+        if found := shape.search(ours):
             return f"{name}, {found.group(0)!r}"
     return "a field's name" if label and _KEY.fullmatch(text) else ""
 

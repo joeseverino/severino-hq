@@ -1,7 +1,7 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
@@ -15,7 +15,7 @@ from .linked import Linked
 from .moments import Fresh, rewords
 from .tone import Phrase
 lazy from .display_words import Code, refused
-lazy from .quoted import Quoted
+lazy from .quoted import Quoted, own_words
 
 if TYPE_CHECKING:
     from .absence import Absent
@@ -101,7 +101,17 @@ def capfirst(text: object) -> str:
     said = text if isinstance(text, str) else str(text if text is not None else "")
     if not said or _as_written(text) or _as_written(said):
         return said
-    return said[0].upper() + said[1:]
+    return recast(said, lambda each: each[:1].upper() + each[1:])
+
+
+def recast(text: str, change: Callable[[str], str]) -> str:
+    """``text`` after ``change`` (a first letter's case, a closing stop), its
+    own words changed alike where it says ``Quoted`` text, so the check of
+    what HQ says (``display_words.in_words``) still tells the two apart."""
+
+    ours = own_words(text)
+    said = change(str(text))
+    return said if ours == str(text) else Phrase(said, ours=change(ours))
 
 
 @rewords
@@ -117,12 +127,14 @@ def say(template: Template) -> Phrase:
     words at all (None, a bool, a container, ``!r`` of text) is refused here."""
 
     said: list[str] = []
+    ours: list[str] = []
     opens: object = ""
     after_value = False
     for piece in _pieces(template):
         if isinstance(piece, str):
             closed = after_value and said[-1].rstrip()[-1:] in (".", "!", "?")
             said.append(piece[1:] if closed and piece.startswith(".") else piece)
+            ours.append(said[-1])
             after_value = False
             continue
         text = _said(piece)
@@ -130,8 +142,10 @@ def say(template: Template) -> Phrase:
             opens = piece.value
             text = text if not isinstance(opens, str) or _as_written(opens) else text[0].upper() + text[1:]
         said.append(text)
+        quotes = isinstance(piece.value, Quoted) or getattr(piece.value, "ours", None) is not None
+        ours.append(own_words(piece.value) if quotes else text)
         after_value = bool(text)
-    return Phrase("".join(said), as_written=isinstance(opens, str) and _as_written(opens))
+    return Phrase("".join(said), as_written=isinstance(opens, str) and _as_written(opens), ours="".join(ours))
 
 
 def _pieces(template: Template) -> Iterator[str | Interpolation]:
@@ -167,7 +181,7 @@ def lower_first(text: str) -> str:
 
     if _as_written(text):
         return text
-    return text[:1].lower() + text[1:]
+    return recast(text, lambda each: each[:1].lower() + each[1:])
 
 
 @rewords
@@ -217,11 +231,14 @@ def short_digests(text: str) -> str:
     commit, as GitHub abbreviates one written in prose: a title names it, and
     the record's own page and evidence hold it whole. ``text`` keeps its kind."""
 
-    said = _DIGEST.sub(lambda found: short_commit(found[0]), text)
+    def short(each: str) -> str:
+        return _DIGEST.sub(lambda found: short_commit(found[0]), each)
+
+    said = short(text)
     if said == text:
         return text
     if isinstance(text, Phrase):
-        return Phrase(said, text.tone, as_written=text.as_written)
+        return Phrase(said, text.tone, as_written=text.as_written, ours=short(own_words(text)))
     return type(text)(said)
 
 
@@ -348,7 +365,10 @@ _BETWEEN: dict[Join, str] = {"dots": "\u00a0· ", "spaced": " "}
 
 @rewords
 def _text(run: Listed) -> str:
-    return "".join(f"{_BETWEEN[join] if at else ''}{item}" for at, (join, item) in enumerate(run.joined()))
+    joined = [(_BETWEEN[join] if at else "", item) for at, (join, item) in enumerate(run.joined())]
+    said = "".join(f"{between}{item}" for between, item in joined)
+    ours = "".join(between + (own_words(item) if isinstance(item, str) else str(item)) for between, item in joined)
+    return said if ours == said else Phrase(said, ours=ours)
 
 
 def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
