@@ -377,7 +377,7 @@ DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_contention
 mise run manage -- bench_contention --no-ahead --seconds 10
 ```
 
-Four rules keep a page from waiting on a writer:
+Five rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
@@ -400,6 +400,10 @@ Four rules keep a page from waiting on a writer:
   So each writer first takes a place in a queue beside the database
   (`hq/platform/core/sqlite/write_queue.py`), and a save during an import
   waits for the transaction in progress and one retry.
+- Work nobody waits on writes `database.ROWS` rows in one transaction, and
+  deletes through `database.delete_by_rows`, so a person's write waits for one
+  short transaction. What is slow to derive is derived first and handed to
+  `serialized`, since work that runs again holds the lock throughout.
 - A request never waits on the derive-ahead pass: it derives what it does not
   find stored, and the pass then finds it stored. While writes keep landing
   during passes, the pass waits longer for them to settle

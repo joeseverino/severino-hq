@@ -40,9 +40,8 @@ concurrency:
 jobs:
   # A push to main whose pull request already passed with this exact tree is
   # not checked twice: Build promotes the pull request's image instead of
-  # building another, and Lint, Test and Browser stand on that run when it
-  # left none of them out. Anything less than proof
-  # (tools/pipeline/proven-on-pr.sh) and every gate runs.
+  # building another, and Lint, Test and Browser stand on that run. Anything
+  # less than proof (tools/pipeline/proven-on-pr.sh) and every gate runs.
   proven:
     name: Proven on its pull request
     if: github.event_name == 'push'
@@ -60,7 +59,6 @@ jobs:
       pr: ${{ steps.proof.outputs.pr }}
       digest: ${{ steps.proof.outputs.digest }}
       runner: ${{ steps.proof.outputs.runner }}
-      gates: ${{ steps.proof.outputs.gates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +134,7 @@ jobs:
   lint:
     name: Lint
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.lint != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.lint != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -180,7 +178,7 @@ jobs:
   test:
     name: Test
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.test != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.test != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -235,7 +233,7 @@ jobs:
   browser:
     name: Browser
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: ubuntu-26.04
     # The Browser step's bound, below, plus the minutes a slow runner can take
     # to pull and start the image, and the uploads after it.
@@ -366,7 +364,7 @@ jobs:
   browser-macos:
     name: Browser on macOS
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     strategy:

@@ -129,8 +129,8 @@ When a pull request merges, the push to `main` asks
 That takes three things: its last CI run passed, its host image and worker
 image each carry a `dev.severino.hq.tree` label equal to the pushed commit's
 tree, and each is signed by that run. With all three, Build promotes both
-images by digest to the commit's tag, and Lint, Test and Browser are skipped
-when that run left none of them out ([What a pull request
+images by digest to the commit's tag, and Lint, Test and Browser are skipped.
+A leg that run left out is one its change cannot reach ([What a pull request
 runs](Development.md#what-a-pull-request-runs)). Short of all three, every gate
 runs again.
 

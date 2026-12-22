@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Container, Iterable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import grimp
@@ -352,18 +352,18 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     callers = {module_name(Path(path)) for name in gone for path in Naming(index)((name,))}
     by_path = {path for parts, paths in requested(index, every).items() if parts in hit for path in paths}
     touched = {label for prefix, label in django_apps(files).items() if f"{prefix.replace('/', '.')}.models" in near}
-    timed = started_tests(files) if started and started & starting(files) else set()
+    timed = tagged(files, STARTUP) if started and started & starting(files) else set()
     reversing = import_reach(callers, importers(files), 1)
     return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched
 
 
-def started_tests(files: list[Path]) -> set[str]:
-    """The test modules tagged ``STARTUP``."""
+def tagged(files: list[Path], tag: str) -> set[str]:
+    """The test modules that hold a test whose first tag is ``tag``."""
 
     return {
         module_name(path)
         for path in files
-        if is_test(path) and f'@tag("{STARTUP}"' in (chain.ROOT / path).read_text(encoding="utf-8")
+        if is_test(path) and f'@tag("{tag}"' in (chain.ROOT / path).read_text(encoding="utf-8")
     }
 
 
@@ -402,8 +402,7 @@ def reached(
         # A test the record does not describe takes the reach read from the source: one it does not hold, one
         # that ran a body changed since, which may run something else now, and a source test, which reads the
         # repository's files that the record's run leaves out.
-        sourced = {module_name(p) for p in files if is_test(p) and '@tag("source"' in (chain.ROOT / p).read_text()}
-        described = record.tests - sourced - record.changed(every)
+        described = record.tests - tagged(files, SOURCE) - record.changed(every)
         print(f"[fast] {ran.said(found_record, len(described & tests), len(tests))}")
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
         names = names | {test: set() for test in record.ran(found.ran) | static}
@@ -473,6 +472,8 @@ ROUTE_CALLS = ("path", "re_path")
 ROOT_URLCONF = "ROOT_URLCONF"
 # The calls that start Django for a web server, which the module it imports makes as it loads.
 WEB_STARTS = ("get_asgi_application", "get_wsgi_application")
+# A test that reads the repository's files.
+SOURCE = "source"
 # A test that measures what a fresh process loads as HQ starts, which it imports nothing of: a change to a module
 # starting HQ loads (``starting``) selects it.
 STARTUP = "startup"
@@ -692,6 +693,7 @@ def reading(paths: list[str], files: list[Path]) -> set[str]:
     changes."""
 
     index = Naming(named(chain.ROOT, tuple(files)))
+    walking = walkers(paths, files)
     paths = rendering(paths)
     # A module that names a file, and a test that imports it, one hop out: two reach much of the suite.
     near: set[str] = set()
@@ -704,7 +706,20 @@ def reading(paths: list[str], files: list[Path]) -> set[str]:
         else:
             near |= index.file(parts)
     as_modules = {module_name(Path(path)) for path in near}
-    return import_reach(as_modules, importers(files), 1) | {module_name(Path(path)) for path in alone}
+    return walking | import_reach(as_modules, importers(files), 1) | {module_name(Path(path)) for path in alone}
+
+
+def walkers(paths: list[str], files: list[Path]) -> set[str]:
+    """The tests tagged ``SOURCE`` that spell a glob one of ``paths`` matches, or are near a module that does:
+    a check that walks the checkout names what it reads by the pattern it walks for."""
+
+    walked = {
+        module
+        for pattern, modules in patterns(chain.ROOT, tuple(files)).items()
+        if any(PurePosixPath(path).full_match(pattern) for path in paths)
+        for module in modules
+    }
+    return import_reach(walked, importers(files)) & tagged(files, SOURCE)
 
 
 def rendering(paths: list[str]) -> list[str]:
@@ -809,6 +824,21 @@ def named(root: Path, files: tuple[Path, ...]) -> dict[tuple[tuple[str, ...], bo
     return index
 
 
+# A string that is a glob, after git's pathspec magic. A star alone names no file: a host list spells it too.
+PATTERN = re.compile(r"""["'](?::\(glob\))?((?=[^"'\n]*\*)[\w.*/-]+\w|\*\*/\*)["']""")
+
+
+@functools.cache
+def patterns(root: Path, files: tuple[Path, ...]) -> dict[str, set[str]]:
+    """Each glob a module spells, from any directory, and the modules that spell it."""
+
+    found: dict[str, set[str]] = {}
+    for path in files:
+        for pattern in PATTERN.findall((root / path).read_text(encoding="utf-8")):
+            found.setdefault(f"**/{pattern}", set()).add(module_name(path))
+    return found
+
+
 def spelled(literals: str) -> list[tuple[str, ...]]:
     """The paths a run of literals spells: the whole run, and each run of the
     arguments from the first, since `source_files(root / "a", "*.js")` names
@@ -910,21 +940,6 @@ def chosen(modules: dict[str, Path], reached: set[str], touched: set[str]) -> se
         if name not in picked and any(word.search((chain.ROOT / path).read_text(encoding="utf-8")) for word in words):
             picked.add(name)
     return picked
-
-
-# The module every test that reads each of the browser gate's modules goes
-# through. Such a test is a source check that starts no browser (the probe
-# check among them), so those selected run ahead of the rest, in fast:source,
-# and a refusal there is printed before the suite starts.
-BROWSER_MODULES = "tools.tests.browser_modules"
-
-
-def source_first(labels: list[str], files: list[Path]) -> tuple[list[str], list[str]]:
-    """(the labels of the tests that read each browser module, the rest)."""
-
-    readers = importers(files).get(BROWSER_MODULES, set())
-    first = [label for label in labels if any(label == m or label.startswith(m + ".") for m in readers)]
-    return first, [label for label in labels if label not in first]
 
 
 def selection(changed: list[str], deleted: list[str], files: list[Path], base: str) -> tuple[list[str], int]:

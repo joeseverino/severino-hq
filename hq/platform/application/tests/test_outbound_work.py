@@ -634,7 +634,7 @@ class HostWorkStartsTests(TestCase):
                 self.assertTrue(work.every or work.reads or work.due_at_start)
 
 
-@tag("source", "tree")
+@tag("source")
 class ShippedUnitTests(TestCase):
     def test_nothing_shipped_starts_a_process_in_the_web_container(self):
         for unit in UNITS.glob("*.service"):

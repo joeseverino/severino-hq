@@ -12,7 +12,7 @@ from django.test import SimpleTestCase, tag
 from .source import template_files
 
 
-@tag("source", "tree")
+@tag("source")
 class FragmentPrimitiveTests(SimpleTestCase):
     """Reads are one component: `static/js/fragment.js`, the requests it builds
     on (`static/js/requests.js`), and the part it asks for.

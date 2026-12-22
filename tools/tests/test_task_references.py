@@ -127,7 +127,7 @@ def where_named(path: str, text: str, name: str) -> list[str]:
     return lines or [f"{path}: {name}"]
 
 
-@tag("source", "tree")
+@tag("source")
 class TaskReferenceTests(SimpleTestCase):
     def test_every_task_a_tracked_file_names_exists(self):
         """A task renamed or retired leaves no command that names it: in a

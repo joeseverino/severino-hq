@@ -808,12 +808,11 @@ class SequenceSpec[Subject]:
     def filed_keys(self) -> frozenset[str]:
         """Each key anything was filed under in this workflow, an ask or a run."""
 
-        def keys() -> frozenset[str]:
-            return frozenset(Filing.objects.filter(sequence=self.name).values_list("key", flat=True))
-
-        return read_once(f"sequences.{self.name}.keys", keys)
+        return _filed_keys().get(self.name, frozenset())
 
     def _filed(self) -> dict[str, tuple[OperationRequest, ...]]:
+        if not self.filed_keys():
+            return {}
         flows = Filing.objects.filter(sequence=self.name).select_related("operation__approval", "operation__resource")
         filed: dict[str, list[OperationRequest]] = {}
         for each in flows.order_by("key", "-operation__created_at"):
@@ -943,6 +942,18 @@ def _ids(holds: Holds) -> str:
     """What sets one reading of a workflow apart from another: the requests it was read with."""
 
     return "".join(f":{held.pk}" for held in holds.values())
+
+
+def _filed_keys() -> Mapping[str, frozenset[str]]:
+    """Each key anything is filed under in each workflow, one read for every workflow in a projection scope."""
+
+    def read() -> dict[str, frozenset[str]]:
+        found: dict[str, set[str]] = {}
+        for workflow, key in Filing.objects.values_list("sequence", "key").distinct():
+            found.setdefault(workflow, set()).add(key)
+        return {workflow: frozenset(keys) for workflow, keys in found.items()}
+
+    return read_once("sequences.filed_keys", read)
 
 
 def _held_records() -> dict[tuple[str, str], Any]:
