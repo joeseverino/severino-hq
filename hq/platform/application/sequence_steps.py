@@ -144,13 +144,14 @@ class Step:
 @dataclass(frozen=True, slots=True)
 class Sequence:
     """One subject's way through a workflow: its key (``<workflow>:<subject>``),
-    what it is of, each step in order, and the read set a page asks again on
-    while a step is under way."""
+    what it is of, each step in order, the read set a page asks again on
+    while a step is under way, and whether the workflow ended there."""
 
     key: str
     about: str
     steps: tuple[Step, ...]
     follows: str = ""
+    ended: bool = False
 
     @property
     def anchor(self) -> str:
@@ -168,8 +169,11 @@ class Sequence:
 
     @property
     def next(self) -> Step | None:
-        """The one step that is the person's to take: the first not done they move."""
+        """The one step that is the person's to take: the first not done they
+        move, None once the workflow ended, which leaves no step to take."""
 
+        if self.ended:
+            return None
         return next((step for step in self.steps if not step.done and step.by == PERSON), None)
 
     @property

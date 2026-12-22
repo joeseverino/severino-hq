@@ -87,9 +87,11 @@ class ManagedResource(TimestampedModel):
     # What its kind's one observer last saw (``observed_by_sweep``): for a
     # swept kind, what its sweep keeps of the live record
     # (``providers.observation``); for any other, its reconcile's report.
-    status = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.providers.stored_status")
-    conditions = models.JSONField(default=list, blank=True)
-    last_observed_at = models.DateTimeField(null=True, blank=True)
+    status = StoredJSONField(
+        default=dict, blank=True, load="hq.domains.control_plane.providers.stored_status", editable=False
+    )
+    conditions = models.JSONField(default=list, blank=True, editable=False)
+    last_observed_at = models.DateTimeField(null=True, blank=True, editable=False)
     # What this declaration points at, derived by the database from ``spec``
     # (``REFERENCE_COLUMNS``): a link to filter and join on that cannot differ
     # from the spec it is read from. Nothing refuses a row whose link names

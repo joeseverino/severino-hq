@@ -24,6 +24,7 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
 from hq.platform.application.roles import assign
 from hq.platform.application.security import mcp_principal, web_principal
+from hq.platform.application.sequence_reads import get_sequence
 
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
 from .writers import keyed
@@ -133,6 +134,9 @@ class DecisionOfferTests(TestCase):
                 on_its_page = "{page}" in pressed_on
                 self.assertEqual(lands, workflow_of(held).url if on_its_page else pressed_on)
                 self.assertEqual(self.client.get(lands).status_code, 200)
+                # It ended there, so nothing in it is anyone's to take.
+                ended = get_sequence(str(held.instance_id), principal=web_principal(self.operator))
+                self.assertIsNone(ended["next"])
 
 
 @tag("source")

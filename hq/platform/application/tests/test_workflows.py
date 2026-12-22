@@ -21,6 +21,7 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import F
@@ -43,7 +44,7 @@ from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..held_answer import pending
-from ..instance_rows import close_ended, steps_said, under_way, way
+from ..instance_rows import close_ended, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
@@ -215,6 +216,19 @@ OPENINGS = {
         ("machine_reads_its_disk", False),
         ("report_is_stored",),
     ),
+    "a finding that came back, whose request is taken back": (
+        ("machine_reads_its_disk", True),
+        ("person_presses_the_first", "finding_run:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 16),
+        ("machine_reads_its_disk", False),
+        ("report_is_stored",),
+        ("machine_reads_its_disk", True),
+        ("agent_asks_to_free_space",),
+        ("agent_withdraws",),
+        ("time_passes", 16),
+    ),
     "an approved apply whose worker went quiet, then a newer head": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
@@ -262,7 +276,7 @@ if HYPOTHESIS:
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
             self.offered: dict[str, set[tuple[str, str]]] = {}
             # Each instance a person pressed or asked in, listed at the last step.
-            self.listed: set[str] = set()
+            self.listed: set[UUID] = set()
             # What each press the person was offered was offered holding, by its address: its target and fields.
             self.calls: dict[str, tuple[str, dict]] = {}
             # Where HQ stood as the promises were last judged (``_stands``), None before the first.
@@ -617,7 +631,7 @@ if HYPOTHESIS:
                     if reader is self.test.person:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
-                self.listed = set(listed)
+                self.listed = {each.row.pk for each in listed.values()}
                 self._holds_are_their_askers()
             self.judged = self._stands()
 
@@ -742,10 +756,11 @@ if HYPOTHESIS:
                 assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
             # An instance a person pressed or asked in is listed while its
             # subject stands and it has a step left, else until its outcome
-            # has been shown, whichever finding its row is.
-            for name in self.listed - listed.keys():
-                left = _way(name, self.test.person)
-                assert left is None or _ended(left), f"{name} left Needs you with a step left: {left.at}"
+            # has been shown, whichever finding its row is. Another opened
+            # under its name since is not it.
+            for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
+                left = way(named_spec(row.workflow), row, self.test.person)
+                assert left is None or _ended(left), f"{row.name} left Needs you with a step left: {left.at}"
 
         # Reading HQ.
 

@@ -376,13 +376,5 @@ class ReportAttributionTests(TestCase):
             (action, metadata["interface"], metadata["actor"])
             for action, metadata in AuditLog.objects.filter(object_id=str(adopted.pk)).values_list("action", "metadata")
         }
-        # Adopted by HQ itself, for the controller; what else the sweep moved
-        # is the controller's own report, through its door.
-        self.assertEqual(
-            attributed,
-            {
-                (AuditLog.Action.CREATED, "internal", "controller"),
-                (AuditLog.Action.UPDATED, "internal", "controller"),
-                (AuditLog.Action.UPDATED, "controller", "controller"),
-            },
-        )
+        # Adopted by HQ itself, for the controller; what the sweep read of it is no change to it.
+        self.assertEqual(attributed, {(AuditLog.Action.CREATED, "internal", "controller")})

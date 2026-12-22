@@ -172,8 +172,10 @@ def stands(finding: Finding, *, queued: bool = False) -> Stands:
     names = names_of(finding)
     listed = next((each for name in names if (each := instances().get(name)) is not None), None)
     name = listed.name if listed is not None else next(iter(names), "")
-    # One that holds only a request is named where that request is read (``attention.readable_by``).
-    public = finding.instance == name or any(row.runs for row in opened_from(finding) if row.name == name)
+    # What HQ lists holds a run, which any reader is told of. One that holds only
+    # a request is named where that request is read (``attention.readable_by``).
+    ran = listed is not None or any(row.runs for row in opened_from(finding) if row.name == name)
+    public = ran or finding.instance == name
     workflow, _, key = name.partition(":")
     spec, own = named(workflow), workflow == finding.rule
     lines = lines_of(finding.instance) if not own else None

@@ -297,7 +297,7 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
     if row.ended_at is None:
         sequence = spec.live(row, reader)
     else:
-        sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)))
+        sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)), ended=True)
     return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps))
 
 

@@ -53,9 +53,6 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             ManagedResource,
             "Managed resource",
-            # A sweep stamps this on every declaration it confirms. That is HQ
-            # reporting that it looked, not the world reporting that it moved.
-            observation=("last_observed_at",),
             connection=_resource_connection,
             redact_for=_withheld_fields,
             subject=lambda resource: Reference(Kind.RESOURCE, resource.key),
