@@ -1,6 +1,7 @@
 """One join engine: the domain page, the services and the topology read readings through it."""
 
 from datetime import timedelta
+from functools import partial
 from ipaddress import ip_network
 from unittest import mock
 
@@ -12,6 +13,7 @@ from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailabl
 from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, DOMAIN_KIND
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_due import ReadingDue
 from hq.platform.application.report_testing import certificate_served, refused_part
 from hq.platform.core.testing import READER, connection, declare, operator
 
@@ -404,10 +406,18 @@ class ConnectionSpecFixture:
 
 @override_settings(SEVERINO_RDAP_ENDPOINT="https://rdap.example.test")
 class PublicRegistryRefreshTests(TestCase):
-    def refresh(self, **kwargs):
-        from ..public_registry import refresh
+    def refresh(self, *, addresses=(), domains=(), allocations=None, registrations=None, force=False, principal=None):
+        from .. import public_registry as here
 
-        return refresh(principal=cli_principal(), **kwargs)
+        with (
+            # The documentation addresses a test names stand for public ones.
+            mock.patch.object(here, "public_address", side_effect=str),
+            mock.patch.object(here, "declared_machines", return_value=[{"addresses": addresses}]),
+            mock.patch.object(here.zones, "zone_names", return_value=domains),
+            mock.patch.object(here, "read_address", partial(here.read_address, allocations=allocations)),
+            mock.patch.object(here, "read_domain", partial(here.read_domain, registrations=registrations)),
+        ):
+            return here.refresh(principal=principal or cli_principal(), force=force)
 
     def allocation(self, address):
         return {
@@ -437,17 +447,17 @@ class PublicRegistryRefreshTests(TestCase):
             {("On the network of", "Example Hosting"), ("Registered through", "Example Registrar")},
         )
 
-    def test_a_fresh_record_is_read_again_only_when_forced(self):
-        self.refresh(
-            addresses=("203.0.113.7",), domains=(), allocations=self.allocation, registrations=self.registration
-        )
-        refused = mock.Mock(side_effect=AssertionError("looked up again"))
-        again = mock.Mock(return_value={})
+    def test_an_address_keeps_its_answer_when_its_registry_refuses_the_next_read(self):
+        def look(answers):
+            self.refresh(addresses=("203.0.113.7",), allocations=answers, force=True)
+            return ProviderInventory.objects.get(kind=ADDRESS_KIND).records[0]
 
-        self.refresh(addresses=("203.0.113.7",), domains=(), allocations=refused, registrations=refused)
-        self.refresh(addresses=("203.0.113.7",), domains=(), allocations=again, registrations=refused, force=True)
+        answered = look(self.allocation)
+        refused = look(mock.Mock(side_effect=LookupUnavailable("Too many requests.")))
+        again = mock.Mock(side_effect=AssertionError("asked again at once"))
 
-        again.assert_called_once_with("203.0.113.7")
+        self.assertEqual({**refused, "refused_at": None}, {**answered, "refused_at": None})
+        look(again)
 
     def test_a_registry_that_did_not_answer_is_told_from_one_with_no_record_and_from_none_configured(self):
         for endpoint, error, reachable, connected, unread in (
@@ -457,7 +467,8 @@ class PublicRegistryRefreshTests(TestCase):
         ):
             with self.subTest(endpoint=endpoint, error=error), override_settings(SEVERINO_RDAP_ENDPOINT=endpoint):
                 ProviderInventory.objects.all().delete()
-                self.refresh(addresses=("203.0.113.7",), domains=(), allocations=mock.Mock(side_effect=error))
+                ReadingDue.objects.all().delete()
+                self.refresh(addresses=("203.0.113.7",), allocations=mock.Mock(side_effect=error))
                 stored = ProviderInventory.objects.get(kind=ADDRESS_KIND)
                 self.assertEqual(stored.connected, connected)
                 if reachable is not None:
@@ -469,12 +480,11 @@ class PublicRegistryRefreshTests(TestCase):
                 )
 
     def test_a_principal_who_may_only_look_up_stores_nothing(self):
-        from ..public_registry import refresh
         from ..security import AuthorizationError
 
         looker = Principal("looker", "test", frozenset({Capability.READ, Capability.LOOK_UP_PUBLIC_RECORDS}))
         asked = mock.Mock(side_effect=AssertionError("looked up"))
 
         with self.assertRaises(AuthorizationError):
-            refresh(principal=looker, addresses=("203.0.113.7",), domains=(), allocations=asked, registrations=asked)
+            self.refresh(principal=looker, addresses=("203.0.113.7",), allocations=asked)
         self.assertFalse(ProviderInventory.objects.exists())

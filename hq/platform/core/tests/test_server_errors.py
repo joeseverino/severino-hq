@@ -1,9 +1,10 @@
 """An unhandled error is kept under the request id its 500 page prints, and read there by an operator only."""
 
+import time
 from unittest import mock
 
 from django.apps import apps
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.test import Client, TestCase, override_settings
 from django.urls import path
 
@@ -26,6 +27,12 @@ def broken(request):
     raise ExampleFailure("The example view failed.")
 
 
+def waiting(request):
+    for _ in range(3):
+        time.sleep(0)
+    return HttpResponse("answered")
+
+
 def composed(request):
     """Three sources of one queue that raise: two the same error, one another."""
 
@@ -46,7 +53,12 @@ def composed(request):
     return JsonResponse({entry["finding"].said: entry["finding"].primary.url for entry in gathered})
 
 
-urlpatterns = [path("example/broken/", broken), path("example/composed/", composed), *site_urls]
+urlpatterns = [
+    path("example/broken/", broken),
+    path("example/composed/", composed),
+    path("example/waiting/", waiting),
+    *site_urls,
+]
 
 
 def _kept():
@@ -100,6 +112,15 @@ class ServerErrorTests(TestCase):
         for said, url in opened.items():
             with self.subTest(said=said):
                 self.assertIn(said.partition(": ")[2], text(self.client.get(url)))
+
+    @override_settings(SEVERINO_STRICT_REQUESTS=False)
+    def test_a_served_page_that_waits_is_answered_and_the_wait_kept_with_where_it_was(self):
+        response = self.client.get("/example/waiting/")
+
+        self.assertEqual((response.status_code, response.content), (200, b"answered"))
+        kept = _kept().get()
+        self.assertIn("/example/waiting/ tried time.sleep", kept.message)
+        self.assertIn("in waiting\n    time.sleep(0)", kept.traceback)
 
     def test_a_viewer_and_a_reader_agent_are_refused_the_error(self):
         _, request_id = self._fail()

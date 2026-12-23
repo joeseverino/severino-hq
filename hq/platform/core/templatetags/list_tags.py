@@ -2,7 +2,6 @@
 way its kind says, from one part."""
 
 import hashlib
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
@@ -374,7 +373,6 @@ LISTED = Part(
     panel opens over the page, so nothing on the line moves.
     """,
     classes=("names", "names-more", "names-panel", "names-rest"),
-    marked_in=sys.modules[__name__],
     # Links on one line by what each name is, one long enough to wrap on a
     # phone; names in code; and names in code in a sentence.
     example=Example(

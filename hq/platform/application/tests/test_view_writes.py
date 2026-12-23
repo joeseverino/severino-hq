@@ -69,6 +69,10 @@ def shown(root: Path, path: Path) -> str:
 PLANTED = {
     "hq/platform/core/audit.py": """
 def record_event(**kwargs):
+    _record(**kwargs)
+
+
+def _record(**kwargs):
     AuditLog.objects.create(**kwargs)
 """,
     "hq/platform/application/capabilities.py": """

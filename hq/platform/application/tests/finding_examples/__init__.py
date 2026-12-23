@@ -9,7 +9,7 @@ Kept with the tests, so no image ships them and loading HQ never loads them.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -168,10 +168,11 @@ def otherwise(rule: str) -> tuple[Do]:
     return (rule_for(rule).remedy.otherwise.step,)
 
 
-def on(subject: str, claim: str) -> tuple[str, str]:
-    """``claim`` as said away from its subject's page, led by its name, and on it."""
+def on(subject: str, claim: str = "") -> tuple[str, str]:
+    """``claim`` as said away from its subject's page, led by its name, and on
+    it; with none, its rule's own (``Examples``)."""
 
-    return f"{subject}: {claim}", claim
+    return (f"{subject}: {claim}" if claim else subject), claim
 
 
 def _raised(item: Says) -> Raised:
@@ -185,12 +186,26 @@ class Examples:
     rule: str
     fires: tuple[Example, ...]
     quiet: tuple[Example, ...]
+    # The kinds it raises something without that it would not raise with them
+    # read, and that is true: each says why where it is named.
+    unread: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.fires or not all(example.raises for example in self.fires):
             raise ValueError(f"Rule {self.rule!r} needs an example it raises something in, saying what.")
         if not self.quiet or any(example.raises for example in self.quiet):
             raise ValueError(f"Rule {self.rule!r} needs an example it is quiet in.")
+        object.__setattr__(self, "fires", tuple(self._told(example) for example in self.fires))
+
+    def _told(self, example: Example) -> Example:
+        from ...findings.rules import rule_for
+
+        rule = rule_for(self.rule)
+        raises = tuple(
+            replace(raised, line=on(raised.said, rule.claim or rule.title)) if not raised.here else raised
+            for raised in example.raises
+        )
+        return replace(example, raises=raises)
 
 
 def holding(*rows: Callable[[], object], raises: tuple[Says, ...] = ()) -> Example:

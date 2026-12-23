@@ -37,7 +37,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import restates
 from hq.platform.application.linked import Linked
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, address_facts, stored_address
-from hq.platform.application.moments import Span
+from hq.platform.application.moments import Span, the_last
 from hq.platform.application.page_body import Band, Body, Empty, Filters, Form, History, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, PageVisit, runs_here
 from hq.platform.application.pieces import Partial
@@ -57,7 +57,6 @@ from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
-lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.application.held_answer import awaiting_ids
 lazy from hq.platform.application.hq_context import HQContext, hq_context
 lazy from hq.platform.application.posture import estate_posture
@@ -65,7 +64,7 @@ lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
 lazy from hq.platform.mcp import address as mcp_address, listing
 
-from . import agent_tables, design_gallery
+from . import agent_guide, agent_tables, design_gallery
 from .models import AuditLog
 from .write_bounds import Bound, RowCap, writes
 from .writes import Answer, CapabilityCommandMixin, CommandPress
@@ -341,7 +340,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_actions(self):
-        return (PageAction("Add an agent", "#add-agent", primary=True),)
+        add = agent_guide.dialog(self.request.user)
+        return (PageAction(add.title, reverse("agent_add"), primary=True, modal=add),)
 
     @cached_property
     def standings(self):
@@ -379,8 +379,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
         endpoint = listing.endpoint()
         if endpoint is None:
-            off = "Off: agents cannot connect until HQ's settings name the address their tokens are issued for."
-            return Cell(off, muted=True)
+            return Cell(agent_guide.OFF, muted=True)
         told = {
             "id": "mcp-told",
             "title": "Agent instructions",
@@ -401,8 +400,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def body(self):
-        """Whether agents may act at all, what waits, each agent, how one is
-        added, what they did, then what they find at HQ and what they may do."""
+        """Whether agents may act at all, what waits, each agent, what they
+        did, then what they find at HQ and what they may do."""
 
         paused = agent_access.pause_drawn()
         # Each row with what may be done to it, which returns to this view.
@@ -413,7 +412,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             for standing in self.standings
             if standing.devices
         ]
-        lede = f"Activity over the last {Span(agent_activity.RECENT)}"
+        lede = f"Activity over {the_last(agent_activity.RECENT)}"
         # An audit row names the client, however many people signed it in.
         by_client = {standing.identity.client_id: standing for standing in self.standings}
         return (
@@ -431,9 +430,9 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             Section(
                 "Agents",
                 self._agents(here, address) if self.standings else Empty("No agent has connected yet."),
+                id="agents",
                 lede=lede,
             ),
-            self._adding(address),
             Section(
                 "Latest entries",
                 History(
@@ -456,13 +455,13 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         )
 
     def _band(self, standings) -> Band:
-        log, days = reverse("core:audit_list"), Span(agent_activity.RECENT)
+        log = reverse("core:audit_list")
         return Band(
             (
                 Fact("Rules", len(self.held)),
                 Fact("Held for approval", len(awaiting_ids()) or None, url=with_query(log, {"awaiting": 1})),
                 Fact(
-                    f"Refused in the last {days}",
+                    f"Refused in {the_last(agent_activity.RECENT)}",
                     sum(standing.activity.refused for standing in standings),
                     url=with_query(log, {"action": "denied"}),
                 ),
@@ -483,36 +482,6 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 )
                 for standing in self.standings
             ]
-        )
-
-    def _adding(self, address: str) -> Section:
-        """The one guide to adding an agent, which docs/API.md points to."""
-
-        person = pocket_id_manager.person_agent_steps(address)
-        itself = offered(pocket_id_manager.agent_steps(), web_principal(self.request.user))
-        return Section(
-            "Add an agent",
-            (
-                Section(
-                    "One you sign in",
-                    Piece(Partial.OPERATOR_STEPS, {"steps": person}, "One you sign in"),
-                    id="add-signed-in",
-                    folded=True,
-                    lede="Claude Code, Codex",
-                ),
-                Section(
-                    "One that signs in as itself",
-                    Piece(
-                        Partial.OPERATOR_STEPS, {"steps": itself, "place": "add-agent"}, "One that signs in as itself"
-                    )
-                    if itself
-                    else Cell("Register HQ's manager client", f"{reverse('control_plane:connections')}#pocket-id"),
-                    id="add-itself",
-                    folded=True,
-                    lede="A nightly job, a bot",
-                ),
-            ),
-            aside=Cell("Caller guide", web_url(agent_activity.CLIENT_SETUP), external=True),
         )
 
     def _rules(self) -> Section:
@@ -550,7 +519,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 # order the page draws them.
 DISCOVERY_GROUPS = {
     "estate": "Machines, services and domains",
-    "resources": "Pages",
+    "pages": "Pages",
     "commands": "Commands",
     "connections": "Connections",
     "views": "Map views",
@@ -579,9 +548,9 @@ def _place(item: Any) -> tuple[Cell, ...]:
 
 # What an empty search page offers to start from, each a section whose id is
 # its key: what to do, then where to go.
-STARTING_GROUPS = ("commands", "resources")
+STARTING_GROUPS = ("commands", "pages")
 # The palette's order: what to do leads what to read.
-PALETTE_GROUPS = ("estate", "commands", "resources", "connections", "views", "checks")
+PALETTE_GROUPS = ("estate", "commands", "pages", "connections", "views", "checks")
 # What a search scope's name may hold besides what a fragment id does.
 SCOPE_ID = re.compile(r"[^a-z0-9-]+")
 
@@ -647,12 +616,10 @@ class SearchView(PageMixin, TemplateView):
 
         principal = web_principal(self.request.user)
         records: dict[str, Any] = {"groups": [], "total": 0}
-        if self.q:
-            places = command_center(self.q, principal=principal, live=True, shown=True)
-        else:
-            every = command_center(self.q, principal=principal, shown=True)
-            starts = ("resources",) if palette else STARTING_GROUPS
-            places = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: every[key] for key in starts}}
+        places = command_center(self.q, principal=principal)
+        if not self.q:
+            starts = ("pages",) if palette else STARTING_GROUPS
+            places = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: places[key] for key in starts}}
         if len(self.q) >= (2 if palette else 1):
             records = global_search(
                 self.q,
@@ -660,8 +627,7 @@ class SearchView(PageMixin, TemplateView):
                 limit_per_scope=self.palette_search_limit if palette else self.result_limit,
                 found=frozenset(item.url for item in places["estate"]),
             )
-        # A page to go to: a resource with no page of its own is the API's.
-        return {**places, "resources": tuple(item for item in places["resources"] if item.url)}, records
+        return places, records
 
     def _matches(self, places: Mapping[str, tuple[Any, ...]], records: Mapping[str, Any]) -> int:
         """Every match, each counted once, that the page or the palette shows a part of."""
@@ -707,13 +673,13 @@ class SearchView(PageMixin, TemplateView):
                 says=counted(total, "match", "matches") if total else None,
             ),
             # Each place by the name a person knows it by, one line of what it
-            # is and a word of state; a page's name says what it is, so it has no line.
+            # is and a word of state.
             *(
                 Section(
                     label,
                     short_list(
                         "",
-                        (_place(replace(item, summary="") if key == "resources" else item) for item in places[key]),
+                        map(_place, places[key]),
                     ),
                     id=key,
                 )

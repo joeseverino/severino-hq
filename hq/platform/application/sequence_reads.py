@@ -20,12 +20,11 @@ from .security import Capability, Principal
 from .sequence_steps import Sequence
 from .sequences import SequenceSpec, declared, named
 lazy from .dashboard import readable_queue
-lazy from .decisions import doing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
 
-    from .dashboard import QueueItem
+    from .findings.told import Told
 
 # The resource that reads one workflow instance, and the field an answer names one by.
 SEQUENCES = "sequences"
@@ -138,7 +137,7 @@ def _instance(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal)
     return _said(spec, found, row, _row(reader, row.name))
 
 
-def _row(reader: Principal, instance: str) -> QueueItem | None:
+def _row(reader: Principal, instance: str) -> Told | None:
     """The row of ``instance`` on Needs you as ``reader`` reads it, no other row's reader asked."""
 
     return next(reversed(readable_queue(reader, only=lambda item: item["instance"] == instance)), None)
@@ -149,7 +148,7 @@ def _answer(
     key: str,
     subject: Any,
     row_of: Callable[[str], WorkflowInstance | None],
-    drawn: Callable[[str], QueueItem | None],
+    drawn: Callable[[str], Told | None],
     reader: Principal,
 ) -> InstanceAnswer:
     """The way of ``subject``, whose key is ``key``, in the open instance ``row_of`` reads
@@ -161,7 +160,7 @@ def _answer(
     instance = f"{spec.name}:{filed}"
     row = drawn(instance)
     pressed = next_press.capability if (next_press := spec.press(subject)) and stands.next else ""
-    links = [step["link"] for step in (row["steps"] if row else ()) if step["kind"] == "press"]
+    links = row["presses"] if row else []
     link = next((each for each in links if each["capability"] == pressed), None)
     offered = link is not None and not link.get("refusal")
     press: PressAnswer | None = (
@@ -182,14 +181,14 @@ def _said(
     spec: SequenceSpec[Any],
     way: Sequence,
     filed: str | WorkflowInstance,
-    row: QueueItem | None,
+    row: Told | None,
     press: PressAnswer | None = None,
 ) -> InstanceAnswer:
     instance = f"{spec.name}:{filed}" if isinstance(filed, str) else filed.name
     return {
         **spec.answer(way, filed),
         "instance": instance,
-        "row": str(doing(row)) if row is not None else "",
+        "row": str(row["doing"]) if row is not None else "",
         "press": press,
     }
 

@@ -34,7 +34,7 @@ from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
 from .checks import Need
 from .freshness import RETRY_AFTER, freshness
-from .github_public import repository_key
+from .github_public import RepositoryKey, repository_key
 from .projection import iso, read_once
 from .tone import Tone
 lazy from . import derived_inputs
@@ -64,16 +64,16 @@ def seen(outcome: str) -> JobState:
 _REPOSITORY = re.compile(REPOSITORY)
 
 
-def owners() -> dict[str, list[str]]:
+def owners() -> dict[str, list[RepositoryKey]]:
     """Each opted-in repository as ``owner/name``, by its owner, both sorted.
 
     A project whose repository is not a GitHub repository is not covered.
     """
 
-    found: dict[str, set[str]] = {}
+    found: dict[str, set[RepositoryKey]] = {}
     for url in Project.objects.filter(dependency_updates=True).values_list("repository_url", flat=True):
-        if matched := _REPOSITORY.match(repository_key(url)):
-            found.setdefault(matched[1], set()).add(matched[0])
+        if matched := _REPOSITORY.match(key := repository_key(url)):
+            found.setdefault(matched[1], set()).add(key)
     return {owner: sorted(found[owner]) for owner in sorted(found)}
 
 
@@ -218,13 +218,13 @@ def last_run(repository: str) -> Run | None:
     return read_once("dependency_updates.last_runs", _last_runs).get(key) if key else None
 
 
-def _last_runs() -> dict[str, Run]:
-    latest: dict[str, tuple[datetime, DependencyRunRecord]] = {}
-    ended: dict[str, tuple[datetime, DependencyRunRecord]] = {}
+def _last_runs() -> dict[RepositoryKey, Run]:
+    latest: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}
+    ended: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}
     for record in loaded(_snapshot(), DependencyRunRecord):
         if (started := record.started_at) is None:
             continue
-        for key in (name.lower() for name in record.repositories):
+        for key in map(repository_key, record.repositories):
             for held in (latest, ended) if record.outcome == "ok" else (latest,):
                 if key not in held or held[key][0] < started:
                     held[key] = (started, record)
@@ -234,7 +234,7 @@ def _last_runs() -> dict[str, Run]:
         branches = tuple(
             Branch(each.branch, each.result, each.pull_request, tuple(each.upgrades))
             for each in report
-            if each.repository.lower() == key
+            if repository_key(each.repository) == key
         )
         found[key] = Run(record.outcome, started, record.finished_at, branches)
     return found
@@ -250,11 +250,11 @@ def _asked() -> tuple[tuple[str, datetime], ...]:
     return derived_inputs.runs_asked()
 
 
-def _subject(subject: str) -> tuple[str, str]:
+def _subject(subject: str) -> tuple[RepositoryKey, str]:
     """An ask's repository and branch, each "" where it names none."""
 
     repository, _, branch = subject.partition("@")
-    return repository.lower(), branch
+    return repository_key(repository), branch
 
 
 def asked_at(repository: str = "") -> datetime | None:
@@ -299,7 +299,7 @@ def plan() -> dict[str, Any]:
     return {**found, "due": due}
 
 
-def _scoped(covered: dict[str, list[str]], asked: list[str]) -> list[dict[str, Any]]:
+def _scoped(covered: dict[str, list[RepositoryKey]], asked: list[str]) -> list[dict[str, Any]]:
     """Each owner's run Create PR asked, oldest ask first: one opted-in
     repository and the branches asked of it, since Renovate checks a branch
     by name in every repository it is given."""
@@ -374,7 +374,7 @@ def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
         if image in before and tags - before[image]
     }
     covered = {name for names in owners().values() for name in names}
-    found: dict[str, dict[str, tuple[str, ...]]] = {}
+    found: dict[RepositoryKey, dict[str, tuple[str, ...]]] = {}
     for item in containers():
         image = item.standing.image.name
         managed = managed_by(item) if image in released else None

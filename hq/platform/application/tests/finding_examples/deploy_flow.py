@@ -125,5 +125,7 @@ EXAMPLES = (
             raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),
         ),
         quiet=(WAITING, LIVE),
+        # GitHub says the deploy runs whatever its rehearsal found.
+        unread=frozenset({"host.rehearsal"}),
     ),
 )

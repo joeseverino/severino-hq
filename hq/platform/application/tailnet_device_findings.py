@@ -17,7 +17,7 @@ from hq.domains.control_plane.names import normalized_hostname
 
 from .action_links import Press
 from .expiry import days_until
-from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
+from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
@@ -122,7 +122,7 @@ def _row(presence: Device, newest: str, settled: frozenset[str]) -> TailnetDevic
 
 @projected
 def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
-    """Each device's row, by the name of the machine it belongs to, read once per projection."""
+    """Each device's row, by its key, read once per projection."""
 
     present = devices()
     runs = [(presence.client_version or "", presence) for presence in present.values()]
@@ -132,7 +132,14 @@ def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     settled = frozenset(
         _release(client) for client, presence in runs if version(client) and not presence.update_available
     )
-    return tuple((name, _row(presence, newest, settled)) for name, presence in present.items())
+    return tuple((key, _row(presence, newest, settled)) for key, presence in present.items())
+
+
+def _filtered(machine: Callable[[Any], str]) -> tuple[str, ...]:
+    """What names the machine of each device tailnet lock keeps out: the
+    device's id where the tailnet reading still holds it, else its label."""
+
+    return tuple(device.node_id if machine(device.node_id) else device.label for device in policy().locked_out)
 
 
 def _signing_servers() -> tuple[tuple[str, str], ...]:
@@ -149,8 +156,8 @@ def add(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> None:
     # about the device's presence: a locked-out node is left out of the device
     # reading, so asking each device would never find one.
     names = (
-        *(name for name, _row in _device_rows()),
-        *policy().locked_out,
+        *(key for key, _row in _device_rows()),
+        *_filtered(machine),
         *(name for name, _key in _signing_servers()),
     )
     for name in names:
@@ -158,7 +165,7 @@ def add(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> None:
 
 
 def _devices(estate: FindingEstate) -> tuple[tuple[TopologyNode, list[TailnetDevice]], ...]:
-    return by_node(estate, (("", name, row) for name, row in _device_rows()))
+    return by_node(estate, (("", key, row) for key, row in _device_rows()))
 
 
 def _each(estate: FindingEstate, says: Callable[[TopologyNode, TailnetDevice], Finding | None]) -> tuple[Finding, ...]:
@@ -172,6 +179,10 @@ def _each(estate: FindingEstate, says: Callable[[TopologyNode, TailnetDevice], F
     return tuple(found)
 
 
+_WITHIN = Level(Tone.ATTENTION, f"a machine's tailnet key runs out within {KEY_EXPIRY_ATTENTION_DAYS}")
+_SOON = Level(Tone.SERIOUS, f"a machine's tailnet key runs out within {KEY_EXPIRY_SERIOUS_DAYS}")
+
+
 def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     """A node key that runs out within the window, or has run out."""
 
@@ -182,13 +193,12 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             return None
         name = node.label
         return Finding(
-            rule="tailnet-key-expiring",
             subject=node.id,
-            severity=Tone.SERIOUS if days <= KEY_EXPIRY_SERIOUS_DAYS.value else Tone.ATTENTION,
+            crossed=_SOON if days <= KEY_EXPIRY_SERIOUS_DAYS.value else _WITHIN,
             claim=f"Leaves the tailnet in {Span(timedelta(days=days))}" if days > 0 else "Has left the tailnet",
             gist=ended(f"{'Key expires' if days > 0 else 'Key expired'} {when_day(expires)}"),
             evidence=(("Key expires" if days > 0 else "Key expired", when_day(expires)),),
-            fixes=(
+            steps=(
                 Do(
                     (
                         f"Sign in to Tailscale again on {name}, or turn off key expiry for it in the Tailscale admin "
@@ -235,36 +245,26 @@ def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="tailnet-device-locked-out",
             subject=node.id,
-            severity=Tone.SERIOUS,
-            claim="Locked out of the tailnet",
             gist="Its own status reads healthy.",
             evidence=(("Device status", "healthy"),),
-            fixes=_sign_key(node.label),
+            steps=_sign_key(node.label),
         )
-        for node, _names in by_node(estate, (("", name, name) for name in policy().locked_out))
+        for node, _names in by_node(estate, (("", name, name) for name in _filtered(machine_nodes())))
     )
 
 
 def _flagged(
-    rule: str,
-    severity: Tone,
-    claim: str,
     picked: Callable[[TailnetDevice], object],
     said: Callable[[TopologyNode, TailnetDevice], dict[str, Any]],
 ) -> Callable[[FindingEstate], tuple[Finding, ...]]:
-    """A detector raising ``claim`` once per machine whose device ``picked``
-    holds, with what ``said`` adds of that device."""
+    """A detector raising its rule's claim once per machine whose device
+    ``picked`` holds, with what ``said`` adds of that device."""
 
     def found(estate: FindingEstate) -> tuple[Finding, ...]:
         return _each(
             estate,
-            lambda node, row: (
-                Finding(rule=rule, subject=node.id, severity=severity, claim=claim, **said(node, row))
-                if picked(row)
-                else None
-            ),
+            lambda node, row: Finding(subject=node.id, **said(node, row)) if picked(row) else None,
         )
 
     return found
@@ -272,12 +272,9 @@ def _flagged(
 
 # A device the tailnet has not authorized, which reaches nothing.
 _unauthorized = _flagged(
-    "tailnet-device-unapproved",
-    Tone.SERIOUS,
-    "Waiting for tailnet approval",
     lambda row: row.unauthorized,
     lambda _node, row: {
-        "fixes": (
+        "steps": (
             Do(
                 "Approve it in the Tailscale admin console, under Machines.",
                 notes=_console(row),
@@ -290,14 +287,11 @@ _unauthorized = _flagged(
 
 # A device carrying a lock error, which nothing under tailnet lock reaches.
 _lock_unsigned = _flagged(
-    "tailnet-lock-unsigned",
-    Tone.SERIOUS,
-    "Not signed for tailnet lock",
     lambda row: row.lock_error,
     lambda node, row: {
         "gist": ended(f"Tailscale says: {row.lock_error}"),
         "evidence": (("Tailscale says", row.lock_error),),
-        "fixes": _sign_key(node.label),
+        "steps": _sign_key(node.label),
     },
 )
 
@@ -308,11 +302,8 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="tailnet-lock-server-signs",
             subject=node.id,
-            severity=Tone.SERIOUS,
-            claim="Can sign devices onto the tailnet",
-            fixes=tuple(
+            steps=tuple(
                 ByHand("Remove signing key", f"tailscale lock remove {key}", Why.OTHER_MACHINE) for key in keys
             ),
         )
@@ -358,12 +349,9 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
             return None
         reached = playbook_reach.logged_in(normalized_hostname(node.label))
         return Finding(
-            rule="tailnet-client-update",
             subject=node.id,
-            severity=Tone.ATTENTION,
-            claim="Tailscale update available",
             gist=_update_said(row),
-            fixes=_update_steps(row),
+            steps=_update_steps(row),
             remedy=None if reached else _UPDATED_BY_HAND,
         )
 
@@ -378,9 +366,7 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
         if not unapproved:
             return None
         return Finding(
-            rule="tailnet-routes-unapproved",
             subject=node.id,
-            severity=Tone.ATTENTION,
             claim=f"Offers {counted(len(unapproved), 'unapproved route', 'unapproved routes')}",
             gist=ended(get_text_list(list(unapproved), "and")),
             evidence=(
@@ -388,7 +374,7 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
                 *((("Exit node", "not usable until its route is approved"),) if row.exit_unapproved else ()),
             ),
             # The approval the machine's own page offers.
-            fixes=(Press("tailnet.routes.approve", declared),)
+            steps=(Press("tailnet.routes.approve", declared),)
             if node.url and (declared := declared_device(node.label))
             else (),
         )
@@ -401,7 +387,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "tailnet-key-expiring",
         "Tailnet key runs out",
-        Tone.ATTENTION,
+        (_WITHIN, _SOON),
         _key_expiring,
         gathered=True,
         remedy=Yours(
@@ -412,28 +398,24 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot sign the machine in.",
         ),
         card=TAILNET_CARD,
-        bars={
-            Tone.SERIOUS: f"a machine's tailnet key runs out within {KEY_EXPIRY_SERIOUS_DAYS}",
-            Tone.ATTENTION: f"a machine's tailnet key runs out within {KEY_EXPIRY_ATTENTION_DAYS}",
-        },
         clears=f"the key runs more than {KEY_EXPIRY_ATTENTION_DAYS} out, or key expiry is off",
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-device-locked-out",
         "Locked out by tailnet lock",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "tailnet lock keeps a device off the tailnet"),),
         _locked_out,
         gathered=True,
+        claim="Locked out of the tailnet",
         remedy=Yours(SIGN_IT, ONLY_SIGNERS),
         card=TAILNET_CARD,
-        bars={Tone.SERIOUS: "tailnet lock keeps a device off the tailnet"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-device-unapproved",
         "Waiting for tailnet approval",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a device waits for approval to join the tailnet"),),
         _unauthorized,
         gathered=True,
         remedy=Yours(
@@ -441,26 +423,25 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot approve a device on the tailnet.",
         ),
         card=TAILNET_CARD,
-        bars={Tone.SERIOUS: "a device waits for approval to join the tailnet"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-lock-unsigned",
         "Not signed for tailnet lock",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a device has no tailnet lock signature"),),
         _lock_unsigned,
         gathered=True,
         remedy=Yours(SIGN_IT, ONLY_SIGNERS),
         card=TAILNET_CARD,
-        bars={Tone.SERIOUS: "a device has no tailnet lock signature"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-lock-server-signs",
         "Server can sign for tailnet lock",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "tailnet lock trusts a server's key to sign"),),
         _server_signs,
         gathered=True,
+        claim="Can sign devices onto the tailnet",
         remedy=Yours(
             Do(
                 "On another signing device, run tailscale lock remove with the server's key.",
@@ -469,24 +450,23 @@ RULES: tuple[FindingRule, ...] = (
             "Only a signing device changes the keys tailnet lock trusts.",
         ),
         card=TAILNET_CARD,
-        bars={Tone.SERIOUS: "tailnet lock trusts a server's key to sign"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-client-update",
         "Tailnet client update",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a newer Tailscale client is out for a device"),),
         _client_update,
         gathered=True,
+        claim="Tailscale update available",
         remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Update Tailscale")),
         card=TAILNET_CARD,
-        bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-routes-unapproved",
         "Unapproved routes",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a machine offers routes nobody has approved"),),
         _routes_unapproved,
         gathered=True,
         remedy=Yours(
@@ -497,7 +477,6 @@ RULES: tuple[FindingRule, ...] = (
             "Only you know which routes to approve.",
         ),
         card=TAILNET_CARD,
-        bars={Tone.ATTENTION: "a machine offers routes nobody has approved"},
         tools=("tailscale",),
     ),
 )

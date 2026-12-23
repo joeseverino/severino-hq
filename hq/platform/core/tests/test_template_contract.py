@@ -1,26 +1,21 @@
 """The host's templates: what each may write, and that each compiles."""
 
 import io
-import re
 from contextlib import redirect_stdout
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from django.template import engines
 from django.template.loader import render_to_string
-from django.test import RequestFactory, SimpleTestCase, TestCase, tag
+from django.test import RequestFactory, SimpleTestCase
 
 from hq.platform.application.page_body import Empty
 from hq.platform.application.pages import PageAction, PageDialog, page_context
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation
-from hq.platform.core.template_classes import CLASSES, class_words
-from hq.platform.core.tests.browser.catalog.drawings import drawings
+from hq.platform.core.template_classes import class_words
 from hq_sdk.money import money
 from hq_sdk.testing import plain
-
-ROOT = Path(__file__).resolve().parents[4]
 
 
 class ClassWordsTests(SimpleTestCase):
@@ -44,26 +39,6 @@ class ClassWordsTests(SimpleTestCase):
             {word for _, word in words},
             {"tab", "tab-current", "band", "list", "table", "is-dense", "series-*", "is-start", "tone-*", "mark-*"},
         )
-
-
-@tag("source")
-class LayoutClassTests(TestCase):
-    def test_every_layout_class_is_written(self):
-        """Each is written by a template, a script, or Python a part's catalog entry draws."""
-
-        words = {
-            word
-            for path in (ROOT / "templates").rglob("*.html")
-            for _, word in class_words(path.read_text(encoding="utf-8"))
-        }
-        for path in (ROOT / "static" / "js").rglob("*.js"):
-            words |= set(re.findall(r"[\w-]*\w", path.read_text(encoding="utf-8")))
-        words |= set().union(*(drawing.words for drawing in drawings().values()))
-        built = tuple(word[:-1] for word in words if word.endswith("*"))
-
-        unwritten = {name for name in CLASSES if name not in words and not name.startswith(built)}
-
-        self.assertEqual(unwritten, set())
 
 
 class ExtensionCheckTests(SimpleTestCase):

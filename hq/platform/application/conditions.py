@@ -34,7 +34,7 @@ PROBLEMS = (DRIFTED, DEGRADED)
 REPORTED = "Reported"
 
 
-def holding(conditions: Iterable[Any] | None, *types: str) -> list[dict[str, Any]]:
+def holding(conditions: Iterable[Any] | None, *types: Kind) -> list[dict[str, Any]]:
     """The conditions that hold now, of ``types`` when any are named."""
 
     return [
@@ -62,7 +62,7 @@ def stamped(
     ]
 
 
-def held_since(conditions: Iterable[Any], condition_type: str) -> datetime | None:
+def held_since(conditions: Iterable[Any], condition_type: Kind) -> datetime | None:
     """When the named condition began to hold, or None when it does not."""
 
     found = holding(conditions, condition_type)

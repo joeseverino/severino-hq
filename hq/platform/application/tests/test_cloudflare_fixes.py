@@ -4,7 +4,7 @@ from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
-from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
+from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, DNS_RECORD_KIND, WORKERS_DEV_KIND
 from hq.platform.core.testing import managing_everything
 
 from ..approval_review import preview
@@ -14,6 +14,7 @@ from ..controller import release_anchor
 from ..inventory_testing import store
 from ..security import cli_principal, mcp_principal
 from .consent import pressed
+from .test_paths import record
 
 DNS = ("cloudflare_api", "example-dns")
 APPLICATION = {
@@ -24,6 +25,14 @@ APPLICATION = {
     "domain": "gone.example.com",
     "destinations": ["gone.example.com", "kept.example.com"],
 }
+
+
+def every_answer_read() -> None:
+    """Each kind that can say a name answers, read, with one name of example.com answering."""
+
+    store(DNS_RECORD_KIND, record("kept.example.com", "A", "198.51.100.20"))
+    for kind in ("adguard.rewrite", WORKER_KIND):
+        store(kind)
 
 
 def worker(*, on: bool, domains: tuple[str, ...] = ("app.example.com",)) -> dict:
@@ -90,6 +99,7 @@ class RemoveAccessNameTests(TestCase):
     def setUp(self):
         managing_everything(DNS)
         store(ACCESS_APP_KIND, APPLICATION)
+        every_answer_read()
 
     def test_a_held_removal_shows_each_application_s_names_and_what_it_is_left_with(self):
         for (row,) in held_from_each_door(self, REMOVE_ACCESS_NAME, "gone.example.com"):

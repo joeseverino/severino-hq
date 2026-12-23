@@ -50,7 +50,7 @@ EXAMPLES = (
             # Past expiry.
             edges(
                 edge(-3, "app.example.com"),
-                raises=(Raised("Edge certificate example.com expired 2\xa0days ago", severity=Tone.SERIOUS),),
+                raises=(Raised("Edge certificate example.com expired 3\xa0days ago", severity=Tone.SERIOUS),),
             ),
             # A name held twice is raised once, by the one that runs out last.
             edges(
@@ -65,8 +65,8 @@ EXAMPLES = (
                 edge(-3, authority="google"),
                 edge(-2.8, authority="lets_encrypt"),
                 raises=(
-                    "Edge certificate example.com from Google Trust Services expired 2\xa0days ago",
-                    "Edge certificate example.com from Let's Encrypt expired 2\xa0days ago",
+                    "Edge certificate example.com from Google Trust Services expired 3\xa0days ago",
+                    "Edge certificate example.com from Let's Encrypt expired 3\xa0days ago",
                 ),
             ),
             # From one issuer, told apart by the names they serve.
@@ -95,8 +95,8 @@ EXAMPLES = (
             Example(
                 readings={"npm.certificate": (npm(1, "letsencrypt"), npm(2, "other"))},
                 raises=(
-                    "NPM certificate lapsed.example.com from Let's Encrypt expired 3\xa0days ago",
-                    "Uploaded NPM certificate lapsed.example.com expired 3\xa0days ago",
+                    "NPM certificate lapsed.example.com from Let's Encrypt expired 4\xa0days ago",
+                    "Uploaded NPM certificate lapsed.example.com expired 4\xa0days ago",
                 ),
             ),
         ),

@@ -401,21 +401,23 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     is next due. Four queries, however many jobs there are."""
 
     declared = [
-        (work.name, work.label, work.every) for work in outbound_work.declared_work().values() if work.every is not None
+        (work.name, work.label, work.every, work.owed)
+        for work in outbound_work.declared_work().values()
+        if work.every is not None
     ]
     if not declared:
         return ()
     now = timezone.now()
     # Only the window a history is drawn from: a cadence of each per dot.
     window = Q()
-    for name, _label, every in declared:
+    for name, _label, every, _owed in declared:
         window |= Q(kind=name, created_at__gte=now - every * RECENT)
     recent: dict[str, list[Any]] = {}
     for job in JobRow.objects.filter(window).order_by("-created_at"):
         recent.setdefault(job.kind, []).append(job)
     shown = [str(job.pk) for jobs in recent.values() for job in jobs[:RECENT]]
     chains = dict(AuditLog.objects.filter(operation_id__in=shown).values_list("operation_id", "trace").distinct())
-    names = [name for name, _label, _every in declared]
+    names = [name for name, *_rest in declared]
     last_seen = dict(
         JobRow.objects.filter(kind__in=names).values("kind").annotate(at=Max("created_at")).values_list("kind", "at")
     )
@@ -426,7 +428,7 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
         .values_list("kind", "at")
     )
     found = []
-    for name, label, every in declared:
+    for name, label, every, owed in declared:
         runs = recent.get(name, [])[:RECENT]
         if runs:
             latest = job_run(runs[0])
@@ -434,7 +436,7 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
         else:
             result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
         last = succeeded.get(name)
-        due = last + every if last is not None else None
+        due = owed() if owed else last + every if last is not None else None
         if runs and runs[0].state != JobRow.State.SUCCEEDED and runs[0].finished_at is not None:
             # A try that ended badly is tried again after RETRY (``runner.due_at``).
             due = max(filter(None, (due, runs[0].finished_at + RETRY)))

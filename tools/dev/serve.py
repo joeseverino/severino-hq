@@ -47,7 +47,6 @@ def main() -> None:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--reload", action="store_true")
     parser.add_argument("--reload-dir", action="append", default=[])
-    parser.add_argument("--reload-exclude", action="append", default=[])
     asked = parser.parse_args()
 
     # No proxy headers, as the image's: the application reads its proxy's
@@ -61,7 +60,8 @@ def main() -> None:
         # templates are cached until the server restarts.
         reload_includes=["*.html"] if asked.reload else None,
         reload_dirs=asked.reload_dir or None,
-        reload_excludes=asked.reload_exclude or None,
+        # The server never imports a test.
+        reload_excludes=["test_*.py"] if asked.reload else None,
         # A reload stops the server as a deploy stops the image's.
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )

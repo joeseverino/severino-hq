@@ -9,7 +9,7 @@ from hq.platform.core.testing import render
 
 from ..card_items import Answer
 from ..display_words import Code, in_words
-from ..findings.model import Finding
+from ..findings.model import Finding, Level
 from ..labels import as_later, capfirst, dotted, lower_first, prose, say
 from ..markup_testing import text
 from ..payload_words import changed_words, value_words
@@ -62,7 +62,9 @@ class ConstructionTests(SimpleTestCase):
         for arrived in ARRIVED:
             with self.subTest(arrived), self.assertLogs("severino.print", "ERROR") as logged:
                 cell = Cell(arrived)
-                finding = Finding("example", "", "Example", Tone.SERIOUS, arrived, evidence=(("Example", arrived),))
+                finding = Finding(
+                    "example", "", "Example", Level(Tone.SERIOUS), arrived, evidence=(("Example", arrived),)
+                )
             self.assertEqual({cell.text, finding.gist, finding.evidence[0][1]}, {arrived})
             self.assertNotIn(arrived, "".join(logged.output))
         with self.subTest("not text"), self.assertLogs("severino.print", "ERROR"):

@@ -34,6 +34,7 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     LookInto,
 )
 from .steps import Do, Fix, Yours
@@ -204,6 +205,12 @@ def _why(rendering: Rendering) -> str:
     return f"{UNKNOWN_FAILURE} ({rendering.failure})"
 
 
+_OUTLASTED = Level(
+    Tone.SERIOUS, f"a refresh fails and nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}"
+)
+_ONE_BAD_RUN = Level(Tone.ATTENTION, "the last refresh of credentials failed")
+
+
 def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
     """A renderer whose last run failed.
 
@@ -222,11 +229,10 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
         last_good = failed[0].confirmed_at if len(failed) == 1 else None
         found.append(
             Finding(
-                rule="render-failing",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
                 claim=f"Could not refresh its credentials: {reasons}",
-                severity=Tone.SERIOUS if stale else Tone.ATTENTION,
+                crossed=_OUTLASTED if stale else _ONE_BAD_RUN,
                 gist=say(t"Last refreshed {when(failed[0].confirmed_at)}.") if last_good is not None else "",
                 evidence=tuple(
                     item
@@ -238,7 +244,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Last refreshed", when(rendering.confirmed_at)),
                     )
                 ),
-                fixes=_run_again(node, failed),
+                steps=_run_again(node, failed),
                 look_into=_look_into(failed),
             )
         )
@@ -289,16 +295,14 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule="render-stale",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
                 claim=_stale_claim(stale),
-                severity=Tone.SERIOUS,
                 evidence=(
                     *(item for rendering in stale for item in _stale_evidence(rendering)),
                     ("Due", f"Every {Span(RENDER_EVERY)}, in full every {Span(FULL_READ_EVERY)}"),
                 ),
-                fixes=_run_again(node, stale),
+                steps=_run_again(node, stale),
                 look_into=_look_into(stale),
             )
         )
@@ -323,11 +327,8 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule="connect-sync-stalled",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                claim="1Password Connect has stopped syncing",
-                severity=Tone.ATTENTION,
                 gist=say(t"Connect last read {when(stalled[0].sync_read_at)}."),
                 evidence=tuple(
                     item
@@ -338,7 +339,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Connect last read", when(rendering.sync_read_at)),
                     )
                 ),
-                fixes=(
+                steps=(
                     Do(
                         f"Restart 1Password Connect on {node.label} and read its sync container's log",
                         notes=("TOKEN_NEEDED means it has not been given its credentials file.",),
@@ -359,20 +360,15 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     saying they are.
     """
 
-    found = [
-        aged.finding("render-status-unread", RENDER_STATUS_KIND, CANNOT_TELL) for aged in unjudged(estate, Rendering)
-    ]
+    found = [aged.finding(RENDER_STATUS_KIND) for aged in unjudged(estate, Rendering)]
     for node, renderings in _stated(estate):
         unread = tuple(rendering for rendering in renderings if rendering.state != RENDER_READ)
         if not unread:
             continue
         found.append(
             Finding(
-                rule="render-status-unread",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                claim=CANNOT_TELL,
-                severity=Tone.ATTENTION,
                 gist=ended(UNREAD_REASONS.get(unread[0].reason, "Could not be read")),
                 evidence=tuple(
                     item
@@ -385,13 +381,10 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                         ),
                     )
                 ),
-                fixes=_run_again(node, unread, ("If HQ still cannot read it, deploy HQ.",)),
+                steps=_run_again(node, unread, ("If HQ still cannot read it, deploy HQ.",)),
             )
         )
     return tuple(found)
-
-
-CANNOT_TELL = "HQ cannot tell whether its credentials are fresh"
 
 
 # The rules this module raises, beside the detectors that decide them.
@@ -399,61 +392,56 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "render-failing",
         "Credentials could not be refreshed",
-        Tone.SERIOUS,
+        (_OUTLASTED, _ONE_BAD_RUN),
         _failing,
         gathered=True,
         remedy=Yours(
             Do("Read the refresh job's log, fix the cause, then run it again.", label="Read job log"),
             "HQ reads that the refresh failed, not why.",
         ),
-        bars={
-            Tone.SERIOUS: f"a refresh fails and nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}",
-            Tone.ATTENTION: "the last refresh of credentials failed",
-        },
         clears="a refresh of credentials succeeds",
     ),
     FindingRule(
         "render-stale",
         "Credentials not refreshed lately",
-        Tone.SERIOUS,
+        (
+            Level(
+                Tone.SERIOUS,
+                f"nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}, "
+                f"or read 1Password in full for {Span(RENDERED_WITHIN)}",
+            ),
+        ),
         _stale,
         gathered=True,
         remedy=Yours(
             Do("Check the refresh job's timer is on, then run the job.", label="Check job timer"),
             RUNS_DECLARED_UNITS,
         ),
-        bars={
-            Tone.SERIOUS: (
-                f"nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}, "
-                f"or read 1Password in full for {Span(RENDERED_WITHIN)}"
-            )
-        },
         clears=f"a refresh confirms credentials current within {Span(CONFIRMED_WITHIN)}",
         tools=("onepassword",),
     ),
     FindingRule(
         "connect-sync-stalled",
         "1Password Connect has stopped syncing",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "1Password Connect no longer reports its sync as active"),),
         _sync_stalled,
         gathered=True,
         remedy=Yours(
             Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect"),
             "HQ reads that 1Password Connect stopped syncing, not why.",
         ),
-        bars={Tone.ATTENTION: "1Password Connect no longer reports its sync as active"},
         tools=("onepassword",),
     ),
     FindingRule(
         "render-status-unread",
         "Cannot tell whether credentials are fresh",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "HQ cannot read when credentials were last refreshed"),),
         _unread,
         gathered=True,
+        claim="HQ cannot tell whether its credentials are fresh",
         remedy=Yours(
             Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run refresh job"),
             RUNS_DECLARED_UNITS,
         ),
-        bars={Tone.ATTENTION: "HQ cannot read when credentials were last refreshed"},
     ),
 )

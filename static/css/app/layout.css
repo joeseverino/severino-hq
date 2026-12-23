@@ -38,17 +38,16 @@
 .section-flow:has(> .section > .section-body > .check-ladder.is-route),
 .section-flow:has(> .section table:not(.month-grid) > thead > tr > :last-child:nth-child(n + 2):nth-child(-n + 3)) { --flow-basis: 29rem; }
 .section-flow > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
-/* A fold and a section holding a table of four columns or more (a month is
-   seven days, not columns) take the whole row, and everything else shares
-   one. The flow paints in the markup's order, so what is read and where the
-   keyboard goes is what is drawn: nothing here reorders a member.
+/* A section holding a table of four columns or more (a month is seven days,
+   not columns) takes the whole row, and everything else shares one. The flow
+   paints in the markup's order, so what is read and where the keyboard goes is
+   what is drawn: nothing here reorders a member.
    Four to six sections are counted into rows as a band's cells are
    (figures.css), so none is left alone under a fuller row: four stand four across, two over two or one to a
    row, five three over two, six three over three. Two and three keep the
    flow's rows, where the only rows with no lone section would stack them one
    to a row. A member's own basis stays its floor, so one that asks for more
    room before it shares a row (a route, below) keeps it. */
-.section-flow > details,
 .section-flow > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
 .section-flow > section:first-child:nth-last-child(4),
 .section-flow > section:first-child:nth-last-child(4) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
@@ -58,18 +57,15 @@
 .section-flow > section:first-child:nth-last-child(6) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
-   band. The added room goes to what draws taller truthfully, a chart
-   (figures.css), a month's weeks or a table's own frame; anything else
-   leaves it under its content, its foot at the bottom. No padding fills it. */
+   band. The added room goes to what draws taller truthfully, a month's weeks
+   or a table's own frame; anything else leaves it under its content, its foot
+   at the bottom. No padding fills it. */
 :is(.split, .section-flow) > .section:not(details) {
   display: flex; flex-direction: column;
 }
 :is(.split, .section-flow) > .section:not(details) > .section-body { flex-grow: 1; }
-:is(.split, .section-flow) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .chart-scroll, > .month-grid) { display: flex; flex-direction: column; }
-:is(.split, .section-flow) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .chart-scroll, .month-grid),
-:is(.split, .section-flow) > .section:not(details) .chart-scroll > .chart-frame,
-:is(.split, .section-flow) > .section:not(details) .chart-frame > :is(.bar-chart, .line-chart) { flex-grow: 1; }
-:is(.split, .section-flow) > .section:not(details) :is(.chart-scroll, .chart-frame) { display: flex; flex-direction: column; }
+:is(.split, .section-flow) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .month-grid) { display: flex; flex-direction: column; }
+:is(.split, .section-flow) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .month-grid) { flex-grow: 1; }
 :is(.split, .section-flow) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
 /* A section laid in the tracks of the grid it stands in (`tracks=True`)
    spans them, its head across them and its body's members in them (subgrid),

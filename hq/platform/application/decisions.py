@@ -82,7 +82,7 @@ def _identity(action: ActionLink) -> tuple[str, str]:
 def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool) -> tuple[list[ActionLink], str]:
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
-    a press it leads with is (``dashboard._queue_item``), its title opens it, nor, drawn on its
+    a press it leads with is (``findings.told``), its title opens it, nor, drawn on its
     subject's own page (``here``), the list of every record of its kind."""
 
     said = str(item.get("action") or "").strip()
@@ -169,18 +169,11 @@ def _own_page(item: Mapping[str, Any], subject: Mapping[str, Any], anchor: str) 
 
 
 def _buttons(item: Any) -> list[ActionLink]:
-    """An item's own actions, then its presses, each once."""
-
-    actions = [_link(action) for action in item.get("actions", ())]
-    presses = [_link(step["link"]) for step in item.get("steps", ()) if step["kind"] == "press"]
-    for action in presses:
-        if _identity(action) not in {_identity(known) for known in actions}:
-            actions.append(action)
-    return actions
+    return [_link(press) for press in item.get("presses", ())]
 
 
 def _steps(item: Mapping[str, Any], said: set[str]) -> Iterable[Mapping[str, Any]]:
-    """An item's steps but its presses, each without the words a control
+    """An item's steps, each without the words a control
     beside it says: a command under it stands alone, and an instruction it
     says whole keeps only its value and notes, else goes."""
 
@@ -190,7 +183,7 @@ def _steps(item: Mapping[str, Any], said: set[str]) -> Iterable[Mapping[str, Any
         elif step["kind"] == "do" and step["text"] in said:
             if step.get("value") or step.get("notes"):
                 yield {**step, "text": ""}
-        elif step["kind"] != "press":
+        else:
             yield step
 
 
@@ -206,7 +199,7 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
     pressable = any(not action.refusal for action in actions)
     named = [] if pressable else links
     below = links if pressable and not (subject.get("url") and item.get("lists_its_kind")) else []
-    title = " ".join(str(item.get(field) or "") for field in ("label", "claim", "detail"))
+    title = " ".join(str(item.get(field) or "") for field in ("title", "claim", "gist"))
     return {
         **item,
         # A request that waits is decided on its own page; any other work's is its workflow's.
@@ -217,12 +210,12 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
         or "",
         "anchor": anchor,
         "page": _own_page(item, subject, anchor),
-        "urgency": Urgency.of(item["status"], notice=bool(item.get("notice"))),
+        "urgency": Urgency.of(item["tone"], notice=bool(item.get("notice"))),
         "actions": _one_primary(actions + named, named),
         "links": [*below, *map(_link, item.get("links", ()))],
         "doing": doing(item),
         "late": _late(item),
-        "facts": _facts(item.get("facts", ()), title),
+        "facts": _facts(item.get("evidence", ()), title),
         "advice": advice,
         "reason": item.get("no_help_reason", ""),
         "steps": list(_steps(item, said)),

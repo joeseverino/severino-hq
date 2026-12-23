@@ -1,7 +1,7 @@
 """The contract every reading is registered under."""
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Self, get_args, override
 
@@ -161,8 +161,15 @@ class ObservationSpec[R: ObservationRecord = Any]:
     provider: str | None
     label: str
     record: type[R]
-    # The permissions the read needs, from its provider's table (``permissions``).
+    _: KW_ONLY
+    # The permissions the read needs, from its provider's table
+    # (``permissions``), or that its provider asks for none.
     requires: tuple[Permission, ...] = ()
+    asks_no_scope: bool = False
+    # What it is read with where its provider has no ``ConnectionKind`` to say
+    # it: "none" for a source that takes no key. A reading whose provider has
+    # neither is refused as HQ loads.
+    credential: Literal["coarse", "none"] | None = None
     # The parts it is read in, each with the subset of ``requires`` it needs,
     # where one part can be refused while the others read.
     parts: tuple[ReadingPart, ...] = ()

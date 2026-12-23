@@ -33,14 +33,15 @@ from .sequences import named
 from .tables import Cell, Fact, Piece
 
 
-def run_sections(record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any) -> tuple[Section, ...]:
-    """The run's page for ``user``, who may open Runs: what it was asked and
+def run_sections(
+    work: OperationRequest, record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any
+) -> tuple[Section, ...]:
+    """The page of the run ``work`` for ``user``, who may open Runs: what it was asked and
     how it went, what its playbook wrote of each machine's changes, its
     readings as stated, and the chain it ran in (the press, approval and merge
     that set it going) where they may read the audit log."""
 
     capability = record["kind"]
-    work = OperationRequest(pk=record["id"])
     who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
     evidence, worked = evidence_of(record), _duration(record)
     steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()

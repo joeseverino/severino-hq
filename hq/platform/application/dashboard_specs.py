@@ -5,19 +5,22 @@ from pydantic import Field, create_model
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
 from . import action_items, dashboard_reads, derived_reads, glance, glance_refresh, pins
-from .answers.estate import ActionItem, ActionItemRow
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
 from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
 from .domains import queue_sources
+from .findings.told import ACTION_ITEM
 from .freshness import READ_AGAIN
 from .infrastructure import managed
-from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, ResourceSpec, typed_keys
+from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, ResourceSpec
 from .labels import capfirst
 from .plugins import ATTENTION_ORDER
 from .record_needs import SWITCHED_ON
 from .resources import TEXT_FILTER, BoundedQuery, one_of
 from .security import Capability
+
+# What an item of the queue's list keeps where its caller names no field.
+ITEM_ROW = ("severity", "source", "title", "gist", "action", "url", "since", "doing", "dismissed")
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -166,7 +169,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
 
 
 def action_item_query() -> type[BoundedQuery]:
-    """The queue's narrowing: a status the queue holds, and a domain that raises
+    """The queue's narrowing: a severity the queue holds, and a domain that raises
     items, as this composition declares them."""
 
     sources = queue_sources()
@@ -174,7 +177,7 @@ def action_item_query() -> type[BoundedQuery]:
         "ActionItemQuery",
         __base__=BoundedQuery,
         query=(str, Field(default="", max_length=200, description=TEXT_FILTER)),
-        status=(
+        severity=(
             one_of(ATTENTION_ORDER) | None,
             Field(default=None, description="Only the items this urgent; absent, every item."),
         ),
@@ -192,9 +195,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Needs you",
             "The composed action queue: what needs doing, from every domain.",
             Capability.READ,
-            listing=ListRead(
-                derived_reads.list_action_items, action_item_query(), ActionItem, fields=typed_keys(ActionItemRow)
-            ),
+            listing=ListRead(derived_reads.list_action_items, action_item_query(), ACTION_ITEM.shape, fields=ITEM_ROW),
             web_route="action_items",
             pass_principal=True,
         ),
@@ -204,7 +205,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "What needs doing: the figures, the cards and a page of the action queue, most urgent first.",
             Capability.READ,
             # Each item whole, with the steps that resolve it.
-            listing=ListRead(dashboard_reads.read_dashboard, dashboard_reads.GlanceQuery, ActionItem),
+            listing=ListRead(dashboard_reads.read_dashboard, dashboard_reads.GlanceQuery, ACTION_ITEM.shape),
             web_route="dashboard",
             pass_principal=True,
         ),

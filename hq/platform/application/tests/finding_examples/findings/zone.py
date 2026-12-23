@@ -197,13 +197,13 @@ EXAMPLES = (
                 given=lambda: declare("example-dmarc", RECORD, dmarc("none"), enabled=True),
                 raises=(
                     Raised(
-                        on("example.com", "DMARC delivers mail that fails it"),
+                        on("example.com"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),
             ),
             # A record HQ does not manage is one its page cannot save.
-            records(SPF, dmarc("none"), raises=(on("example.com", "DMARC delivers mail that fails it"),)),
+            records(SPF, dmarc("none"), raises=(on("example.com"),)),
         ),
         quiet=(records(SPF, dmarc("reject")),),
     ),

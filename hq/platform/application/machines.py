@@ -28,7 +28,7 @@ from .derived_inputs import CATALOG_READS, estate_variant
 from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import machines_index, observed_answers, points_at_host
-from .machine_aliases import same_machine
+from .machine_aliases import device_machines, same_machine
 from .projection import projected
 from .resources import BoundedQuery
 from .security import Capability
@@ -218,17 +218,21 @@ def machine_catalog() -> tuple[Machine, ...]:
     opened = _reached(connections)
     declared = _declarations()
     present = devices()
-    reached = _with_tailnet(opened, present, connections)
     # The same index every other surface places an address through.
     addresses = _host_addresses(containers)
     index = machines_index([{"name": name, "addresses": entry.addresses} for name, entry in declared.items()])
     resources = _resources_by_host()
-    # A declared machine counts on its own; declaring one is a deliberate act.
-    names = set(containers) | set(reached) | set(resources) | set(declared) | set(present)
     states = {connection.connection_ref: connection_standing(connection) for connection in connections}
     answered = {ref for ref, state in states.items() if state in WORKING}
     standing = defaultdict(lambda: Lifecycle.UNPROBED.label, {ref: state.label for ref, state in states.items()})
-    aliases = same_machine(index, addresses, connections, present)
+    aliases = same_machine(index, addresses, connections)
+    placed = device_machines(index, present, aliases)
+    # A machine answers to its device's label too, often not the name HQ uses.
+    aliases.update({present[key].label: name for key, name in placed.items() if present[key].label != name})
+    device_of = {name: present[key] for key, name in reversed(placed.items())}
+    reached = _with_tailnet(opened, present, placed, connections)
+    # A declared machine counts on its own; declaring one is a deliberate act.
+    names = set(containers) | set(reached) | set(resources) | set(declared) | set(device_of)
     canonical = sorted(names - set(aliases))
     hq_names = hq_hostnames()
     hq_on = hq_machine(
@@ -244,14 +248,7 @@ def machine_catalog() -> tuple[Machine, ...]:
             name=name,
             role=declared.get(name, Declared()).role,
             declaration=declared.get(name, Declared()).key,
-            # Presence follows the name the tailnet used, which is often not
-            # the name HQ uses. A laptop is "Sam's MacBook Pro" there and
-            # "mac" here, and it is one machine either way.
-            presence=present.get(name)
-            or next(
-                (present[alias] for alias, target in aliases.items() if target == name and alias in present),
-                None,
-            ),
+            presence=device_of.get(name),
             telemetry=declared.get(name, Declared()).telemetry,
             telemetry_observed_at=declared.get(name, Declared()).telemetry_observed_at,
             reachable=any(ref in answered for ref in _refs(reached, name, aliases)),
@@ -280,16 +277,7 @@ def machine_catalog() -> tuple[Machine, ...]:
                         if address and _own(address)
                     ]
                     + list(declared.get(name, Declared()).addresses)
-                    + list(
-                        next(
-                            (
-                                present[alias].addresses
-                                for alias, target in aliases.items()
-                                if target == name and alias in present
-                            ),
-                            present[name].addresses if name in present else (),
-                        )
-                    )
+                    + list(device_of[name].addresses if name in device_of else ())
                 )
             ),
             # Gathered across aliases like everything else here. A machine known
@@ -378,9 +366,10 @@ def _reached(connections: tuple[ProviderConnection, ...]) -> dict[str, set[str]]
 def _with_tailnet(
     opened: dict[str, set[str]],
     present: dict[str, Device],
+    placed: dict[str, str],
     connections: tuple[ProviderConnection, ...],
 ) -> dict[str, set[str]]:
-    """``opened``, plus each tailnet device reached through the connection that read it.
+    """``opened``, plus the machine each tailnet device is, reached through the connection that read it.
 
     A tailnet credential's probe names no machines, but every device in its
     reading is on the tailnet it opens: the tailnet connections of the
@@ -393,9 +382,9 @@ def _with_tailnet(
         if connection.provider in providers:
             by_controller.setdefault(connection.controller_id, set()).add(connection.connection_ref)
     found = {name: set(refs) for name, refs in opened.items()}
-    for name, presence in present.items():
-        if refs := by_controller.get(presence.controller_id, set()):
-            found.setdefault(name, set()).update(refs)
+    for key, device in present.items():
+        if refs := by_controller.get(device.controller_id, set()):
+            found.setdefault(placed[key], set()).update(refs)
     return found
 
 

@@ -21,7 +21,7 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, adding, dotted_html
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import Span, stamp_day
+from hq.platform.application.moments import Span, stamp_day, the_last
 from hq.platform.application.page_body import Band, Section, Words
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.quoted import Quoted
@@ -42,6 +42,15 @@ def _title(row) -> Cell:
     url = web_url(row["published_url"])
     live = Listed(Cell("Live", url, external=True) if url else None)
     return replace(Cell.of(entity_link("writeup", row["slug"], label=row["title"])), parts=live)
+
+
+def _published(row) -> Cell:
+    """The day it was published, or the day a draft is planned for."""
+
+    day = Cell(moment=stamp_day(row["published_at"]), muted=True)
+    if row["state"] != ContentItem.Status.DRAFT or not row["published_at"]:
+        return day
+    return Cell("Planned", muted=True, parts=Listed(day, join="spaced"))
 
 
 DESCRIPTION = Field("Description", lambda row: Quoted(row["topic"] or ""), drop=1, quiet=True)
@@ -124,7 +133,7 @@ class _ContentSectionView(ListPageMixin, TemplateView):
                 "Published",
                 sort="published_at",
                 drop=3,
-                value=lambda row: Cell(moment=stamp_day(row["published_at"]), muted=True),
+                value=_published,
             ),
         )
 
@@ -203,7 +212,7 @@ class ContentDetailView(RecordPageMixin, TemplateView):
             item.related_documentation.all(), listed=item.related_projects.all(), sources=True
         )
         traffic = item_traffic(self.record["published_url"])
-        within = f"in the last {Span(timedelta(days=traffic['days']))}"
+        within = f"in {the_last(timedelta(days=traffic['days']))}"
         # No visits is a fact about the page, said beside the others rather than in a card of its own.
         unvisited = traffic["path"] and not traffic["measured"]
         said = (

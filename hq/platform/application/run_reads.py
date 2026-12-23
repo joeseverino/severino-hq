@@ -389,14 +389,13 @@ def _failed_first() -> tuple[str, ...]:
 
 
 def _routine() -> tuple[tuple[str, ...], tuple[()]]:
-    """A job HQ's schedule started that ended well and said nothing, and an
-    apply its controller asked for that ended well changing nothing, which
-    the toggle brings back."""
+    """A job HQ's schedule started that ended well and said nothing, and work
+    HQ asked for that ended well changing nothing, which the toggle brings back."""
 
     job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
     operation = _applied("example-unchanged", CONTROLLER_INTERFACE, [])
     OperationRequest.objects.filter(pk=operation.pk).update(
-        state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), result={"changed": False}
+        state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), routine=True
     )
     return (str(job.pk), str(operation.pk)), ()
 
@@ -423,10 +422,10 @@ def resources() -> tuple[ResourceSpec, ...]:
                 WorkQuery,
                 WorkItem,
                 sorts=(
-                    ListSort("failed", "Still failing first", ("lead", "-created_at"), _failed_first),
+                    ListSort("failed", "Still failing first", ("lead", "-created_at"), example=_failed_first),
                     ListSort("-failed", "Still failing last", ("-lead", "-created_at")),
                     *ListSort.both("-created_at", "Newest first", "Oldest first"),
-                    ListSort("title", "Run A–Z", ("title", "-created_at"), _a_to_z),
+                    ListSort("title", "Run A–Z", ("title", "-created_at"), example=_a_to_z),
                     ListSort("-title", "Run Z–A", ("-title", "-created_at")),
                 ),
                 filters=(
@@ -449,7 +448,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                         "routine",
                         "Routine work",
                         "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, "
-                        "and the work its controller asked for that ended well and changed nothing; absent, they "
+                        "and the work it asked for itself that ended well and changed nothing; absent, they "
                         "are left out.",
                         Q(),
                         _routine,

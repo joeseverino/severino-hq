@@ -52,7 +52,8 @@ from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormP
 if TYPE_CHECKING:
     from django.forms import BaseForm
 
-    from hq.platform.application.dashboard import OperatingSnapshot, QueueItem
+    from hq.platform.application.dashboard import OperatingSnapshot
+    from hq.platform.application.findings.told import Told
 
 # What is urgent is read on the dashboard itself, beside the held requests
 # and the work a person set going, while all of it is this many or fewer.
@@ -128,7 +129,7 @@ class DashboardView(PageMixin, TemplateView):
         return operating_snapshot(principal=self.principal)
 
     @cached_property
-    def waiting(self) -> tuple[list[QueueItem], list[QueueItem]]:
+    def waiting(self) -> tuple[list[Told], list[Told]]:
         """What waits on its reader, and what the queue only tells them."""
 
         return queue_state.split_waiting(self.snapshot["priority"])
@@ -320,7 +321,7 @@ class DashboardView(PageMixin, TemplateView):
             # While work on a row is under way its count follows it, as the row does.
             queue_moving=any(item.get("under_way") for item in doing),
             notice_count=len(told),
-            aside_count=sum(1 for item in self.snapshot["priority"] if item["aside"]),
+            aside_count=sum(1 for item in self.snapshot["priority"] if item["dismissed"]),
             profile_action_count=waits,
             show_action_count=True,
             **_glance(self.request, controller),

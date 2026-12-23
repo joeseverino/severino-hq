@@ -3,14 +3,18 @@ advisories GitHub publishes for the repository an image is built from, and
 what OSV says is vulnerable in it and what fixes it."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import httpx2
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
-from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailable
+from hq.domains.control_plane.dns_lookup import LookupNotFound
 from hq.platform.application.inventory_testing import store
+from hq.platform.core.errors import UpstreamUnavailable
 
+from ..derivation_testing import frozen
 from ..images import affected
 from ..osv import finding, matches, query_of
 from ..public_registry import read_upstream, wanted_images
@@ -148,8 +152,26 @@ class ReadUpstreamTests(SimpleTestCase):
         def unreachable(request):
             raise httpx2.ConnectError("connection refused")
 
-        with answering(unreachable), self.assertRaises(LookupUnavailable):
+        with answering(unreachable), self.assertRaises(UpstreamUnavailable):
             read_upstream("example/app")
+
+    def test_a_refusal_says_when_to_ask_again_where_the_service_did(self):
+        with frozen(datetime(2026, 1, 15, 12, tzinfo=UTC)):
+            for status, headers, again in (
+                (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1768482000"}, 60),
+                (429, {"Retry-After": "120"}, 2),
+                (429, {"Retry-After": "9" * 40}, None),
+                (500, {"X-RateLimit-Remaining": "7", "X-RateLimit-Reset": "1768482000"}, None),
+            ):
+                with (
+                    self.subTest(headers),
+                    answering(lambda _request, s=status, h=headers: Response({}, h, status=s)),
+                    self.assertRaises(UpstreamUnavailable) as refused,
+                ):
+                    read_upstream("example/app")
+                self.assertEqual(
+                    refused.exception.retry_at, again and timezone.now() + timedelta(minutes=again), headers
+                )
 
 
 class MatchTests(SimpleTestCase):

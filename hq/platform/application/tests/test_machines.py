@@ -204,7 +204,7 @@ class NamesTests(TestCase):
 
     def test_a_part_with_an_open_problem_says_its_worst_in_its_tone(self):
         declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
-        worst = {"claim": "does not answer", "status": "serious"}
+        worst = {"claim": "does not answer", "tone": "serious"}
 
         def about(url, _principal):
             return [worst] if "site-dns" in url else []

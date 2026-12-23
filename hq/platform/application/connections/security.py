@@ -270,7 +270,9 @@ def _example(record: Mapping[str, Any]) -> Inputs:
             surplus_scopes=tuple(record.get("surplus", ())),
         ),
         tuple(
-            ConnectionAbilityState(ConnectionAbility("read", "Read", "Reads it."), available=None, evidence=found)
+            ConnectionAbilityState(
+                ConnectionAbility("read", "Read", "Reads it.", grant="coarse"), available=None, evidence=found
+            )
             for found in evidence
         ),
         lifecycle=record.get("lifecycle", Lifecycle.REACHABLE),
@@ -289,7 +291,7 @@ EXAMPLES = Examples(
     checks=CONNECTIONS_STANDARD,
     subject=_example,
     kept=_KEPT,
-    unread=({}, {**_KEPT, "evidence": ["unverified"]}),
+    unread=({}, {**_KEPT, "evidence": ["unknown"]}),
 )
 
 

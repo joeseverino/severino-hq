@@ -18,8 +18,8 @@ from django.utils import timezone
 from django.utils.text import slugify
 from pydantic import Field
 
-from hq.platform.core.audit import record_event
-from hq.platform.core.models import ActionItemRead, AuditLog
+from hq.platform.core.audit import record_operation
+from hq.platform.core.models import ActionItemRead
 
 from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
@@ -35,6 +35,7 @@ lazy from . import dashboard
 lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
 lazy from .findings.model import Finding
+lazy from .findings.told import Told
 lazy from .workflow_contracts import ActionLink
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
@@ -97,7 +98,6 @@ def item_revision(finding: Finding) -> str:
     seen = ["notice", finding.notice.written] if finding.notice else [finding.severity, finding.count or 1]
     # A set-aside revision is stored as this digest of spaced JSON; on
     # digest's form every item set aside would come back.
-    # ast-grep-ignore: json-digest-by-digests
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:REVISION_LENGTH]
 
 
@@ -124,7 +124,7 @@ def _marks(reader: Principal) -> dict[str, tuple[str, datetime]]:
 
 def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> list[dict[str, Any]]:
     """The items as ``reader``'s person stands with them, and what follows
-    from each: whether they set it aside (``aside``), and without the work
+    from each: whether they set it aside (``dismissed``), and without the work
     that ended well which they did, since nothing of it is left to show.
 
     A mark hides the revision it was made at, and only while the item stands
@@ -138,12 +138,12 @@ def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> l
         told = [
             {
                 **item,
-                "aside": sortable(item) and _hidden(item, marks.get(item["key"])),
+                "dismissed": sortable(item) and _hidden(item, marks.get(item["key"])),
                 "consequences": stood(item["consequences"]),
             }
             for item in found
         ]
-        return [item for item in told if not (item["aside"] and (item.get("standing") or {}).get("state") == DONE)]
+        return [item for item in told if not (item["dismissed"] and (item.get("standing") or {}).get("state") == DONE)]
 
     return stood(items)
 
@@ -188,7 +188,7 @@ def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[
     the queue page, the dashboard and any count agree on it.
     """
 
-    waiting = [item for item in items if not item["aside"]]
+    waiting = [item for item in items if not item["dismissed"]]
     return (
         [item for item in waiting if not item.get("notice")],
         [item for item in waiting if item.get("notice")],
@@ -216,19 +216,19 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
         ActionItemRead.objects.filter(user=user, read_at__lt=now - FORGET_AFTER).exclude(key__in=live).delete()
 
 
-def by_doing(items: list[dashboard.QueueItem]) -> list[dict[str, Any]]:
+def by_doing(items: list[Told]) -> list[dict[str, Any]]:
     """The queue under what each item asks of its reader (``decisions.doing``),
     the urgent first whatever they ask, families folded, the queue's order
     kept within each."""
 
     urgent = str(Tone.SERIOUS.urgency)
-    groups: dict[str, list[dashboard.QueueItem]] = {urgent: [], **{each.label: [] for each in Doing}}
+    groups: dict[str, list[Told]] = {urgent: [], **{each.label: [] for each in Doing}}
     for item in items:
-        groups[urgent if item["status"] == Tone.SERIOUS else doing(item).label].append(item)
+        groups[urgent if item["severity"] == Tone.SERIOUS else doing(item).label].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
 
 
-def at_a_glance(items: list[dashboard.QueueItem], short: int) -> list[dashboard.QueueItem]:
+def at_a_glance(items: list[Told], short: int) -> list[Told]:
     """What a glance at the queue reads of ``items``, what waits: the held
     requests and the work a person set going, at any length, which stays from
     their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
@@ -238,17 +238,17 @@ def at_a_glance(items: list[dashboard.QueueItem], short: int) -> list[dashboard.
     listed = [item for group in by_doing(items) for item in group["items"]]
     going = dashboard.going()
     kept = [item for item in listed if item["held"] or item["instance"] in going]
-    urgent = [item for item in listed if item["status"] == Tone.SERIOUS and item not in kept]
+    urgent = [item for item in listed if item["severity"] == Tone.SERIOUS and item not in kept]
     return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
 
 
-def whole(items: list[dashboard.QueueItem], label: str = "") -> list[dict[str, Any]]:
+def whole(items: list[Told], label: str = "") -> list[dict[str, Any]]:
     """``items`` as the one group of a part of the queue, under ``label``, families folded."""
 
     return [{"id": slugify(label), "label": label, "items": items, "entries": families(items)}] if items else []
 
 
-def families(items: list[dashboard.QueueItem], *, fold: bool = True) -> list[dict[str, Any]]:
+def families(items: list[Told], *, fold: bool = True) -> list[dict[str, Any]]:
     """``items`` as the queue's entries: each family of more than one folded
     under its name where the first (and so its worst) of it stands, any other
     item an entry of its own. A fold is drawn under its family's name, so only
@@ -271,13 +271,13 @@ def _entry(entry: dict[str, Any]) -> dict[str, Any]:
 
     folded = bool(entry["family"]) and len(entry["items"]) > 1
     # Under its heading an item says only what the heading leaves unsaid.
-    items = [{**item, "label": item["in_family"]} for item in entry["items"]] if folded else entry["items"]
+    items = [{**item, "title": item["in_family"]} for item in entry["items"]] if folded else entry["items"]
     return {
         **entry,
         "items": items,
         "folded": folded,
-        "status": items[0].get("status", ""),
-        "summary": f"{items[0]['label']}, and {len(items) - 1} more" if folded else "",
+        "severity": items[0]["severity"],
+        "summary": f"{items[0]['title']}, and {len(items) - 1} more" if folded else "",
         "lead": _offered(items) if folded else [],
     }
 
@@ -313,13 +313,13 @@ def _press(actions: list[ActionLink]) -> ActionLink | None:
     )
 
 
-def family_id(item: dashboard.QueueItem) -> str:
+def family_id(item: Told) -> str:
     """A family, named apart from another source's family of the same name."""
 
     return f"{item['source_id']}:{item['family']}"
 
 
-def of_family(items: list[dashboard.QueueItem], named: str) -> list[dashboard.QueueItem]:
+def of_family(items: list[Told], named: str) -> list[Told]:
     """The items of the family ``families`` gave that id."""
 
     return [item for item in items if item["family"] and family_id(item) == named]
@@ -367,29 +367,29 @@ def restore_rows(user, keys) -> None:
 
 
 def filter_items(
-    items: list[dashboard.QueueItem],
+    items: list[Told],
     *,
     query: str = "",
-    status: str = "",
+    severity: str = "",
     source: str = "",
     about: str = "",
-) -> list[dashboard.QueueItem]:
-    """The items matching an exact status and source, and words in their text.
+) -> list[Told]:
+    """The items matching an exact severity and source, and words in their text.
 
     ``about`` keeps the items about the page at that address (``about_urls``).
     """
 
     query = query.strip().casefold()
-    status = status.strip()
+    severity = severity.strip()
     source = source.strip()
     about = about.strip()
     return [
         item
         for item in items
-        if (not status or item["status"] == status)
+        if (not severity or item["severity"] == severity)
         and (not source or item["source_id"] == source)
         and (not about or about in about_urls(item))
-        and (not query or query in " ".join((item["source"], item["label"], item["detail"], item["action"])).casefold())
+        and (not query or query in " ".join((item["source"], item["title"], item["gist"], item["action"])).casefold())
     ]
 
 
@@ -414,15 +414,7 @@ def _about(item: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _audit(user, message: str, count: int) -> None:
-    # One act on many queue items at once, which no one row's signal writes.
-    # ast-grep-ignore: row-change-recorded-by-its-signal
-    record_event(
-        action=AuditLog.Action.UPDATED,
-        type_label=AUDIT_LABEL,
-        message=message,
-        metadata={"count": count},
-        user=user,
-    )
+    record_operation(AUDIT_LABEL, message, metadata={"count": count}, user=user)
 
 
 def set_items_aside(command: SetAsideCommand, *, principal: Principal) -> ItemsActedOn:

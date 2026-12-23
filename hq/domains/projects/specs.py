@@ -166,7 +166,7 @@ FILTERS = (
 # Each order the list is read in, the first where none is asked. Archived
 # projects come last in every one, ranked so by ``list_projects``.
 SORTS = (
-    ListSort("name", "Name A–Z", ("archive_rank", "name"), _archived_last),
+    ListSort("name", "Name A–Z", ("archive_rank", "name"), example=_archived_last),
     *(
         ListSort(sort.name, sort.label, ("archive_rank", *sort.ordering))
         for sort in (

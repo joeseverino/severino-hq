@@ -9,7 +9,8 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from hq.platform.application import action_items as queue_state, fragments
-from hq.platform.application.dashboard import QueueItem, readable_queue, rows_by_key, waiting
+from hq.platform.application.dashboard import readable_queue, rows_by_key, waiting
+from hq.platform.application.findings.told import Told
 from hq.platform.application.page_body import Empty, Filters, Section, Select
 from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageAction, PageMixin
@@ -22,7 +23,7 @@ from hq.platform.core import queue_table
 from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.action_links import Press
 
-ACTION_ITEM_FILTERS = ("q", "status", "source", "about")
+ACTION_ITEM_FILTERS = ("q", "severity", "source", "about")
 # The urgencies the filter narrows to, in the words every pill says.
 _URGENCIES = tuple((tone, tone.urgency) for tone in Tone if tone.acted_on)
 
@@ -35,7 +36,7 @@ def _action_items(request):
     items = queue_state.filter_items(
         all_items,
         query=request.GET.get("q", ""),
-        status=request.GET.get("status", ""),
+        severity=request.GET.get("severity", ""),
         source=request.GET.get("source", ""),
         about=request.GET.get("about", ""),
     )
@@ -51,13 +52,13 @@ class ActionItemsView(PageMixin, TemplateView):
     page_title = "Needs you"
 
     @cached_property
-    def queue(self) -> tuple[list[QueueItem], list[QueueItem]]:
+    def queue(self) -> tuple[list[Told], list[Told]]:
         """Every action item, and those the filters keep."""
 
         return _action_items(self.request)
 
     @cached_property
-    def waiting(self) -> tuple[list[QueueItem], list[QueueItem]]:
+    def waiting(self) -> tuple[list[Told], list[Told]]:
         """Those kept that need doing, and those that only tell."""
 
         return queue_state.split_waiting(self.queue[1])
@@ -88,14 +89,14 @@ class ActionItemsView(PageMixin, TemplateView):
     @override
     def body(self):
         every, items = self.queue
-        query, status, source, about = (self.request.GET.get(name, "").strip() for name in ACTION_ITEM_FILTERS)
+        query, severity, source, about = (self.request.GET.get(name, "").strip() for name in ACTION_ITEM_FILTERS)
         clear = reverse("action_items")
-        filtered = bool(query or status or source or about)
-        aside = [item for item in items if item["aside"]]
+        filtered = bool(query or severity or source or about)
+        aside = [item for item in items if item["dismissed"]]
         return (
             Filters(
                 (
-                    Select("status", _URGENCIES, status, "Urgency", "urgency"),
+                    Select("severity", _URGENCIES, severity, "Urgency", "urgency"),
                     Select(
                         "source", {item["source_id"]: item["source"] for item in every}.items(), source, "Area", "area"
                     ),

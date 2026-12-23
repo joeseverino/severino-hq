@@ -337,7 +337,7 @@ class HQsOwnUnitsAreTheInstalledSetTests(TestCase):
         self.assertEqual(result["retired"], [timer.key])
 
     def test_a_unit_of_any_type_that_failed_reads_failed_until_it_runs_again(self):
-        from ..findings.derived import findings
+        from ..findings.read import findings
 
         names = ("example-ring.path", "example-job.timer", "example-job.service", "example-unit.socket")
         failed = {"active": "failed", "sub": "failed", "result": "unit-start-limit-hit"}

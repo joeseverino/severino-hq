@@ -21,7 +21,7 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..answer_clock import reached
-from ..findings.model import Finding, FindingEstate, FindingRule, fact_values, opens
+from ..findings.model import Finding, FindingEstate, FindingRule, Level, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
 from ..moments import moment, when_day
 from ..tone import Tone
@@ -185,23 +185,25 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
         unused = ended(f"Unused: {get_text_list(list(surplus), 'and')}") if surplus else ""
         found.append(
             Finding(
-                rule=MISSING_PERMISSIONS,
                 subject=node.id,
                 claim=f"Its token is missing {counted(len(missing), 'permission')}"
                 if missing
                 else f"Its token holds {counted(len(surplus), 'write')} HQ does not use",
-                severity=Tone.ATTENTION,
                 gist=ended(f"Missing {get_text_list(list(missing), 'and')}") if missing else unused,
                 evidence=(
                     *(("Missing", name) for name in missing),
                     *(("Cannot read", label) for label in unseen),
                     *(("Not used", name) for name in surplus),
                 ),
-                fixes=mint_steps(node),
+                steps=mint_steps(node),
                 offers=grant_pages(node)[1:],
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
+
+
+_EXPIRES_SOON = Level(Tone.ATTENTION, "a token is inside its renewal window")
+_EXPIRED = Level(Tone.SERIOUS, "a token has expired, so its service refuses it")
 
 
 def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -218,13 +220,12 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
         expired = reached(when)
         found.append(
             Finding(
-                rule="credential-expiring",
                 subject=node.id,
                 claim=say(t"Its token {expiry_words(when)}"),
-                severity=Tone.SERIOUS if expired else Tone.ATTENTION,
+                crossed=_EXPIRED if expired else _EXPIRES_SOON,
                 gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
                 evidence=(("Expiry", expiry_phrase(stamp)),),
-                fixes=mint_steps(node),
+                steps=mint_steps(node),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -237,7 +238,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         MISSING_PERMISSIONS,
         MISSING_PERMISSIONS_TITLE,
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a token lacks a permission HQ uses, or holds a write it does not"),),
         missing_permissions,
         remedy=Outside(
             Do(
@@ -247,17 +248,12 @@ RULES: tuple[FindingRule, ...] = (
             "Only its provider grants a token a permission.",
             _granted_on,
         ),
-        bars={Tone.ATTENTION: "a token lacks a permission HQ uses, or holds a write it does not"},
     ),
     FindingRule(
         "credential-expiring",
         "Token expiring",
-        Tone.ATTENTION,
+        (_EXPIRES_SOON, _EXPIRED),
         expiring,
         remedy=Yours(Do("Make a new token from the connection's page.", label="Make token"), _CANNOT_ISSUE),
-        bars={
-            Tone.SERIOUS: "a token has expired",
-            Tone.ATTENTION: "a token is inside its renewal window",
-        },
     ),
 )

@@ -13,7 +13,7 @@ from ..attention import readable_by
 from ..automation_runs import capability_name
 from ..dashboard import finding_rows
 from ..findings.fold import beneath_causes, finding_key, one_per_cause
-from ..findings.model import Finding, matter_key
+from ..findings.model import Finding, Level, matter_key
 from ..findings.steps import Do, Plays, Yours
 from ..plugins import gather_attention
 from ..references import Kind
@@ -26,7 +26,7 @@ GATED = (Capability.MANAGE_INFRASTRUCTURE,)
 
 
 def finding(rule: str, subject: str = HOST, **fields) -> Finding:
-    said = {"claim": f"Example {rule}", "severity": Tone.SERIOUS, "gist": "Example reason.", **fields}
+    said = {"claim": f"Example {rule}", "crossed": Level(Tone.SERIOUS), "gist": "Example reason.", **fields}
     return Finding(rule=rule, subject=subject, **said)
 
 
@@ -52,9 +52,9 @@ class BeneathCausesTests(SimpleTestCase):
         (alone,) = told(GATED, (Capability.READ,))
         (cause,) = told((Capability.READ,), GATED)
 
-        self.assertEqual(alone["label"], "Example example-failed")
-        self.assertEqual((cause["label"], cause["consequences"]), ("Example example-mount", []))
-        self.assertNotIn("example-failed", str(cause["facts"]))
+        self.assertEqual(alone["title"], "Example example-failed")
+        self.assertEqual((cause["title"], cause["consequences"]), ("Example example-mount", []))
+        self.assertNotIn("example-failed", str(cause["evidence"]))
 
     def test_a_finding_stands_since_no_later_than_the_reading_that_saw_it(self):
         read = timezone.now() - timedelta(hours=3)
@@ -68,7 +68,7 @@ class OneCauseTests(TestCase):
 
     def alike(self, name: str, rule: str = "example-release", **fields) -> Finding:
         remedy = Yours(Do("Example step.", label="Example step"), "Example.")
-        said = {"claim": f"Example {rule}", "severity": Tone.ATTENTION, "remedy": remedy, **fields}
+        said = {"claim": f"Example {rule}", "crossed": Level(Tone.ATTENTION), "remedy": remedy, **fields}
         return finding(rule, Kind.MACHINE.of(name), **said)
 
     def queued(self, *findings: Finding) -> list[dict]:
@@ -83,14 +83,14 @@ class OneCauseTests(TestCase):
 
         (cause, _apart) = sorted(rows, key=lambda row: -row["count"])
         self.assertEqual([cause["count"], _apart["count"]], [3, 1])
-        self.assertTrue(cause["label"].startswith("3 "), cause["label"])
+        self.assertTrue(cause["title"].startswith("3 "), cause["title"])
         for name in names:
-            self.assertIn(name, str(cause["facts"]))
+            self.assertIn(name, str(cause["evidence"]))
 
         gated = self.alike(names[0], read_capabilities=GATED)
         (told,) = readable_by(READER, self.queued(gated, self.alike(names[1])))
         self.assertEqual(told["count"], 1)
-        self.assertNotIn(names[0], str(told["facts"]))
+        self.assertNotIn(names[0], str(told["evidence"]))
 
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_else_each_takes_its_own_step(self):
         class Asks(Closed):

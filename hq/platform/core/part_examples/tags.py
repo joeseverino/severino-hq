@@ -244,7 +244,7 @@ def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
 
         def row(key: str, miles: str) -> tables.Row:
             editor = tables.RowEditor(
-                form, key, "Correct distance", "/example/distance/", "Save distance", {"distance_miles": miles}
+                form, key, "Correct distance", "/example/distance/", "Save distance", initial={"distance_miles": miles}
             )
             return tables.Row((Cell(key), Cell(miles)), editor=editor)
 
@@ -556,7 +556,7 @@ CARD_STATES = {
 # One field that moves, its values long enough to wrap on a phone, and
 # one whose words never reach the log.
 CHANGE_TABLE = Example(
-    "{% change_table preview %}",
+    "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
     context=lambda: {
         "preview": ChangePreview(
             label="Changes",
@@ -596,7 +596,7 @@ CHANGE_TABLE_STATES = {
     # one turned off, one set to zero, one filled where nothing stood, and two
     # HQ has not read the record's own value of, the second sent blank.
     "blanks": Example(
-        "{% change_table preview %}",
+        "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
         lambda: {
             "preview": ChangePreview(
                 label="Would change",
@@ -623,20 +623,18 @@ CHANGE_TABLE_STATES = {
             )
         },
     ),
-    # Its rows in the section around them, as an approval card holds them,
-    # once approved: each row says how the work making it stands.
+    # A held request once approved: each row says how the work making it stands.
     "in-section": Example(
-        '{% section "example-agent wants to change the example timeout" %}'
-        "{% change_table preview section=False %}{% endsection %}",
+        '{% section "example-agent wants to change the example timeout" %}{% change_table preview %}{% endsection %}',
         lambda: {"preview": _queued_change()},
     ),
     "empty": Example(
-        '{% section "Example request 3" %}{% change_table preview section=False %}{% endsection %}',
+        '{% section "Example request 3" %}{% change_table preview %}{% endsection %}',
         lambda: {"preview": compare({}, {}, label="Would change")},
     ),
     # What is written where nothing stood, such as a first adoption: one column.
     "first": Example(
-        "{% change_table preview %}",
+        "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
         lambda: {"preview": compare({}, _CHANGED_AFTER, label="Would be applied")},
     ),
     # Many records of one kind, as a catalog's playbooks: what belongs to
@@ -645,7 +643,7 @@ CHANGE_TABLE_STATES = {
     # table, and a document that would not parse, said as a line diff. Each
     # kind of change has its own status. The whole change is one link away.
     "many": Example(
-        "{% change_table preview %}",
+        "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
         lambda: {
             "preview": replace(
                 grouped(
@@ -685,7 +683,7 @@ CHANGE_TABLE_STATES = {
     # the new entry is one row, the edited one its field, and the entries
     # after the insert stay unsaid.
     "list": Example(
-        "{% change_table preview %}",
+        "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
         lambda: {"preview": compare(*_LIST_INSERT, label="Would change", amends=True)},
     ),
 }
@@ -708,7 +706,7 @@ COMMAND_STATES = {
     # phone's, the words under it and its notes.
     "states": Example(
         '{% section "Example setup" %}{% command text="example-cli status" %}{% command text=long %}'
-        '{% command id="example-patch" %}{{ yaml }}'
+        "{% command %}{{ yaml }}"
         "{% title %}Add to <code>{{ compose_file }}</code>"
         "{% detail %}Where its service already has one of these keys, replace it. Then run "
         "<code>docker compose up -d {{ service }}</code> in that directory."
@@ -1110,16 +1108,16 @@ def _queue_kind() -> DataTable:
         return Cell(piece=tables.Piece(Partial(part.partial), given, words=part.about))
 
     def row(item: dict[str, Any]) -> tables.Row:
-        css = "is-mark" if item["status"] == "serious" else "is-mark visually-hidden"
-        mark = Cell.toned(item["urgency"], item["status"], css=css)
-        gist = Cell(item["detail"], shows="gist", data={"example": "gist"})
+        css = "is-mark" if item["severity"] == "serious" else "is-mark visually-hidden"
+        mark = Cell.toned(item["urgency"], item["severity"], css=css)
+        gist = Cell(item["gist"], shows="gist", data={"example": "gist"})
         pieces = (
             piece(INSIGHT_FACTS, **READ.given()),
             piece(OPERATOR_STEPS, steps=item["steps"]),
             piece(ICON_LINKS, **LINKS.given()),
         )
         title = Cell(
-            item["label"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),)
+            item["title"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),)
         )
         return tables.Row((title,))
 

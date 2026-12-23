@@ -111,7 +111,7 @@ const disallowedValues = (keys) => [
         : autoGrid.test(value)
         ? `"${property}: ${value}" lays out its own auto-fit grid: a run of sibling sections or cards is the layout part (\`{% layout %}\`, docs/Shared-UI.md); a part that lays out something else inside itself says so in a disable comment`
         : matches(cutText, property)
-        ? `"${property}: ${value}" cuts text outside cuts.css: move the whole rule to static/css/app/cuts.css, since a selector is styled in one sheet (test_a_selector_is_styled_in_one_place); a box that clips something other than text says why in a disable comment`
+        ? `"${property}: ${value}" cuts text outside cuts.css: move the whole rule to static/css/app/cuts.css; a box that clips something other than text says why in a disable comment`
         : matches(readingMeasure, property)
           ? `"${property}: ${value}" stops text at a reading measure: prose fills the card or section it sits in (docs/Design.md); a cap that sizes something other than prose says why in a disable comment`
           : /\burl\(/i.test(value)
@@ -208,7 +208,6 @@ const primitives = [
   { name: "facts", classes: String.raw`facts-(?:list|band)|fact(?:-label|-value|-detail)?`, sheets: ["layout", "cuts", "figures", "surfaces"] },
   { name: "field", classes: "field", sheets: ["forms"] },
   { name: "section", classes: String.raw`section(?:-[\w-]+)?`, sheets: ["layout", "page", "surfaces"] },
-  { name: "stat", classes: String.raw`kpi(?:-[\w-]+)?`, sheets: ["cards", "surfaces"] },
   { name: "notice", classes: String.raw`notice(?:-(?:attention|error|info|success|warning))?`, sheets: ["routes", "surfaces"] },
   { name: "card", classes: "card", sheets: ["layout", "surfaces"] },
   { name: "filter-bar", classes: String.raw`filter-bar(?:-[\w-]+)?`, sheets: ["forms", "surfaces"] },

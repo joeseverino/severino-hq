@@ -87,7 +87,7 @@ class EventsPageTests(TestCase):
         def standing(name):
             page = self.page(name)
             stopped = "The event listener stopped reporting"
-            return GUIDE in page.content.decode(), stopped in [item["label"] for item in page.context["problems"]]
+            return GUIDE in page.content.decode(), stopped in [item["title"] for item in page.context["problems"]]
 
         with frozen() as clock:
             for state, change, expected in (

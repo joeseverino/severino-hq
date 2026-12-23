@@ -111,7 +111,7 @@ def _names(machine, *, principal: Principal) -> Section | None:
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        said = Cell.toned(" ".join(worst["claim"].replace(link.label, "").split()), worst["status"])
+        said = Cell.toned(" ".join(worst["claim"].replace(link.label, "").split()), worst["tone"])
         return replace(Cell.of(link), parts=Listed(said, join="spaced"), role="prose")
 
     def traffic(hostname: str) -> Cell:

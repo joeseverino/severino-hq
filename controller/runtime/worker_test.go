@@ -288,6 +288,19 @@ func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 	}
 }
 
+// Without a verdict from HQ a pass reads nothing, a provider's shared allowance
+// included, and still schedules and claims what is queued.
+func TestAPassWithNoVerdictSkipsItsSweep(t *testing.T) {
+	w, b, _ := newWorker()
+	b.Fail["sweep-due"] = errors.New("HQ did not answer")
+
+	code, err := w.Run(t.Context(), true)
+
+	if want := []string{"claim", "sweep-due", "schedule", "claim", "steps"}; code != 0 || err != nil || !slices.Equal(b.actions(), want) {
+		t.Fatalf("%d %v %v", code, err, b.actions())
+	}
+}
+
 // An operation stopped for an allowance spent is reported to HQ as not
 // applied and limited, in the provider's words, and stops the queue; the pass
 // still exits 0, since nothing failed. Any other refusal fails the pass.

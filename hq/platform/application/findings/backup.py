@@ -20,12 +20,13 @@ from ..moments import Span, when
 from ..projection import projected
 from ..tone import Tone
 from ..ui import counted
-from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, LookInto
+from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, Level, LookInto
 from .steps import Do, Yours, on_unit
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshot
+lazy from ..paths import reads_whole
 lazy from .unit import unit_causes, unit_machine
 
 RULE = "offsite-backup-late"
@@ -92,7 +93,7 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
             uploaded_at=record.uploaded_at if record else None,
             copies=record.copies if record else 0,
             read_at=snapshot.observed_at if snapshot else None,
-            answered=snapshot is not None and snapshot.connected and snapshot.reachable,
+            answered=reads_whole((BACKUP_KIND,), through=row.connection_ref),
         )
     return tuple(sorted(found.values(), key=lambda copy: copy.connection_ref))
 
@@ -105,19 +106,17 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
         node = estate.connections.get(copy.connection_ref, "")
         found.append(
             Finding(
-                rule=RULE,
                 subject=node,
                 part="" if node else copy.connection_ref,
                 part_label="" if node else copy.connection_ref,
                 claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
-                severity=Tone.ATTENTION,
                 gist=say(t"Newest copy {when(copy.uploaded_at)}; allowed {_ALLOWED}.") if copy.uploaded_at else "",
                 evidence=(
                     ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),
                     *((("Copies kept", counted(copy.copies, "copy", "copies")),) if copy.copies else ()),
                 ),
-                fixes=on_unit(
+                steps=on_unit(
                     "infrastructure.resource.start",
                     BACKUP_UNIT,
                     unit_machine(estate, BACKUP_UNIT),
@@ -131,7 +130,6 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                 ),
                 observed_at=copy.read_at,
-                reads=BACKUP_KIND,
                 follows=unit_causes(estate, BACKUP_UNIT),
                 look_into=LookInto(machine=unit_machine(estate, BACKUP_UNIT), service_unit=BACKUP_UNIT),
             )
@@ -144,9 +142,10 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Off-site backup late",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, f"the newest off-site backup is older than {_ALLOWED}"),),
         _late,
         gathered=True,
+        reads=BACKUP_KIND,
         remedy=Yours(
             Do(
                 "Check the backup unit ran, then that the controller copies its archive off-site on its next pass.",
@@ -154,7 +153,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             RUNS_DECLARED_UNITS,
         ),
-        bars={Tone.ATTENTION: f"the newest off-site backup is older than {_ALLOWED}"},
         clears=f"a copy newer than {_ALLOWED} arrives",
         tools=("r2",),
     ),

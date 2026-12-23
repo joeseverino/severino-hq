@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecor
 from hq.domains.control_plane.observations.join_keys import JOIN_KEYS, JoinKey, Keys, joins_by, keys_of, spelled
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import KIND_OF_RECORD, PROVIDERS, observed, record_spec, record_type
-from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
+from hq.domains.control_plane.reading_parts import RefusedPart, refused_connections, refused_parts
 lazy from hq.domains.control_plane import models, provider_inventory
 
 from .entity_links import kind_label
@@ -639,13 +639,14 @@ def emptied() -> tuple[Emptied, ...]:
         if part is None or row is None or not (row.connected and row.reachable) or row.observed_at is None:
             continue
         specs = [spec for record in row.loaded if (spec := record_spec(kind, record)) is not None]
-        listings[kind] = (part, row.observed_at, {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs})
+        listed = {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs}
+        listings[kind] = (part, row.observed_at, listed, refused_connections(row.refused_parts))
     if not listings:
         return ()
     # The declarations each listing last saw before it, read in one query for every kind.
     held: dict[tuple[str, str, str], list[ManagedResource]] = {}
     before = models.ManagedResource.objects.filter(
-        reduce(or_, (Q(kind=kind, last_observed_at__lt=at) for kind, (_part, at, _listed) in listings.items())),
+        reduce(or_, (Q(kind=kind, last_observed_at__lt=at) for kind, (_part, at, *_listed) in listings.items())),
         enabled=True,
     )
     for resource in before:
@@ -660,7 +661,7 @@ def emptied() -> tuple[Emptied, ...]:
             max(resource.last_observed_at for resource in resources if resource.last_observed_at),
         )
         for (kind, ref, within), resources in sorted(held.items())
-        if (ref, within) not in listings[kind][2]
+        if (ref, within) not in listings[kind][2] and ref not in listings[kind][3]
     )
 
 

@@ -143,12 +143,12 @@ def _policy_verdicts(
             continue
         if not port:
             continue
-        verdict = may_reach(watcher.name, target.name, port, known)
+        verdict = may_reach(watcher.key, target.key, port, known)
         if verdict.allowed or not verdict.known:
             continue
         found[node_id] = (
             *found.get(node_id, ()),
-            (PATH_DENIED, f"{watcher.name} to {target.name} on {port}"),
+            (PATH_DENIED, f"{watcher.label} to {target.label} on {port}"),
         )
     return found
 

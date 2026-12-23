@@ -5,6 +5,7 @@ rule of a period with no data (drawn as its own mark, counted in no total) is
 in one short module.
 """
 
+from dataclasses import KW_ONLY
 from typing import Literal
 
 from .display_words import display
@@ -26,6 +27,7 @@ class CadenceWeek:
     # a different fact from nothing having been done in it: drawn as its own
     # mark and left out of every total.
     state: Literal["hit", "miss", "no-data"]
+    _: KW_ONLY
     # How many times in the period, when more than once is meaningful.
     count: int = 0
     # Read out for assistive technology, and shown on hover.
@@ -73,6 +75,7 @@ class Cadence:
     title: str
     description: str
     weeks: tuple[CadenceWeek, ...]
+    _: KW_ONLY
 
     @property
     def hits(self) -> int:
@@ -94,6 +97,7 @@ class CadenceRow:
 
     label: str
     weeks: tuple[CadenceWeek, ...]
+    _: KW_ONLY
     url: str = ""
     detail: str = ""
 
@@ -122,6 +126,7 @@ class CadenceMatrix:
 
     periods: tuple[str, ...]
     rows: tuple[CadenceRow, ...]
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         for row in self.rows:

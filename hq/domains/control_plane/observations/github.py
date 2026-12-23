@@ -1034,6 +1034,7 @@ OBSERVATIONS = (
         relation="Public profile of",
         console=lambda record: record.url,
         every=_PROFILE_EVERY,
+        credential="none",
     ),
     ObservationSpec(
         DEPENDENCY_RUN_KIND,
@@ -1063,7 +1064,8 @@ OBSERVATIONS = (
         PROVIDER,
         "GitHub hourly allowance",
         AllowanceRecord,
-        # GitHub's rate limit answer is free and needs no permission.
+        # GitHub's rate limit answer is free.
+        asks_no_scope=True,
         title=lambda record: str(record.account or record.installation),
         describe=_allowance,
         relation="Hourly allowance of",
@@ -1074,8 +1076,9 @@ OBSERVATIONS = (
         PROVIDER,
         "GitHub App webhook",
         WebhookRecord,
-        # Two calls a sweep, each the App's own, signed with its key: they
-        # need no permission and spend no installation's allowance.
+        # Two calls a sweep, each the App's own, signed with its key, so they
+        # spend no installation's allowance.
+        asks_no_scope=True,
         title=lambda record: record.app,
         relation="Webhook of",
         console=app_settings,

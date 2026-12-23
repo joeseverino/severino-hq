@@ -59,5 +59,7 @@ OBSERVATIONS = (
         describe=lambda record: record.starts,
         relation="Event in",
         every=EVERY,
+        # The feed's address is its key, and opens the whole calendar.
+        credential="coarse",
     ),
 )

@@ -110,7 +110,7 @@ TARGET = "{target}"
 ON_ITS_PAGE = "its own page"
 
 
-# The caller's stale-write token, handed only to a handler that names it.
+# The caller's stale-write token, which the runner holds the target of a change to (``records.saves.read_at``).
 STALE_WRITE_KEYWORD = "expected_updated_at"
 
 
@@ -132,10 +132,9 @@ CHANGE_KEYWORD = "change"
 
 # What the runner hands a handler beside its command, each only to one that
 # names it: the principal it acts for, or, for one that writes a declaration,
-# the consent in its place; the stale-write token, for one that checks for a
-# stale write; the fields sent, for one that writes only those; the change
-# worked out, for one that writes it as it is.
-RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, STALE_WRITE_KEYWORD, SENT_KEYWORD, CHANGE_KEYWORD)
+# the consent in its place; the fields sent, for one that writes only those;
+# the change worked out, for one that writes it as it is.
+RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, SENT_KEYWORD, CHANGE_KEYWORD)
 
 
 def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset[str]:
@@ -162,6 +161,7 @@ class Kept:
     """
 
     read: Callable[..., Mapping[str, Any]]
+    _: KW_ONLY
     always_sent: frozenset[str] = frozenset()
 
 
@@ -263,6 +263,7 @@ class CapabilitySpec(Requires):
     handler: Callable[..., Mapping[str, Any]]
     # The kind of record it acts on, None for a command that names none.
     target: Target[Any] | None = None
+    _: KW_ONLY
     # The resource it writes to, where that is not its target's.
     subject_resource: str | None = None
     # What it keeps of its record, for one that writes only the fields sent.
@@ -377,6 +378,12 @@ class CapabilitySpec(Requires):
                 raise ValueError(f"Capability {self.name!r} words {said!r} open lowercase; raise the first letter.")
         takes = declared(self.handler, RUNNER_KEYWORDS)
         object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
+
+    @property
+    def checks_stale(self) -> bool:
+        """Whether a call of it may carry the stale-write token: it changes a record that says when it last changed."""
+
+        return self.effect.changes and self.target is not None and self.target.dated
 
     @property
     def writes(self) -> tuple[str, ...]:
@@ -506,6 +513,7 @@ class ListSort:
     name: str
     label: str
     ordering: tuple[str, ...] = ()
+    _: KW_ONLY
     example: Callable[[], Iterable[object]] | None = None
 
     def __post_init__(self) -> None:
@@ -551,6 +559,7 @@ class ListFilter:
     name: str
     label: str
     choices: Choices | Callable[[], Choices] = ()
+    _: KW_ONLY
     lookup: str = ""
     pattern: str = ""
     unasked: Q | None = None
@@ -606,6 +615,7 @@ class ListToggle:
     description: str
     keeps: Q
     example: Callable[[], tuple[Iterable[object], Iterable[object]]] | None = None
+    _: KW_ONLY
     unasked: Q | None = None
 
 
@@ -654,6 +664,7 @@ class ListRead:
     reader: Callable[..., object]
     query: type[BaseModel]
     item: type
+    _: KW_ONLY
     fields: tuple[str, ...] = ()
     sorts: tuple[ListSort, ...] = ()
     filters: tuple[ListFilter, ...] = ()
@@ -773,6 +784,7 @@ class DetailRead:
     # Like a list's handler, checked at the call.
     reader: Callable[..., object]
     record: type | None = None
+    _: KW_ONLY
     example: str | int | None = None
 
 
@@ -784,6 +796,7 @@ class ResourceSpec(Requires):
     label: str
     summary: str
     required_capability: Capability | str | tuple[Capability | str, ...]
+    _: KW_ONLY
     listing: ListRead | None = None
     detail: DetailRead | None = None
     identifier: str | None = None

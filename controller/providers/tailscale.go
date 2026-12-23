@@ -310,26 +310,20 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]runtime.Tail
 	return devices, nil
 }
 
-// tailnetDevice is what the local reading says about the one device of this
-// name now, its stable id among it, rather than the API. A hostname is what a
-// device calls itself, so a name two share is refused: a write never picks.
-func (r *Registry) tailnetDevice(name string) (runtime.TailscaleDeviceRecord, error) {
+// tailnetDevice is what the local reading, rather than the API, says now of the
+// device declared. Its id is Tailscale's, so an id the tailnet never gave finds
+// none, and one it did finds one.
+func (r *Registry) tailnetDevice(spec runtime.TailscaleDeviceSpec) (runtime.TailscaleDeviceRecord, error) {
 	devices, err := r.localTailnetDevices()
 	if err != nil {
 		return runtime.TailscaleDeviceRecord{}, err
 	}
-	devices = slices.DeleteFunc(devices, func(device runtime.TailscaleDeviceRecord) bool { return device.Name != name })
-	if len(devices) > 1 {
-		called := make([]string, len(devices))
-		for i, device := range devices {
-			called[i] = cmp.Or(device.DNSName, device.NodeID)
+	for _, device := range devices {
+		if device.NodeID == spec.NodeID {
+			return device, nil
 		}
-		return runtime.TailscaleDeviceRecord{}, &ProviderError{Message: fmt.Sprintf("%d devices on the tailnet are called %q: %s. Rename all but one, so a change reaches the one it is for", len(devices), name, strings.Join(called, ", "))}
 	}
-	if len(devices) == 0 || devices[0].NodeID == "" {
-		return runtime.TailscaleDeviceRecord{}, &ProviderError{Message: fmt.Sprintf("no device called %q is on the tailnet this machine can see", name)}
-	}
-	return devices[0], nil
+	return runtime.TailscaleDeviceRecord{}, &ProviderError{Message: spec.Name + " is not on the tailnet this machine can see"}
 }
 
 // tailnetWriteFailed classifies a refused or unanswered device change.
@@ -349,11 +343,11 @@ func tailnetWriteFailed(what string, scope runtime.TailscaleScope, err error) er
 
 func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}, apply bool) (Result, error) {
 	name, wanted := spec.Name, spec.KeyExpiryDisabled
-	device, err := r.tailnetDevice(name)
+	device, err := r.tailnetDevice(spec)
 	if err != nil {
 		return Result{}, err
 	}
-	current := runtime.TailscaleDeviceStatus{Name: name, Online: device.Online, KeyExpires: device.KeyExpires, KeyExpiryDisabled: device.KeyExpires == ""}
+	current := runtime.TailscaleDeviceStatus{NodeID: device.NodeID, Online: device.Online, KeyExpires: device.KeyExpires, KeyExpiryDisabled: device.KeyExpires == ""}
 	if current.KeyExpiryDisabled == wanted {
 		return result(false, current, "Reconciled", "The device is as declared.", "Tailnet device is current."), nil
 	}
@@ -371,7 +365,7 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 	if _, err := client.UpdateDeviceKeyWithResponse(ctx, device.NodeID, tailscaleapi.UpdateDeviceKeyJSONRequestBody{KeyExpiryDisabled: wanted}); err != nil {
 		return Result{}, tailnetWriteFailed("the key change for "+name, runtime.TailscaleScopeDevicesCore, err)
 	}
-	status := runtime.TailscaleDeviceStatus{Name: name, Online: current.Online, KeyExpiryDisabled: wanted}
+	status := runtime.TailscaleDeviceStatus{NodeID: device.NodeID, Online: current.Online, KeyExpiryDisabled: wanted}
 	message := name + " has an expiry date again."
 	if wanted {
 		message = name + " now stays on the tailnet."
@@ -381,7 +375,7 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 
 func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}, apply bool) (Result, error) {
 	name := spec.Name
-	device, err := r.tailnetDevice(name)
+	device, err := r.tailnetDevice(spec)
 	if err != nil {
 		return Result{}, err
 	}
@@ -405,7 +399,7 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.Tail
 			pending = append(pending, route)
 		}
 	}
-	status := runtime.TailscaleDeviceApproveRoutesStatus{Name: name, AdvertisedRoutes: advertised, EnabledRoutes: enabled}
+	status := runtime.TailscaleDeviceApproveRoutesStatus{NodeID: device.NodeID, AdvertisedRoutes: advertised, EnabledRoutes: enabled}
 	if len(pending) == 0 {
 		msg := "Nothing to approve."
 		if len(advertised) == 0 {

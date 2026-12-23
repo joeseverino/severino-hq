@@ -20,7 +20,7 @@ from unittest import TestCase, mock
 
 lazy from django.utils import timezone
 
-from .findings.model import Finding, FindingRule
+from .findings.model import Finding, FindingRule, Level, level_at
 from .findings.steps import Do, Yours
 from .plugins import (
     DERIVED_PROVIDERS,
@@ -87,15 +87,18 @@ def sibling(
 
 
 def raising(name: str, *found: Finding) -> FindingRule:
-    """A finding rule for a sibling (``sibling(findings=...)``), raising ``found``."""
+    """A finding rule for a sibling (``sibling(findings=...)``), raising ``found``,
+    each as urgent as it says, or urgent."""
 
+    levels = tuple(Level(tone, "an example asks for it") for tone in Tone)
     return FindingRule(
         name,
         "Example",
-        Tone.SERIOUS,
-        lambda _estate: found,
+        levels,
+        lambda _estate: tuple(
+            replace(each, crossed=level_at(levels, each.severity if each.crossed else Tone.SERIOUS)) for each in found
+        ),
         remedy=Yours(Do("Look into it.", label="Look into it"), "Example."),
-        bars=dict.fromkeys(Tone, "an example asks for it"),
     )
 
 

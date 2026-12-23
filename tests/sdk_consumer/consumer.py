@@ -169,6 +169,11 @@ def a_connection() -> None:
     connections.ConnectionInstance("example", "Example", "example", ui.Tone.GOOD, "Read")  # type: ignore[call-arg]
 
 
+def a_field_past_the_positions() -> None:
+    # A field added there moves no position a call holds.
+    tables.Cell("Read", "/example/", True)  # type: ignore[call-arg]
+
+
 def looking_up(progress: jobs.Progress, *, subject: str, principal: capabilities.Principal) -> dict[str, Any]:
     return {}
 
@@ -353,7 +358,7 @@ def a_demo() -> None:
 
 
 def a_finding_on_the_queue() -> None:
-    findings.Finding(rule="example", subject="", severity="urgent", claim="Example", gist="")  # type: ignore[arg-type]
+    findings.Finding(rule="example", subject="", crossed="urgent", claim="Example", gist="")  # type: ignore[arg-type]
 
 
 def a_finding_rule() -> None:
@@ -370,7 +375,7 @@ def a_finding_rule() -> None:
 
 def a_finding_about_a_record(note: Note) -> None:
     # What a finding is about is the record's reference, built from the row, never its address typed out.
-    findings.Finding(rule="example", subject="", claim="Overdue", severity=ui.Tone.ATTENTION, about="note:1")  # type: ignore[arg-type]
+    findings.Finding(rule="example", subject="", claim="Overdue", about="note:1")  # type: ignore[arg-type]
     references.reference_to("example.note:1")  # type: ignore[arg-type]
 
 

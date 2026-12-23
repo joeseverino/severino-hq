@@ -23,7 +23,7 @@ from ..references import Kind
 from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
-from .model import Finding, FindingEstate, FindingRule, opens
+from .model import Finding, FindingEstate, FindingRule, Level, opens
 from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..infrastructure import enabled_resources
@@ -68,10 +68,8 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule=ACME_LEFT_OVER,
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
-                severity=Tone.ATTENTION,
                 gist=ended(
                     get_text_list(
                         [*stale[:2], *([counted(len(stale) - 2, "more", "more")] if len(stale) > 2 else [])], "and"
@@ -101,16 +99,14 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
         certificate = entity_link("resource", renewed[0].key)
         found.append(
             Finding(
-                rule=CAA_REFUSES_RENEWAL,
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"CAA records refuse {MANAGED_ISSUER}",
-                severity=Tone.ATTENTION,
                 gist=ended(f"Permits {get_text_list(sorted(permitted), 'and')}"),
                 evidence=(
                     ("Permits", ", ".join(sorted(permitted))),
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
                 ),
-                fixes=(
+                steps=(
                     Do(
                         ended(f"Add this CAA record to {zone.zone}"),
                         value=f'0 issue "{MANAGED_ISSUER}"',
@@ -153,10 +149,8 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
         _rank, best, target = max(stronger, key=lambda each: each[0])
         found.append(
             Finding(
-                rule=TLS_WEAKER,
                 subject=Kind.ZONE.of(name),
                 claim=f"Accepts weaker TLS than {best}",
-                severity=Tone.ATTENTION,
                 gist=ended(f"{_said(mine)} here; {best} has {_said(target)}") if _said(mine) else "",
                 evidence=(
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
@@ -185,12 +179,10 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule=SPF_OVER_LIMIT,
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"SPF needs {counted(spf.lookups, 'DNS lookup', 'DNS lookups')}",
-                severity=Tone.ATTENTION,
                 evidence=(("Lookups", f"{spf.lookups} of {SPF_LOOKUP_LIMIT}"),),
-                fixes=(
+                steps=(
                     Do(
                         f"Remove senders from the SPF record, or name their addresses in place of an include, "
                         f"until it needs {SPF_LOOKUP_LIMIT} lookups or fewer.",
@@ -215,12 +207,9 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
         managed = mail.dmarc_record.resource_key if mail.dmarc_record else ""
         found.append(
             Finding(
-                rule=DMARC_NOT_ENFORCING,
                 subject=Kind.ZONE.of(zone.zone),
-                claim="DMARC delivers mail that fails it",
-                severity=Tone.ATTENTION,
                 evidence=(("Policy", "Deliver it anyway"),),
-                fixes=(
+                steps=(
                     Press(
                         UPDATE_CAPABILITY,
                         managed,
@@ -272,7 +261,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ACME_LEFT_OVER,
         "Left-over ACME challenges",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a challenge record outlived the issuance it was made for"),),
         _left_over,
         remedy=Runs(
             "infrastructure.zone.challenges.delete",
@@ -283,7 +272,6 @@ RULES: tuple[FindingRule, ...] = (
                 _dns_records,
             ),
         ),
-        bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
         gathered=True,
         unserved_names=True,
@@ -291,14 +279,13 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         CAA_REFUSES_RENEWAL,
         "CAA refuses a renewal",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a domain's CAA records refuse the authority a certificate HQ renews there needs"),),
         _caa_refuses,
         remedy=Yours(
             Do("Add a CAA record that permits the authority HQ renews with.", label="Add CAA record"),
             "HQ does not change a domain's CAA policy for you.",
         ),
         card=SECURITY_CARD,
-        bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
         gathered=True,
         unserved_names=True,
@@ -306,7 +293,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         TLS_WEAKER,
         "Weaker encryption than elsewhere",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "another domain uses stronger TLS settings"),),
         _weaker,
         remedy=Runs(
             "infrastructure.zone.tls.update",
@@ -321,21 +308,19 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         card=SECURITY_CARD,
-        bars={Tone.ATTENTION: "another domain uses stronger TLS settings"},
         clears="no other domain uses stronger TLS settings",
         gathered=True,
     ),
     FindingRule(
         SPF_OVER_LIMIT,
         "SPF over its lookup limit",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"),),
         _spf_over,
         remedy=Yours(
             Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut SPF lookups"),
             "Which senders to keep is yours to decide.",
         ),
         card=MAIL_CARD,
-        bars={Tone.ATTENTION: f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"},
         clears=f"the SPF record needs {SPF_LOOKUP_LIMIT} lookups or fewer",
         gathered=True,
         unserved_names=True,
@@ -343,8 +328,9 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         DMARC_NOT_ENFORCING,
         "DMARC not enforcing",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a domain's DMARC policy delivers mail that fails it"),),
         _dmarc_not_enforcing,
+        claim="DMARC delivers mail that fails it",
         remedy=Yours(
             Do(
                 "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
@@ -354,7 +340,6 @@ RULES: tuple[FindingRule, ...] = (
             "When every real sender passes is yours to judge from the reports.",
         ),
         card=MAIL_CARD,
-        bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},
         clears="the policy quarantines or rejects failing mail",
         gathered=True,
         unserved_names=True,

@@ -20,8 +20,7 @@ from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, RUNTIME_KIND
-lazy from hq.domains.control_plane.observations.public_registry import IMAGE_KIND as REGISTRY_IMAGE_KIND
+lazy from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 lazy from hq.domains.control_plane.reading_parts import parts_of
 
@@ -43,10 +42,9 @@ lazy from . import (
     sweep_verdict,
 )
 lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
-lazy from .cadence import ask
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
-lazy from .public_registry import registry_due
+lazy from .public_registry import list_subjects
 
 logger = logging.getLogger("severino.sweep")
 # The capability a sweep's adoption is, run by HQ itself.
@@ -118,10 +116,8 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
         with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
             serialized(release_snapshots.settle)
-    # An image or a digest the containers just stored name and HQ has not
-    # read is read in minutes, not tomorrow.
-    if (CONTAINER_KIND in payload or IMAGE_KIND in payload) and registry_due():
-        serialized(partial(ask, reads=(REGISTRY_IMAGE_KIND,)))
+    # What the readings just stored name and HQ has not looked up is due now.
+    list_subjects()
     _settle("The open problems could not be recorded after a report.", _note_open_problems)
     # After them: a fix has cleared its problem once a look since no longer holds it.
     _settle("The workflows that ended could not be closed after a report.", close_ended)

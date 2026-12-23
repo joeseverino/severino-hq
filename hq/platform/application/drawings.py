@@ -6,6 +6,7 @@ recent readings, or an ``AllocationBar``, the parts of one whole as one bar.
 """
 
 import math
+from dataclasses import KW_ONLY
 from typing import ClassVar, Literal, get_args
 
 from .display_words import display
@@ -122,6 +123,7 @@ class Trend:
 
     values: tuple[float, ...]
     tips: tuple[str, ...] = ()
+    _: KW_ONLY
 
     kind: ClassVar[str] = "trend"
     # A line has no part that leads anywhere.
@@ -188,6 +190,7 @@ class Share:
     label: str
     value: float
     slot: SeriesColor
+    _: KW_ONLY
     url: str = ""
     detail: str = ""
     tone: Tone | Literal[""] = ""
@@ -204,6 +207,7 @@ class AllocationBar:
 
     label: str
     parts: tuple[Share, ...]
+    _: KW_ONLY
 
     kind: ClassVar[str] = "allocation"
     # The narrowest a part with any value is drawn, as a share of the bar, so

@@ -133,7 +133,11 @@ def _renewal(certificate: Certificate) -> Read | None:
     # Until its window opens it waits for it, and the person cannot ask for it.
     word = "Not run" if serious else "Due"
     standing = Standing(
-        FAILED if serious else QUEUED, capfirst(expiry_words(days)), since=certificate.opens, word=word, url=url
+        FAILED if serious else QUEUED,
+        capfirst(expiry_words(certificate.expires)),
+        since=certificate.opens,
+        word=word,
+        url=url,
     )
     # Inside its window HQ asks for it itself; the person's only once it has not run in time.
     return Read(standing, yours=serious, until=certificate.opens)

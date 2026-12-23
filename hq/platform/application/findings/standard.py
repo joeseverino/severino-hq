@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
+from functools import partial
 from typing import Any
 
 from ..checks import Check
@@ -14,7 +15,7 @@ from ..labels import lower_first
 from ..standards import CheckResult, Measurement
 from ..tone import Tone
 from ..workflow_contracts import ActionLink
-from .model import Finding, FindingEstate, FindingRule
+from .model import Finding, FindingEstate, FindingRule, Level, level_at
 from .steps import Advice, Press, Yours
 
 
@@ -57,14 +58,18 @@ class Standard:
 
     name: str
     title: str
-    severity: Tone
+    levels: tuple[Level, ...]
     checks: tuple[Check, ...]
     subjects: Callable[[FindingEstate], Iterable[Measured]]
     raises: Per
     remedy: Yours
-    bars: dict[str, str]
     primary: Callable[[], ActionLink] | None = None
     helps: Callable[[Check, tuple[Measured, ...]], Help] | None = None
+
+    def __post_init__(self) -> None:
+        stands = {level.severity for level in self.levels}
+        if unsaid := [check.id for check in self.checks if _severity((check,)) not in stands]:
+            raise ValueError(f"{self.name}: no level says the bar these checks stand at: {', '.join(unsaid)}")
 
     def rule(self, **declared: Any) -> FindingRule:
         """Its rule, gathered since it reads HQ's records rather than the projection."""
@@ -72,19 +77,15 @@ class Standard:
         return FindingRule(
             self.name,
             self.title,
-            self.severity,
+            self.levels,
             self,
             remedy=self.remedy,
-            bars=self.bars,
             gathered=True,
             **declared,
         )
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
-        return self.raised(self.subjects(estate))
-
-    def raised(self, subjects: Iterable[Measured]) -> tuple[Finding, ...]:
-        measured = tuple(subjects)
+        measured = tuple(self.subjects(estate))
         unmet = [
             (item, result)
             for item in measured
@@ -103,9 +104,21 @@ class Standard:
                 said = [self.helps(check, _subjects(failing)) for check in checks] if self.helps else None
                 primary = self.primary() if self.primary else None
                 found.append(
-                    worded(self.name, checks, failing, about=about, said=said, primary=primary, remedy=self.remedy)
+                    worded(
+                        checks,
+                        failing,
+                        partial(level_at, self.levels),
+                        about=about,
+                        said=said,
+                        primary=primary,
+                        remedy=self.remedy,
+                    )
                 )
         return tuple(found)
+
+
+def _severity(checks: Iterable[Check]) -> Tone:
+    return Tone.SERIOUS if any(check.serious for check in checks) else Tone.ATTENTION
 
 
 def _subjects(failing: Sequence[tuple[Measured | None, CheckResult]]) -> tuple[Measured, ...]:
@@ -113,9 +126,9 @@ def _subjects(failing: Sequence[tuple[Measured | None, CheckResult]]) -> tuple[M
 
 
 def worded(
-    rule: str,
     checks: tuple[Check, ...],
     failing: Sequence[tuple[Measured | None, CheckResult]],
+    level: Callable[[Tone], Level],
     *,
     about: Measured | None = None,
     said: list[Help] | None = None,
@@ -131,16 +144,15 @@ def worded(
     clauses = [check.unmet for check in checks]
     subjects = _subjects(failing)
     named = [item.name for item in subjects if item.name]
-    severity, reached = Tone.SERIOUS if any(check.serious for check in checks) else Tone.ATTENTION, ""
+    severity, reached = _severity(checks), ""
     if about and about.reach:
         severity, reached = about.reach(severity)
     return Finding(
-        rule=rule,
         subject=about.node if about else "",
         part=about.part if about else checks[0].id,
         part_label=about.name if about else "",
         claim=", ".join((clauses[0], *map(lower_first, clauses[1:]))),
-        severity=severity,
+        crossed=level(severity),
         gist=reached,
         evidence=(
             *((("Not met in", ", ".join(named)),) if named and not about else ()),
@@ -149,7 +161,7 @@ def worded(
             ),
         ),
         primary=primary,
-        fixes=(
+        steps=(
             *dict.fromkeys(fix for help in helped for fix in help.fixes if isinstance(fix, Press)),
             *(
                 step

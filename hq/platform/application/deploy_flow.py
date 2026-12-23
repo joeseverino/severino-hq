@@ -20,6 +20,7 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Dep
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
     REHEARSAL_FAILED,
+    REHEARSAL_KIND,
     REHEARSAL_RUNNING,
     HostRehearsalRecord,
 )
@@ -39,6 +40,7 @@ from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
+lazy from .paths import reads_whole
 
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
@@ -220,7 +222,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
         return WAITING if deploy.going else None
     if (rehearsal := deploy.rehearsal) is None:
         # Read on the host's next pass; a deploy that ended without one never rehearsed.
-        return None if release.ended else WAITING
+        return None if release.ended or not reads_whole((REHEARSAL_KIND,)) else WAITING
     parts = tuple(
         Step(each.name, Standing(DONE if each.held else FAILED, word=each.outcome), by=HOST)
         for each in rehearsal.checks

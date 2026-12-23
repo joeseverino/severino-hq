@@ -11,7 +11,7 @@ own names that too (``machine``), so it is always there.
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
 from django.urls import URLResolver, get_resolver, get_urlconf, resolve
@@ -36,6 +36,7 @@ class Remedy:
 
     label: str
     url: str = ""
+    _: KW_ONLY
 
 
 def readers(names: Iterable[str]) -> tuple[str, ...]:

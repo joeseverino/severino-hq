@@ -30,14 +30,15 @@ lazy from hq.platform.application.calendar import (
 lazy from hq.platform.application.card_items import Insight
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
-lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows, offered_rows
+lazy from hq.platform.application.dashboard import finding_rows, gathered_rows, offered_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.fold import finding_key
-lazy from hq.platform.application.findings.model import Finding, opens
-lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
+lazy from hq.platform.application.findings.model import Finding, Level, opens
+lazy from hq.platform.application.findings.steps import ByHand, Do, OfferedPress, Why, Yours
+lazy from hq.platform.application.findings.told import Told
 lazy from hq.platform.application.freshness import missed
 lazy from hq.platform.application.instances import Stands
 lazy from hq.platform.application.integration_specs import ListSort, Refused
@@ -87,29 +88,29 @@ HOST = "example-host-01"
 HOST_PAGE = f"/example/{HOST}/"
 
 
-def _rows(findings: Iterable[Finding], stands: Mapping[str, Stands] | None = None) -> list[QueueItem]:
+def _rows(findings: Iterable[Finding], stands: Mapping[str, Stands] | None = None) -> list[Told]:
     """``findings`` as an operator's rows of the queue, the work each is of standing as ``stands`` says."""
 
     return offered_rows(finding_rows("example", "Example", findings, stands or {}), cli_principal())
 
 
-def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[QueueItem]:
+def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[Told]:
     """The queue's items about a thing, each with its meaning: on that
     thing's page each says its claim alone, and elsewhere the thing's name
     leads it."""
 
-    return _rows(
+    rows = _rows(
         Finding(
             rule="example",
             subject=f"{about} {claim}",
-            severity=status,
+            crossed=Level(status),
             claim=claim,
             gist="Last read 3 hours ago; 2 of 5 checks failed.",
-            family=family,
             subject_link=read_link("subject", about, f"/example/{about}/"),
         )
         for claim in claims
     )
+    return [{**row, "family": family} for row in rows]
 
 
 def _paged(number: int) -> dict[str, dict[str, int | None]]:
@@ -667,7 +668,7 @@ _INVESTIGATIONS = (
 )
 
 
-def opened_problems() -> list[QueueItem]:
+def opened_problems() -> list[Told]:
     """Rows that open onto what was read and what to do: commands whose
     labels differ in length, and one step alone between the facts and the
     reason it cannot be done from here."""
@@ -687,14 +688,17 @@ def opened_problems() -> list[QueueItem]:
             Finding(
                 rule="example",
                 subject="example-host-01",
-                severity=Tone.ATTENTION,
+                crossed=Level(Tone.ATTENTION),
                 claim="Needs a restart",
                 subject_link=read_link("subject", HOST, HOST_PAGE),
                 gist="Waiting since Tuesday for openssl and the kernel.",
                 evidence=facts,
-                investigations=_INVESTIGATIONS,
-                offers=(read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),),
-                fixes=(
+                subject_reads=_INVESTIGATIONS,
+                offers=(
+                    *_INVESTIGATIONS,
+                    read_link("open", "Open example-host-01", "/example/machines/example-host-01/"),
+                ),
+                steps=(
                     *ByHand.on(
                         "example-host-01",
                         "Schedule restart",
@@ -713,11 +717,11 @@ def opened_problems() -> list[QueueItem]:
             Finding(
                 rule="example",
                 subject="example.com",
-                severity=Tone.SERIOUS,
+                crossed=Level(Tone.SERIOUS),
                 claim="Example certificate expired",
                 gist="Expired 2 days ago; it serves no name.",
                 evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
-                fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
+                steps=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
                 remedy=Yours(renew, "HQ cannot renew this certificate."),
             ),
         )
@@ -732,7 +736,7 @@ def _stands(row: Finding, standing: Standing, asked_by: str = "") -> dict[str, S
     }
 
 
-def _on_its_page() -> list[QueueItem]:
+def _on_its_page() -> list[Told]:
     """A record's own page's rows, whose titles link nowhere: work whose latest
     word is said whole there, and a finding whose title says it all."""
 
@@ -740,11 +744,11 @@ def _on_its_page() -> list[QueueItem]:
         rule="example",
         subject="restart",
         claim="Example restart",
-        severity=Tone.ATTENTION,
+        crossed=Level(Tone.ATTENTION),
         gist="Restart example.service and read its health",
         primary=opens("Open run", "/jobs/runs/example-here/"),
     )
-    alone = Finding(rule="example", subject="check", claim="An example check failed", severity=Tone.ATTENTION)
+    alone = Finding(rule="example", subject="check", claim="An example check failed", crossed=Level(Tone.ATTENTION))
     return _rows((work, alone), _stands(work, Standing(RUNNING, url="/jobs/runs/example-here/"), "operator"))
 
 
@@ -757,7 +761,7 @@ def _wrapping() -> dict[str, Any]:
         rule="example",
         subject="disk",
         claim="The example disk is nearly full",
-        severity=Tone.SERIOUS,
+        crossed=Level(Tone.SERIOUS),
         gist="56 MB free.",
         subject_link=page,
         primary=press,
@@ -766,7 +770,7 @@ def _wrapping() -> dict[str, Any]:
         rule="example",
         subject="backup",
         claim="Example backup is late",
-        severity=Tone.ATTENTION,
+        crossed=Level(Tone.ATTENTION),
         gist="Last taken 3 days ago; 2 of 5 copies failed.",
         observed_at=DRAWN_AT - timedelta(days=9),
         reads=BACKUP_KIND,
@@ -808,8 +812,13 @@ INSIGHT_FACTS = Example(
         )
     }
 )
-# Two commands, the second with its note.
-OPERATOR_STEPS = Example(context=_opened("steps"))
+# Two commands, the second with its note, then a press.
+OPERATOR_STEPS = Example(
+    context=lambda: {
+        "steps": (*_opened("steps")()["steps"], OfferedPress(read_link("example.read", "Refresh", "/example/"))),
+        "place": "example",
+    }
+)
 # The pages HQ draws an icon for, each with its words, then one it names in words alone.
 ICON_LINKS = Example(context=_opened("links"))
 ICON_LINKS_STATES = {
@@ -839,7 +848,7 @@ def _glance() -> dict[str, Any]:
             "approval",
             request,
             title,
-            Tone.ATTENTION,
+            Level(Tone.ATTENTION),
             said,
             primary=opens("", page),
             held=True,
@@ -855,7 +864,7 @@ def _glance() -> dict[str, Any]:
             "approval",
             f"00000000-0000-4000-8000-00000000000{at}",
             f"Restart a service on example-host-0{at}",
-            Tone.SERIOUS if state == FAILED else Tone.ATTENTION,
+            Level(Tone.SERIOUS if state == FAILED else Tone.ATTENTION),
             said,
             primary=opens("Open run", f"/jobs/runs/example-{state}/"),
         )
@@ -869,7 +878,7 @@ def _glance() -> dict[str, Any]:
     run = opens("Open run", "https://github.example/runs/1")
     again = Standing(RUNNING, "Running the failing job again", url="/jobs/runs/example-again/")
     failing = [
-        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
+        Finding("example", n, f"{n} is failing", Level(Tone.SERIOUS), "Failing job: test", primary=run)
         for n in ("example-app", "example-site")
     ]
     stands = _stands(failing[0], again)
@@ -882,10 +891,10 @@ def _glance() -> dict[str, Any]:
     first, second, *rest = _rows((asked, waiting, *approved, *failing), stands)
     in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
     items = [
-        {**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
+        {**first, "presses": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
-            "actions": [
+            "presses": [
                 asdict(_decision_link(behind, each, in_the_way if each == APPROVE else None)) for each in DECISIONS
             ],
         },

@@ -96,16 +96,22 @@ class ApplyEventsTests(TestCase):
                 self.assertEqual(self.ring.called, bool(reads))
 
     def test_a_recreated_container_on_a_digest_hq_has_not_read_starts_the_registry_read_once(self):
+        from hq.domains.jobs.models import Job
+        from hq.domains.jobs.testing import held_jobs
+
+        from .. import outbound_work
         from ..report_testing import bridged
         from .test_containers import running
 
         recreated = running("example-app", "ghcr.io/example/app:v2@sha256:" + "c" * 64)
-        with (
-            mock.patch("hq.platform.application.outbound_work.start_for_host") as start,
-            self.captureOnCommitCallbacks(execute=True),
-        ):
+        started = Job.objects.filter(kind="registry.refresh")
+        with held_jobs():
+            outbound_work.start_due()
+            self.assertFalse(started.exists())
             bridged("inventory", {"portainer.container": {"ok": True, "records": [recreated]}})
-        start.assert_called_once_with("registry.refresh")
+            for _ in range(2):
+                outbound_work.start_due()
+        self.assertEqual(started.count(), 1)
 
     def test_a_job_systemd_ended_makes_the_unit_reading_due_unless_it_changes_nothing_held(self):
         """For any unit on the host, HQ's or not, as severino-hq-events.service

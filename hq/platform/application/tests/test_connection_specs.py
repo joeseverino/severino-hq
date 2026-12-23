@@ -49,12 +49,14 @@ def _finance_spec() -> ConnectionSpec:
             "accounts.read",
             "Read accounts",
             "Read account identity and balances.",
+            grant="scoped",
             required_scopes=("accounts:read",),
         ),
         ConnectionAbility(
             "transactions.sync",
             "Sync transactions",
             "Refresh transaction history.",
+            grant="scoped",
             effect="remote_write",
             required_scopes=("transactions:read",),
         ),
@@ -78,7 +80,7 @@ def _finance_spec() -> ConnectionSpec:
         "Linked institutions and their granted access.",
         "example.finance.read",
         lambda: (instance,),
-        abilities,
+        abilities=abilities,
         setup_route="dashboard",
         management_route="dashboard",
         secret_store="Example Vault",
@@ -148,8 +150,7 @@ class ConnectionExecutionTests(TestCase):
         # no project's slug, so the link opens the form that chooses one.
         # (A command about the connection itself: test_outbound_work.)
         base = _finance_spec()
-        # Neither the ability nor the instance says what proves it, so HQ's own grant alone offers it.
-        ability = replace(base.abilities[0], capability="project.update", required_scopes=())
+        ability = replace(base.abilities[0], capability="project.update", grant="coarse", required_scopes=())
         instance = replace(
             base.instance_provider()[0], ability_names=(ability.name,), scopes_known=False, credential_model="unknown"
         )
@@ -175,7 +176,7 @@ class ConnectionRegistrationTests(TestCase):
     def test_command_center_finds_the_live_instance_not_only_its_family(self):
         spec = _finance_spec()
         with offering(spec):
-            discovered = command_center("capital", principal=FINANCE, live=True)
+            discovered = command_center("capital", principal=FINANCE)
 
         self.assertEqual(discovered["connections"][0].label, "Capital One")
 
@@ -328,7 +329,7 @@ class GrantEvidenceTests(TestCase):
     """Permission is an evidence-backed relationship, derived from two declarations."""
 
     def ability(self, **overrides):
-        base = {"name": "example.read", "label": "Read", "summary": "Read one example."}
+        base = {"name": "example.read", "label": "Read", "summary": "Read one example.", "grant": "coarse"}
         return ConnectionAbility(**{**base, **overrides})
 
     def instance(self, **overrides):
@@ -353,7 +354,7 @@ class GrantEvidenceTests(TestCase):
             (self.ability(grant="none"), self.instance(credential_model="coarse")): "not_applicable",
             (self.ability(), self.instance(credential_model="none")): "not_applicable",
             # Whole-account on either side satisfies anything, and says so.
-            (self.ability(grant="coarse"), self.instance()): "coarse",
+            (self.ability(), self.instance()): "coarse",
             (scoped, self.instance(credential_model="coarse")): "coarse",
             # A scoped requirement is checked scope by scope, when it can be.
             (
@@ -365,10 +366,7 @@ class GrantEvidenceTests(TestCase):
             # Or against what its reads proved it holds or were refused.
             (scoped, self.instance(credential_model="scoped", granted_scopes=("a:read",))): "verified",
             (scoped, self.instance(credential_model="scoped", refused_scopes=("a:read",))): "missing",
-            (self.ability(grant="scoped"), self.instance(credential_model="scoped")): "verified",
-            # Nothing required: the provider could have been asked, or nothing is known.
-            (self.ability(), self.instance(credential_model="scoped")): "unverified",
-            (self.ability(), self.instance()): "undeclared",
+            (self.ability(grant="scoped", asks_no_scope=True), self.instance(credential_model="scoped")): "verified",
         }
         for (ability, instance), expected in cases.items():
             with self.subTest(expected=expected):
@@ -381,8 +379,7 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(connection_authority(()), "none")
         self.assertEqual(connection_authority(("verified",)), "proven")
         self.assertEqual(connection_authority(("verified", "coarse")), "whole_account")
-        self.assertEqual(connection_authority(("verified", "undeclared")), "undeclared")
-        self.assertEqual(connection_authority(("unverified", "unknown")), "unknown")
+        self.assertEqual(connection_authority(("verified", "unknown")), "unknown")
         self.assertEqual(connection_authority(("verified", "missing")), "missing")
 
     def test_controller_connections_carry_their_providers_credential_model(self):

@@ -9,7 +9,7 @@ with neither naming the other.
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from functools import cache
 from typing import TYPE_CHECKING, Any, override
@@ -32,7 +32,7 @@ from .tone import Tone
 lazy from . import entity_links
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
-lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
+lazy from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 lazy from .findings.steps import Do, Yours
 lazy from .labels import capfirst, dotted, lower_first, plural, say
 lazy from .quoted import Quoted
@@ -119,6 +119,7 @@ class Reference:
 class Referable:
     """Declared on a model as ``referable``: its rows can be referred to."""
 
+    _: KW_ONLY
     # The link builder's kind for a record it already names; the model's own
     # label otherwise.
     kind: str = ""
@@ -817,11 +818,8 @@ def links_to_nothing(
     def detect(estate: FindingEstate) -> tuple[Finding, ...]:
         return tuple(
             Finding(
-                rule=name,
-                subject="",
                 part=found.key,
                 claim=found.title,
-                severity=Tone.ATTENTION,
                 primary=opens(f"Open {lower_first(found.kind)}", found.url),
                 about=found.about,
             )
@@ -831,13 +829,12 @@ def links_to_nothing(
     return FindingRule(
         name,
         "Links to nothing",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a record links to something HQ no longer has"),),
         detect,
         remedy=Yours(
             Do("Choose something else for the link, or clear it.", label="Change link"),
             "HQ cannot tell what the link was meant to point to.",
         ),
-        bars={Tone.ATTENTION: "a record links to something HQ no longer has"},
     )
 
 

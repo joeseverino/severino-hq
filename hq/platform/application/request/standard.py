@@ -216,11 +216,8 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
             evidence=f"port {port}",
             detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
         )
-    # Names for the lookup, the page's names for the sentence: the policy is
-    # keyed on the node's registered name, and two phones registered as
-    # "localhost" are indistinguishable by it.
     known = facts.known
-    verdict = tailnet.may_reach(source.name, target.name, port, known)
+    verdict = tailnet.may_reach(source.key, target.key, port, known)
     owners = tailnet.alias_owners(known)
     if not verdict.known:
         said = f"{facts.named(source)} to {facts.named(target)} on {port}"
@@ -441,7 +438,7 @@ def _observer(facts: RequestFacts) -> Reading:
             evidence=facts.named(observer),
             detail="HQ could not find its own tailnet machine.",
         )
-    if serving.device and observer.name == serving.device.name:
+    if serving.device and observer.key == serving.device.key:
         return Reading.met(
             facts.named(observer),
             detail="The machine that measured this link is the machine HQ runs on.",

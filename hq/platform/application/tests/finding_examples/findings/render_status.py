@@ -66,14 +66,14 @@ QUIET = (
 STALE = CONFIRMED_WITHIN + MINUTE
 HOST = "example-controller: "
 REFUSED = "Could not refresh its credentials: "
-UNTOLD = on("example-controller", "HQ cannot tell whether its credentials are fresh")
+UNTOLD = on("example-controller")
 
 
 def failing(reason: str, severity: Tone | None = Tone.ATTENTION) -> Raised:
     return Raised((HOST + REFUSED + reason, REFUSED + reason), severity=severity)
 
 
-SYNCED = on("example-controller", "1Password Connect has stopped syncing")
+SYNCED = on("example-controller")
 
 
 EXAMPLES = (
@@ -242,7 +242,7 @@ EXAMPLES = (
                 age=timedelta(days=1),
                 raises=(
                     Raised(
-                        on("example-controller", "HQ cannot tell whether its credentials are fresh"),
+                        on("example-controller"),
                         presses=("infrastructure.controller.refresh",),
                     ),
                 ),

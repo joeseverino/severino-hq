@@ -4,19 +4,23 @@ from datetime import UTC
 
 from ..absence import UNREPORTED
 from ..expiry import days_until
-from ..labels import capfirst
+from ..labels import say
 from ..moments import expiry_words, when_day
 from ..references import Kind
 from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import ended
-from .model import Finding, FindingEstate, FindingRule, parse_stamp
+from .model import Finding, FindingEstate, FindingRule, Level, parse_stamp
 from .steps import Do, Yours
 
 # Ninety days, the window a certificate gets: long enough to act on a domain
 # whose renewal failed, short enough not to live in the queue.
 WINDOW_DAYS = Threshold(90, "days")
 SERIOUS_DAYS = Threshold(30, "days")
+
+
+_SOON = Level(Tone.SERIOUS, f"a domain that will not renew lapses within {SERIOUS_DAYS}")
+_WITHIN = Level(Tone.ATTENTION, f"a domain that will not renew lapses within {WINDOW_DAYS}")
 
 
 def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -52,19 +56,18 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
         registrar = facts.get("registrar", "")
         found.append(
             Finding(
-                rule="registration-lapsing",
                 # About the domain, so the domain's own page draws it.
                 subject=Kind.ZONE.of(domain),
-                claim=capfirst(f"{expiry_words(days)} and will not renew"),
+                claim=say(t"{expiry_words(expires)} and will not renew"),
                 part_label=domain,
-                severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
+                crossed=_SOON if days <= SERIOUS_DAYS.value else _WITHIN,
                 gist=ended(f"Registered at {registrar}") if registrar else "",
                 evidence=(
                     ("Expires", when_day(expires)),
                     ("Auto-renew", "Off"),
                     ("Registrar", registrar or UNREPORTED.head),
                 ),
-                fixes=(
+                steps=(
                     Do(
                         ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
                         label="Renew domain",
@@ -83,16 +86,12 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "registration-lapsing",
         "Domain registration expiring",
-        Tone.SERIOUS,
+        (_SOON, _WITHIN),
         _registration_lapsing,
         remedy=Yours(
             Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain"),
             "HQ cannot renew a domain.",
         ),
-        bars={
-            Tone.SERIOUS: f"a domain that will not renew lapses within {SERIOUS_DAYS}",
-            Tone.ATTENTION: f"a domain that will not renew lapses within {WINDOW_DAYS}",
-        },
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
         card=REGISTRATION_CARD,
         unserved_names=True,

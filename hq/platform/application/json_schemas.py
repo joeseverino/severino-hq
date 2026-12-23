@@ -131,9 +131,9 @@ def spell_spaces(schema: dict[str, Any]) -> None:
 class PublishedSchema(GenerateJsonSchema):
     """Pydantic's generator, saying only what the declarations say."""
 
-    # Whether a TypedDict that says nothing of other keys is closed: the API
-    # reads every one strictly, so its document closes each.
-    closes_typed_dicts = True
+    # Whether an object refuses a key it does not name: the API reads every
+    # one strictly, so its document closes each.
+    closed = True
     # Whether a TypedDict that extends another refers to each field it
     # inherits, the base a definition of its own (``DocumentSchema``).
     refers_inherited = False
@@ -153,8 +153,10 @@ class PublishedSchema(GenerateJsonSchema):
     @override
     def typed_dict_schema(self, schema: core_schema.TypedDictSchema) -> JsonSchemaValue:
         value = super().typed_dict_schema(schema)
-        if self.closes_typed_dicts:
+        if self.closed:
             value.setdefault("additionalProperties", False)
+        elif value.get("additionalProperties") is False:
+            del value["additionalProperties"]
         if self.refers_inherited and (cls := schema.get("cls")) is not None:
             self._refer_inherited(value, cls)
         return _unsaid(_untitled(value, schema.get("cls")))
@@ -187,7 +189,7 @@ class PublishedSchema(GenerateJsonSchema):
     @override
     def dataclass_schema(self, schema: core_schema.DataclassSchema) -> JsonSchemaValue:
         written = _untitled(super().dataclass_schema(schema), schema["cls"])
-        if self.mode == "serialization":
+        if self.closed and self.mode == "serialization":
             written["additionalProperties"] = False
         if self.refers_inherited:
             self._refer_inherited(written, schema["cls"])
@@ -297,10 +299,11 @@ def _unbounded(node: JsonSchemaValue, where: str = "#") -> Iterator[str]:
 
 
 class AnswerSchema(PublishedSchema):
-    """The same, a TypedDict closed only where its declaration forbids other
-    keys: an answer a client validates as it comes, which may gain a field."""
+    """The same, every object open, however its own declaration is read: an
+    answer a client checks by the schema it was told when it connected, which
+    a release since may have given a field."""
 
-    closes_typed_dicts = False
+    closed = False
 
     @override
     def generate_inner(self, schema: Any) -> JsonSchemaValue:

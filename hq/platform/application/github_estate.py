@@ -49,7 +49,7 @@ from .check_refusals import Refused, refused
 from .containers.image_findings import SERIOUS
 from .expiry import days_until
 from .freshness import Freshness, freshness
-from .github_public import repository_key
+from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
@@ -958,7 +958,7 @@ def _tell_deployment(deployments: list[Deployment], fact: Deployment, at: dateti
 def repository_for(url: str) -> Repository | None:
     """The repository a project's URL names, when the App reads it."""
 
-    def load() -> dict[str, Repository]:
+    def load() -> dict[RepositoryKey, Repository]:
         return {repository_key(name): repo for name, repo in repositories().items()}
 
     key = repository_key(url)

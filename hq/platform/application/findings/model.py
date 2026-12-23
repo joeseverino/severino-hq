@@ -5,7 +5,7 @@ derives, resolves and serves them. Kept apart so a detector can import its
 vocabulary without importing the pipeline that collects it."""
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict, cast
 
@@ -37,29 +37,13 @@ if TYPE_CHECKING:
 Fact = tuple[str, str | EntityLink]
 
 
-class SaidEvidence(TypedDict):
-    """One line of what a finding rests on, a record it names said by its
-    name alone: what a door that follows no page answers, as MCP does."""
+class FindingEvidence(TypedDict):
+    """One line of what a finding rests on, with the page of what it names."""
 
     label: Annotated[str, Describe("What this line of evidence is, as a problem card labels it.")]
     value: Annotated[str, Describe("What was found, most often a name or a sentence.")]
     code: Annotated[bool, Describe("Whether the value is what a machine wrote (a digest, a path), to read exactly.")]
-
-
-class FindingEvidence(SaidEvidence):
-    """One line of what a finding rests on, with the page of what it names."""
-
     url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
-
-
-# What a finding, and its item on the action queue, says of the workflow it is the row of.
-type RowOf = Annotated[
-    str | None,
-    Describe(
-        "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: "
-        "where it stands and whether its next press is offered. Null for none."
-    ),
-]
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:
@@ -104,6 +88,7 @@ class Notice:
     """
 
     occurrence: date | RequiredText
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         holds_something(self)
@@ -113,55 +98,74 @@ class Notice:
         return self.occurrence.isoformat() if isinstance(self.occurrence, date) else self.occurrence
 
 
-def said_fact(label: str, value: str | EntityLink) -> SaidEvidence:
-    """A line of evidence as an agent reads it, a record by its name."""
-
-    said = value if isinstance(value, str) else value.label
-    return {"label": label, "value": said, "code": isinstance(value, Code)}
-
-
 def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
-    """A line of evidence as a page or the API answers it, a record with its page."""
+    """A line of evidence as an answer writes it, a record it names with its page."""
 
-    return {**said_fact(label, value), "url": "" if isinstance(value, str) else link_url(value.url)}
+    said, url = (value, "") if isinstance(value, str) else (value.label, link_url(value.url))
+    return {"label": label, "value": said, "code": isinstance(value, Code), "url": url}
+
+
+@dataclass(frozen=True, slots=True)
+class Level:
+    """How urgent a finding is and the bar it crosses to stand there, a clause
+    that holds once it is crossed: "free space is under 512 MB and 3% of the
+    disk". Worded from the detector's own constants, so a card's why says what
+    was read and the bar it crossed (``attention.finding_why``)."""
+
+    severity: Tone
+    # Every level of a rule says one; a finding no rule raises says one where it has a reason to give.
+    bar: str = ""
+    _: KW_ONLY
+    # What clears a finding at it, where that is not what clears its rule's others.
+    clears: str = ""
+
+    def __post_init__(self) -> None:
+        as_members(self)
+
+
+def level_at(levels: Iterable[Level], severity: Tone) -> Level:
+    """The one of ``levels`` as urgent as ``severity``, for a detector whose reading says how urgent it is."""
+
+    return next(level for level in levels if level.severity == severity)
 
 
 @dataclass(frozen=True, slots=True)
 class Finding:
     """One claim, the evidence for it, and what could be done about it."""
 
-    rule: str
-    subject: str
+    # The rule that raises it, whose name derivation puts on it (``FindingRule.says``).
+    rule: str = ""
+    subject: str = ""
     # What is wrong with its subject, in words that never name it: its
     # subject's own page says it alone, and everywhere else the name of what
     # it is about leads it (``said``), from the one place that names it.
-    claim: str
-    severity: Tone
+    # Empty where its rule's ``claim`` says it.
+    claim: str = ""
+    # The level of its rule it stands at, which a detector names where its rule has
+    # several and derivation where it has one; a finding no rule raises names its own.
+    crossed: Level | None = None
     # What HQ read of this one, in a short sentence that answers its title:
     # its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4
     # is out."). Its row's line under the title on every page. Never why its
-    # rule matters (its rule's ``bars`` say that), a restatement of its claim
+    # rule matters (the bar it ``crossed`` says that), a restatement of its claim
     # or how HQ works; empty where the title says it all.
     gist: str = ""
+    _: KW_ONLY
     evidence: tuple[Fact, ...] = ()
-    # What to do about it, in order, as its detector says: a command HQ runs
-    # (``Press``), one a person runs by hand and why (``ByHand``), or what to
-    # do in words (``Do``). Derivation adds its remedy's and what HQ adopted for it.
-    fixes: tuple[Advice, ...] = ()
     # Safe reads that help with it: the detector's own (a container's upgrade
     # plan), an investigation HQ runs, then the subject node's. Delivery
     # adapters render these; they do not rediscover or filter them.
     offers: tuple[ActionLink | Press, ...] = ()
-    # Canonical graph investigations derived once from the finding subject.
-    investigations: tuple[ActionLink, ...] = ()
     # A kind rather than a node, for a claim about a whole class. The estate
     # keeps its honesty: no synthetic node is invented to hang this on.
     scope: str = ""
     # Kinds this higher-order claim explains. They remain exact machine facts,
     # while a page can lead with the shared cause once.
     affected_scopes: tuple[str, ...] = ()
-    # What to do about it, from ``fixes``: as derived, and as every stored
-    # answer keeps it, each command HQ runs a ``Press`` no reader is asked
+    # What to do about it, in order. As its detector says it: a command HQ runs
+    # (``Press``), one a person runs by hand and why (``ByHand``), or what to do
+    # in words (``Do``). As derived, and as every stored answer keeps it, with its
+    # remedy's and what HQ adopted for it, each command a ``Press`` no reader is asked
     # about; as one reader is shown it (``derived.offered_finding``), what they are offered of each.
     steps: tuple[Step | Press, ...] = ()
     # When this was first seen open: when its condition began, where the
@@ -186,17 +190,18 @@ class Finding:
     # What to read again so its check runs on fresh data, set by derivation
     # where its reader may ask for it; the queue's Refresh asks it.
     read_now: ControllerSweepCommand | None = None
-    # When the reading it rests on was taken, where one reading dates it, and
-    # that reading's kind: a card says how old what it claims is once it is
-    # out of date.
+    # When the reading it rests on was taken, where one reading dates it: a
+    # card says how old what it claims is once it is out of date.
     observed_at: datetime | None = None
-    reads: str = ""
     # The page a card leads with, where its subject's own page is not it: the
     # certificate to renew, the containers to upgrade.
     primary: ActionLink | None = None
     # How many things one finding stands for, where it counts a backlog of
     # records: what the queue's row counts, and what brings a set-aside one back.
     count: int = 0
+    # The kind of reading it rests on, whose age a card says (``observed_at``),
+    # where that differs from finding to finding of its rule (``FindingRule.reads``).
+    reads: str = ""
     # News or advice rather than a problem (a draft in hand, a deploy on its
     # way, a coaching tip), and the occurrence it tells of: the queue keeps it
     # in its own section, below what needs doing, and out of every count.
@@ -208,58 +213,44 @@ class Finding:
     # decided, so a reader can never set it aside, and a mark from before
     # does not hide it.
     held: bool = False
-    # What a finding says of itself where its rule's words do not fit this
-    # one (``dashboard.finding_rows``): why it is as urgent as its severity
-    # says, in one sentence, else its gist and its rule's bar say it.
-    why: str = ""
-    # What clears it, a clause after "Clears once", else its rule's ``clears``.
-    clears: str = ""
-    # What kind of matter a finding no rule raises (a held request) is, as
-    # its owner heads a list of them; several of one family from one source
-    # fold under it in the queue. A rule's findings fold under its title.
-    family: str = ""
     # Where and on what a playbook that investigates it runs.
-    look_into: LookInto = field(default=LookInto(), kw_only=True)
+    look_into: LookInto = LookInto()
     # The workflow instance it is the row of, as ``<workflow>:<key>``, which its
     # row reads how the work on it stands from (``instances.stands``); "" for none.
-    instance: str = field(default="", kw_only=True)
+    instance: str = ""
     # Its claim names what it is about, so no line leads with that name.
-    names_itself: bool = field(default=False, kw_only=True)
+    names_itself: bool = False
     # When it settles on its own with nothing done (a restart already
     # scheduled): until then it waits, as work under way does.
-    until: datetime | None = field(default=None, kw_only=True)
+    until: datetime | None = None
     # The findings it follows from, each by its key (``matter_key``), as the
     # rule that knows the dependency declares them: while one stands, this
     # stands beneath it (``findings.fold``).
-    follows: tuple[str, ...] = field(default=(), kw_only=True)
+    follows: tuple[str, ...] = ()
     # What follows from it, set by derivation alone: each said beneath it, never alone.
-    consequences: tuple[Finding, ...] = field(default=(), kw_only=True)
+    consequences: tuple[Finding, ...] = ()
     # How it is settled, where its rule's remedy does not say it for this one
     # (a standard's check); derivation sets its rule's, and ``Runs`` for one
-    # whose fixes name a command HQ runs.
-    remedy: Remedy | None = field(default=None, kw_only=True)
+    # whose steps name a command HQ runs.
+    remedy: Remedy | None = None
     # The record it is about where that is no estate node: a row of a model
     # that declares ``referable``. As its rule runs, its subject link
     # becomes that record's link, so its record's page draws it, and it is
     # told only to a reader the record is named to (``rules.ran``,
     # ``derived.read_gate``).
-    about: Reference | None = field(default=None, kw_only=True)
+    about: Reference | None = None
     # Those of its offers that are its subject node's own reads (its page
     # among them), derived beside them: what that page draws, so a row whose
-    # title opens it leaves them, and the investigations, to it (``own_pages``).
-    subject_reads: tuple[ActionLink, ...] = field(default=(), kw_only=True)
+    # title opens it leaves them to it (``own_pages``).
+    subject_reads: tuple[ActionLink, ...] = ()
 
     def __post_init__(self) -> None:
         as_members(self)
         holds_something(self)
         if self.about is not None and self.about.kind not in references.targets():
             raise ValueError(f"A finding is about a referable record; no model answers to {self.about.kind!r}.")
-        if any(isinstance(fix, Press) and fix.spec.effect is Effect.DESTRUCTIVE for fix in self.fixes):
+        if any(isinstance(fix, Press) and fix.spec.effect is Effect.DESTRUCTIVE for fix in self.steps):
             raise ValueError("A command that destroys is never offered as a finding's press.")
-        if self.fixes and not self.steps:
-            # Before derivation, or where none comes (a page's own check), a
-            # reader is shown what needs no one's authority.
-            object.__setattr__(self, "steps", tuple(fix for fix in self.fixes if not isinstance(fix, Press)))
         # The reading it rests on already saw it open, so it stood by then
         # whenever a look first recorded it.
         if self.since is not None and self.observed_at is not None and self.observed_at < self.since:
@@ -275,6 +266,12 @@ class Finding:
         for label, value in self.evidence:
             in_words(label, "Finding.evidence", label=True)
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
+
+    @property
+    def severity(self) -> Tone:
+        """How urgent the level it stands at is; a note until derivation places one its detector named none for."""
+
+        return self.crossed.severity if self.crossed is not None else Tone.NEUTRAL
 
     @property
     def tone(self) -> Tone:
@@ -358,9 +355,9 @@ class Finding:
 
     @property
     def pages(self) -> tuple[ActionLink, ...]:
-        """The pages that help look into it, each once by its label: its investigations, then its offers."""
+        """The pages that help look into it, each once by its label: its offers."""
 
-        return _once(*self.investigations, *self._links)
+        return _once(*self._links)
 
     @property
     def _links(self) -> tuple[ActionLink, ...]:
@@ -370,7 +367,7 @@ class Finding:
     def own_pages(self) -> tuple[ActionLink, ...]:
         """The pages only it names, each once: its offers but its subject's
         own reads and the list of its subject's kind, beside a title that
-        opens its subject's page, which draws those and its investigations."""
+        opens its subject's page, which draws those."""
 
         return _once(*(link for link in self._links if link not in self.subject_reads and link.name != ITS_KIND))
 
@@ -386,27 +383,27 @@ class FindingRule:
 
     name: str
     title: str
-    severity: Tone
+    # Each level its findings stand at, the one most of them do first.
+    levels: tuple[Level, ...]
     detect: Callable[[FindingEstate], tuple[Finding, ...]]
+    _: KW_ONLY
     # How a finding of it that names no command of its own is settled: HQ
     # runs a command or an adopted playbook, it is done outside HQ, or it is
     # its operator's to decide. Only the last two hold a reason.
-    remedy: Remedy = field(kw_only=True)
+    remedy: Remedy
     subsumes: tuple[str, ...] = ()
     # The card of its subject's page that draws it, where the page has one for
     # the parts it is about ("containers" on a machine's page); empty, the
     # page's own place for problems.
     card: str = ""
-    # The bar a finding crosses to stand at each severity the rule raises, a
-    # clause that holds once it is crossed: "free space is under 512 MB and 3%
-    # of the disk". Worded from the detector's own constants, so a card's why says
-    # what was read and the bar it crossed (``attention.finding_why``).
-    bars: dict[str, str] = field(default_factory=dict, hash=False, compare=False)
     # What clears its findings, where a threshold raises them, worded from the
-    # same constants as its lowest bar (``card_items.Insight.clears``). The
-    # ast-grep rule threshold-says-what-clears-it asks it of every rule whose
-    # bars name a constant.
+    # same constants as its lowest level's bar.
     clears: str = ""
+    # What each finding of it says of its subject, where its detector says
+    # nothing of its own; empty, its title.
+    claim: str = ""
+    # The kind of reading its findings rest on, whose age a card says (``Finding.observed_at``).
+    reads: str = ""
     # The host section whose records a rule is about (``hq.expenses``): its
     # findings are raised under that section, and told only to a reader of
     # what the section declares. Empty for a rule about the estate, whose
@@ -434,8 +431,40 @@ class FindingRule:
     def __post_init__(self) -> None:
         as_members(self)
         holds_something(self)
-        if not self.bars.get(self.severity, "").strip():
-            raise ValueError(f"Finding rule {self.name!r} must say the bar its {self.severity} findings cross (bars).")
+        if not self.levels or any(not level.bar.strip() for level in self.levels):
+            raise ValueError(
+                f"Finding rule {self.name!r} must say the bar each level of its findings crosses (levels)."
+            )
+
+    @property
+    def severity(self) -> Tone:
+        """The level most of its findings stand at, as a list of rules shows it."""
+
+        return self.levels[0].severity
+
+    def says(self, found: Iterable[Finding]) -> tuple[Finding, ...]:
+        """``found`` by its detector, which says only of what and with what
+        values, each as this rule's finding: its name, what it says of any
+        subject, and the level it stands at."""
+
+        return tuple(
+            replace(
+                each,
+                rule=self.name,
+                claim=each.claim or self.claim or self.title,
+                crossed=self._stands(each),
+                reads=each.reads or self.reads,
+            )
+            for each in found
+        )
+
+    def _stands(self, found: Finding) -> Level:
+        levels = self.levels
+        if found.crossed is None and len(levels) == 1:
+            return levels[0]
+        if found.crossed not in levels:
+            raise ValueError(f"A finding of {self.name!r} names which of its levels it stands at (crossed).")
+        return found.crossed
 
 
 # What each rule that reads HQ's records found, by rule (``findings.gathered``).
@@ -487,6 +516,7 @@ class FindingEstate:
     declared_kinds: frozenset[str]
     declared_counts: dict[str, int]
     controllers_by_kind: dict[str, frozenset[str]]
+    _: KW_ONLY
     # Whom it was narrowed for, so a gathered rule reads only what they may.
     principal: Principal | None = None
     # Each connection's node id by its ref, the first where controllers share one.
@@ -576,7 +606,7 @@ class Said(TypedDict):
 
     claim: str
     gist: NotRequired[str]
-    fixes: NotRequired[tuple[Advice, ...]]
+    steps: NotRequired[tuple[Advice, ...]]
     look_into: NotRequired[LookInto]
 
 
@@ -584,12 +614,10 @@ def per_connection(
     estate: FindingEstate,
     key: str,
     *,
-    rule: str,
-    severity: Tone,
     shown_as: str,
     says: Callable[[TopologyNode, tuple[str, ...]], Said],
 ) -> tuple[Finding, ...]:
-    """A finding of ``rule`` for each connection that carries values under ``key``, in order.
+    """A finding for each connection that carries values under ``key``, in order.
 
     Each value is a line of evidence, labeled ``shown_as``, and ``says`` words
     the claim, the gist and anything offered.
@@ -597,9 +625,7 @@ def per_connection(
 
     found = (
         Finding(
-            rule=rule,
             subject=node.id,
-            severity=severity,
             evidence=tuple((shown_as, value) for value in values),
             **says(node, values),
         )

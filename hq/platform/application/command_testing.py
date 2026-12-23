@@ -47,6 +47,8 @@ class CommandExample:
     # What leaves each check unmet or unread, by its id: a change to what is
     # stored, or a context it is so within.
     breaks: Mapping[str, Broke]
+    # What it is refused on whatever is stored, beside the record it runs on.
+    never: tuple[Named, ...] = ()
     # The breaks a press cannot show, since they rest on what its form sends.
     sent: frozenset[str] = frozenset()
     # Who runs it, where no call of it waits for a person: a person's own
@@ -112,6 +114,16 @@ def _walked(case: TestCase, example: CommandExample) -> None:
     for check, broke in example.breaks.items():
         with case.subTest(example.command, broken=check), _undone():
             _refused_at_each_door(case, example, check, broke)
+    for target in example.never:
+        with case.subTest(example.command, never=target), _undone():
+            _, decider = _people(example)
+            example.kept()
+            drawn = refusal(example.command, target)
+            case.assertEqual(
+                drawn and drawn.said,
+                _why(case, _asked(example, decider, target), Code.PRECONDITION),
+                "as its press is drawn",
+            )
 
 
 def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, broke: Broke) -> None:

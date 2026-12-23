@@ -103,8 +103,7 @@ FILTER_BAR = Part(
     holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
     it has a value. The search takes the line's room; every other control is as wide as what it says,
     a select its longest option. A control the script shows only once it has something to act on is
-    drawn `hidden` in the bar and stays so. *Gate:* the `filter-bar-summary` and `filter-bar-count` file rules read every `{% filter_bar %}` in the
-    templates. They refuse a count written in the summary and a narrowing bar with no count.
+    drawn `hidden` in the bar and stays so.
     """,
     partial=FILTER_BAR_PARTIAL,
     parts=("content", "choices", "summary"),

@@ -8,7 +8,9 @@ own; any other write that changes a record the caller read holds it with ``held`
 """
 
 from annotationlib import Format, call_annotate_function
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
@@ -83,18 +85,41 @@ def _saved_name(records: Records) -> str:
     return pascal(records.noun) + "Saved"
 
 
-def held[Row: Model](record: Row, expected_updated_at: str | None) -> Row:
-    """``record``, locked for this transaction, as its caller last read it.
+# What the call running now acts on, and its ``updated_at`` as the caller last read it.
+_read: ContextVar[tuple[Any, str | None]] = ContextVar("read", default=(None, None))
 
-    Without ``expected_updated_at`` the record is taken as it is now.
-    """
+
+@contextmanager
+def read_at(record: Any, updated_at: str | None) -> Iterator[None]:
+    """Hold ``record`` to the stale-write token a call of it sent, for as long
+    as the call runs: refused here where it already changed, and again as
+    ``held`` locks it. With no token it is taken as it is now."""
+
+    with _read.set((record, updated_at)):
+        _refuse_changed(record, record)
+        yield
+
+
+def _refuse_changed(record: Any, now: Any) -> None:
+    read, updated_at = _read.get()
+    # A record that keeps no ``updated_at`` has nothing to compare.
+    if (
+        updated_at
+        and record is read
+        and (moved := getattr(now, "updated_at", None))
+        and moved.isoformat() != updated_at
+    ):
+        raise StaleRecord("That record changed after it was read.")
+
+
+def held[Row: Model](record: Row) -> Row:
+    """``record``, locked for this transaction, as the caller of the run last read it (``read_at``)."""
 
     try:
         locked = type(record)._default_manager.select_for_update().get(pk=record.pk)
     except ObjectDoesNotExist as exc:
         raise RecordNotFound("That record was not found.") from exc
-    if expected_updated_at and locked.updated_at.isoformat() != expected_updated_at:  # type: ignore[attr-defined]
-        raise StaleRecord("That record changed after it was read.")
+    _refuse_changed(record, locked)
     return locked
 
 
@@ -234,12 +259,11 @@ def linked_saver(resource: str, serialize: Callable[[Any], Mapping[str, Any]]) -
         command: Any,
         *,
         principal: Principal,
-        expected_updated_at: str | None = None,
         sent: frozenset[str] | None = None,
         current: Model | None = None,
     ) -> dict[str, Any]:
         with transaction.atomic():
-            record = load(records.model)() if current is None else held(current, expected_updated_at)
+            record = load(records.model)() if current is None else held(current)
             record = saved(record, type(command), written(command, None if current is None else sent))
             done = "created" if current is None else "updated"
             return {

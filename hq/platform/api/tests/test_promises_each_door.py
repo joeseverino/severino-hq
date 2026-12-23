@@ -9,7 +9,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
-from datetime import timedelta
 from decimal import Decimal
 from itertools import combinations_with_replacement
 from typing import Annotated
@@ -22,7 +21,7 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from hq.domains.assets.models import Asset
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
 from hq.domains.receipts.services import ReceiptFile
@@ -32,7 +31,7 @@ from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
 from hq.platform.application.command_fields import Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
-from hq.platform.application.controller import claim_next_operation
+from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.history import near
 from hq.platform.application.integration_specs import CapabilitySpec
 from hq.platform.application.integration_testing import override_integration_graph
@@ -48,7 +47,15 @@ from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core import database
 from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
-from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving, run_ended
+from hq.platform.core.testing import (
+    GROUPS_GIVE_ROLES,
+    declare,
+    managing_everything,
+    operator,
+    person,
+    resolving,
+    run_ended,
+)
 from hq.platform.core.tests import audit_rows
 
 from .doors import API, MCP, OPERATOR, SDK, SHELL, Api, At, Caller, at_the_door, each_door, posting, rpc
@@ -110,22 +117,34 @@ class AnUpdateKeepsTests(TestCase):
                         (Decimal("12.00"), "Example box", "Kept.", 40),
                     )
 
-    def test_a_change_stamped_with_an_earlier_reading_is_refused_and_one_with_the_last_runs(self):
-        for caller in (WRITER, OPERATOR):
+    def test_a_call_is_refused_once_what_it_read_was_changed_and_runs_after_hq_only_observed_it(self):
+        apply = "infrastructure.resource.reconcile"
+        CapabilityRule.objects.create(subject=ASKER.client, capability=apply, rule="allow")
+        managing_everything()
+        spec = {"domain": "app.example.com", "answer": "192.0.2.1"}
+        record = declare("example-app", "adguard.rewrite", spec)
+        read = record.updated_at.isoformat()
+        for caller in (ASKER, OPERATOR):
             for door in each_door(self, caller):
                 with door:
-                    read = Project.objects.get(slug="example-hq").updated_at
-                    for stamp, key, name in ((read - timedelta(seconds=1), "a", "HQ"), (read, "b", "Renamed")):
-                        answer = door.capability(
-                            "project.update",
-                            {"name": "Renamed", "idempotency_key": key},
-                            target="example-hq",
-                            expected_updated_at=stamp.isoformat(),
+
+                    def applied(key, door=door):
+                        return door.capability(
+                            apply, {"idempotency_key": key}, target=record.key, expected_updated_at=read
                         )
 
-                        code = None if answer["ok"] else answer["error"]["code"]
-                        self.assertEqual(code, "conflict" if name == "HQ" else None, answer)
-                        self.assertEqual(Project.objects.get(slug="example-hq").name, name)
+                    self.assertTrue(applied("a")["ok"])
+                    claimed = claim_next_operation(WORKER, capabilities=(("adguard.rewrite", "reconcile"),))
+                    report = ControllerReport(success=True, observed_generation=record.generation)
+                    report_operation(claimed["operation"]["id"], report, controller_id=WORKER)
+                    # Django names every date of the record beside what it is given.
+                    seen = {"last_observed_at": timezone.now()}
+                    ManagedResource.objects.update_or_create(key=record.key, defaults=seen)
+                    after = applied("b")
+                    self.assertTrue(after["ok"], after)
+
+                    record.save(update_fields=["enabled"])
+                    self.assertEqual(applied("c")["error"]["code"], "conflict")
 
 
 @override_settings(SEVERINO_SITE_HOST="hq.example.com")

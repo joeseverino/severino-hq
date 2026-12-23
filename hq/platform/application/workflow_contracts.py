@@ -1,6 +1,6 @@
 """The link every page, answer and finding names an HQ use case by."""
 
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Never
 
 from .describe import Describe
@@ -28,6 +28,7 @@ class ActionLink:
     # What following it does, said once by Effect: `read` for a link that only opens a page.
     effect: Effect
     url: Annotated[str, Describe("Where it goes, a page or the command it submits to, requested with `method`.")]
+    _: KW_ONLY
     method: Annotated[str, Describe("`GET` to open `url`, `POST` to submit to it.")] = "GET"
     capability: Annotated[
         str,

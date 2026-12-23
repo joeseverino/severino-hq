@@ -8,7 +8,7 @@ from django.test import RequestFactory, SimpleTestCase, tag
 from hq.platform.application.tests.source import template_files
 
 # A frame a script clones, named in its selector: template[data-x] or
-# template[data-x="value"]. A tone fragment.js computes is NoticeFrameTests'.
+# template[data-x="value"]. A tone fragment.js computes is `_TONE`'s.
 _CLONED = re.compile(r"""template\[(data-[\w-]+)(?:=["'](\w+)["'])?\]""")
 # One a region holds, found from that region's element rather than the page:
 # `zone.querySelector("template[...")`.

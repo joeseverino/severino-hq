@@ -14,8 +14,8 @@ from pydantic import Field
 lazy from django.db.models import Max
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.core.audit import record_event
-from hq.platform.core.models import AuditLog, Pin
+from hq.platform.core.audit import record_operation
+from hq.platform.core.models import Pin
 
 from .command_fields import Choices, Describe
 from .projection import read_once
@@ -186,15 +186,7 @@ def replace(user, target_kind: str, keys) -> None:
 
 
 def _audit(user, message: str, **metadata: Any) -> None:
-    # One act on many of a person's pins at once, which no one row's signal writes.
-    # ast-grep-ignore: row-change-recorded-by-its-signal
-    record_event(
-        action=AuditLog.Action.UPDATED,
-        type_label=AUDIT_LABEL,
-        message=message,
-        metadata=metadata,
-        user=user,
-    )
+    record_operation(AUDIT_LABEL, message, metadata=metadata, user=user)
 
 
 @transaction.atomic

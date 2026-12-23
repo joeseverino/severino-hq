@@ -11,8 +11,7 @@ from pydantic import BaseModel, ConfigDict, with_config
 from pydantic_core import to_json
 
 from hq.platform.core import bindings
-from hq.platform.core.audit import audit_connection, record_event, tallied
-from hq.platform.core.models import AuditLog
+from hq.platform.core.audit import Outcome, audit_connection, tallied, work_ended
 from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
@@ -34,7 +33,6 @@ from .integration_specs import (
     IDEMPOTENCY_FIELD,
     IDEMPOTENCY_HEADER,
     SENT_KEYWORD,
-    STALE_WRITE_KEYWORD,
     CapabilitySpec,
     Named,
     Refused,
@@ -62,6 +60,7 @@ lazy from .automation_verdict import held_words
 lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
 lazy from .record_needs import declaring
+lazy from .records.saves import read_at
 
 if TYPE_CHECKING:
     from .sequence_steps import Flow
@@ -348,12 +347,19 @@ def describe_capabilities(
     return {"schema_version": CAPABILITIES_SCHEMA_VERSION, "capabilities": described}
 
 
-def acted_on(spec: CapabilitySpec, command: Any, target: str | int | None, asker: Principal | None = None) -> Any:
+def acted_on(
+    spec: CapabilitySpec,
+    command: Any,
+    target: str | int | None,
+    asker: Principal | None = None,
+    *,
+    drawn: bool = False,
+) -> Any:
     """The record a call acts on, by its target or its own fields, refused as
     not found where HQ holds none; None for a command about none."""
 
     if spec.target is not None:
-        return spec.target.record(target) if target is not None else None
+        return spec.target.record(target, drawn=drawn) if target is not None else None
     if spec.addressed is None:
         return None
     if (found := spec.addressed.record(dict(_spelled(_fields_of(command) or {})), asker)) is None:
@@ -644,7 +650,9 @@ def _target_refusal(
     return call.answer() if isinstance(call, Refusal) else None
 
 
-def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str | int | None = None) -> Any:
+def validate_command(
+    spec: CapabilitySpec, payload: dict[str, Any], target: str | int | None = None, *, drawn: bool = False
+) -> Any:
     """The command ``payload`` becomes: what runs, and so what policy judges.
 
     A write that keeps what it is not sent of its record (``Kept``), the one
@@ -657,7 +665,7 @@ def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str 
     if kept is not None and spec.target is None:
         payload = {**kept.read(), **payload}
     elif kept is not None and spec.target is not None and target is not None:
-        payload = {**kept.read(spec.target.record(target)), **payload}
+        payload = {**kept.read(spec.target.record(target, drawn=drawn)), **payload}
     # Read as JSON in strict mode, the form every door's payload holds: the
     # published schema's types are the only ones taken, so ``0`` is never
     # false nor ``"3"`` a number, and a day or a UUID is its text.
@@ -794,7 +802,6 @@ def _run(
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,
-        STALE_WRITE_KEYWORD: expected_updated_at,
         SENT_KEYWORD: sent,
     }
     if spec.change is not None and CHANGE_KEYWORD in spec.takes:
@@ -810,8 +817,9 @@ def _run(
         ringing() as asked,
     ):
         try:
-            # ast-grep-ignore: capability-handler-run-by-the-runner
-            result = spec.handler(command, **arguments)
+            with read_at(current, expected_updated_at):
+                # ast-grep-ignore: capability-handler-run-by-the-runner
+                result = spec.handler(command, **arguments)
         except StaleRecord as exc:
             if spec.target is None:
                 raise
@@ -829,14 +837,10 @@ def _run(
             # A write whose handler recorded no row still leaves its act: what
             # ran, under the row's operation, and how it ended. An ask for a
             # reading is filed with the other read requests.
-            record_event(
-                action=AuditLog.Action.DONE if result.get("ok", True) else AuditLog.Action.FAILED,
-                type_label=(
-                    history.read_request_type() if spec.effect is Effect.READ_REQUEST else CAPABILITY_AUDIT_TYPE
-                ),
-                message=str(result.get("message") or ""),
-                required=True,
-            )
+            asks = spec.effect is Effect.READ_REQUEST
+            filed_under = history.read_request_type() if asks else CAPABILITY_AUDIT_TYPE
+            message = str(result.get("message") or "")
+            work_ended(None, Outcome(message, ok=result.get("ok", True), filed_under=filed_under))
         # A press that ran settles every other request held for it in the
         # same workflow instance: its work is what they asked.
         overtake(spec.name, command, consent(consented).filed, result, by=principal)

@@ -14,7 +14,7 @@ ARRIVAL_KIND = "hq.request_path"
 
 
 class ArrivalRecord(ObservationRecord):
-    # The address HQ judged the caller by, and the tailnet device holding it.
+    # The address HQ judged the caller by, and the key of the tailnet device holding it.
     address: str
     device: str = ""
     # tailnet, network, loopback, opaque or elsewhere: ``connection.Channel.id``.
@@ -36,8 +36,9 @@ OBSERVATIONS = (
         PROVIDER,
         "Requests reaching HQ",
         ArrivalRecord,
-        title=lambda record: str(record.device or record.address or ""),
+        title=lambda record: record.address,
         relation="Reached HQ",
         read_by="request",
+        credential="none",
     ),
 )

@@ -6,9 +6,13 @@ one loads no HTTP library: ``http_read`` brings it with the first read.
 
 import json
 import logging
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+
+from django.utils import timezone
 
 from .http_read import UNREACHABLE, fetch
 from .labels import capfirst
@@ -19,6 +23,9 @@ if TYPE_CHECKING:
     from .http_read import Hook
 
 logger = logging.getLogger("severino.outside")
+
+# Seconds a header states, no more digits than a moment can hold.
+_SECONDS = re.compile(r"[0-9]{1,10}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +47,19 @@ class Answer:
         except ValueError as exc:
             raise self.service.refused("was not JSON.") from exc
 
+    @property
+    def retry_at(self) -> datetime | None:
+        """When the service said to ask again: seconds from now (``Retry-After``),
+        or the moment GitHub's spent allowance is whole again."""
+
+        headers = self.response.headers
+        if _SECONDS.fullmatch(wait := headers.get("Retry-After", "")):
+            return timezone.now() + timedelta(seconds=int(wait))
+        spent = headers.get("X-RateLimit-Remaining") == "0"
+        if spent and _SECONDS.fullmatch(reset := headers.get("X-RateLimit-Reset", "")):
+            return datetime.fromtimestamp(int(reset), UTC)
+        return None
+
     def json_object(self) -> dict[str, Any]:
         found = self.json()
         if not isinstance(found, dict):
@@ -54,6 +74,7 @@ class OutsideService:
 
     name: str
     error: type[Exception]
+    _: KW_ONLY
 
     def refused(self, why: str) -> Exception:
         return self.error(f"{capfirst(self.name)}'s answer {why}")

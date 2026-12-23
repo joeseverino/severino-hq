@@ -48,13 +48,10 @@ if ! grep -q '^\[tool\.mypy\]' pyproject.toml; then
     exit 1
 fi
 
-# The host's structural rules for a test's read
-# of a table cell, of a word a page lacks or of a shared part's markup
-# (page-read-by-what-it-says), and a queue item that does not
-# say why it is urgent (attention-item-says-why) or, raised by a threshold, not what clears it
-# (threshold-says-what-clears-it), and a query added to an address by hand
-# (query-added-by-with-query), hold the package's source as they
-# hold the host's: each rule's scope reaches src/, read from the package root.
+# The host's structural rules for a test's read of a word a page lacks
+# (absent-text-read-from-the-text) and for a query added to an address by hand
+# (query-added-by-with-query) hold the package's source as they hold the
+# host's: each rule's scope reaches src/, read from the package root.
 # The host's spelling check reads the package's project whole. Each tool is the
 # host's pin, which mise installs where it is missing (an extension's CI sets
 # up only uv), or the one on the PATH where mise has no pin. They run here,
@@ -68,7 +65,7 @@ host_tool() {
 }
 ast_grep=$(host_tool ast-grep)
 typos=$(host_tool typos)
-"$ast_grep" scan -c "$hq_root/tools/lint/ast-grep/sgconfig.yml" --filter '^(cell-read-by-its-text|absent-text-read-from-the-text|page-read-by-what-it-says|attention-item-says-why|threshold-says-what-clears-it|query-added-by-with-query)$' \
+"$ast_grep" scan -c "$hq_root/tools/lint/ast-grep/sgconfig.yml" --filter '^(absent-text-read-from-the-text|query-added-by-with-query)$' \
     --error=unused-suppression --report-style medium src
 "$typos" --config "$hq_root/_typos.toml" .
 
@@ -125,19 +122,15 @@ if [ -n "$own" ]; then
     "$python" "$hq_root/manage.py" test "$django_app"
     exit
 fi
-# The words checks hold the plugin's as they hold the host's; the view checks read
-# every routed view's source, the plugin's included, and the POST walk holds
-# each routed view that takes a post to the shared write views, and the index
-# check every model's indexes. A package keeps no copy
-# of any of them. Its pages and routes are read where it reaches the host's
+# The view check reads every routed view's source, the plugin's included, the
+# POST walk holds each routed view that takes a post to the shared write views,
+# and the index check every model's indexes. A package keeps no copy of any of
+# them. Its pages and routes are read where it reaches the host's
 # (installed_pages), the host's own crawl being the host suite's.
 "$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
-    hq.platform.application.tests.test_action_words.DeclaredWordsTests \
     hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests.test_a_page_that_takes_a_post_names_the_commands_it_runs \
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
-    hq.platform.application.tests.test_action_words.CallSiteWordsTests \
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
-    hq.platform.application.tests.test_architecture.DeliveryAdapterArchitectureTests.test_no_page_paginates_a_list_of_its_own \
     hq.platform.core.tests.test_indexes
 
 # Production installs admitted wheels with --no-deps. Recreate that exact

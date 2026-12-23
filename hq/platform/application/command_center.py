@@ -18,8 +18,8 @@ from .findings.checks import check_url
 from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
-from .page_reads import here, page_here
-from .resources import ResourceSpec
+from .page_reads import here
+from .pages import Offering
 from .security import Capability, Principal
 from .topology_lenses import topology_lenses
 from .ui import counted
@@ -176,10 +176,6 @@ def _executors(connections: tuple[ConnectionSpec, ...]) -> dict[str, tuple[str, 
     return {name: tuple(labels) for name, labels in found.items()}
 
 
-def _resource_url(spec: ResourceSpec) -> str:
-    return route_url(spec.web_route)
-
-
 def _lens_url(name: str) -> str:
     base = route_url("control_plane:topology")
     return with_query(base, {"lens": name}) if base else ""
@@ -321,46 +317,37 @@ def estate_search(query: str, *, principal: Principal) -> tuple[DiscoveryItem, .
     return _matching_estate(_estate_items(), query)
 
 
-def command_center(query: str, *, principal: Principal, live: bool = False, shown: bool = False) -> dict:
-    """Return every permitted resource and capability matching ``query``:
-    ``shown`` on a page, those of a tool the install lacks left out."""
+def command_center(query: str, *, principal: Principal) -> dict[str, tuple[DiscoveryItem, ...]]:
+    """Every page, command and place ``principal`` may open that matches ``query``, of the tools the install has.
+
+    With nothing asked they are what HQ declares: the machines, the connections
+    and each workflow under way are read once there is something to find among
+    them.
+    """
 
     with projection_scope():
-        return _command_center(query, principal=principal, live=live, shown=shown)
+        return _command_center(query, principal=principal)
 
 
-def _command_center(query: str, *, principal: Principal, live: bool, shown: bool) -> dict:
-
-    graph = held_graph()
-    permitted_connections = tuple(spec for spec in graph.connections.values() if spec.permitted_to(principal))
-    # Registry discovery is a zero-query application primitive used by CLI,
-    # MCP and contract checks. The web palette explicitly opts into cached live
-    # instances because operator-entered names and current reachability are the
-    # point of that surface; other adapters keep the cheap contract. The estate
-    # and each workflow instance are live state too: only the palette and
-    # the search page ask for them.
-    live_connections = _live_connection_items(principal) if live else ()
-    estate = estate_search(query, principal=principal) if live else ()
-    views, checks = _questions(principal, shown=shown)
-    pages, registered = tuple(graph.resources.values()), capability_registry()
-    if shown:
-        pages = tuple(spec for spec in pages if page_here(spec.web_route))
-        registered = tuple(as_here(spec) for spec in registered if all(map(here, spec.about_tools)))
+def _command_center(query: str, *, principal: Principal) -> dict[str, tuple[DiscoveryItem, ...]]:
+    connections = tuple(spec for spec in held_graph().connections.values() if spec.permitted_to(principal))
+    commands = _matching(_command_items(connections, principal), query)
+    views, checks = _questions(principal)
     return {
-        "estate": estate,
-        "resources": _matching(_resource_items(pages, principal), query),
-        "commands": tuple(
-            each
-            for item in _matching(_command_items(registered, permitted_connections, principal), query)
-            for each in (_offered(item, principal) if live else (item,))
+        "estate": estate_search(query, principal=principal),
+        "pages": _matching(_page_items(principal), query),
+        "commands": tuple(each for item in commands for each in _offered(item, principal)) if query else commands,
+        "connections": _matching(
+            (*(connected(principal) if query else ()), *_connection_items(connections, query)), query
         ),
-        "connections": _matching((*live_connections, *_connection_items(permitted_connections, query)), query),
         "views": _matching(views, query),
         "checks": _matching(checks, query),
     }
 
 
-def _live_connection_items(principal: Principal) -> tuple[DiscoveryItem, ...]:
+def connected(principal: Principal) -> tuple[DiscoveryItem, ...]:
+    """Each connection the install holds that ``principal`` may read, by its own name."""
+
     return tuple(
         _live_connection_item(group, connection)
         for group in connection_catalog(principal=principal)
@@ -368,46 +355,43 @@ def _live_connection_items(principal: Principal) -> tuple[DiscoveryItem, ...]:
     )
 
 
-def _resource_items(registered: tuple[ResourceSpec, ...], principal: Principal) -> tuple[DiscoveryItem, ...]:
-    """One item per page: resources that share a route make one item, found by
-    the words of each. A resource with no page of its own stands alone."""
+def _page_items(principal: Principal) -> tuple[DiscoveryItem, ...]:
+    """Each page HQ lists for ``principal``: the navigation's, then any other a
+    resource is read on. One says the menu it is in, which tells two of a name
+    apart, and is found by the words of every resource it shows."""
 
-    items: dict[str, DiscoveryItem] = {}
-    for spec in registered:
-        if not spec.permitted_to(principal):
-            continue
-        url = _resource_url(spec)
-        words = (spec.name, spec.label, spec.summary)
-        held = items.get(url) if url else None
-        if held is None:
-            items[url or spec.name] = DiscoveryItem(
-                kind="resource",
-                name=spec.name,
-                label=spec.label,
-                summary=spec.summary,
-                url=url,
-                destination_label="",
-                badges=(),
-                search_terms=words,
-            )
-        else:
-            items[url] = replace(held, search_terms=(*held.search_terms, *words))
-    return tuple(items.values())
+    offers = Offering(None, principal)
+    menus = {item.route: item.group for item in offers.menu}
+    words: dict[str, tuple[str, ...]] = dict.fromkeys(menus, ())
+    for spec in held_graph().resources.values():
+        route = spec.web_route
+        if spec.permitted_to(principal) and route_url(route) and (route in words or offers.lists(route)):
+            words[route] = (*words.get(route, ()), spec.name, spec.label, spec.summary)
+    return tuple(
+        DiscoveryItem(
+            kind="page",
+            name=name,
+            label=name,
+            summary=menu if (menu := menus.get(route, "")) != name else "",
+            url=url,
+            destination_label="",
+            badges=(),
+            search_terms=terms,
+        )
+        for route, terms in words.items()
+        for name, url in (page_named(route),)
+    )
 
 
-def _command_items(
-    registered: tuple[CapabilitySpec, ...],
-    permitted_connections: tuple[ConnectionSpec, ...],
-    principal: Principal,
-) -> tuple[DiscoveryItem, ...]:
-    """The permitted commands search can open."""
+def _command_items(connections: tuple[ConnectionSpec, ...], principal: Principal) -> tuple[DiscoveryItem, ...]:
+    """The commands ``principal`` may run that search can open."""
 
-    executors = _executors(permitted_connections)
+    executors = _executors(connections)
     return tuple(
         item
-        for spec in registered
-        if spec.permitted_to(principal)
-        if (item := _command_item(spec, executors.get(spec.name, ()))) is not None
+        for spec in capability_registry()
+        if spec.permitted_to(principal) and all(map(here, spec.about_tools))
+        if (item := _command_item(as_here(spec), executors.get(spec.name, ()))) is not None
     )
 
 
@@ -429,7 +413,7 @@ def _connection_items(permitted: tuple[ConnectionSpec, ...], query: str) -> tupl
     )
 
 
-def _questions(principal: Principal, *, shown: bool) -> tuple[tuple[DiscoveryItem, ...], tuple[DiscoveryItem, ...]]:
+def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[DiscoveryItem, ...]]:
     """The topology lenses and the finding rules a reader may open.
 
     Each is a question about the graph rather than a thing in it, so it costs
@@ -463,6 +447,6 @@ def _questions(principal: Principal, *, shown: bool) -> tuple[tuple[DiscoveryIte
             badges=(rule.severity.urgency,),
         )
         for rule in finding_rules()
-        if not shown or here(rule.tools)
+        if here(rule.tools)
     )
     return views, checks

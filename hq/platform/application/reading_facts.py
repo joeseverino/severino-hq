@@ -16,13 +16,13 @@ if TYPE_CHECKING:
 
 
 from .action_links import READ_NOW_CAPABILITY, Press
-from .findings.model import Finding, FindingEstate, LookInto
+from .findings.model import Finding, FindingEstate, Level, LookInto
 from .findings.steps import Advice, Remedy
 from .freshness import LAST_READ, Freshness, freshness
 from .labels import say
 from .moments import when
 from .references import Kind
-from .tone import Phrase, Tone
+from .tone import Phrase
 from .topology_model import TopologyNode, derived_id
 lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
@@ -195,15 +195,15 @@ class OnEachMachine[R: ReadingRow]:
     it picks: one finding, with each picked row's evidence and steps in turn,
     and what a playbook that investigates it looks into where it picks one."""
 
-    rule: str
     row: type[R]
     picked: Callable[[R], bool]
-    severity: Callable[[tuple[R, ...]], Tone]
     claim: Callable[[tuple[R, ...]], str]
     gist: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
     fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
+    # Which of its rule's levels its rows stand at, where the rule has several.
+    crossed: Callable[[tuple[R, ...]], Level | None] = field(default=lambda _rows: None)
     # How its finding is settled where its rows say otherwise than its rule's remedy; None for the rule's.
     remedy: Callable[[tuple[R, ...]], Remedy | None] = field(default=lambda _rows: None)
     # When its rows settle on their own (``Finding.until``); None while they wait on someone.
@@ -218,14 +218,13 @@ class OnEachMachine[R: ReadingRow]:
                 continue
             found.append(
                 Finding(
-                    rule=self.rule,
                     subject=node.id,
                     scope=self.row.KIND,
                     claim=self.claim(picked),
-                    severity=self.severity(picked),
+                    crossed=self.crossed(picked),
                     gist=self.gist(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
-                    fixes=tuple(step for row in picked for step in self.fixes(node, row)),
+                    steps=tuple(step for row in picked for step in self.fixes(node, row)),
                     observed_at=reading.age.observed_at,
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),
@@ -261,19 +260,16 @@ class Unjudged:
             *((("Why it has not been read since", self.refusal.detail),) if self.refusal else ()),
         )
 
-    def finding(self, rule: str, scope: str, claim: str) -> Finding:
-        """The reading's "not read" claim. Reading again is offered unless
+    def finding(self, scope: str) -> Finding:
+        """The reading as its rule's finding that it is not read. Reading again is offered unless
         HQ refuses the report, which another reading would not get past."""
 
         return Finding(
-            rule=rule,
             subject=self.node.id,
             scope=scope,
-            claim=claim,
-            severity=Tone.ATTENTION,
             gist=self.gist,
             evidence=self.evidence,
-            fixes=() if self.refusal else (Press(READ_NOW_CAPABILITY),),
+            steps=() if self.refusal else (Press(READ_NOW_CAPABILITY),),
         )
 
 

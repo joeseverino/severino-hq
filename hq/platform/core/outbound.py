@@ -5,15 +5,20 @@ the audit event (PEP 578) of any connection, name lookup, process or sleep
 raises ``OutboundInRequest`` before the call leaves, so a view cannot come to
 wait by importing something new. ``outbound_allowed`` holds every exception,
 with why, and lets only the places that wait import it.
+
+It raises where a developer sees it (``SEVERINO_STRICT_REQUESTS``). A served
+page never fails for it: the call goes, and is kept as its request's error.
 """
 
 import functools
+import inspect
 import logging
 import socket
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from types import TracebackType
 from typing import Any
 
 from django.conf import settings
@@ -39,11 +44,8 @@ REFUSED_EVENTS = frozenset(
     }
 )
 
-REFUSE = "refuse"
-REPORT = "report"
-
-# True while the hook is reporting, so what reporting does is not judged.
-_reporting: ContextVar[bool] = ContextVar("hq_outbound_reporting", default=False)
+# The first of each event the request being served was let through, logged once it is answered.
+_let_through: ContextVar[dict[str, OutboundInRequest]] = ContextVar("hq_outbound_let_through")
 
 
 class OutboundInRequest(RuntimeError):
@@ -54,20 +56,17 @@ class OutboundInRequest(RuntimeError):
 def serving(request: Any) -> Iterator[None]:
     """Mark everything inside as part of serving ``request``."""
 
-    with outbound_allowed.serving.set(f"{request.method} {request.path}"):
+    let_through: dict[str, OutboundInRequest] = {}
+    with outbound_allowed.serving.set(f"{request.method} {request.path}"), _let_through.set(let_through):
         yield
+    for event, reached in let_through.items():
+        logger.error(str(reached), exc_info=reached, extra={"event": "outbound.in_request", "audit_event": event})
 
 
 def serving_request() -> str:
     """The request this context is serving ("POST /example/"), or ""."""
 
     return outbound_allowed.serving.get()
-
-
-def mode() -> str:
-    """What happens to a request that reaches out: refused, or reported."""
-
-    return REPORT if settings.SEVERINO_OUTBOUND_IN_REQUEST == REPORT else REFUSE
 
 
 def _sends_nothing(event: str, args: tuple[Any, ...]) -> bool:
@@ -78,20 +77,32 @@ def _sends_nothing(event: str, args: tuple[Any, ...]) -> bool:
     return event == "socket.connect" and args[0].type == socket.SOCK_DGRAM
 
 
+def _led_here() -> TracebackType | None:
+    """The calls that led to the hook's caller, as an error raised there would carry them."""
+
+    hook = inspect.currentframe()
+    frame = hook.f_back.f_back if hook and hook.f_back else None
+    led: TracebackType | None = None
+    while frame is not None:
+        led = TracebackType(led, frame, frame.f_lasti, frame.f_lineno)
+        frame = frame.f_back
+    return led
+
+
 def _hook(event: str, args: tuple[Any, ...]) -> None:
     if event not in REFUSED_EVENTS:
         return
     request = outbound_allowed.serving.get()
-    if not request or outbound_allowed.entered.get() or _reporting.get() or _sends_nothing(event, args):
+    if not request or outbound_allowed.entered.get() or _sends_nothing(event, args):
         return
-    said = (
+    reached = OutboundInRequest(
         f"{request} tried {event}. A request never waits on anything outside the "
         "process: ask the controller for a reading or start a job, and answer at once."
     )
-    if mode() == REFUSE:
-        raise OutboundInRequest(said)
-    with _reporting.set(True):
-        logger.warning(said, extra={"event": "outbound.in_request", "audit_event": event})
+    if settings.SEVERINO_STRICT_REQUESTS:
+        raise reached
+    if event not in (let_through := _let_through.get()):
+        let_through[event] = reached.with_traceback(_led_here())
 
 
 @functools.cache

@@ -22,6 +22,7 @@ from hq.platform.core.action_item_views import (
     ActionItemOriginView,
     ActionItemsView,
 )
+from hq.platform.core.agent_guide import AddAgentView
 from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
 from hq.platform.core.dashboard_views import (
@@ -127,6 +128,7 @@ urlpatterns = [
     path("theme/", ThemeView.as_view(), name="theme"),
     path("avatar/<str:digest>/", AvatarView.as_view(), name="avatar"),
     path("agents/", AgentPolicyView.as_view(), name="agent_policy"),
+    path("agents/add/", AddAgentView.as_view(), name="agent_add"),
     path("agents/block/", AgentBlockView.as_view(), name="agent_block"),
     path("agents/grants/<str:client_id>/", AgentGrantView.as_view(), name="agent_grant"),
     path("agents/agent-devices/approval/", AgentDeviceApprovalView.as_view(), name="agent_device_approval"),

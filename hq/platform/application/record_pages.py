@@ -24,7 +24,7 @@ lazy from .service_context import record_changes
 lazy from .visit_refresh import page_visit
 
 if TYPE_CHECKING:
-    from .dashboard import QueueItem
+    from .findings.told import Told
     from .page_body import Section
     from .references import Mentions
     from .visit_refresh import PageVisit
@@ -98,7 +98,7 @@ class RecordPageMixin(DrawnPage):
         return required_capability_names(resource_registry()[cls.resource])
 
     @override
-    def problems(self) -> tuple[QueueItem, ...]:
+    def problems(self) -> tuple[Told, ...]:
         """The page's cut of the queue: what is open about its address."""
 
         return problems_about(self.request.path, web_principal(self.request.user))

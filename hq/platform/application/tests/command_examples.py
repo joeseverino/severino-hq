@@ -32,6 +32,7 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
+from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
@@ -60,7 +61,7 @@ from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
 from .test_automation_adoption import catalog, procedure
-from .test_cloudflare_fixes import APPLICATION, worker
+from .test_cloudflare_fixes import APPLICATION, every_answer_read, worker
 from .test_container_standard import KEPT, runtime
 from .test_dependency_updates import HELD, ran
 from .test_github_estate import store as github
@@ -298,19 +299,21 @@ FOUND_LIVE: Mapping[str, Broke] = {
 
 def changed_live() -> str:
     store("tailscale.device", {"name": "a-box", "key_expires": "", "tags": []})
-    return record("tailscale.device", {"connection_ref": "", "name": "a-box", "key_expiry_disabled": False})
+    return record(
+        "tailscale.device", {"connection_ref": "", "node_id": "a-box", "name": "a-box", "key_expiry_disabled": False}
+    )
 
 
-def proxy(mib: int = 1) -> str:
+def proxy(mib: int = 1, name: str = "hq.example.com") -> str:
     managing_everything()
-    spec = {"domain_names": ["hq.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.10"}
+    spec = {"domain_names": [name], "forward_scheme": "http", "forward_host": "192.0.2.10"}
     declare(KEY, "npm.proxy_host", {**spec, "forward_port": 8000, "force_ssl": False, "client_max_body_size": mib})
     return KEY
 
 
-def takes_every_upload() -> None:
+def proxy_now(mib: int = 1, **said: str) -> None:
     ManagedResource.objects.all().delete()
-    proxy(proxy_body_mib())
+    proxy(mib, **said)
 
 
 def postures(mine: str, other: str) -> None:
@@ -333,14 +336,34 @@ def domain() -> str:
     return KEY
 
 
+# A wildcard's names are not HQ's to say, and neither is a name in a domain it does not read.
+NO_ONE_NAME = ("*.gone.example.com", "login.example.net")
+
+
 def gone_name() -> str:
     managing_everything(("cloudflare_api", "example-dns"))
-    store(ACCESS_APP_KIND, APPLICATION)
+    store(ACCESS_APP_KIND, {**APPLICATION, "destinations": [*APPLICATION["destinations"], *NO_ONE_NAME]})
+    every_answer_read()
     return "gone.example.com"
 
 
 def answered_again() -> None:
     store(DNS_RECORD_KIND, dns_record("*.example.com", "A", "198.51.100.20"))
+
+
+def one_refused(kind: str) -> Broke:
+    """``kind`` read through one connection and refused to another, whose records HQ never held."""
+
+    refused = {"part": "", "refusal": "", "reason": "unreachable", "scope": "", "connection_ref": "example-other"}
+    return lambda: store(kind, *ProviderInventory.objects.get(kind=kind).records, refused_parts=[refused])
+
+
+def offers_route(**said: Any) -> str:
+    managing_everything()
+    device = {"node_id": "nROUTER", "name": "example-router"}
+    routes = {"advertised_routes": ["198.51.100.0/24"], "enabled_routes": []}
+    store(TAILNET_KIND, {**device, "key_expires": "", **routes, **said})
+    return record(TAILNET_KIND, device) if not said else KEY
 
 
 def tailnet_policy(**parts: Any) -> str:
@@ -491,7 +514,16 @@ EXAMPLES = (
         kept=changed_live,
         breaks={"nothing seen": gone(ProviderInventory)},
     ),
-    CommandExample(command="infrastructure.resource.uploads.allow", kept=proxy, breaks={ALREADY: takes_every_upload}),
+    CommandExample(
+        command="infrastructure.resource.uploads.allow",
+        kept=proxy,
+        breaks={
+            ALREADY: partial(proxy_now, proxy_body_mib()),
+            "takes any size": partial(proxy_now, 0),
+            "takes more than HQ": partial(proxy_now, 100_000),
+            "in front of something else": partial(proxy_now, name="app.example.com"),
+        },
+    ),
     CommandExample(command="infrastructure.resource.adopt", kept=one_found, breaks=FOUND_LIVE),
     CommandExample(command="infrastructure.zone.adopt", kept=domain_found, breaks={MISSING: gone(ProviderInventory)}),
     CommandExample(
@@ -501,7 +533,25 @@ EXAMPLES = (
     ),
     CommandExample(command=RAISE_TLS, kept=domain, breaks={"none stronger": partial(postures, "strict", "full")}),
     CommandExample(command=CLEAR_CHALLENGES, kept=domain, breaks={"being issued": renewing}),
-    CommandExample(command=REMOVE_ACCESS_NAME, kept=gone_name, breaks={"answered again": answered_again}),
+    CommandExample(
+        command=REMOVE_ACCESS_NAME,
+        kept=gone_name,
+        breaks={
+            "name-unanswered": answered_again,
+            "DNS unread": lambda: ProviderInventory.objects.filter(kind=DNS_RECORD_KIND).update(reachable=False),
+            "one connection's DNS unread": one_refused(DNS_RECORD_KIND),
+        },
+        never=NO_ONE_NAME,
+    ),
+    CommandExample(
+        command="tailnet.routes.approve",
+        kept=offers_route,
+        breaks={
+            "routes-waiting": partial(offers_route, enabled_routes=["198.51.100.0/24"]),
+            "routes unread": partial(offers_route, advertised_routes=None),
+            "device unread": gone(ProviderInventory),
+        },
+    ),
     CommandExample(
         command="tailnet.policy.remove_empty_groups",
         kept=tailnet_policy,

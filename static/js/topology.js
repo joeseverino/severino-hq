@@ -8,7 +8,6 @@
 const drawMap = (workspace) => {
   const nodes = [...workspace.querySelectorAll("[data-topology-node]")];
   const lanes = [...workspace.querySelectorAll("[data-topology-lane]")];
-  const map = workspace.querySelector(".topology-map");
   const detail = workspace.querySelector("[data-topology-detail]");
   const ledger = document.getElementById(workspace.dataset.topologyLedger);
   const edges = [...(ledger?.querySelectorAll("[data-topology-edge]") || [])];
@@ -78,7 +77,6 @@ const drawMap = (workspace) => {
     const selected = nodes.find((node) => node.dataset.topologyNode === focused);
     const related = new Set(selected?.dataset.topologyNeighbors.split(" ").filter(Boolean) || []);
     const isolated = Boolean(selected) && focused !== workspace.dataset.focus;
-    workspace.classList.toggle("has-focus", Boolean(selected));
     if (reset) reset.hidden = !selected;
     nodes.forEach((node) => {
       const id = node.dataset.topologyNode;
@@ -122,7 +120,7 @@ const drawMap = (workspace) => {
   // to, so the selection is brought back into view.
   const reveal = () => {
     const selected = nodes.find((node) => node.dataset.topologyNode === focused);
-    if (!map || !selected) return;
+    if (!selected) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     selected.scrollIntoView({
       behavior: reduce ? "auto" : "smooth",
@@ -185,10 +183,7 @@ const drawMap = (workspace) => {
     }
   });
   render();
-  if (focused) {
-    showDetail(Boolean(detail?.childElementCount));
-    map?.scrollTo({ top: 0, behavior: "auto" });
-  }
+  if (focused) showDetail(Boolean(detail?.childElementCount));
 };
 
 // The map loads this with itself, ahead of the scripts every page ends with,

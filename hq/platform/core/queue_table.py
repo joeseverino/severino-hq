@@ -12,12 +12,12 @@ from hq.platform.application import action_items
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
-from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
 from hq.platform.application.findings.derived import rule_of
 from hq.platform.application.findings.rules import rule_origin
+from hq.platform.application.findings.told import Told
 from hq.platform.application.labels import Listed
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction
@@ -65,7 +65,7 @@ class Where:
     answered: frozenset[str] = frozenset()
 
 
-def table(context: Any, items: Iterable[QueueItem], where: Where, *, fold: bool = False) -> DataTable:
+def table(context: Any, items: Iterable[Told], where: Where, *, fold: bool = False) -> DataTable:
     """The queue drawn whole: its entries, a family folded under its name when ``fold``."""
 
     found = action_items.families(list(items), fold=fold)
@@ -103,9 +103,9 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     """A family's row: what kind, how many and how bad, what is inside, and
     the press its items share, else none: each item offers its own."""
 
-    status = entry["status"]
-    css = "is-mark" if _marked(status, where) else "is-mark visually-hidden"
-    words = Tone(status).urgency
+    severity = entry["severity"]
+    css = "is-mark" if _marked(severity, where) else "is-mark visually-hidden"
+    words = Tone(severity).urgency
     mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
     name = Cell(
@@ -124,21 +124,21 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     )
 
 
-def _rows(context: Any, items: Iterable[QueueItem], where: Where, *, folded: str = "") -> Iterable[Row]:
+def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
         # On its own thing's page a dismissed item still says all it says, and is brought back on the queue's.
-        away = triage(item, sorts=where.triage and not (item["aside"] and where.here))
+        away = triage(item, sorts=where.triage and not (item["dismissed"] and where.here))
         title = _title(context, item, where)
-        if item["aside"] and away:
+        if item["dismissed"] and away:
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
         row = _id(item, where)
         offers = tuple(remedies(context, item["actions"]))
         # A row with nothing to press or open copies the command a person runs by hand.
-        copied = item if offers else _copied(item, f"{row}-command")
-        if copied is not item:
-            item, offers = copied, (PageAction.copy(f"{row}-command"),)
+        if not offers:
+            by_hand = next((step["command"] for step in item["steps"] if step["kind"] == "run"), "")
+            offers = (PageAction.copy(by_hand),) if by_hand else ()
         yield Row(
             (_said(item, title, where, _refused(offers)),),
             actions=offers,
@@ -157,18 +157,6 @@ def _rows(context: Any, items: Iterable[QueueItem], where: Where, *, folded: str
         )
 
 
-def _copied(item: dict[str, Any], box: str) -> dict[str, Any]:
-    """``item`` with its first command a person runs by hand drawn in the box
-    ``box``, which its row's one control then copies, where it offers nothing
-    else; ``item`` itself where it has none."""
-
-    steps = item["steps"]
-    first = next((at for at, step in enumerate(steps) if step["kind"] == "run"), None)
-    if first is None:
-        return item
-    return {**item, "steps": [{**step, "copied": box} if at == first else step for at, step in enumerate(steps)]}
-
-
 def _id(item: Mapping[str, Any], where: Where) -> str:
     # A row that follows its work is found by its id in each answer, the
     # one that ends it included; a page holding several queues keeps them apart.
@@ -185,7 +173,7 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     url = item["page"] if where.glance and not work else "" if where.here and not work else item["href"]
     if work and _is_this_page(context, url):
         url = ""
-    words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
+    words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["title"]
     return Cell(words, url, role="prose", lead=True, data={"attention-title": "", **({"work": ""} if work else {})})
 
 
@@ -199,7 +187,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     """The row's line (its title, its urgency, what HQ read of it and how
     old its reading is), and what its open line holds."""
 
-    quiet = where.glance or item.get("notice") or not _marked(item["status"], where)
+    quiet = where.glance or item.get("notice") or not _marked(item["tone"], where)
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
@@ -209,7 +197,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
     said_by_title = (
         standing is not None
-        and item["claim"] != item["label"]
+        and item["claim"] != item["title"]
         and item["claim"].casefold().endswith(standing.label.casefold())
     )
     work = _of_work(item)
@@ -221,7 +209,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
-    if detail := item.get("detail"):
+    if detail := item["gist"]:
         cut = work and bool(title.url)
         # Its age follows as the next words, so what was read ends its sentence.
         words = ended(detail) if late else detail
@@ -298,11 +286,11 @@ def _of_work(item: Mapping[str, Any]) -> bool:
     return bool(item.get("instance") or item.get("opens") or item.get("standing"))
 
 
-def _marked(status: str, where: Where) -> bool:
+def _marked(severity: str, where: Where) -> bool:
     """Whether a row draws its urgency: only an urgent one, and never under
     a heading that says it already."""
 
-    return status == "serious" and str(Tone(status).urgency) != where.heading
+    return severity == "serious" and str(Tone(severity).urgency) != where.heading
 
 
 def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None, where: Where) -> tuple[Below, ...]:

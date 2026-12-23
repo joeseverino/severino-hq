@@ -5,6 +5,7 @@ from pydantic import ConfigDict, Field
 lazy from hq.platform.application.labels import human_bytes
 lazy from hq.platform.application.ui import counted
 
+from ..permissions import Cloudflare
 from .contract import ObservationRecord, ObservationSpec, Stamp
 
 BACKUP_KIND = "r2.backup"
@@ -32,6 +33,7 @@ OBSERVATIONS = (
         "r2",
         "Off-site backup",
         R2BackupRecord,
+        requires=(Cloudflare.R2_OBJECT_WRITE,),
         title=lambda record: record.key,
         describe=lambda record: f"{human_bytes(record.size_bytes)} · {counted(record.copies, 'copy', 'copies')} kept",
         relation="Off-site backup in",

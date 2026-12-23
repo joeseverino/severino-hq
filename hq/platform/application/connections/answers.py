@@ -12,7 +12,8 @@ from ..answer_fields import AsRead, DateTime, ObservedAt
 from ..answers.parts import WrittenLink
 from ..answers.reading import Aged
 from ..describe import Describe, listed
-from ..findings import derived as findings, steps as finding_steps
+from ..findings import steps as finding_steps
+from ..findings.told import FINDING, Told
 from ..json_schemas import Written
 from ..policy_links import PolicyName
 from ..tone import Tone
@@ -166,7 +167,7 @@ class Tailnet(TypedDict):
         list[SignerPart], Describe("Each key tailnet lock trusts to sign; empty while tailnet lock is off.")
     ]
     findings: Annotated[
-        list[findings.SerializedFinding], Describe("The open problems about the tailnet that the reader may see.")
+        list[Annotated[Told, FINDING]], Describe("The open problems about the tailnet that the reader may see.")
     ]
     unread: Annotated[list[UnreadPart], Describe("Each tailnet reading that could not be read.")]
     credential_refusal: Annotated[
@@ -204,7 +205,7 @@ class AbilityPart(TypedDict):
     label: Annotated[str, Describe("What it lets HQ do, in words.")]
     effect: Annotated[str, Describe("What using it does, such as `read` or `remote_write`.")]
     required_scopes: Annotated[list[str], Describe("The permissions it needs, as the service names them.")]
-    grant: Annotated[str | None, Describe(f"How the service grants it: {listed(GRANT_MODELS)}; null when not said.")]
+    grant: Annotated[str, Describe(ended(f"How the service grants it: {listed(GRANT_MODELS)}"))]
     evidence: Annotated[str, Describe(ended(f"How HQ knows whether access holds: {listed(EVIDENCE_LABELS)}"))]
     available: Annotated[
         bool | None, Describe("Whether the credential holds every permission it needs; null when not known.")

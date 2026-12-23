@@ -172,7 +172,10 @@ async def lifespan(_app):
             # by a visit to each listed page, so a reader's first is not the
             # process's: wherever templates are cached, so a server that
             # reloads on each change does not walk them each time.
-            keeping((cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START), visits=settings.TEMPLATE_CACHE),
+            keeping(
+                (cadence.RINGS, cadence.PANELS, host_work.SCHEDULED, host_work.LEFT_BY_START),
+                visits=settings.TEMPLATE_CACHE,
+            ),
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):

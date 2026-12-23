@@ -5,7 +5,7 @@ from unittest import mock
 from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
-from . import Example, Examples, Raised, on
+from . import Example, Examples, Raised, on, stored
 
 POLICY = "tailscale.policy"
 LOCK = "host.tailnet_lock"
@@ -172,14 +172,16 @@ EXAMPLES = (
     Examples(
         "devices-join-without-approval",
         fires=(
+            # No Tailscale runs on HQ's machine to say lock is on.
             Example(
-                readings=policy(settings={"devicesApprovalOn": False}, grants=[{"src": ["*"], "dst": ["*"]}]),
-                raises=(on("Tailscale", "New devices join the tailnet without approval"),),
+                readings=policy(settings={"devicesApprovalOn": False}, grants=[{"src": ["*"], "dst": ["*"]}])
+                | {LOCK: stored(connected=False)},
+                raises=(on("Tailscale"),),
             ),
             # With lock off, approval off is what lets a device in.
             Example(
                 readings=policy(settings={"devicesApprovalOn": False}, lock={"enabled": False}),
-                raises=(on("Tailscale", "New devices join the tailnet without approval"),),
+                raises=(on("Tailscale"),),
             ),
         ),
         quiet=(

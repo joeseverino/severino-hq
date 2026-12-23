@@ -6,7 +6,6 @@ Ruff's banned-api holds the imports.
 
 import re
 
-from django.template.loader import render_to_string
 from django.test import SimpleTestCase, tag
 
 from .source import ROOT, source_files, template_files
@@ -20,15 +19,6 @@ class FragmentPrimitiveTests(SimpleTestCase):
     `lint:js` holds the scripts to it; this holds the templates that load
     and name its parts.
     """
-
-    PRIMITIVE = ["requests.js", "fragment.js"]
-
-    def test_the_primitive_loads_before_the_scripts_that_use_it(self):
-        base = render_to_string("base.html")
-        deferred = re.findall(r'js/([\w-]+\.js)"[^>]*\bdefer\b', base)
-
-        self.assertGreater(len(deferred), len(self.PRIMITIVE))
-        self.assertEqual(deferred[: len(self.PRIMITIVE)], self.PRIMITIVE)
 
     def test_every_part_a_template_names_is_one_something_answers(self):
         sources = [path.read_text(encoding="utf-8") for _name, path in template_files()]

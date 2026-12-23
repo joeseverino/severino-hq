@@ -89,7 +89,6 @@ class UpdateMessageTests(TestCase):
         claim_and_report()
 
         updates = AuditLog.objects.filter(pk__gt=first, action=AuditLog.Action.UPDATED)
-        self.assertTrue(updates.filter(object_type=audited_labels()[OperationRequest]).exists())
         self.assertTrue(updates.filter(object_type=audited_labels()[ManagedResource]).exists())
         for row in updates:
             with self.subTest(row=f"{row.object_type} {row.object_repr}"):

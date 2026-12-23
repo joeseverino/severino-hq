@@ -10,7 +10,7 @@ work is live (``Ask.follows``, ``core.live``).
 
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import datetime, timedelta
 from math import ceil
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, cast
@@ -235,6 +235,7 @@ class Ask:
     label: str
     url: str
     standing: Standing = field(default_factory=Standing)
+    _: KW_ONLY
     # The read set (``core.live``) its work is drawn from, which the page
     # hears change while the work is live and draws the control again from.
     follows: str = ""

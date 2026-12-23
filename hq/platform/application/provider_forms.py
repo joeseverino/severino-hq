@@ -15,14 +15,16 @@ from django import forms
 from pydantic import ValidationError as SpecError
 
 from hq.domains.control_plane.provider_spec import NameContext, ProviderSpec
-from hq.domains.control_plane.providers import PROVIDERS, validate_spec
+from hq.domains.control_plane.providers import PROVIDERS, record_spec, validate_spec
 
 from .certificates import UploadCertificateCommand
 from .command_forms import command_fields, holding, schema_fields
 from .command_targets import CommandTargetOption
 from .describe import meanings
+from .facts import last_held
 from .forms import ListWidget, ReadAt, mark
 from .infrastructure import ManagedResourceCommand
+from .inventory import record_identity
 from .plugins import import_reference
 
 logger = logging.getLogger("severino.providers")
@@ -133,6 +135,7 @@ class ProviderSpecForm(forms.Form):
         # to accept a value the annotation forbids, and restating the default
         # here would put it in two places that could disagree.
         payload = {name: cleaned[name] for name in self.spec_names if cleaned.get(name) is not None}
+        payload |= _words(self.provider_kind, payload, dict(self.initial))
         try:
             self.spec = validate_spec(self.provider_kind, payload)
         except (KeyError, TypeError, ValueError) as exc:
@@ -142,6 +145,19 @@ class ProviderSpecForm(forms.Form):
             for location, message in _reported(exc):
                 self.add_error(location if location in self.fields else None, message)
         return cleaned
+
+
+def _words(kind: str, spec: dict[str, Any], held: dict[str, Any]) -> dict[str, Any]:
+    """The spec's ``worded_fields``, which the form asks nobody: as the record
+    it finds says them, else as the declaration held them, else its identity."""
+
+    provider = PROVIDERS[kind]
+    if not provider.worded_fields or provider.record is None:
+        return {}
+    identity = record_identity(kind, spec)
+    read = (record_spec(kind, record) or {} for _snapshot, record in last_held(provider.record))
+    found = next((record for record in read if record_identity(kind, record) == identity), held)
+    return {name: found.get(name) or " ".join(identity) for name in provider.worded_fields}
 
 
 def identity_fields(kind: str) -> tuple[str, ...]:
@@ -189,6 +205,8 @@ def spec_form_class(
         if name in schema.get("properties", {})
     }
     fields = schema_fields(schema, offered=live, said=meanings(provider.spec_type))
+    for name in provider.worded_fields:
+        fields.pop(name, None)
     for name, effect in provider.change_effects:
         if name in fields:
             mark(fields[name], change_effect=effect)

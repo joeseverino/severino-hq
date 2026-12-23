@@ -160,8 +160,8 @@ class RequestPathTests(TestCase):
 
         self.assertIn("reached HQ straight from", ingress.check.detail)
         self.assertEqual(len(found.finding_rows), len(found.findings))
-        (row,) = [row for row in found.finding_rows if row["label"] == ingress.label]
-        self.assertEqual(row["detail"], ingress.check.detail)
+        (row,) = [row for row in found.finding_rows if row["title"] == ingress.label]
+        self.assertEqual(row["gist"], ingress.check.detail)
         self.assertIn(ingress.check.step.text, str(row["steps"]))
 
     def test_the_machine_is_proven_only_by_where_hq_answered(self):

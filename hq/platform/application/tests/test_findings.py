@@ -14,7 +14,8 @@ from hq.platform.core.testing import MANAGER, connection, declare, managing_ever
 
 from .. import first_seen
 from ..controller import schedule_automatic_operations
-from ..findings.derived import auto_remediable, findings
+from ..findings.derived import auto_remediable
+from ..findings.read import findings
 from ..problems import note_open_problems
 from ..report_testing import bridged
 from .host_only import host_only
@@ -75,10 +76,10 @@ class NarrowedAnswerTests(RewriteCase):
             self.assertEqual(narrowed["summary"]["findings"], whole["summary"]["findings"])
             self.assertEqual(narrowed["summary"]["returned"], len(narrowed["findings"]))
         self.assertEqual(
-            [item["id"] for item in floored["findings"]],
-            [item["id"] for item in whole["findings"] if item["severity"] == "serious"],
+            [item["key"] for item in floored["findings"]],
+            [item["key"] for item in whole["findings"] if item["severity"] == "serious"],
         )
-        self.assertEqual([item["id"] for item in first["findings"]], [whole["findings"][0]["id"]])
+        self.assertEqual([item["key"] for item in first["findings"]], [whole["findings"][0]["key"]])
         self.assertEqual([each["summary"]["truncated"] for each in (whole, floored, first)], [False, False, True])
 
 

@@ -14,7 +14,7 @@ from .quoted import Quoted
 from .tables import Cell, DataTable, Field, Piece, Row, Said, quiet
 
 if TYPE_CHECKING:
-    from .dashboard import QueueItem
+    from .findings.told import Told
 
 _DUE = (Field("Day"), Field("Due"), Field("State", kind="status"))
 _SHARES = (Field("Name"), Field("Count", kind="numeric"))
@@ -39,7 +39,7 @@ def _ending(cell: Cell) -> Cell:
     return replace(cell, muted=not cell.status, form=cell.form or ("day" if cell.moment else ""))
 
 
-def queued(rows: Iterable[QueueItem]) -> Piece | None:
+def queued(rows: Iterable[Told]) -> Piece | None:
     """The queue's own rows a page shows of what waits on its reader; None with none."""
 
     held = tuple(rows)

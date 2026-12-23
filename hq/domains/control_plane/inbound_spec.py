@@ -325,7 +325,8 @@ class InboundSpec:
         if not (entry := self.declared(event)):
             return field_label(event)
         words, tone = words_and_tone(self.named[entry])
-        return Phrase(f"{words} {event.removeprefix(entry + '.')}" if entry != event else words, tone)
+        action = event.removeprefix(entry).removeprefix(".").replace("_", " ")
+        return Phrase(f"{words} {action}" if action else words, tone)
 
     def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
         """The readings ``event`` makes due; none for one HQ does not take,

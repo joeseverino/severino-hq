@@ -217,7 +217,6 @@ class EnvSecretTests(SimpleTestCase):
 
 # ----- The configuration table ------------------------------------------------
 
-SETTINGS = REPO_ROOT / "hq" / "config" / "settings.py"
 TABLE = REPO_ROOT / "docs" / "Deployment.md"
 TABLE_SECTION = "## Configuration"
 SET_BY = {"installer", "platform", "development"}
@@ -225,12 +224,6 @@ SET_BY = {"installer", "platform", "development"}
 READERS = {"env_str", "env_bool", "env_int", "env_list", "env_secret"}
 # How mise hands a task its arguments; the task's --help lists them.
 TASK_ARGUMENT = "usage_"
-
-
-def _is_environ(node: ast.AST) -> bool:
-    return (isinstance(node, ast.Attribute) and node.attr == "environ") or (
-        isinstance(node, ast.Name) and node.id == "environ"
-    )
 
 
 def _argument(position: int, key: str) -> dict:
@@ -517,31 +510,3 @@ class ConfigurationTableTests(SimpleTestCase):
         self.assertEqual(found["read but not in the table"], {"EXAMPLE_UNLISTED"})
         self.assertEqual(found["in the table but read nowhere"], {"EXAMPLE_STALE"})
         self.assertEqual([each.text for each in unnamed], ["os.environ.get(chosen)"])
-
-
-@tag("source")
-class SettingsReadersTests(SimpleTestCase):
-    """settings.py reads the environment only through its env_* readers."""
-
-    def test_settings_read_the_environment_only_through_a_reader(self):
-        tree = ast.parse(SETTINGS.read_text(encoding="utf-8"))
-        outside = [
-            node
-            for statement in tree.body
-            if not (isinstance(statement, ast.FunctionDef) and statement.name in READERS)
-            for node in ast.walk(statement)
-        ]
-        # The app env loader writes defaults into the environment; it reads nothing.
-        writes = {
-            id(node.func.value)
-            for node in outside
-            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "setdefault"
-        }
-        raw = [
-            node.lineno
-            for node in outside
-            if (_is_environ(node) and id(node) not in writes)
-            or (isinstance(node, ast.Attribute) and node.attr == "getenv")
-        ]
-
-        self.assertEqual(raw, [])

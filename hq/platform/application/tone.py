@@ -83,7 +83,7 @@ class Toned(StrEnum):
 # The metaclass Python derives from the bases anyway, written out because
 # CodeQL cannot derive it through two enum bases and reads the class as a
 # plain ``type``, so every loop over a member set would be reported.
-def tone_of(tone: str | Toned) -> str:
+def tone_of(tone: str | Toned) -> Tone | Literal[""]:
     """The tone a state is drawn in: a subject's state (``Toned``: a
     machine's, a declared resource's) its own, else a ``Tone`` by its value,
     else none. A word that is neither (a model's "archived") is refused, so a
@@ -126,7 +126,7 @@ class Phrase(str):
         ours: str | None = None,
     ) -> Self:
         made = str.__new__(cls, words)
-        made.tone = cast(Tone | Literal[""], tone_of(tone))
+        made.tone = tone_of(tone)
         made.as_written = as_written or isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))
         made.figure = getattr(words, "figure", figure)
         kept = own_words(words) if ours is None else ours

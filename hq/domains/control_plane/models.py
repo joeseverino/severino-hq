@@ -654,6 +654,9 @@ class OperationRequest(TimestampedModel):
     claim_attempt = models.CharField(max_length=64, blank=True, default="", editable=False)
     attempt_count = models.PositiveIntegerField(default=0, editable=False)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # HQ's own upkeep, as its end decides (``controller._end``): asked by HQ
+    # itself, and ended well with nothing changed and no problem found.
+    routine = models.BooleanField(default=False, editable=False)
     # The chain it was queued in, as a W3C ``traceparent``, taken from the
     # binding wherever it is made: what its claim and report continue
     # (``attribution.own_operation``).

@@ -32,7 +32,7 @@ EXAMPLES = (
         # Serving a name, it is serious, and so is one whose tags went unread,
         # which nothing says is a person's.
         fires=tuple(
-            away(tags=tags, hours=5, raises=(Raised(on("example-host", "Offline"), severity=Tone.SERIOUS),))
+            away(tags=tags, hours=5, raises=(Raised(on("example-host"), severity=Tone.SERIOUS),))
             for tags in (("tag:server",), None)
         ),
         # A restart, and a person's own device asleep, which is no outage.

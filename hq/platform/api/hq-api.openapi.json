@@ -27,56 +27,18 @@
         "schema": {
           "items": {
             "enum": [
-              "status",
-              "source",
-              "label",
-              "detail",
-              "action",
-              "url",
-              "since",
-              "doing",
-              "dismissed",
               "key",
               "source_id",
+              "source",
+              "title",
+              "severity",
+              "gist",
               "count",
-              "steps",
-              "steps.link",
-              "steps.link.name",
-              "steps.link.label",
-              "steps.link.effect",
-              "steps.link.url",
-              "steps.link.method",
-              "steps.link.capability",
-              "steps.link.target",
-              "steps.link.sends",
-              "steps.link.reason",
-              "steps.link.recommended",
-              "steps.link.refusal",
-              "steps.link.settles",
-              "steps.link.held",
-              "steps.kind",
-              "steps.label",
-              "steps.command",
-              "steps.why",
-              "steps.machine",
-              "steps.notes",
-              "steps.text",
-              "steps.value",
-              "no_help_reason",
-              "actions",
-              "actions.name",
-              "actions.label",
-              "actions.effect",
-              "actions.url",
-              "actions.method",
-              "actions.capability",
-              "actions.target",
-              "actions.sends",
-              "actions.reason",
-              "actions.recommended",
-              "actions.refusal",
-              "actions.settles",
-              "actions.held",
+              "evidence",
+              "evidence.label",
+              "evidence.value",
+              "evidence.code",
+              "evidence.url",
               "subject",
               "subject.name",
               "subject.label",
@@ -91,14 +53,32 @@
               "subject.refusal",
               "subject.settles",
               "subject.held",
-              "instance",
-              "notice",
-              "observed_at",
-              "facts",
-              "facts.label",
-              "facts.value",
-              "facts.code",
-              "facts.url",
+              "url",
+              "action",
+              "presses",
+              "presses.name",
+              "presses.label",
+              "presses.effect",
+              "presses.url",
+              "presses.method",
+              "presses.capability",
+              "presses.target",
+              "presses.sends",
+              "presses.reason",
+              "presses.recommended",
+              "presses.refusal",
+              "presses.settles",
+              "presses.held",
+              "steps",
+              "steps.label",
+              "steps.command",
+              "steps.why",
+              "steps.machine",
+              "steps.notes",
+              "steps.kind",
+              "steps.text",
+              "steps.value",
+              "no_help_reason",
               "links",
               "links.name",
               "links.label",
@@ -113,6 +93,12 @@
               "links.refusal",
               "links.settles",
               "links.held",
+              "instance",
+              "notice",
+              "since",
+              "observed_at",
+              "doing",
+              "dismissed",
               "*"
             ],
             "type": "string"
@@ -1324,8 +1310,8 @@
               "check.step.text",
               "check.step.notes",
               "check.step.value",
-              "check.step.kind",
               "check.step.label",
+              "check.step.kind",
               "evidence",
               "evidence.label",
               "evidence.value",
@@ -1586,6 +1572,7 @@
               "presence",
               "presence.online",
               "presence.last_seen",
+              "presence.node_id",
               "presence.tailnet_name",
               "presence.dns_name",
               "presence.tailnet_address",
@@ -1994,8 +1981,8 @@
               "routes.hops.check.step.text",
               "routes.hops.check.step.notes",
               "routes.hops.check.step.value",
-              "routes.hops.check.step.kind",
               "routes.hops.check.step.label",
+              "routes.hops.check.step.kind",
               "routes.hops.evidence",
               "routes.hops.evidence.label",
               "routes.hops.evidence.value",
@@ -2107,10 +2094,9 @@
           "items": {
             "enum": [
               "key",
-              "label",
-              "detail",
-              "status",
-              "url",
+              "title",
+              "severity",
+              "gist",
               "subject",
               "subject.name",
               "subject.label",
@@ -2125,6 +2111,7 @@
               "subject.refusal",
               "subject.settles",
               "subject.held",
+              "url",
               "since",
               "*"
             ],
@@ -3023,8 +3010,8 @@
               "path.routes.hops.check.step.text",
               "path.routes.hops.check.step.notes",
               "path.routes.hops.check.step.value",
-              "path.routes.hops.check.step.kind",
               "path.routes.hops.check.step.label",
+              "path.routes.hops.check.step.kind",
               "path.routes.hops.evidence",
               "path.routes.hops.evidence.label",
               "path.routes.hops.evidence.value",
@@ -3216,73 +3203,75 @@
               "signers.votes",
               "signers.machine",
               "findings",
-              "findings.id",
+              "findings.key",
               "findings.rule",
-              "findings.subject",
+              "findings.source_id",
+              "findings.source",
+              "findings.node",
               "findings.scope",
               "findings.affected_scopes",
               "findings.title",
               "findings.severity",
               "findings.gist",
-              "findings.no_help_reason",
-              "findings.since",
-              "findings.instance",
               "findings.evidence",
               "findings.evidence.label",
               "findings.evidence.value",
               "findings.evidence.code",
               "findings.evidence.url",
+              "findings.subject",
+              "findings.subject.name",
+              "findings.subject.label",
+              "findings.subject.effect",
+              "findings.subject.url",
+              "findings.subject.method",
+              "findings.subject.capability",
+              "findings.subject.target",
+              "findings.subject.sends",
+              "findings.subject.reason",
+              "findings.subject.recommended",
+              "findings.subject.refusal",
+              "findings.subject.settles",
+              "findings.subject.held",
+              "findings.presses",
+              "findings.presses.name",
+              "findings.presses.label",
+              "findings.presses.effect",
+              "findings.presses.url",
+              "findings.presses.method",
+              "findings.presses.capability",
+              "findings.presses.target",
+              "findings.presses.sends",
+              "findings.presses.reason",
+              "findings.presses.recommended",
+              "findings.presses.refusal",
+              "findings.presses.settles",
+              "findings.presses.held",
               "findings.steps",
-              "findings.steps.link",
-              "findings.steps.link.name",
-              "findings.steps.link.label",
-              "findings.steps.link.effect",
-              "findings.steps.link.url",
-              "findings.steps.link.method",
-              "findings.steps.link.capability",
-              "findings.steps.link.target",
-              "findings.steps.link.sends",
-              "findings.steps.link.reason",
-              "findings.steps.link.recommended",
-              "findings.steps.link.refusal",
-              "findings.steps.link.settles",
-              "findings.steps.link.held",
-              "findings.steps.kind",
               "findings.steps.label",
               "findings.steps.command",
               "findings.steps.why",
               "findings.steps.machine",
               "findings.steps.notes",
+              "findings.steps.kind",
               "findings.steps.text",
               "findings.steps.value",
-              "findings.offers",
-              "findings.offers.name",
-              "findings.offers.label",
-              "findings.offers.effect",
-              "findings.offers.url",
-              "findings.offers.method",
-              "findings.offers.capability",
-              "findings.offers.target",
-              "findings.offers.sends",
-              "findings.offers.reason",
-              "findings.offers.recommended",
-              "findings.offers.refusal",
-              "findings.offers.settles",
-              "findings.offers.held",
-              "findings.investigations",
-              "findings.investigations.name",
-              "findings.investigations.label",
-              "findings.investigations.effect",
-              "findings.investigations.url",
-              "findings.investigations.method",
-              "findings.investigations.capability",
-              "findings.investigations.target",
-              "findings.investigations.sends",
-              "findings.investigations.reason",
-              "findings.investigations.recommended",
-              "findings.investigations.refusal",
-              "findings.investigations.settles",
-              "findings.investigations.held",
+              "findings.no_help_reason",
+              "findings.links",
+              "findings.links.name",
+              "findings.links.label",
+              "findings.links.effect",
+              "findings.links.url",
+              "findings.links.method",
+              "findings.links.capability",
+              "findings.links.target",
+              "findings.links.sends",
+              "findings.links.reason",
+              "findings.links.recommended",
+              "findings.links.refusal",
+              "findings.links.settles",
+              "findings.links.held",
+              "findings.instance",
+              "findings.since",
               "unread",
               "unread.kind",
               "unread.label",
@@ -4977,15 +4966,8 @@
             "type": "array"
           },
           "grant": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How HQ proves the credential allows it: `scoped`, `coarse` or `none`, where `scoped` is checked against `required_scopes`; null where the connection says nothing."
+            "description": "How HQ proves the credential allows it: `scoped`, `coarse` or `none`, where `scoped` is checked against `required_scopes`.",
+            "type": "string"
           },
           "label": {
             "description": "What it lets HQ do, in a few words.",
@@ -5066,19 +5048,12 @@
             "type": "string"
           },
           "evidence": {
-            "description": "How HQ knows whether access holds: `verified`, `coarse`, `not_applicable`, `unverified`, `undeclared`, `unknown` or `missing`.",
+            "description": "How HQ knows whether access holds: `verified`, `coarse`, `not_applicable`, `unknown` or `missing`.",
             "type": "string"
           },
           "grant": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How the service grants it: `scoped`, `coarse` or `none`; null when not said."
+            "description": "How the service grants it: `scoped`, `coarse` or `none`.",
+            "type": "string"
           },
           "label": {
             "description": "What it lets HQ do, in words.",
@@ -5181,117 +5156,91 @@
         "description": "One action item: what needs doing, where, and the calls and commands that do it.",
         "properties": {
           "action": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/action"
-          },
-          "actions": {
-            "description": "The quick actions offered on it, each through its owner's own command or page.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLink"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/FindingAction"
           },
           "count": {
-            "description": "How many items it covers, at least 1.",
-            "type": "integer"
-          },
-          "detail": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/detail"
+            "$ref": "#/components/schemas/FindingCount"
           },
           "dismissed": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
+            "$ref": "#/components/schemas/FindingDismissed"
           },
           "doing": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/doing"
+            "$ref": "#/components/schemas/Doing"
           },
-          "facts": {
-            "description": "The evidence read for it, one labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidence"
-            },
-            "type": "array"
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidence"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
           },
           "instance": {
-            "$ref": "#/components/schemas/RowOf"
+            "$ref": "#/components/schemas/FindingInstance"
           },
           "key": {
-            "description": "The item's key, which setting it aside names it by.",
-            "type": "string"
-          },
-          "label": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/label"
+            "$ref": "#/components/schemas/FindingKey"
           },
           "links": {
-            "description": "Read-only pages to look into it, such as where it sits.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLink"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/FindingLinks"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
           },
           "notice": {
-            "description": "Whether it only reports something, with nothing to resolve.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/FindingNotice"
           },
           "observed_at": {
-            "description": "When the reading it is drawn from was taken, in ISO 8601; empty for none.",
-            "type": "string"
+            "$ref": "#/components/schemas/FindingObservedAt"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPresses"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
           },
           "since": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/since"
+            "$ref": "#/components/schemas/Since"
           },
           "source": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/source"
+            "$ref": "#/components/schemas/FindingSource"
           },
           "source_id": {
-            "description": "The stable id of the part of HQ it comes from, such as `containers`.",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/status"
+            "$ref": "#/components/schemas/FindingSourceId"
           },
           "steps": {
             "$ref": "#/components/schemas/WrittenSteps"
           },
           "subject": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ActionLink",
-                "title": "Action link"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The thing it is about, as a link to its own page; null for none."
+            "$ref": "#/components/schemas/FindingSubject"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
           },
           "url": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/url"
+            "$ref": "#/components/schemas/FindingUrl"
           }
         },
         "required": [
-          "status",
-          "source",
-          "label",
-          "detail",
-          "action",
-          "url",
-          "since",
-          "doing",
-          "dismissed",
           "key",
           "source_id",
+          "source",
+          "title",
+          "severity",
+          "gist",
           "count",
+          "evidence",
+          "subject",
+          "url",
+          "action",
+          "presses",
           "steps",
           "no_help_reason",
-          "actions",
-          "subject",
+          "links",
           "instance",
           "notice",
+          "since",
           "observed_at",
-          "facts",
-          "links"
+          "doing",
+          "dismissed"
         ],
         "type": "object"
       },
@@ -5330,88 +5279,67 @@
         "description": "One action item: what needs doing, where, and the calls and commands that do it.",
         "properties": {
           "action": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/action"
-          },
-          "actions": {
-            "description": "The quick actions offered on it, each through its owner's own command or page.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLinkPartial"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/FindingAction"
           },
           "count": {
-            "$ref": "#/components/schemas/ActionItem/properties/count"
-          },
-          "detail": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/detail"
+            "$ref": "#/components/schemas/FindingCount"
           },
           "dismissed": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/dismissed"
+            "$ref": "#/components/schemas/FindingDismissed"
           },
           "doing": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/doing"
+            "$ref": "#/components/schemas/Doing"
           },
-          "facts": {
-            "description": "The evidence read for it, one labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidencePartial"
-            },
-            "type": "array"
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidencePartial"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
           },
           "instance": {
-            "$ref": "#/components/schemas/RowOf"
+            "$ref": "#/components/schemas/FindingInstance"
           },
           "key": {
-            "$ref": "#/components/schemas/ActionItem/properties/key"
-          },
-          "label": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/label"
+            "$ref": "#/components/schemas/FindingKey"
           },
           "links": {
-            "description": "Read-only pages to look into it, such as where it sits.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLinkPartial"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/FindingLinksPartial"
           },
           "no_help_reason": {
             "$ref": "#/components/schemas/WrittenReason"
           },
           "notice": {
-            "$ref": "#/components/schemas/ActionItem/properties/notice"
+            "$ref": "#/components/schemas/FindingNotice"
           },
           "observed_at": {
-            "$ref": "#/components/schemas/ActionItem/properties/observed_at"
+            "$ref": "#/components/schemas/FindingObservedAt"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPressesPartial"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
           },
           "since": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/since"
+            "$ref": "#/components/schemas/Since"
           },
           "source": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/source"
+            "$ref": "#/components/schemas/FindingSource"
           },
           "source_id": {
-            "$ref": "#/components/schemas/ActionItem/properties/source_id"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/status"
+            "$ref": "#/components/schemas/FindingSourceId"
           },
           "steps": {
             "$ref": "#/components/schemas/WrittenStepsPartial"
           },
           "subject": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ActionLinkPartial",
-                "title": "Action link"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The thing it is about, as a link to its own page; null for none."
+            "$ref": "#/components/schemas/FindingSubjectPartial"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
           },
           "url": {
-            "$ref": "#/components/schemas/ActionItemRowPartial/properties/url"
+            "$ref": "#/components/schemas/FindingUrl"
           }
         },
         "type": "object"
@@ -5447,90 +5375,6 @@
         "required": [
           "payload"
         ],
-        "type": "object"
-      },
-      "ActionItemRow": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "description": "Its main action: the button that opens it, such as `Open containers`, else the first command HQ runs for it. Empty for neither.",
-            "type": "string"
-          },
-          "detail": {
-            "description": "More on it: what was read, and what to do.",
-            "type": "string"
-          },
-          "dismissed": {
-            "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Needs you keeps it under Dismissed.",
-            "type": "boolean"
-          },
-          "doing": {
-            "$ref": "#/components/schemas/Doing"
-          },
-          "label": {
-            "description": "What needs doing, in a line.",
-            "type": "string"
-          },
-          "since": {
-            "$ref": "#/components/schemas/Since"
-          },
-          "source": {
-            "description": "The part of HQ it comes from, in words, such as `Containers`.",
-            "type": "string"
-          },
-          "status": {
-            "description": "How urgent it is: `serious` or `attention`.",
-            "type": "string"
-          },
-          "url": {
-            "description": "The page where it is dealt with.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "source",
-          "label",
-          "detail",
-          "action",
-          "url",
-          "since",
-          "doing",
-          "dismissed"
-        ],
-        "type": "object"
-      },
-      "ActionItemRowPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/action"
-          },
-          "detail": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/detail"
-          },
-          "dismissed": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/dismissed"
-          },
-          "doing": {
-            "$ref": "#/components/schemas/Doing"
-          },
-          "label": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/label"
-          },
-          "since": {
-            "$ref": "#/components/schemas/Since"
-          },
-          "source": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/source"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/status"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ActionItemRow/properties/url"
-          }
-        },
         "type": "object"
       },
       "ActionItemSetAsideRequest": {
@@ -10463,7 +10307,7 @@
             "type": "array"
           },
           "authority": {
-            "description": "What HQ knows of the credential's permissions: `proven`, `whole_account`, `undeclared`, `unknown`, `missing` or `none`.",
+            "description": "What HQ knows of the credential's permissions: `proven`, `whole_account`, `unknown`, `missing` or `none`.",
             "type": "string"
           },
           "changes": {
@@ -13676,8 +13520,8 @@
           "text",
           "notes",
           "value",
-          "kind",
-          "label"
+          "label",
+          "kind"
         ],
         "type": "object"
       },
@@ -16621,176 +16465,154 @@
         "description": "The workflow instance it was filed in, `<workflow>:<key>`, which the `sequences` read reads by while its subject stands; null for none.",
         "title": "Filed in"
       },
-      "FindingEvidence": {
-        "additionalProperties": false,
-        "description": "One line of what a finding rests on, with the page of what it names.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/code"
-          },
-          "label": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/label"
-          },
-          "url": {
-            "description": "The page of what it names: a path in HQ, or an outside address. Empty for none.",
+      "FindingAction": {
+        "description": "Its main action: the button that opens it, such as `Open containers`, else the first command HQ runs for it. Empty for neither.",
+        "type": "string"
+      },
+      "FindingAffectedScopes": {
+        "description": "Other record types or reading types it bears on.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "FindingCount": {
+        "description": "How many items it covers, at least 1.",
+        "type": "integer"
+      },
+      "FindingDismissed": {
+        "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Needs you keeps it under Dismissed.",
+        "type": "boolean"
+      },
+      "FindingGist": {
+        "description": "What was read of this one, in a short sentence under its title. Empty where the title says it all.",
+        "type": "string"
+      },
+      "FindingInstance": {
+        "anyOf": [
+          {
             "type": "string"
           },
-          "value": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/value"
+          {
+            "type": "null"
           }
-        },
-        "required": [
-          "label",
-          "value",
-          "code",
-          "url"
         ],
-        "type": "object"
+        "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none.",
+        "title": "Finding instance"
       },
-      "FindingEvidencePartial": {
-        "additionalProperties": false,
-        "description": "One line of what a finding rests on, with the page of what it names.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/SaidEvidencePartial/properties/code"
-          },
-          "label": {
-            "$ref": "#/components/schemas/SaidEvidencePartial/properties/label"
-          },
-          "url": {
-            "$ref": "#/components/schemas/FindingEvidence/properties/url"
-          },
-          "value": {
-            "$ref": "#/components/schemas/SaidEvidencePartial/properties/value"
-          }
-        },
-        "type": "object"
+      "FindingKey": {
+        "description": "Its key, the same at every read while it is open, which setting it aside names it by.",
+        "type": "string"
       },
-      "FindingFacts": {
-        "additionalProperties": false,
-        "description": "What a finding says the same at every door: what it is about and why\nHQ cannot help where it cannot. Each door adds what it rests on, its steps\nand its actions, each as that door follows them.",
-        "properties": {
-          "affected_scopes": {
-            "description": "Other record types or reading types it bears on.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "gist": {
-            "description": "What was read of this one, in a short sentence under its title. Empty where the title says it all.",
-            "type": "string"
-          },
-          "id": {
-            "description": "The problem's id, the same at every read while it is open.",
-            "type": "string"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/RowOf"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/WrittenReason"
-          },
-          "rule": {
-            "description": "The rule that found it, as the `rule` filter takes it.",
-            "type": "string"
-          },
-          "scope": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The record type, reading type or check it is about as a whole; null when it has none."
-          },
-          "severity": {
-            "description": "How serious it is: `serious`, `attention`, `neutral` or `good`, most severe first.",
-            "type": "string"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When it was first seen open, an ISO 8601 instant; null where no read has recorded it."
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The id of the map node it is about. Null when it is about a whole type or check."
-          },
-          "title": {
-            "description": "The problem, in a line.",
-            "type": "string"
-          }
+      "FindingLinks": {
+        "description": "Read-only pages to look into it, such as where it sits.",
+        "items": {
+          "$ref": "#/components/schemas/ActionLink"
         },
-        "required": [
-          "id",
-          "rule",
-          "subject",
-          "scope",
-          "affected_scopes",
-          "title",
-          "severity",
-          "gist",
-          "no_help_reason",
-          "since",
-          "instance"
+        "type": "array"
+      },
+      "FindingLinksPartial": {
+        "description": "Read-only pages to look into it, such as where it sits.",
+        "items": {
+          "$ref": "#/components/schemas/ActionLinkPartial"
+        },
+        "type": "array"
+      },
+      "FindingNode": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
         ],
-        "type": "object"
+        "description": "The id of the map node it is about. Null when it is about a whole type or check.",
+        "title": "Finding node"
       },
-      "FindingFactsPartial": {
-        "additionalProperties": false,
-        "description": "What a finding says the same at every door: what it is about and why\nHQ cannot help where it cannot. Each door adds what it rests on, its steps\nand its actions, each as that door follows them.",
-        "properties": {
-          "affected_scopes": {
-            "$ref": "#/components/schemas/FindingFacts/properties/affected_scopes"
-          },
-          "gist": {
-            "$ref": "#/components/schemas/FindingFacts/properties/gist"
-          },
-          "id": {
-            "$ref": "#/components/schemas/FindingFacts/properties/id"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/RowOf"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/WrittenReason"
-          },
-          "rule": {
-            "$ref": "#/components/schemas/FindingFacts/properties/rule"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/FindingFacts/properties/scope"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/FindingFacts/properties/severity"
-          },
-          "since": {
-            "$ref": "#/components/schemas/FindingFacts/properties/since"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/FindingFacts/properties/subject"
-          },
-          "title": {
-            "$ref": "#/components/schemas/FindingFacts/properties/title"
-          }
+      "FindingNotice": {
+        "description": "Whether it only reports something, with nothing to resolve.",
+        "type": "boolean"
+      },
+      "FindingObservedAt": {
+        "description": "When the reading it is drawn from was taken, in ISO 8601; empty for none.",
+        "type": "string"
+      },
+      "FindingPresses": {
+        "description": "The commands HQ runs for it and the decisions this reader may take on it, in order.",
+        "items": {
+          "$ref": "#/components/schemas/ActionLink"
         },
-        "type": "object"
+        "type": "array"
+      },
+      "FindingPressesPartial": {
+        "description": "The commands HQ runs for it and the decisions this reader may take on it, in order.",
+        "items": {
+          "$ref": "#/components/schemas/ActionLinkPartial"
+        },
+        "type": "array"
+      },
+      "FindingRule": {
+        "description": "The rule that found it, as the `rule` filter takes it.",
+        "type": "string"
+      },
+      "FindingScope": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The record type, reading type or check it is about as a whole; null when it has none.",
+        "title": "Finding scope"
+      },
+      "FindingSeverity": {
+        "description": "How serious it is: `serious`, `attention`, `neutral` or `good`, most severe first.",
+        "type": "string"
+      },
+      "FindingSource": {
+        "description": "The part of HQ it comes from, in words, such as `Containers`.",
+        "type": "string"
+      },
+      "FindingSourceId": {
+        "description": "The stable id of the part of HQ it comes from, such as `containers`.",
+        "type": "string"
+      },
+      "FindingSubject": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ActionLink",
+            "title": "Action link"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The thing it is about, as a link to its own page; null for none.",
+        "title": "Finding subject"
+      },
+      "FindingSubjectPartial": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ActionLinkPartial",
+            "title": "Action link"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The thing it is about, as a link to its own page; null for none.",
+        "title": "Finding subject"
+      },
+      "FindingTitle": {
+        "description": "The problem, or what needs doing, in a line.",
+        "type": "string"
+      },
+      "FindingUrl": {
+        "description": "The page where it is dealt with.",
+        "type": "string"
       },
       "Findings": {
         "additionalProperties": false,
@@ -16799,7 +16621,7 @@
           "findings": {
             "description": "The problems, most severe first, as far as the floor and the limit let through.",
             "items": {
-              "$ref": "#/components/schemas/SerializedFinding"
+              "$ref": "#/components/schemas/ToldFinding"
             },
             "type": "array"
           },
@@ -23220,39 +23042,6 @@
         "description": "The doc's path in the vault; empty for none.",
         "type": "string"
       },
-      "OfferedPress": {
-        "additionalProperties": false,
-        "description": "A command HQ runs, as the reader it is offered to presses it.",
-        "properties": {
-          "kind": {
-            "const": "press",
-            "default": "press",
-            "description": "A command HQ runs, pressed through `link`.",
-            "type": "string"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLink"
-          }
-        },
-        "required": [
-          "link",
-          "kind"
-        ],
-        "type": "object"
-      },
-      "OfferedPressPartial": {
-        "additionalProperties": false,
-        "description": "A command HQ runs, as the reader it is offered to presses it.",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/OfferedPress/properties/kind"
-          },
-          "link": {
-            "$ref": "#/components/schemas/ActionLinkPartial"
-          }
-        },
-        "type": "object"
-      },
       "OpenapiSuccess": {
         "properties": {
           "openapi": {
@@ -24297,6 +24086,41 @@
         "description": "Whether the caller holds every capability in `required_capabilities`. Absent when the read names no caller.",
         "type": "boolean"
       },
+      "PersonStep": {
+        "description": "One step you take about a finding, told apart by its `kind`.",
+        "discriminator": {
+          "mapping": {
+            "do": "#/components/schemas/Do",
+            "run": "#/components/schemas/ByHand"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ByHand",
+            "title": "By hand"
+          },
+          {
+            "$ref": "#/components/schemas/Do",
+            "title": "Do"
+          }
+        ],
+        "title": "Person step"
+      },
+      "PersonStepPartial": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ByHandPartial",
+            "title": "By hand"
+          },
+          {
+            "$ref": "#/components/schemas/DoPartial",
+            "title": "Do"
+          }
+        ],
+        "description": "One step you take about a finding, told apart by its `kind`.",
+        "title": "Person step"
+      },
       "PinChooseRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -25271,6 +25095,10 @@
             ],
             "description": "Why tailnet lock has not signed it; empty when signed or lock is off, null where Tailscale did not say."
           },
+          "node_id": {
+            "description": "Tailscale's id for its device, or the device's name where the tailnet reading has no id.",
+            "type": "string"
+          },
           "observed_at": {
             "anyOf": [
               {
@@ -25394,6 +25222,7 @@
         "required": [
           "online",
           "last_seen",
+          "node_id",
           "tailnet_name",
           "dns_name",
           "tailnet_address",
@@ -25464,6 +25293,9 @@
           },
           "lock_error": {
             "$ref": "#/components/schemas/PresencePart/properties/lock_error"
+          },
+          "node_id": {
+            "$ref": "#/components/schemas/PresencePart/properties/node_id"
           },
           "observed_at": {
             "anyOf": [
@@ -25628,48 +25460,35 @@
         "additionalProperties": false,
         "description": "One open problem about HQ itself.",
         "properties": {
-          "detail": {
-            "description": "More on the problem: what was read, and what to do.",
-            "type": "string"
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
           },
           "key": {
-            "description": "What the problem is about, stable while it is the same matter, such as `approval:<id>`.",
-            "type": "string"
+            "$ref": "#/components/schemas/FindingKey"
           },
-          "label": {
-            "description": "What is wrong with HQ, in a line.",
-            "type": "string"
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
           },
           "since": {
             "$ref": "#/components/schemas/Since"
           },
-          "status": {
-            "description": "How serious the problem is: `serious` or `attention`.",
-            "type": "string"
-          },
           "subject": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ActionLink",
-                "title": "Action link"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/FindingSubject"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
           },
           "url": {
-            "description": "Where the problem is dealt with in HQ.",
-            "type": "string"
+            "$ref": "#/components/schemas/FindingUrl"
           }
         },
         "required": [
           "key",
-          "label",
-          "detail",
-          "status",
-          "url",
+          "title",
+          "severity",
+          "gist",
           "subject",
+          "url",
           "since"
         ],
         "type": "object"
@@ -25708,34 +25527,26 @@
         "additionalProperties": false,
         "description": "One open problem about HQ itself.",
         "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/Problem/properties/detail"
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
           },
           "key": {
-            "$ref": "#/components/schemas/Problem/properties/key"
+            "$ref": "#/components/schemas/FindingKey"
           },
-          "label": {
-            "$ref": "#/components/schemas/Problem/properties/label"
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
           },
           "since": {
             "$ref": "#/components/schemas/Since"
           },
-          "status": {
-            "$ref": "#/components/schemas/Problem/properties/status"
-          },
           "subject": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ActionLinkPartial",
-                "title": "Action link"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/FindingSubjectPartial"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
           },
           "url": {
-            "$ref": "#/components/schemas/Problem/properties/url"
+            "$ref": "#/components/schemas/FindingUrl"
           }
         },
         "type": "object"
@@ -30588,18 +30399,6 @@
         "minLength": 1,
         "type": "string"
       },
-      "RowOf": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "The workflow instance it is the row of, `<workflow>:<key>`, which the `sequences` read reads by: where it stands and whether its next press is offered. Null for none.",
-        "title": "Row of"
-      },
       "RowRevision": {
         "description": "The row's revision when the queue showed it.",
         "pattern": "^[A-Za-z0-9]{1,16}$",
@@ -31032,46 +30831,6 @@
           },
           "warnings": {
             "$ref": "#/components/schemas/RunTask/properties/warnings"
-          }
-        },
-        "type": "object"
-      },
-      "SaidEvidence": {
-        "additionalProperties": false,
-        "description": "One line of what a finding rests on, a record it names said by its\nname alone: what a door that follows no page answers, as MCP does.",
-        "properties": {
-          "code": {
-            "description": "Whether the value is what a machine wrote (a digest, a path), to read exactly.",
-            "type": "boolean"
-          },
-          "label": {
-            "description": "What this line of evidence is, as a problem card labels it.",
-            "type": "string"
-          },
-          "value": {
-            "description": "What was found, most often a name or a sentence.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "label",
-          "value",
-          "code"
-        ],
-        "type": "object"
-      },
-      "SaidEvidencePartial": {
-        "additionalProperties": false,
-        "description": "One line of what a finding rests on, a record it names said by its\nname alone: what a door that follows no page answers, as MCP does.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/code"
-          },
-          "label": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/label"
-          },
-          "value": {
-            "$ref": "#/components/schemas/SaidEvidence/properties/value"
           }
         },
         "type": "object"
@@ -31563,151 +31322,6 @@
       "SerialNumber": {
         "description": "The maker's serial number. Empty when not recorded.",
         "type": "string"
-      },
-      "SerializedFinding": {
-        "additionalProperties": false,
-        "description": "One finding as the API answers it; MCP's `get_findings` makes its actions tool calls.",
-        "properties": {
-          "affected_scopes": {
-            "$ref": "#/components/schemas/FindingFacts/properties/affected_scopes"
-          },
-          "evidence": {
-            "description": "What it rests on, a labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidence"
-            },
-            "type": "array"
-          },
-          "gist": {
-            "$ref": "#/components/schemas/FindingFacts/properties/gist"
-          },
-          "id": {
-            "$ref": "#/components/schemas/FindingFacts/properties/id"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/FindingFacts/properties/instance"
-          },
-          "investigations": {
-            "description": "Where on the map to look around its subject: its neighborhood and what it affects.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLink"
-            },
-            "type": "array"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/FindingFacts/properties/no_help_reason"
-          },
-          "offers": {
-            "description": "Reads of its subject this reader may run before acting.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLink"
-            },
-            "type": "array"
-          },
-          "rule": {
-            "$ref": "#/components/schemas/FindingFacts/properties/rule"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/FindingFacts/properties/scope"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/FindingFacts/properties/severity"
-          },
-          "since": {
-            "$ref": "#/components/schemas/FindingFacts/properties/since"
-          },
-          "steps": {
-            "$ref": "#/components/schemas/WrittenSteps"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/FindingFacts/properties/subject"
-          },
-          "title": {
-            "$ref": "#/components/schemas/FindingFacts/properties/title"
-          }
-        },
-        "required": [
-          "id",
-          "rule",
-          "subject",
-          "scope",
-          "affected_scopes",
-          "title",
-          "severity",
-          "gist",
-          "no_help_reason",
-          "since",
-          "instance",
-          "evidence",
-          "steps",
-          "offers",
-          "investigations"
-        ],
-        "type": "object"
-      },
-      "SerializedFindingPartial": {
-        "additionalProperties": false,
-        "description": "One finding as the API answers it; MCP's `get_findings` makes its actions tool calls.",
-        "properties": {
-          "affected_scopes": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/affected_scopes"
-          },
-          "evidence": {
-            "description": "What it rests on, a labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidencePartial"
-            },
-            "type": "array"
-          },
-          "gist": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/gist"
-          },
-          "id": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/id"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/instance"
-          },
-          "investigations": {
-            "description": "Where on the map to look around its subject: its neighborhood and what it affects.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLinkPartial"
-            },
-            "type": "array"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/no_help_reason"
-          },
-          "offers": {
-            "description": "Reads of its subject this reader may run before acting.",
-            "items": {
-              "$ref": "#/components/schemas/ActionLinkPartial"
-            },
-            "type": "array"
-          },
-          "rule": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/rule"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/scope"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/severity"
-          },
-          "since": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/since"
-          },
-          "steps": {
-            "$ref": "#/components/schemas/WrittenStepsPartial"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/subject"
-          },
-          "title": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/title"
-          }
-        },
-        "type": "object"
       },
       "ServedPart": {
         "additionalProperties": false,
@@ -33036,32 +32650,6 @@
         },
         "type": "object"
       },
-      "Step": {
-        "description": "One step of what to do about a finding, told apart by its `kind`.",
-        "discriminator": {
-          "mapping": {
-            "do": "#/components/schemas/Do",
-            "press": "#/components/schemas/OfferedPress",
-            "run": "#/components/schemas/ByHand"
-          },
-          "propertyName": "kind"
-        },
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/OfferedPress",
-            "title": "Offered press"
-          },
-          {
-            "$ref": "#/components/schemas/ByHand",
-            "title": "By hand"
-          },
-          {
-            "$ref": "#/components/schemas/Do",
-            "title": "Do"
-          }
-        ],
-        "title": "Step"
-      },
       "StepAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -33125,24 +32713,6 @@
           "type": "string"
         },
         "type": "array"
-      },
-      "StepPartial": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/OfferedPressPartial",
-            "title": "Offered press"
-          },
-          {
-            "$ref": "#/components/schemas/ByHandPartial",
-            "title": "By hand"
-          },
-          {
-            "$ref": "#/components/schemas/DoPartial",
-            "title": "Do"
-          }
-        ],
-        "description": "One step of what to do about a finding, told apart by its `kind`.",
-        "title": "Step"
       },
       "SubscriptionSaved": {
         "additionalProperties": false,
@@ -33808,7 +33378,7 @@
           "findings": {
             "description": "The open problems about the tailnet that the reader may see.",
             "items": {
-              "$ref": "#/components/schemas/SerializedFinding"
+              "$ref": "#/components/schemas/ToldFinding"
             },
             "type": "array"
           },
@@ -33944,7 +33514,14 @@
             "type": "boolean"
           },
           "name": {
-            "description": "The device name, as the tailnet reports it.",
+            "description": "The tailnet's name for the device. Nothing finds it by this.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "node_id": {
+            "description": "Tailscale's id for the device, or its name where the tailnet reading has no id.",
             "maxLength": 200,
             "minLength": 1,
             "title": "Device",
@@ -33952,6 +33529,7 @@
           }
         },
         "required": [
+          "node_id",
           "name"
         ],
         "type": "object"
@@ -34005,7 +33583,7 @@
           "findings": {
             "description": "The open problems about the tailnet that the reader may see.",
             "items": {
-              "$ref": "#/components/schemas/SerializedFindingPartial"
+              "$ref": "#/components/schemas/ToldFindingPartial"
             },
             "type": "array"
           },
@@ -34296,6 +33874,148 @@
           "ok",
           "data"
         ],
+        "type": "object"
+      },
+      "ToldFinding": {
+        "additionalProperties": false,
+        "description": "One open problem.",
+        "properties": {
+          "affected_scopes": {
+            "$ref": "#/components/schemas/FindingAffectedScopes"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidence"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingInstance"
+          },
+          "key": {
+            "$ref": "#/components/schemas/FindingKey"
+          },
+          "links": {
+            "$ref": "#/components/schemas/FindingLinks"
+          },
+          "no_help_reason": {
+            "$ref": "#/components/schemas/WrittenReason"
+          },
+          "node": {
+            "$ref": "#/components/schemas/FindingNode"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPresses"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/FindingRule"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FindingScope"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "since": {
+            "$ref": "#/components/schemas/Since"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FindingSource"
+          },
+          "source_id": {
+            "$ref": "#/components/schemas/FindingSourceId"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/WrittenSteps"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/FindingSubject"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
+          }
+        },
+        "required": [
+          "key",
+          "rule",
+          "source_id",
+          "source",
+          "node",
+          "scope",
+          "affected_scopes",
+          "title",
+          "severity",
+          "gist",
+          "evidence",
+          "subject",
+          "presses",
+          "steps",
+          "no_help_reason",
+          "links",
+          "instance",
+          "since"
+        ],
+        "type": "object"
+      },
+      "ToldFindingPartial": {
+        "additionalProperties": false,
+        "description": "One open problem.",
+        "properties": {
+          "affected_scopes": {
+            "$ref": "#/components/schemas/FindingAffectedScopes"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidencePartial"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingInstance"
+          },
+          "key": {
+            "$ref": "#/components/schemas/FindingKey"
+          },
+          "links": {
+            "$ref": "#/components/schemas/FindingLinksPartial"
+          },
+          "no_help_reason": {
+            "$ref": "#/components/schemas/WrittenReason"
+          },
+          "node": {
+            "$ref": "#/components/schemas/FindingNode"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPressesPartial"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/FindingRule"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FindingScope"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "since": {
+            "$ref": "#/components/schemas/Since"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FindingSource"
+          },
+          "source_id": {
+            "$ref": "#/components/schemas/FindingSourceId"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/WrittenStepsPartial"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/FindingSubjectPartial"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
+          }
+        },
         "type": "object"
       },
       "TooManyRequestsRefusal": {
@@ -36390,16 +36110,16 @@
         "type": "string"
       },
       "WrittenSteps": {
-        "description": "What to do about it, in order: a command HQ runs (`press`), a command you run on your own machine with why it is yours (`run`), or what to do in words (`do`).",
+        "description": "What you do about it, in order: a command to run on your own machine with why it is yours (`run`), or what to do in words (`do`).",
         "items": {
-          "$ref": "#/components/schemas/Step"
+          "$ref": "#/components/schemas/PersonStep"
         },
         "type": "array"
       },
       "WrittenStepsPartial": {
-        "description": "What to do about it, in order: a command HQ runs (`press`), a command you run on your own machine with why it is yours (`run`), or what to do in words (`do`).",
+        "description": "What you do about it, in order: a command to run on your own machine with why it is yours (`run`), or what to do in words (`do`).",
         "items": {
-          "$ref": "#/components/schemas/StepPartial"
+          "$ref": "#/components/schemas/PersonStepPartial"
         },
         "type": "array"
       },
@@ -36813,6 +36533,68 @@
           }
         },
         "type": "object"
+      },
+      "hq__platform__application__findings__model__FindingEvidence": {
+        "additionalProperties": false,
+        "description": "One line of what a finding rests on, with the page of what it names.",
+        "properties": {
+          "code": {
+            "description": "Whether the value is what a machine wrote (a digest, a path), to read exactly.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "What this line of evidence is, as a problem card labels it.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The page of what it names: a path in HQ, or an outside address. Empty for none.",
+            "type": "string"
+          },
+          "value": {
+            "description": "What was found, most often a name or a sentence.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "code",
+          "url"
+        ],
+        "type": "object"
+      },
+      "hq__platform__application__findings__model__FindingEvidencePartial": {
+        "additionalProperties": false,
+        "description": "One line of what a finding rests on, with the page of what it names.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/code"
+          },
+          "label": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/label"
+          },
+          "url": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/url"
+          },
+          "value": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/value"
+          }
+        },
+        "type": "object"
+      },
+      "hq__platform__application__findings__told__FindingEvidence": {
+        "description": "What it rests on, a labeled line each.",
+        "items": {
+          "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence"
+        },
+        "type": "array"
+      },
+      "hq__platform__application__findings__told__FindingEvidencePartial": {
+        "description": "What it rests on, a labeled line each.",
+        "items": {
+          "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidencePartial"
+        },
+        "type": "array"
       }
     },
     "securitySchemes": {
@@ -43261,7 +43043,7 @@
             "description": "Only the items this urgent; absent, every item.",
             "explode": true,
             "in": "query",
-            "name": "status",
+            "name": "severity",
             "required": false,
             "schema": {
               "enum": [
@@ -43330,8 +43112,8 @@
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next",
                   "query.query": "$request.query.query",
-                  "query.source": "$request.query.source",
-                  "query.status": "$request.query.status"
+                  "query.severity": "$request.query.severity",
+                  "query.source": "$request.query.source"
                 }
               }
             }
@@ -47158,6 +46940,7 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "certificateRenewV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47165,12 +46948,14 @@
                 "description": "Only for a record whose `kind` is `machine`.",
                 "operationId": "dashboardMachineSelectV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
               "infrastructureResourceAcceptObservedV2": {
                 "operationId": "infrastructureResourceAcceptObservedV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47178,18 +46963,21 @@
                 "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceEnableV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
               "infrastructureResourceReconcileV2": {
                 "operationId": "infrastructureResourceReconcileV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
               "infrastructureResourceRemoveV2": {
                 "operationId": "infrastructureResourceRemoveV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47197,6 +46985,7 @@
                 "description": "Only for a record whose `kind` is `host.unit`.",
                 "operationId": "infrastructureResourceResetFailedV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47204,6 +46993,7 @@
                 "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
                 "operationId": "infrastructureResourceRestartV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47211,6 +47001,7 @@
                 "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
                 "operationId": "infrastructureResourceStartV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47218,6 +47009,7 @@
                 "description": "Only for a record whose `kind` is `portainer.container`.",
                 "operationId": "infrastructureResourceStopV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47231,6 +47023,7 @@
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47238,6 +47031,7 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneChallengesDeleteV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47245,6 +47039,7 @@
                 "description": "Only for a record whose `kind` is `cloudflare.zone`.",
                 "operationId": "infrastructureZoneTlsUpdateV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47252,6 +47047,7 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47259,6 +47055,7 @@
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47266,6 +47063,7 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "tailnetReachAllowV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -47273,6 +47071,7 @@
                 "description": "Only for a record whose `kind` is `tailscale.device`.",
                 "operationId": "tailnetRoutesApproveV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               }
@@ -48452,7 +48251,6 @@
                   "load",
                   "local",
                   "location",
-                  "locked_out",
                   "login",
                   "login_name",
                   "logins",
@@ -50279,7 +50077,7 @@
             "style": "form"
           },
           {
-            "description": "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, and the work its controller asked for that ended well and changed nothing; absent, they are left out.",
+            "description": "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, and the work it asked for itself that ended well and changed nothing; absent, they are left out.",
             "explode": true,
             "in": "query",
             "name": "routine",

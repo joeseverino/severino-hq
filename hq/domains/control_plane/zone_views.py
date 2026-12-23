@@ -120,7 +120,7 @@ def _insight_facts(domain, principal) -> tuple[Fact, ...]:
         value = Listed(*insight["value"]) if isinstance(insight["value"], list) else insight["value"]
         said: Said
         if problems:
-            said = Answer.of(value, *(Phrase(item["claim"], item["status"]) for item in problems))
+            said = Answer.of(value, *(Phrase(item["claim"], item["tone"]) for item in problems))
         else:
             opens = {"modal-open": f"zone-{slugify(insight['label'])}"} if insight["rows"] else {}
             said = Cell(str(value), data=opens)

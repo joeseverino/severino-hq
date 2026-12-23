@@ -7,7 +7,7 @@ built only from ids a record stores.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Any, Protocol
 
 lazy from django.utils.text import slugify
@@ -42,6 +42,7 @@ class EntityLink:
 
     label: Annotated[str, Describe("The name shown; never matched on, since `identity` is what addresses it.")]
     url: Annotated[str, Describe("The page the name opens: a path in HQ, or an outside address. Empty for none.")] = ""
+    _: KW_ONLY
     external: Annotated[bool, Describe("Whether `url` leaves HQ, such as for a service's console.")] = False
     kind: Annotated[
         str, Describe("The type of the thing named, such as `machine` or a record's type in the registry.")

@@ -2,8 +2,8 @@
 
 import math
 import re
-from collections.abc import Callable, Mapping, Sized
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sized
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cached_property
@@ -32,7 +32,7 @@ from .labels import Listed, dotted, longest_run, plural, recast
 from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
-from .tone import Phrase, Tone
+from .tone import Phrase, Tally, Tone
 lazy from .absence import DoesNotApply
 
 if TYPE_CHECKING:
@@ -81,14 +81,14 @@ def counted(count: int, one: str, many: str | None = None) -> str:
     return Figure(f"{count:,} {agreed(count, one, many)}", count)
 
 
-def urgencies(tones: Mapping[str, int]) -> tuple[Phrase, ...]:
+def urgencies(stands: Iterable[str]) -> tuple[Phrase, ...]:
     """How many stand at each urgency someone has to act on, worst first, each
-    in its words and its tone: "2 urgent", "3 need attention". ``tones`` is
-    how many stand in each tone (``Tally.tones``)."""
+    in its words and its tone: "2 urgent", "3 need attention". ``stands`` is
+    the tone each stands in."""
 
     return tuple(
         Phrase(counted(count, *Tone(tone).urgency.counted), tone)
-        for tone, count in tones.items()
+        for tone, count in Tally(stands).tones.items()
         if Tone(tone).acted_on
     )
 
@@ -159,7 +159,7 @@ PLURALIZED: Final = r"[\w-]+"
 
 
 def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
-    """The singular and plural ``counted`` says, or ValueError when they cannot agree.
+    """The singular and plural ``counted`` says; a phrase given no plural is ``refused``.
 
     The one rule, which the ``counted`` filter reads a template's literal
     phrase by as the template compiles (``template_literals``).
@@ -171,7 +171,7 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
         refused(f"{one!r} counts a unit of time: say the length as a Span.", "A length of time is said as a Span.")
     if many is None:
         if not re.fullmatch(PLURALIZED, one.strip()):
-            raise ValueError(f"{one!r} is a phrase, so its plural is given too.")
+            refused(f"{one!r} is a phrase, so its plural is given too.", "A phrase was counted with no plural.")
         many = plural(one)
     return one, many
 
@@ -282,6 +282,7 @@ class ChartSeries:
     label: str
     values: tuple[float, ...]
     slot: SeriesColor
+    _: KW_ONLY
 
 
 @display
@@ -310,6 +311,7 @@ class ChartTick:
 class ChartCategory:
     x: float
     label: str
+    _: KW_ONLY
 
 
 @display
@@ -371,6 +373,8 @@ class Chart:
     plot_bottom: float = PLOT_TOP + PLOT_HEIGHT
     # Which marks partials/_chart.html draws: bars stacked from zero, or lines.
     stacked: ClassVar[bool] = False
+    # A path in coordinates of its own is a ``PathChart``, which has no axis.
+    spatial: ClassVar[bool] = False
 
     # Whether the last axis label ends at its point (figures.css), as a
     # line's does, rather than centering on it.
@@ -508,6 +512,7 @@ class LinePoint:
     y: float
     value: float
     label: str
+    _: KW_ONLY
     tooltip: str = ""
 
 
@@ -795,6 +800,7 @@ class DomainOverview:
     description: str
     url: str
     kpis: tuple[Fact, ...]
+    _: KW_ONLY
     charts: tuple[StackedBarChart, ...] = ()
     calendars: tuple[ActivityCalendar, ...] = ()
     # What it holds with a day ahead of it, each a ``short_lists.due``.

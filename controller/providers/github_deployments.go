@@ -169,12 +169,20 @@ var githubDeploymentWrite = githubapi.AppPermissions{Deployments: githubapi.AppP
 
 // GitHubDeploymentSpec is a github.deployment declaration.
 
+// deploymentStands is each state a deployment is marked at, in words.
+var deploymentStands = map[runtime.GitHubDeploymentState]string{
+	runtime.GitHubDeploymentStateInProgress: "in progress",
+	runtime.GitHubDeploymentStateSuccess:    "successful",
+	runtime.GitHubDeploymentStateFailure:    "failed",
+}
+
 // githubDeploy makes the run's deployment where none is yet, then posts its
 // declared state unless its newest status says it already.
 func (r *Registry) githubDeploy(ctx context.Context, spec runtime.GitHubDeploymentSpec, _ Object, apply bool) (Result, error) {
 	which := short(spec.Sha, 7) + " of " + spec.Repository + " to " + spec.Environment
+	stands := deploymentStands[spec.State]
 	if !apply {
-		return Result{Changed: true, Message: "Would mark the deployment of " + which + " " + string(spec.State) + "."}, nil
+		return Result{Changed: true, Message: "Would mark the deployment of " + which + " " + stands + "."}, nil
 	}
 	c, err := r.githubConnection("")
 	if err != nil {
@@ -213,14 +221,14 @@ func (r *Registry) githubDeploy(ctx context.Context, spec runtime.GitHubDeployme
 			return Result{}, err
 		}
 		if len(statuses) > 0 && string(statuses[0].State) == string(spec.State) && statuses[0].LogURL == spec.LogURL {
-			return Result{Message: "The deployment of " + which + " is " + string(spec.State) + "."}, nil
+			return Result{Message: "The deployment of " + which + " is " + stands + "."}, nil
 		}
 	}
 	body := githubapi.ReposCreateDeploymentStatusJSONRequestBody{State: githubapi.ReposCreateDeploymentStatusJSONBodyState(spec.State), LogURL: spec.LogURL}
 	if _, err := json201(write.ReposCreateDeploymentStatusWithResponse(ctx, g.owner, g.repo, strconv.Itoa(id), body)); err != nil {
 		return Result{}, err
 	}
-	return Result{Changed: true, Message: "Marked the deployment of " + which + " " + string(spec.State) + "."}, nil
+	return Result{Changed: true, Message: "Marked the deployment of " + which + " " + stands + "."}, nil
 }
 
 // deploymentOfRun is the ID of the deployment of spec's commit to its

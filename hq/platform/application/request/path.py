@@ -35,11 +35,12 @@ from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, heade
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
 lazy from .. import machines
 lazy from ..connections.security import estate_readings
-lazy from ..dashboard import QueueItem, finding_rows, offered_rows
+lazy from ..dashboard import finding_rows, offered_rows
 lazy from ..derived_reads import serialize_hop
 lazy from ..facts import Subject, readings
-lazy from ..findings.model import Finding
+lazy from ..findings.model import Finding, Level
 lazy from ..findings.steps import Do
+lazy from ..findings.told import Told
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
 lazy from ..locate import index_of
 lazy from ..projection import iso, page_of
@@ -610,7 +611,7 @@ class RequestPath:
         return tuple((hop, check) for hop in self.hops if (check := hop.check) is not None and check.contradicted)
 
     @property
-    def finding_rows(self) -> list[QueueItem]:
+    def finding_rows(self) -> list[Told]:
         """Each step this request contradicts, as the queue's row: the step, what
         disagrees, and the step that resolves it as what to do.
 
@@ -620,12 +621,11 @@ class RequestPath:
         found = (
             Finding(
                 rule="request-path",
-                subject="",
                 part=hop.step,
-                severity=Tone.ATTENTION,
+                crossed=Level(Tone.ATTENTION),
                 claim=hop.label,
                 gist=check.detail,
-                fixes=(check.step,) if check.step else (),
+                steps=(check.step,) if check.step else (),
             )
             for hop, check in self.findings
         )

@@ -8,7 +8,7 @@ without loading every detector.
 import re
 import shlex
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -51,8 +51,9 @@ class OfferedPress:
 
     link: ActionLink
     # The press it was offered from, for a door that writes it as a call of its own; None for a page's.
-    press: Annotated[Press | None, Field(exclude=True)] = None
-    kind: Annotated[Literal["press"], Describe("A command HQ runs, pressed through `link`.")] = "press"
+    press: Press | None = None
+    # How a list of steps draws it, beside the command and the words that say theirs (``Step``).
+    kind: Literal["press"] = "press"
 
 
 # A machine name a shell takes as one word.
@@ -96,13 +97,14 @@ class Do:
     value it has the reader set or copy, drawn as code since words cannot hold it."""
 
     text: Annotated[RequiredText, Describe("What to do, in a sentence or two.")]
+    _: KW_ONLY
     notes: StepNotes = ()
     value: Annotated[str, Describe("What it has the reader set or paste, exactly; empty when it has none.")] = field(
         default="", metadata=QUOTED
     )
     label: Annotated[
         RequiredText, Describe("Its words on the control that opens it on a closed row, short as a button's.")
-    ] = field(kw_only=True)
+    ]
     kind: Annotated[Literal["do"], Describe("An instruction in words.")] = "do"
 
     def __post_init__(self) -> None:
@@ -127,6 +129,7 @@ class Runs:
     "" names none), and the only reason beside it."""
 
     capability: str
+    _: KW_ONLY
     target_of: Callable[[Finding, TopologyRecord | None], str] | None = None
     intent: str = ""
     variant: str = ""
@@ -178,6 +181,7 @@ class Yours:
 
     step: Do
     why: RequiredText
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         holds_something(self)
@@ -195,28 +199,27 @@ type Fix = Press | ByHand
 # What a detector says to do about its finding, in order.
 type Advice = Fix | Do
 
-# One step of a finding's help as a reader is shown it: each says which it is
-# by its kind, and holds only what that kind has.
-type Step = Annotated[
-    OfferedPress | ByHand | Do,
+# One step of a finding's help as a reader is shown it.
+type Step = OfferedPress | ByHand | Do
+# One a person takes, told apart by its kind.
+type PersonStep = Annotated[
+    ByHand | Do,
     Field(discriminator="kind"),
-    Describe("One step of what to do about a finding, told apart by its `kind`."),
+    Describe("One step you take about a finding, told apart by its `kind`."),
 ]
 
 
 def told(label: str, command: str, why: Why, notes: tuple[str, ...] = ()) -> ByHand | Do:
     """``command`` to run by hand where one could be written for it, else ``label`` in words."""
 
-    return ByHand(label, command, why, notes=notes) if command else Do(label, notes, label=label)
+    return ByHand(label, command, why, notes=notes) if command else Do(label, notes=notes, label=label)
 
 
-# A finding's steps and its check as every answer that carries them says them.
-WrittenStep = Annotated[dict[str, Any], Written(Step)]
 type WrittenSteps = Annotated[
-    list[WrittenStep],
+    list[Annotated[dict[str, Any], Written(PersonStep)]],
     Describe(
-        "What to do about it, in order: a command HQ runs (`press`), a command you run on your own machine "
-        "with why it is yours (`run`), or what to do in words (`do`)."
+        "What you do about it, in order: a command to run on your own machine with why it is yours "
+        "(`run`), or what to do in words (`do`)."
     ),
 ]
 type WrittenReason = Annotated[

@@ -55,8 +55,8 @@ def _highlights():
                 CalendarDay(
                     date(2026, 1, 5) + timedelta(days=week * 7 + day),
                     "done",
-                    (1,),
-                    "Example activity",
+                    slots=(1,),
+                    detail="Example activity",
                 )
                 for day in range(7)
             )
@@ -102,7 +102,7 @@ def _highlights():
                 "label": "Example two",
                 "cards": [],
                 "figures": long,
-                "overview": DomainOverview("Example", "/example/", long, (chart,), (calendar,)),
+                "overview": DomainOverview("Example", "/example/", long, charts=(chart,), calendars=(calendar,)),
             },
         ],
         "below": [],
@@ -171,13 +171,14 @@ def _urgent_dashboard():
 
     from hq.platform.application.approvals import DECISIONS, _decision_link
     from hq.platform.application.dashboard import finding_rows
-    from hq.platform.application.findings.model import Finding, opens
+    from hq.platform.application.findings.model import Finding, Level, opens
+    from hq.platform.application.tone import Tone
 
     held = UUID(int=1)
     approval = Finding(
         rule="approval",
         subject=str(held),
-        severity="serious",
+        crossed=Level(Tone.SERIOUS),
         claim="example-agent wants to change the expected “Points at” of photos.example.com from 192.0.2.10 to 198.51.100.20",
         gist="Points at: 192.0.2.10 to 198.51.100.20",
         primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
@@ -186,7 +187,7 @@ def _urgent_dashboard():
     finding = Finding(
         rule="example-expiry",
         subject="wildcard-example-com",
-        severity="serious",
+        crossed=Level(Tone.SERIOUS),
         claim="wildcard-example-com expires in 4 days",
         gist="Expires in 4 days. Renewal opens at 30 days; renew it or check why renewal did not run, since a "
         "certificate that lapses takes every name it covers down with it.",
@@ -198,7 +199,7 @@ def _urgent_dashboard():
         [example_command("renew", "Renew certificate", "remote_write", "/example/renew/", method="POST")],
     )
     queue = [
-        {**row, "actions": [asdict(action) for action in actions], "aside": False}
+        {**row, "presses": [asdict(action) for action in actions], "dismissed": False}
         for row, actions in zip(
             finding_rows("example.urgent", "Example", (approval, finding), {}), offered, strict=True
         )
@@ -220,7 +221,8 @@ def _rechecks():
     from dataclasses import asdict
 
     from hq.platform.application.dashboard import finding_rows
-    from hq.platform.application.findings.model import Finding
+    from hq.platform.application.findings.model import Finding, Level
+    from hq.platform.application.tone import Tone
 
     titles = (
         (
@@ -230,20 +232,20 @@ def _rechecks():
         ("Edge certificate example.com expires in 19 days", "Visitors get a certificate error once it expires."),
     )
     found = tuple(
-        Finding(rule="example-recheck", subject=str(place), severity="serious", claim=title, gist=detail)
+        Finding(rule="example-recheck", subject=str(place), crossed=Level(Tone.SERIOUS), claim=title, gist=detail)
         for place, (title, detail) in enumerate(titles)
     )
     queue = [
         {
             **row,
-            "actions": [
+            "presses": [
                 asdict(
                     example_command(
                         "remedy", "Restart it", Effect.REMOTE_WRITE, f"/example/restart/{place}/", method="POST"
                     )
                 )
             ],
-            "aside": False,
+            "dismissed": False,
         }
         for place, row in enumerate(finding_rows("example.rechecks", "Example", found, {}))
     ]

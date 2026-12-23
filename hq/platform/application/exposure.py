@@ -350,6 +350,15 @@ def listening_ports(item) -> tuple[int, ...]:
     return tuple(port for port in item.runtime.exposed_ports if port not in taken) if item.runtime else ()
 
 
+def may_answer_names(item) -> bool:
+    """Whether a container answers on a web port, or may: what one on its
+    machine's network listens on is known only once its settings are read."""
+
+    return bool(FRONT_DOOR_PORTS.intersection(listening_ports(item))) or (
+        item.runtime is None and _on_host_network(item)
+    )
+
+
 def _on_host_network(item) -> bool:
     return ((item.runtime and item.runtime.network_mode) or item.running.network_mode) == "host"
 

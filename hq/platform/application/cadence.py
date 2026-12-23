@@ -650,7 +650,7 @@ class _Rung:
         self.rung = True
         if self.doorbell == "controller":
             ask_soon()
-        else:
+        elif self.doorbell != "glance" or not PANELS.ask():
             _ring(self.doorbell)
 
 
@@ -898,6 +898,15 @@ def _touch(path: Path) -> None:
 RINGS = Duty(
     ("control_plane.OperationRequest", "control_plane.ManagedResource", "control_plane.ReadRequest"), ring_when_due
 )
+
+
+def _ring_glance() -> None:
+    if DashboardRefreshRequest.objects.filter(completed_at__isnull=True).exists():
+        _ring("glance")
+
+
+# Rings the glance pass as a panel is asked for, whoever wrote the ask.
+PANELS = Duty(("control_plane.DashboardRefreshRequest",), _ring_glance)
 
 
 def ask_soon() -> None:

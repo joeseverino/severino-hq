@@ -21,7 +21,7 @@ heading; 2 for a grid that stands under the page's own title.
 communicated by color alone. The pill is the eyebrow, the one place a card
 says its state.
 {% endcomment %}
-<div class="insight-grid" data-band{% if label %} role="group" aria-label="{{ label }}"{% endif %}>
+<div class="insight-grid" data-band="{{ items|band }}"{% if label %} role="group" aria-label="{{ label }}"{% endif %}>
   {% for item in items %}
     <article class="insight-card">
       <div class="insight-head">

@@ -239,8 +239,6 @@
   .card, .section-head, tr { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
 
-  .chart-frame, .line-chart, .bar-chart { max-width: none !important; }
-
   /* These charts use color to separate a declared measure from context; on
      paper that distinction lives in the caption instead and every line is
      drawn in the one ink there is. `print-color-adjust` is what keeps the

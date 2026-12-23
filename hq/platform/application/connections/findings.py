@@ -7,6 +7,7 @@ from ..findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     fact_values,
     open_the_path,
     reconcile_remedy,
@@ -44,7 +45,6 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
         failure = credential_findings.failure_of_node(node)
         found.append(
             Finding(
-                rule="connection-not-answering",
                 subject=node.id,
                 claim=(
                     "Credential refused"
@@ -53,7 +53,6 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     if failure == ADDRESS_FAILURE
                     else "Not answering"
                 ),
-                severity=Tone.ATTENTION,
                 gist=ended(error)
                 if error
                 else say(t"Last checked {when(node.observed_at)}.")
@@ -64,7 +63,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
                     *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
-                fixes=mint_steps(node) if refused else credential_findings.answer_steps(node),
+                steps=mint_steps(node) if refused else credential_findings.answer_steps(node),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -100,12 +99,10 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
         refused = fact_values(node, PATH_DENIED)
         found.append(
             Finding(
-                rule="unreachable-consumer",
                 **held.placed,
                 claim=f"Could not check it on {names[0]}"
                 if len(names) == 1
                 else f"Could not check it in {len(names)} places",
-                severity=Tone.SERIOUS,
                 gist=agreed(
                     len(names),
                     *(
@@ -118,7 +115,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Did not answer", entity_link("service", name)) for name in names),
                     *(("Blocked by tailnet policy", path) for path in refused),
                 ),
-                fixes=open_the_path(node) if refused else reconcile_remedy(node),
+                steps=open_the_path(node) if refused else reconcile_remedy(node),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -129,18 +126,21 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "connection-not-answering",
         "Connection not answering",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a connection fails its check"),),
         _connection_not_answering,
         remedy=Yours(
             Do("Open the connection and fix what its error says.", label="Fix connection"),
             "HQ cannot change its credential store or your network.",
         ),
-        bars={Tone.ATTENTION: "a connection fails its check"},
     ),
     FindingRule(
         "unreachable-consumer",
         "Certificate not checked",
-        Tone.SERIOUS,
+        (
+            Level(
+                Tone.SERIOUS, "a place a certificate is installed does not answer, so HQ cannot see which one it serves"
+            ),
+        ),
         _unreachable_consumer,
         remedy=Yours(
             Do("Make it reachable from the controller's machine.", label="Fix network path"),
@@ -149,6 +149,5 @@ RULES: tuple[FindingRule, ...] = (
         # Says the same thing with the name of the consumer in it. The generic
         # rule would otherwise put this in front of an operator twice.
         subsumes=("reporting-a-fault",),
-        bars={Tone.SERIOUS: "a place a certificate is installed does not answer"},
     ),
 )

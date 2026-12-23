@@ -75,6 +75,14 @@ def queued_chain() -> models.CharField:
     return models.CharField(max_length=55, blank=True, default=queued_in, editable=False)
 
 
+def queued_with(carried: str) -> models.Q:
+    """The work queued in the chain the creation context ``carried`` names,
+    by the field each keeps its own in (``queued_chain``); none for no chain."""
+
+    chain = tracing.chain_of(carried)
+    return models.Q(traceparent__startswith=f"00-{chain}-") if chain else models.Q(pk__in=())
+
+
 @contextmanager
 def continuing(carried: str) -> Iterator[None]:
     """The block's rows, under the operation bound, in the chain the creation

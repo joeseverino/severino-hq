@@ -26,7 +26,7 @@ from hq.platform.core.testing import connection, declare, operator
 
 from ..capabilities import capability_registry, capability_words
 from ..command_routes import command_url
-from ..dashboard import work_queue
+from ..dashboard import readable_queue
 from ..findings.derived import estate_findings
 from ..instances import taken_by
 from ..paths import routed_names
@@ -181,9 +181,8 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         with projection_scope():
             for finding in estate_findings(principal=principal):
                 links += [(action.label, action.url, action.method) for action in finding.offered]
-            for item in work_queue():
-                offered = [*item["actions"], *(step["link"] for step in item["steps"] if step["kind"] == "press")]
-                links += [(action["label"], action["url"], action["method"]) for action in offered]
+            for item in readable_queue(principal):
+                links += [(action["label"], action["url"], action["method"]) for action in item["presses"]]
         return links + self.rendered()
 
     def pages(self) -> list[str]:

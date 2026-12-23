@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, TestCase, tag
 
 from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.dashboard import operating_snapshot
-from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import installed, offering, raising, sibling
 from hq.platform.application.projection import page_of
@@ -24,6 +24,7 @@ from hq.platform.application.resources import (
     resource_registry,
 )
 from hq.platform.application.security import Principal, operator_capabilities
+from hq.platform.application.tone import Tone
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import MCP_READER
@@ -38,16 +39,15 @@ READER = Principal("example-reader", "mcp", operator_capabilities())
 ACTED_ON = frozenset({"url", "capability", "target", "summary", "detail", "action"})
 # What the page alone reads: the revision a person sets an item aside at, the
 # gate the queue was filtered by, and the heading items group under, with what each says beneath it.
-PAGE_ONLY = frozenset({"revision", "read_capabilities", "family", "in_family"})
+PAGE_ONLY = frozenset({"revision", "claim", "family", "in_family"})
 # The page's parts the glance answers itself, beside its page of the queue.
 ANSWERED = frozenset({"generated_at", "upstreams", "year", "kpis", "cards", "unread", "priority", "priority_count"})
 # More than a page of the queue, raised by an extension.
 RAISED = tuple(
     Finding(
         rule="alpha",
-        subject="",
         part=str(n),
-        severity="serious",
+        crossed=Level(Tone.SERIOUS),
         claim=f"Example {n} needs you",
         gist="Body.",
         steps=(Do("Look at it.", label="Look at it"),),
@@ -119,7 +119,7 @@ class ReadTests(TestCase):
         agent = {item["key"]: item for item in _glance()["items"]}
 
         self.assertLessEqual(set(agent), set(page))
-        self.assertTrue(any(item["steps"] for item in page.values()), "a step is read")
+        self.assertTrue(any(item["presses"] for item in page.values()), "a press is read")
         for key, item in agent.items():
             with self.subTest(item=key):
                 self.assertLessEqual(_said(page[key]), _said(item))
@@ -140,12 +140,12 @@ class ReadTests(TestCase):
 
     def test_a_queue_longer_than_a_page_is_answered_its_first_page_and_counted_whole(self):
         with installed(sibling(findings=(raising("alpha", *RAISED),))):
-            queue = [item["label"] for item in operating_snapshot(principal=READER)["priority"]]
+            queue = [item["title"] for item in operating_snapshot(principal=READER)["priority"]]
             first = _glance()
-            walked = [item["label"] for item in every_item("dashboard", principal=READER)]
+            walked = [item["title"] for item in every_item("dashboard", principal=READER)]
 
         self.assertGreater(len(queue), ACTION_ITEMS_PAGE)
-        self.assertEqual([item["label"] for item in first["items"]], queue[:ACTION_ITEMS_PAGE])
+        self.assertEqual([item["title"] for item in first["items"]], queue[:ACTION_ITEMS_PAGE])
         self.assertEqual((first["total"], first["truncated"]), (len(queue), True))
         self.assertEqual(walked, queue)
 
@@ -168,7 +168,7 @@ class ListFieldRegistrationTests(SimpleTestCase):
     def test_fields_repeated_or_dotted_are_refused(self):
         for fields in (("name", "name"), ("parts.name",), ("",)):
             listing = ListRead(_rows, EmptyQuery, _ExampleRecord, fields=fields)
-            invalid = ResourceSpec("example.records", "Records", "Example records.", "example.read", listing)
+            invalid = ResourceSpec("example.records", "Records", "Example records.", "example.read", listing=listing)
             with (
                 self.subTest(fields=fields),
                 offering(resources=(invalid,)),

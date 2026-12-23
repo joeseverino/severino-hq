@@ -79,6 +79,7 @@ lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
 lazy from .dependency_updates import plan as dependency_updates
+lazy from .doors import is_hq
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
@@ -144,9 +145,8 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     }
     if not reached:
         return
-    now = timezone.now()
     ManagedResource.objects.filter(kind=DELIVERY_TARGET_KIND, spec__connection_ref__in=reached).update(
-        last_observed_at=now, updated_at=now
+        last_observed_at=timezone.now()
     )
 
 
@@ -577,7 +577,6 @@ def claim_next_operation(
                 "lease_expires_at",
                 "claim_attempt",
                 "attempt_count",
-                "updated_at",
             )
         )
     # What its workflow asks for as it starts is a side effect of the claim,
@@ -786,7 +785,21 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any], at: da
 
     now = timezone.now()
     ended = at or now
-    fields = {"state": state, "result": result, "completed_at": ended, "lease_expires_at": None, "claim_attempt": ""}
+    ok = state == OperationRequest.State.SUCCEEDED
+    routine = (
+        ok
+        and is_hq(operation.requested_actor, operation.requested_interface)
+        and result.get("changed") is False
+        and not holding(result.get("conditions"), *PROBLEMS)
+    )
+    fields = {
+        "state": state,
+        "result": result,
+        "routine": routine,
+        "completed_at": ended,
+        "lease_expires_at": None,
+        "claim_attempt": "",
+    }
     OperationRequest.objects.filter(pk=operation.pk).update(**fields, updated_at=now)
     for name, value in {**fields, "updated_at": now}.items():
         setattr(operation, name, value)
@@ -794,10 +807,10 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any], at: da
     outcome = result.get(OUTCOME)
     said = run_said(result) if outcome else str(result.get("message") or "")
     message = said or operation.get_state_display()
-    ok = state == OperationRequest.State.SUCCEEDED
     failure = Failure(message=message[:400], kind=str((outcome or {}).get("ending") or result.get("reason") or state))
     seconds = (ended - operation.claimed_at).total_seconds() if operation.claimed_at else 0
-    work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, facets=() if ok else (failure,)))
+    facets = () if ok else (failure,)
+    work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     follow(operation)
     close_ended(operation)
 
@@ -886,11 +899,11 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
 def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Store what a try of the logins found, as the reading of them, and record how it ended."""
 
-    message = report.message
+    result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
     if report.logins is not MISSING:
         found = [login.model_dump(mode="json", exclude_unset=True) for login in report.logins]
-        message = record_logins(operation, found)
-    _finish(operation, report, {"message": message, "conditions": report.conditions})
+        result |= record_logins(operation, found)
+    _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
 
 
@@ -915,7 +928,7 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         return {"ok": True, "operation": serialize_operation(operation)}
 
     resource.conditions = stamped(resource.conditions, report.conditions)
-    resource_fields: tuple[str, ...] = ("conditions", "updated_at")
+    resource_fields: tuple[str, ...] = ("conditions",)
     if report.success:
         resource.last_observed_at = timezone.now()
         resource.observed_generation = report.observed_generation

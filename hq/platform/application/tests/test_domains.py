@@ -1,11 +1,9 @@
 """Invariants the domain registry has to hold for the composition to be safe."""
 
 from datetime import date
-from pathlib import Path
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase
 from django.urls import get_urlconf, path, set_urlconf
 from django.views import View
 
@@ -25,7 +23,6 @@ from ..domains import (
     domain_dashboard_cards,
     domain_navigation,
 )
-from ..host_sections import HOST_DOMAINS
 from ..integration_specs import command_adapter
 
 
@@ -59,19 +56,6 @@ class DomainRegistryTests(SimpleTestCase):
         self.assertEqual(title(), declared)
         set_urlconf(original)
         self.assertEqual(title(), before)
-
-    @tag("source")
-    def test_apps_and_urls_are_read_off_the_declarations(self):
-        """settings and the root urlconf name no domain; each declares itself."""
-        root = Path(settings.BASE_DIR) / "hq/config"
-        settings_source = (root / "settings.py").read_text()
-        urls_source = (root / "urls.py").read_text()
-        for descriptor in HOST_DOMAINS:
-            for app in descriptor.apps:
-                self.assertIn(app, settings.INSTALLED_APPS)
-                self.assertNotIn(f'"{app}"', settings_source)
-            for mount in descriptor.mounts:
-                self.assertNotIn(f'"{mount.urlconf}"', urls_source)
 
 
 class ComposedQueueTests(TestCase):

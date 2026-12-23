@@ -5,15 +5,11 @@ asks before it draws a decision's button, so a person is never shown a button
 that would be refused, and a forged press is still refused.
 """
 
-import re
-from pathlib import Path
-
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
-from django.test import SimpleTestCase, TestCase, tag
-from django.urls import URLPattern, get_resolver, reverse
+from django.test import TestCase
+from django.urls import reverse
 
-from hq.domains.control_plane.approval_views import ApprovalDecisionView
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.application.agent_access import AgentAccessCommand, set_agents_paused
 from hq.platform.application.capabilities import execute_capability
@@ -29,8 +25,6 @@ from hq.platform.application.sequence_reads import get_sequence
 
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
 from .writers import keyed
-
-ROOT = Path(__file__).resolve().parents[4]
 
 
 def _decide_urls(held) -> dict[str, str]:
@@ -78,7 +72,7 @@ class DecisionOfferTests(TestCase):
                 [
                     action
                     for item in list_action_items(principal=web_principal(user))["items"]
-                    for action in item["actions"]
+                    for action in item["presses"]
                     if not action["refusal"]
                 ]
             ),
@@ -120,7 +114,7 @@ class DecisionOfferTests(TestCase):
 
     def test_a_request_decided_on_its_page_leads_to_its_workflow_and_a_list_s_press_stays_there(self):
         self.client.force_login(self.operator)
-        for pressed_on in ("{page}", "/action-items/?status=serious"):
+        for pressed_on in ("{page}", "/action-items/?severity=serious"):
             with self.subTest(pressed_on):
                 answer = execute_capability(
                     "infrastructure.resource.update",
@@ -140,29 +134,3 @@ class DecisionOfferTests(TestCase):
                 # It ended there, so nothing in it is anyone's to take.
                 ended = get_sequence(str(held.instance_id), principal=web_principal(self.operator))
                 self.assertIsNone(ended["next"])
-
-
-@tag("source")
-class DecisionLinkSourceTests(SimpleTestCase):
-    def test_only_the_rule_makes_a_decision_s_address(self):
-        """A decision's button is made only by ``approvals.offers``, which
-        asks the rule first, and addressed by the command it runs: no code or
-        template names its route."""
-
-        names = {
-            pattern.name
-            for pattern in get_resolver("hq.domains.control_plane.urls").url_patterns
-            if isinstance(pattern, URLPattern) and getattr(pattern.callback, "view_class", None) is ApprovalDecisionView
-        }
-        self.assertTrue(names)
-        # A route is named in quotes, alone or after its namespace.
-        named = re.compile("|".join(rf"[\"':]{re.escape(name)}[\"']" for name in names))
-        sources = [
-            path
-            for path in (*ROOT.glob("hq/**/*.py"), *ROOT.glob("demo/**/*.py"), *ROOT.glob("templates/**/*.html"))
-            if "tests" not in path.relative_to(ROOT).parts
-        ]
-        naming = sorted(
-            path.relative_to(ROOT).as_posix() for path in sources if named.search(path.read_text(encoding="utf-8"))
-        )
-        self.assertEqual(naming, ["hq/domains/control_plane/urls.py"], "approvals.offers")

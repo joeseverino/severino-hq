@@ -1,7 +1,5 @@
 """A state drawn as a pill, or its words in its tone: the one way Python and
 `{% status %}` draw one, so every state reads alike wherever it stands.
-`lint:file-rules` refuses a pill or tone class written by hand in any shipped
-template.
 """
 
 from typing import Literal, get_args

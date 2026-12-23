@@ -51,8 +51,7 @@ from hq.platform.application.security import JOB_INTERFACE, Principal, cli_princ
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
-from hq.platform.core.audit import who
-from hq.platform.core.audit_words import title_of
+from hq.platform.core.audit_words import title_of, who
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
 from hq.platform.core.testing import operator
@@ -582,8 +581,12 @@ class ARefusedCommandIsDrawnUnusableTests(ComposedExample):
             )
             for note in (example.ARCHIVED, "first-note")
         )
-        lookup = ConnectionAbility("notes.lookup", "Look up", "Ask about this note.", capability=example.LOOKUP)
-        notes = ConnectionSpec("example.notes", "Notes", "The registry's notes.", "notes.read", lambda: rows, (lookup,))
+        lookup = ConnectionAbility(
+            "notes.lookup", "Look up", "Ask about this note.", grant="none", capability=example.LOOKUP
+        )
+        notes = ConnectionSpec(
+            "example.notes", "Notes", "The registry's notes.", "notes.read", lambda: rows, abilities=(lookup,)
+        )
         with offering(notes):
             page = self.client.get(reverse("control_plane:connections"))
         # Read on its own row, so what another installed extension offers on the page is not counted.

@@ -33,6 +33,7 @@ class ReadPolicyTests(SignedInTestCase):
             tags=[{"name": "tag:server", "owners": []}, {"name": "tag:spare", "owners": []}],
         )
         store("tailscale.device", {"name": "example-host", "tags": ["tag:server"]})
+        store("host.tailnet_lock", {"record": "lock", "enabled": False})
 
         found = tailnet_context(principal=cli_principal())
 

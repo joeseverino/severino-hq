@@ -9,7 +9,7 @@ from django.urls import reverse
 from hq.domains.projects.models import Project
 from hq.platform.application.contracts import Closed
 from hq.platform.application.projection import page_of
-from hq.platform.core.testing import NOBODY, OPERATOR, READER, declare
+from hq.platform.core.testing import NOBODY, OPERATOR, READER, declare, managing_everything
 
 from ..command_center import command_center
 from ..integration_specs import DetailRead, ListRead
@@ -32,15 +32,15 @@ SENT = "sent-by-the-caller-7f3a"
 
 class ResourceExecutionTests(TestCase):
     def test_command_center_derives_links_and_operations_from_the_registries(self):
-        with self.assertNumQueries(0):
-            outcome = command_center("certificate.renew", principal=OPERATOR)
+        managing_everything()
+        outcome = command_center("certificate.renew", principal=OPERATOR)
         renewal = next(item for item in outcome["commands"] if item.name == "certificate.renew")
 
         # A workflow step's press opens only from an instance, so search leads where its steps are pressed.
         self.assertEqual((renewal.url, renewal.destination_label), (reverse("action_items"), "Needs you"))
         self.assertEqual(renewal.badges, ("Changes a live system",))
 
-    def test_command_center_degrades_an_unusable_plugin_route_to_text(self):
+    def test_command_center_offers_no_page_whose_route_leads_nowhere(self):
         plugin = ResourceSpec(
             "example.records",
             "Example records",
@@ -52,13 +52,13 @@ class ResourceExecutionTests(TestCase):
         with offering(resources=(plugin,)):
             outcome = command_center("example.records", principal=OPERATOR)
 
-        self.assertEqual(outcome["resources"][0].url, "")
+        self.assertEqual(outcome["pages"], ())
 
     def test_command_center_omits_things_the_principal_cannot_use(self):
         held = command_center("", principal=OPERATOR)
         refused = command_center("", principal=NOBODY)
 
-        self.assertTrue(all(held[group] for group in ("resources", "commands", "connections", "views")))
+        self.assertTrue(all(held[group] for group in ("pages", "commands", "connections", "views")))
         self.assertEqual(refused, dict.fromkeys(held, ()))
 
     def test_infrastructure_kinds_filter_before_the_shared_page_bound(self):

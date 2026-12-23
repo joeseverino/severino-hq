@@ -292,7 +292,7 @@ def machines_index(declared: Iterable[Mapping[str, Any]] | None = None) -> Machi
             *(declared_machines() if declared is None else declared),
             # The tailnet's own addresses, after the declarations, so a
             # declared name still wins the address it claims.
-            *({"name": name, "addresses": device.addresses} for name, device in devices().items()),
+            *({"name": device.label, "addresses": device.addresses} for device in devices().values()),
         ],
         hosts=container_hosts(),
         connections=connection_rows(),

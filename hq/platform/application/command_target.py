@@ -95,16 +95,22 @@ class Target[Record]:
     def help(self) -> str:
         return ended(f"The {self.noun}, by its {self.named_by}")
 
+    @property
+    def dated(self) -> bool:
+        """Whether its records keep the ``updated_at`` a caller's stale-write token is compared with."""
+
+        return isinstance(self.find, Stored) and hasattr(self.find.model, "updated_at")
+
     def drawn(self, name: str | int) -> Record | None:
         """The record a press names, from one read however many rows draw a press."""
 
         find = self.find.among if isinstance(self.find, Stored) else self.find
         return (self.shared or find)(name)
 
-    def record(self, name: str | int) -> Record:
-        """The record ``name`` names, refused as not found where there is none."""
+    def record(self, name: str | int, *, drawn: bool = False) -> Record:
+        """The record ``name`` names, refused as not found where there is none; for a page, as ``drawn``."""
 
-        if (found := self.find(name)) is None:
+        if (found := (self.drawn if drawn else self.find)(name)) is None:
             raise RecordNotFound(f"HQ holds no {self.noun} by that {self.named_by}.")
         return found
 

@@ -47,12 +47,11 @@ def delete_record(
     command: DeleteCommand,
     type_name: str,
     called: str,
-    expected_updated_at: str | None = None,
     after_commit=None,
 ) -> RecordDeleted:
     confirm(command.confirm, target)
     with transaction.atomic():
-        obj = held(record, expected_updated_at)
+        obj = held(record)
         label = name_of(obj)
         cleanup = after_commit(obj) if after_commit else None
         obj.delete()
@@ -65,14 +64,11 @@ def delete_record(
     }
 
 
-def delete_calendar_entry(
-    command: DeleteCommand, *, principal: Principal, current: Entry, expected_updated_at: str | None = None
-) -> RecordDeleted:
+def delete_calendar_entry(command: DeleteCommand, *, principal: Principal, current: Entry) -> RecordDeleted:
     return delete_record(
         current,
         target=str(current.uid),
         command=command,
         type_name="calendar entry",
         called="Event",
-        expected_updated_at=expected_updated_at,
     )

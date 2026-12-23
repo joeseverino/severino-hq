@@ -17,6 +17,7 @@ from hq.platform.application.markup_testing import all_elements, press, select, 
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, agent_grant, agent_grantable
+from hq.platform.core import agent_guide
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 from hq.platform.core.testing import operator, person
@@ -119,18 +120,17 @@ class AddingAnAgentTests(SimpleTestCase):
         reading = mock.Mock()
         reading.resource.spec = {}
         reading.status = mock.Mock(registered=True, refused=False, allowlisted=())
-        for socket, said in (("/example/tailscaled.sock", 2), ("", 0)):
+        for socket, placed in (("/example/tailscaled.sock", True), ("", False)):
             with (
                 self.subTest(socket=socket),
-                override_settings(SEVERINO_TAILSCALED_SOCKET=socket),
+                override_settings(
+                    SEVERINO_TAILSCALED_SOCKET=socket, SEVERINO_API_RESOURCE="https://hq.example.com/api"
+                ),
                 mock.patch("hq.platform.application.pocket_id_manager.pocket_id_reading", return_value=reading),
             ):
-                steps = (
-                    *pocket_id_manager.person_agent_steps("https://hq.example.com/mcp"),
-                    *pocket_id_manager.agent_steps(),
-                )
-                told = [step for step in steps if "approve its device" in str(getattr(step, "text", "")).lower()]
-                self.assertEqual(len(told), said)
+                steps = " ".join(str(getattr(step, "text", "")) for step in pocket_id_manager.agent_steps())
+                for told in (agent_guide.lede(), steps):
+                    self.assertEqual("approve its device" in told.lower(), placed)
 
     @tag("source")
     def test_the_docs_point_at_the_steps_and_their_link_lands_on_a_heading(self):
@@ -142,7 +142,7 @@ class AddingAnAgentTests(SimpleTestCase):
             for heading in re.findall(r"^#+ (.+)$", guide, re.MULTILINE)
         }
         self.assertIn(CLIENT_SETUP.rpartition("#")[2], headings)
-        self.assertIn("/agents/#add-agent", guide)
+        self.assertIn(reverse("agent_add"), guide)
 
 
 class AgentDeviceTests(TestCase):

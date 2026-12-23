@@ -17,8 +17,9 @@ from .ui import counted
 lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
 lazy from .findings.derived import resolved
-lazy from .findings.model import Finding
+lazy from .findings.model import Finding, Level
 lazy from .findings.standard import worded
+lazy from .findings.told import Told
 lazy from .posture import asked, faulted
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ class Measurement:
 
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
-    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> list[dashboard.QueueItem]:
+    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> list[Told]:
         """The rows its subject's page draws beside the queue's own, whose
         rules are ``drawn``: each check it does not meet that none of them
         raises (``Check.raised_by``), serious first, as a note, since only the
@@ -172,24 +173,25 @@ class Measurement:
         noted = tuple(
             replace(
                 resolved(
-                    worded(
-                        _rule(result.check),
-                        (result.check,),
-                        [(None, result)],
-                        said=[self.helps(result.check)] if self.helps else None,
+                    replace(
+                        worded(
+                            (result.check,),
+                            [(None, result)],
+                            lambda _severity: Level(Tone.NEUTRAL),
+                            said=[self.helps(result.check)] if self.helps else None,
+                        ),
+                        rule=_rule(result.check),
                     ),
                     principal,
                 ),
-                severity=Tone.NEUTRAL,
                 read_now=read,
             )
             for result in unmet
         ) + tuple(
             Finding(
                 rule=_rule(result.check),
-                subject="",
                 claim=f"{result.check.unmet} by design",
-                severity=Tone.GOOD,
+                crossed=Level(Tone.GOOD),
                 gist=result.reason,
             )
             for result in self.intended

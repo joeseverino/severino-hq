@@ -6,6 +6,7 @@ Each is the shape one shared part draws (a band of facts,
 """
 
 import re
+from dataclasses import KW_ONLY
 from typing import TYPE_CHECKING, Literal
 
 from .display_words import display, refused
@@ -29,6 +30,7 @@ class Counted:
     count: int
     one: str
     many: str = ""
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "many", counted_forms(self.one, self.many or None)[1])
@@ -145,4 +147,5 @@ class Insight:
     value: str
     body: str
     action: str = ""
+    _: KW_ONLY
     url: str = ""

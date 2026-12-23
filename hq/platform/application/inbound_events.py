@@ -21,7 +21,7 @@ from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.observations.contract import ObservationRecord
-from hq.domains.control_plane.observations.github import WorkflowRunRecord
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND, WORKFLOW_RUN_KIND, WorkflowRunRecord
 from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
@@ -44,6 +44,7 @@ lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
 lazy from .freshness import last_read
 lazy from .page_reads import here
+lazy from .paths import reads_whole
 
 if TYPE_CHECKING:
     from .connections.credential_sight import Standing
@@ -338,10 +339,12 @@ class EventsWorker:
     @property
     def deploying(self) -> bool:
         """Whether the release's run may still change what this reading holds:
-        it is running, or ended since the reading."""
+        it is running, ended since the reading, or could not be read."""
 
         run = self.release_run
-        return run is not None and (run.status != "completed" or self.read_due is not None)
+        if run is None:
+            return not reads_whole((REPOSITORY_KIND, WORKFLOW_RUN_KIND))
+        return run.status != "completed" or self.read_due is not None
 
     @property
     def connection_ref(self) -> str:

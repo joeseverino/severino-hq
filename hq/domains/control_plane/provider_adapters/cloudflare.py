@@ -873,6 +873,8 @@ CONNECTIONS = {
                 label="Provider events",
                 summary="Hears each event your providers send the inbound-events Worker, as it arrives.",
                 subject_resource="inbound_events",
+                # The token opens the socket and carries no permission.
+                asks_no_scope=True,
             ),
         ),
         hears="worker",

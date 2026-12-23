@@ -22,15 +22,13 @@ from hq.domains.control_plane.provider_adapters.github import (
     GitHubDeploymentState,
     deployments_page,
 )
-lazy from hq.platform.core.audit import made_under
-lazy from hq.platform.core.models import AuditLog
+lazy from hq.platform.core.attribution import queued_with
 
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .record_errors import PolicyError
 from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .derivations import written_with
 lazy from .github_estate import repositories
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import named_by
@@ -119,10 +117,10 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
 
 def _asks(run: OperationRequest) -> dict[str, OperationRequest]:
     """The newest ask for each machine's deployment that ``run`` itself made,
-    by machine: the reconciles its own chain queued (``asked``)."""
+    by machine: the reconciles queued in its chain (``asked``)."""
 
-    # The audit row of each ask is written with the ask, so it moves with the asks' table.
-    with written_with(AuditLog._meta.db_table, frozenset({OperationRequest._meta.db_table})):
-        made = made_under(run, OperationRequest).filter(action=OperationRequest.Action.RECONCILE)
-        made = made.filter(resource__kind=DEPLOYMENT_KIND).select_related("resource").order_by("created_at")
+    made = OperationRequest.objects.filter(
+        queued_with(run.traceparent), action=OperationRequest.Action.RECONCILE, resource__kind=DEPLOYMENT_KIND
+    )
+    made = made.select_related("resource").order_by("created_at")
     return {str(each.resource.spec.get("environment") or ""): each for each in made if each.resource is not None}

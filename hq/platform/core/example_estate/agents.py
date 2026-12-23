@@ -39,6 +39,7 @@ from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.linked_accounts import sign_in_subject
+from hq.platform.application.pocket_id_manager import PERSON_AGENTS
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
@@ -720,7 +721,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         "registered": state not in {"unregistered", "unusable"},
         "refused": state == "refused",
         "documents": registered,
-        "allowlisted": [DOCUMENT] if registered else [],
+        "allowlisted": [DOCUMENT, PERSON_AGENTS[0].document] if registered else [],
         "names": CLIENT_NAMES if registered else {},
         "held_by": "TPM 2.0 STM" if state != "unusable" else "",
         "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"

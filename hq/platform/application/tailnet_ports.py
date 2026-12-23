@@ -139,14 +139,14 @@ def ports_of(machine: str) -> tuple[Port, ...]:
 
 
 def port_on(device: str, number: int) -> Port | None:
-    """The port on the machine whose tailnet device this is, where the policy admits someone to it."""
+    """The port on the machine whose tailnet device has this key, where the policy admits someone to it."""
 
     return tailnet_ports().get((_machine_of(device), number))
 
 
 def _machine_of(device: str) -> str:
     return next(
-        (item.name for item in machines.machine_catalog() if item.presence and item.presence.name == device),
+        (item.name for item in machines.machine_catalog() if item.presence and item.presence.key == device),
         "",
     )
 

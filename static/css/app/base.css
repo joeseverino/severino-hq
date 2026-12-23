@@ -257,7 +257,9 @@ textarea:focus { --control-line: var(--accent-2); }
 /* Moving between pages. Both pages opt in, so a same-origin navigation fades
    the new document in over the old instead of flashing to blank between them.
    The header is its own layer and is not animated: the old one is dropped and
-   the new one stands at once, so only what is under it changes. Outside any
+   the new one stands at once, so only what is under it changes. The new page
+   hears no press until every group's animation ends, so the length is said on
+   the groups, which hand it to what they hold. Outside any
    cascade layer: `@view-transition` is a rule about the document. Skipped
    whole for a reader who asks for less motion, by a browser that does not
    know the rule, and on a page without script: Chromium aborts every
@@ -269,7 +271,6 @@ textarea:focus { --control-line: var(--accent-2); }
   .site-header { view-transition-name: site-header; }
   ::view-transition-old(site-header) { display: none; }
   ::view-transition-new(site-header) { animation: none; }
-  ::view-transition-old(root),
-  ::view-transition-new(root) { animation-duration: 120ms; }
+  ::view-transition-group(*) { animation-duration: 120ms; }
 }
 /* stylelint-enable hq/layered */

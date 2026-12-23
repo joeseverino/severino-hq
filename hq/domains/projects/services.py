@@ -47,8 +47,7 @@ from hq.platform.application.records.saves import held, linked_saver, row
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import counted
-from hq.platform.core.audit import record_event
-from hq.platform.core.models import AuditLog
+from hq.platform.core.audit import record_operation
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
@@ -107,7 +106,7 @@ def built_from(plugin_id: str) -> EntityLink | None:
 
     wanted = next(
         (repository_key(manifest.source_repository) for manifest in installed_plugins() if manifest.id == plugin_id),
-        "",
+        None,
     )
     project = by_repository().get(wanted) if wanted else None
     return entity_link("project", project.slug, label=project.name) if project else None
@@ -205,15 +204,7 @@ def refresh_project(
     if slug == settings.CONTENT_INDEX_PROJECT_SLUG:
         try:
             stats = content_sync()
-            # The sum of a content sync over many rows, which no one row's signal writes.
-            # ast-grep-ignore: row-change-recorded-by-its-signal
-            record_event(
-                action=AuditLog.Action.UPDATED,
-                obj=project,
-                type_label="Project",
-                message="Updated the site's content.",
-                metadata=stats,
-            )
+            record_operation("Project", "Updated the site's content.", obj=project, metadata=stats)
             result["content"] = {"ok": True, **stats}
         except ContentSyncError as exc:
             result["content"] = {"ok": False, "error": str(exc)}
@@ -285,12 +276,8 @@ def _record_push(project: Project, pushed_at: datetime) -> dict[str, Any]:
     """Persist when a repository the App does not read last moved, as the public read said."""
 
     with transaction.atomic():
-        project = held(project, None)
+        project = held(project)
         project.last_push_at = pushed_at
-        # `updated_at` is left out on purpose: it is the record's last edit,
-        # and reading GitHub is not an operator edit. It is also the
-        # `expected_updated_at` token, which a refresh must not invalidate
-        # mid-edit.
         project.save(update_fields=["last_push_at"])
     return {"ok": True, "last_push_at": iso(pushed_at)}
 
@@ -379,12 +366,11 @@ def set_dependency_updates(
     command: DependencyUpdatesCommand,
     *,
     current: Project,
-    expected_updated_at: str | None = None,
 ) -> DependencyUpdatesSet:
     """Opt a project's repository in to dependency updates, or out. The switch
     records intent; the run that acts on it reads it later."""
 
-    project = held(current, expected_updated_at)
+    project = held(current)
     project.dependency_updates = command.dependency_updates
     project.full_clean()
     project.save()

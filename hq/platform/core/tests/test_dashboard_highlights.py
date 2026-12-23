@@ -69,7 +69,7 @@ class DashboardHighlightTests(TestCase):
             "Example",
             "/example/",
             (Fact("One", "1"),),
-            (stacked_bar_chart("Example", "", ("One",), (ChartSeries("Example", (1,), 1),), unit="units"),),
+            charts=(stacked_bar_chart("Example", "", ("One",), (ChartSeries("Example", (1,), 1),), unit="units"),),
         )
         for case, section, held in (
             ("three cards", contributor(1), True),

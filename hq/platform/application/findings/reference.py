@@ -4,7 +4,7 @@ connection no controller has, or a domain HQ neither expects nor reads.
 Nothing refuses a reference that matches nothing, since a declaration may name
 what HQ only reads (docs/Architecture.md#infrastructure-control-plane). A name is
 said to match nothing only when HQ holds the whole list it would be on: some
-controller reports its connections, or a reachable read listed the domains.
+controller reports its connections, or every connection that lists domains was read.
 """
 
 from collections.abc import Iterable
@@ -18,10 +18,11 @@ from ..entity_links import entity_link
 from ..labels import capfirst
 from ..tone import Tone
 from ..ui import counted, ended
-from .model import Finding, FindingEstate, FindingRule, Held
+from .model import Finding, FindingEstate, FindingRule, Held, Level
 from .steps import Do, Runs, Yours
 lazy from ..facts import snapshots_of
 lazy from ..infrastructure import declared_resources
+lazy from ..paths import reads_whole, why_unread
 
 RULE = "names-nothing"
 
@@ -33,20 +34,16 @@ def containments() -> tuple[tuple[str, str, str, str], ...]:
     return tuple((kind, *provider.contains) for kind, provider in PROVIDERS.items() if provider.contains is not None)
 
 
-def _read_parents(kind: str) -> frozenset[str] | None:
-    """The names a reachable read of ``kind`` listed; None when none was reachable."""
+def _read_parents(kind: str) -> frozenset[str]:
+    """The names the last read of ``kind`` listed."""
 
     identity = PROVIDERS[kind].identity
-    reachable = False
     names: set[str] = set()
     for snapshot in snapshots_of(kind):
-        if not snapshot.reachable:
-            continue
-        reachable = True
         for record in snapshot.loaded:
             found = read_record(kind, record, lambda spec: tuple(identity(spec)) if identity else ())
             names.update(normalized_hostname(name) for name in found or ())
-    return frozenset(names) if reachable else None
+    return frozenset(names)
 
 
 def _missing_parents(resources: Iterable[Any]) -> dict[str, tuple[str, str]]:
@@ -58,9 +55,9 @@ def _missing_parents(resources: Iterable[Any]) -> dict[str, tuple[str, str]]:
     for holder, held, held_field, holder_field in containments():
         if held_field not in REFERENCE_COLUMNS:
             raise ValueError(f"{held}.{held_field} is a reference with no derived column.")
-        read = _read_parents(holder)
-        if read is None:
+        if why_unread(holder):
             continue
+        read = _read_parents(holder)
         expected = {
             normalized_hostname((resource.spec or {}).get(holder_field))
             for resource in listed
@@ -68,17 +65,15 @@ def _missing_parents(resources: Iterable[Any]) -> dict[str, tuple[str, str]]:
         }
         for resource in listed:
             name = getattr(resource, held_field) if resource.kind == held else ""
-            if name and name not in expected and name not in read:
+            if name and name not in expected and name not in read and reads_whole((holder,), name=name):
                 found[resource.key] = (holder, name)
     return found
 
 
 def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
     return Finding(
-        rule=RULE,
         **held.placed,
         claim="Uses a connection no controller has",
-        severity=Tone.ATTENTION,
         gist=ended(f"Names {ref}; the controllers have {counted(len(reported), 'connection')}"),
         evidence=(
             ("Connection it names", entity_link("connection", ref)),
@@ -89,10 +84,8 @@ def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
 
 def _no_parent(held: Held, kind: str, missing: str) -> Finding:
     return Finding(
-        rule=RULE,
         **held.placed,
         claim=f"In {missing}, which HQ does not have",
-        severity=Tone.ATTENTION,
         evidence=((f"{capfirst(PROVIDERS[kind].label)} it names", missing),),
     )
 
@@ -123,7 +116,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Missing reference",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a record names a connection or domain HQ does not have"),),
         _names_nothing,
         gathered=True,
         remedy=Runs(
@@ -136,6 +129,5 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot tell which one was meant.",
             ),
         ),
-        bars={Tone.ATTENTION: "a record names a connection or domain HQ does not have"},
     ),
 )

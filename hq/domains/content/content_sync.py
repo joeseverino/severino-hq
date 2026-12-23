@@ -119,7 +119,7 @@ def _upsert(slug: str, live_fields: dict) -> tuple[ContentItem, str]:
             changed = True
     if not changed:
         return item, "unchanged"
-    item.save(update_fields=[*live_fields.keys(), "updated_at"])
+    item.save(update_fields=live_fields.keys())
     return item, "updated"
 
 

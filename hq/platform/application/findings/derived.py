@@ -8,12 +8,10 @@ derives holds presses no reader is asked about: ``offered_finding`` says what on
 """
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Annotated, Any, Literal, TypedDict, cast
-
-from pydantic import ConfigDict, Field, create_model, with_config
+from typing import Any
 
 from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, observed
 from hq.platform.application.routes import reverse
@@ -31,20 +29,16 @@ from ..action_links import (
     topology_investigation_links,
     with_lead,
 )
-from ..answer_fields import SchemaVersion
 from ..contracts import Effect
 from ..derivations import derivation
 from ..derived_inputs import FINDINGS_READS, estate_variant
-from ..describe import Describe, listed
 from ..entity_links import node_name
 from ..first_seen import recorded
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
-from ..non_empty import RequiredText
-from ..projection import MAX_PAGE_SIZE, QUERY, projection_scope
-from ..record_errors import RecordNotFound
+from ..projection import projection_scope
 from ..security import Principal
-from ..tone import Tally, Tone
+from ..tone import Tone
 from ..topology import derive_topology
 from ..topology_model import (
     JOINED_KINDS,
@@ -53,22 +47,17 @@ from ..topology_model import (
     TopologyRecord,
 )
 from ..ui import ended
-from ..workflows import WrittenAction, claim_identity
 from . import (
     rules,
 )
 from .fold import Subsumed, beneath_causes, finding_key, finding_scopes
 from .model import (
     PLAYBOOK_INVESTIGATION,
-    Advice,
     Finding,
     FindingEstate,
-    FindingEvidence,
     Gathered,
-    RowOf,
     parse_stamp,
     records_by_part,
-    written_fact,
 )
 from .steps import (
     ByHand,
@@ -80,19 +69,17 @@ from .steps import (
     Runs,
     Step,
     Why,
-    WrittenReason,
-    WrittenSteps,
     Yours,
 )
 lazy from .. import automation_runs, cadence, instances, playbook_reach, references, sequences
 lazy from ..capabilities import command_spec
 lazy from ..domains import composition, resources_of
 lazy from ..finding_flow import FINDING_RUN, at_work as finding_at_work
-lazy from ..records.saves import row
 lazy from ..sequence_steps import INSTANCE
 lazy from .gathered import gather_findings
 
-_CLAIM_NAMESPACE = "infrastructure.finding"
+# The resource a node is read as: through the relationships around it.
+NODE_READ = "relationships"
 
 
 def _causal_edges(topology: Topology) -> dict[str, dict[str, set[str]]]:
@@ -166,7 +153,7 @@ def _estate(topology: Topology, principal: Principal | None = None) -> FindingEs
         frozenset(counts),
         counts,
         _controllers_by_kind(topology, by_id),
-        principal,
+        principal=principal,
     )
 
 
@@ -238,7 +225,7 @@ def _steps(
     refused where none is adopted, with the command to run by hand only while
     no press is offered; else, where nothing is left, its remedy's step in words."""
 
-    fixes = finding.fixes
+    fixes = finding.steps
     if isinstance(remedy, Runs):
         first = remedy.press(finding, about or subject)
         if first and not any(isinstance(fix, Press) and fix.capability == first.capability for fix in fixes):
@@ -265,7 +252,7 @@ def _steps(
 
 
 def _pressable(
-    fixes: Iterable[Advice], subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
+    fixes: Iterable[Step | Press], subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
 ) -> tuple[Step | Press, ...]:
     """``fixes`` as a finding holds them: each press HQ has a route for once,
     then the rest in order. One that reads again reads what the finding rests
@@ -279,7 +266,7 @@ def _pressable(
     a finding never loses its press."""
 
     pressed: dict[str, dict[tuple[str, str], Press]] = {}
-    rest: list[ByHand | Do] = []
+    rest: list[Step] = []
     for fix in fixes:
         if not isinstance(fix, Press):
             rest.append(fix)
@@ -335,7 +322,7 @@ def _remedy(finding: Finding) -> Remedy | None:
 
     rule = rules.rule_for(finding.rule)
     declared = finding.remedy or (rule.remedy if rule else None)
-    command = next((fix for fix in finding.fixes if isinstance(fix, Press)), None)
+    command = next((fix for fix in finding.steps if isinstance(fix, Press)), None)
     if command is None or (isinstance(declared, Runs) and declared.capability == command.capability):
         return declared
     return Runs(command.capability, intent=command.intent, variant=command.variant)
@@ -383,7 +370,7 @@ def _resolved(
     subject: TopologyNode | None,
     part: TopologyRecord | None = None,
 ) -> Finding:
-    """What derivation adds to a detector's finding: its fixes as the steps
+    """What derivation adds to a detector's finding: every step
     that settle it, its reason, the read that checks it again and
     the pages about its subject; its link, to its ``part`` where its subject
     runs that as a node of its own (a watched container on its machine)."""
@@ -391,12 +378,12 @@ def _resolved(
     remedy = _remedy(finding)
     adopted, diagnostics = _playbooks(finding, subject, principal, plays=isinstance(remedy, Plays))
     about = part or subject
+    investigations = topology_investigation_links(subject.id) if subject else ()
     subject_reads = tuple(
         action
         for action in (subject.actions if subject else ())
         if action.effect == Effect.READ and action.method == "GET"
     )
-    investigations = topology_investigation_links(subject.id) if subject else ()
     wanted = _read_subject(finding, subject)
     steps = _filed(finding, _steps(finding, adopted, remedy, subject, wanted, about))
     # A remedy done outside HQ leads with where it is done, as does a press's
@@ -406,10 +393,8 @@ def _resolved(
     # Every field the detector set carries through; only what derivation adds changes.
     return replace(
         finding,
-        fixes=(),
-        offers=(*finding.offers, *diagnostics, *subject_reads),
-        investigations=investigations,
-        subject_reads=subject_reads,
+        offers=(*investigations, *finding.offers, *diagnostics, *subject_reads),
+        subject_reads=(*investigations, *subject_reads),
         steps=steps,
         remedy=remedy,
         primary=outside.page(finding, subject) if isinstance(outside, Outside) else finding.primary,
@@ -432,7 +417,6 @@ def resolved(finding: Finding, principal: Principal) -> Finding:
 # capabilities are that part's read gate: a topology node through the
 # relationships around it, a declared kind through its records, an observed
 # kind through its readings, a rule through its ``read_through``.
-NODE_READ = "relationships"
 _RECORDS_READ = "infrastructure"
 _READINGS_READ = "readings"
 
@@ -583,194 +567,12 @@ def _estate_findings(principal: Principal, rule: str) -> tuple[Any, ...]:
     )
 
 
-def finding_id(finding: Finding) -> str:
-    """A finding's id where an answer names it, derived from its key alone."""
-
-    return claim_identity(_CLAIM_NAMESPACE, finding_key(finding))
-
-
 def rule_of(item_key: str) -> str:
     """The rule a queue item's key names when the item is a finding, read
     back from ``finding_key`` behind its source; empty for any other item."""
 
     _, found, rest = item_key.partition("finding:")
     return rest.split(":", 1)[0] if found else ""
-
-
-class FindingFacts(TypedDict):
-    """What a finding says the same at every door: what it is about and why
-    HQ cannot help where it cannot. Each door adds what it rests on, its steps
-    and its actions, each as that door follows them."""
-
-    id: Annotated[
-        str,
-        Describe("The problem's id, the same at every read while it is open."),
-    ]
-    rule: Annotated[str, Describe("The rule that found it, as the `rule` filter takes it.")]
-    subject: Annotated[
-        str | None,
-        Describe("The id of the map node it is about. Null when it is about a whole type or check."),
-    ]
-    scope: Annotated[
-        str | None,
-        Describe("The record type, reading type or check it is about as a whole; null when it has none."),
-    ]
-    affected_scopes: Annotated[list[str], Describe("Other record types or reading types it bears on.")]
-    title: Annotated[str, Describe("The problem, in a line.")]
-    severity: Annotated[str, Describe(f"How serious it is: {listed(Tone)}, most severe first.")]
-    gist: Annotated[
-        str,
-        Describe("What was read of this one, in a short sentence under its title. Empty where the title says it all."),
-    ]
-    no_help_reason: WrittenReason
-    since: Annotated[
-        str | None,
-        Describe("When it was first seen open, an ISO 8601 instant; null where no read has recorded it."),
-    ]
-    instance: RowOf
-
-
-class SerializedFinding(FindingFacts):
-    """One finding as the API answers it; MCP's `get_findings` makes its actions tool calls."""
-
-    evidence: Annotated[list[FindingEvidence], Describe("What it rests on, a labeled line each.")]
-    steps: WrittenSteps
-    offers: Annotated[list[WrittenAction], Describe("Reads of its subject this reader may run before acting.")]
-    investigations: Annotated[
-        list[WrittenAction],
-        Describe("Where on the map to look around its subject: its neighborhood and what it affects."),
-    ]
-
-
-def _computed(finding: Finding) -> dict[str, Any]:
-    return {"id": finding_id(finding), "title": finding.said, "instance": instances.stands(finding).instance or None}
-
-
-def finding_facts(finding: Finding) -> FindingFacts:
-    return row(finding, FindingFacts, **_computed(finding))
-
-
-def serialize_finding(finding: Finding) -> SerializedFinding:
-    evidence = [written_fact(*fact) for fact in finding.evidence]
-    return row(finding, SerializedFinding, **_computed(finding), evidence=evidence)
-
-
-# Built from the declarations, so a type checker reads each as a value.
-_SEVERITY: Any = Literal[tuple(tone.value for tone in Tone)]
-
-
-# The API's query and get_findings' arguments are both this model, so the two
-# doors publish one schema and refuse one input in one sentence.
-FindingsQuery = create_model(
-    "FindingsQuery",
-    __config__=QUERY,
-    __doc__="What a read of the open problems is narrowed by.",
-    rule=(
-        RequiredText | None,
-        Field(None, description="Only this rule's problems, by its name; absent, every rule's."),
-    ),
-    severity=(
-        _SEVERITY | None,
-        Field(None, description="The least severe finding to return: `attention` also returns `serious`."),
-    ),
-    limit=(
-        int | None,
-        Field(
-            None,
-            ge=1,
-            le=MAX_PAGE_SIZE,
-            description=(
-                f"How many problems to return, 1 to {MAX_PAGE_SIZE}, most severe first; the summary still counts "
-                "every one."
-            ),
-        ),
-    ),
-)
-
-
-# The shape findings answers in; it moves when that shape does.
-FINDINGS_SCHEMA_VERSION = 7
-
-
-class FindingsSummary(TypedDict):
-    """How many problems there are, and how many came back."""
-
-    findings: Annotated[int, Describe("How many problems there are in all, counted before the floor and the limit.")]
-    tones: Annotated[dict[str, int], Describe("How many at each tone their urgency is drawn in; a notice is neutral.")]
-    returned: Annotated[int, Describe("How many came back in the list.")]
-    truncated: Annotated[bool, Describe("Whether the limit held back some that the floor let through.")]
-
-
-# Closed, the findings within it too: every field is HQ's own, so one a
-# serializer adds fails until it is declared here.
-@with_config(ConfigDict(extra="forbid"))
-class Findings(TypedDict):
-    """What ``findings`` answers."""
-
-    schema_version: SchemaVersion
-    rule: Annotated[str | None, Describe("The rule the read was narrowed to; null for every rule's.")]
-    summary: FindingsSummary
-    findings: Annotated[
-        list[SerializedFinding],
-        Describe("The problems, most severe first, as far as the floor and the limit let through."),
-    ]
-
-
-def findings(*, principal: Principal, **narrowing: object) -> Findings:
-    """The serialized claims, in the shape the machine API answers; MCP writes its own (``mcp.finding_actions``)."""
-
-    return cast(
-        Findings, narrowed_findings(principal=principal, **narrowing).answer(FINDINGS_SCHEMA_VERSION, serialize_finding)
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class NarrowedFindings:
-    """The findings a read returns, before a door writes them in its own shape."""
-
-    rule: str | None
-    summary: FindingsSummary
-    kept: tuple[Finding, ...]
-
-    def answer(self, version: int, write: Callable[[Finding], Any]) -> dict[str, Any]:
-        """The read as a door answers it: its shape's version, and each finding as ``write`` writes it."""
-
-        return {
-            "schema_version": version,
-            "rule": self.rule,
-            "summary": self.summary,
-            "findings": [write(finding) for finding in self.kept],
-        }
-
-
-def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedFindings:
-    """The findings ``narrowing`` keeps and the summary of them, for every door
-    that answers a read of the open problems.
-
-    The summary still counts every finding, and says whether ``limit`` held
-    some back.
-    """
-
-    query = FindingsQuery.model_validate(narrowing).model_dump()
-    rule: str = query["rule"] or ""
-    if rule and rules.rule_for(rule) is None:
-        raise RecordNotFound("No finding rule has that name; the findings page lists each rule by its name.")
-    limit: int | None = query["limit"]
-    floor = Tone(query["severity"]).rank if query["severity"] else len(Tone)
-    with projection_scope():
-        raised = raised_findings(principal=principal, rule=rule)
-        eligible = [finding for finding in raised if finding.severity.rank <= floor]
-        kept = tuple(offered_finding(finding, principal) for finding in eligible[:limit])
-    return NarrowedFindings(
-        rule=rule or None,
-        summary={
-            "findings": len(raised),
-            "tones": Tally(finding.urgency for finding in raised).tones,
-            "returned": len(kept),
-            "truncated": len(kept) < len(eligible),
-        },
-        kept=kept,
-    )
 
 
 # ----- what may be repaired without asking -------------------------------

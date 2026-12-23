@@ -171,7 +171,7 @@ class BuiltTests(TestCase):
                     # Where its row is its step's (``instances.row``), its latest word is one
                     # unclosed phrase saying nothing its title or mark says.
                     for own in (item for item in rows if f":finding:{instance}" in item["key"] and not item["held"]):
-                        said, mark = own["detail"], own["standing"]["label"] if own["standing"] else ""
+                        said, mark = own["gist"], own["standing"]["label"] if own["standing"] else ""
                         place = own["claim"].rpartition(" on ")[2] if " on " in own["claim"] else ""
                         self.assertFalse(
                             said.endswith(".")

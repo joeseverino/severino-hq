@@ -7,8 +7,8 @@ answer (`machine_views.policy_test`).
 {% endcomment %}
 {% url 'control_plane:tailnet' as tailnet_url %}
 {% filter_bar verb="Check" action=tailnet_url data_fragment_target="whatif-result" %}
-  {% select "source" device_names chosen=asked.source label="From" id="whatif-source" %}
-  {% select "target" device_names chosen=asked.target label="To" id="whatif-target" %}
+  {% select "source" devices chosen=asked.source label="From" id="whatif-source" %}
+  {% select "target" devices chosen=asked.target label="To" id="whatif-target" %}
   {% select "port" ports chosen=asked.port label="Port" id="whatif-port" %}
 {% endfilter_bar %}
 

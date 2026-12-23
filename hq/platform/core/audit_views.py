@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from functools import cached_property
 from typing import Any, override
 
-from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, TemplateView
@@ -40,8 +39,7 @@ lazy from hq.platform.application.automation_sources import (
 )
 lazy from hq.platform.application.held_answer import awaiting_ids
 
-from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
-from .audit_words import change_rows, message_of, operation_title
+from .audit_words import change_rows, message_of, operation_title, subject_key, subject_reference, who
 from .models import AuditLog
 
 # ``?about=<key>``: the log narrowed to every row about one record.
@@ -250,22 +248,6 @@ def operation_words(event: AuditLog) -> str:
     return operation_title(event) or f"A request {door_words(event.interface)}"
 
 
-def _subject(event: AuditLog) -> str:
-    """The key of the record ``event`` is about: the one it stored, else, for a
-    row written before rows named one, its object's while that object exists."""
-
-    if event.subject or not event.object_id:
-        return event.subject
-    labels = audited_labels()
-    for model in audited_subjects():
-        if labels[model] == event.object_type:
-            try:
-                return subject_of(model._default_manager.filter(pk=event.object_id).first()) or ""
-            except ValueError, ValidationError:  # an id its model's key cannot hold
-                return ""
-    return ""
-
-
 def subject_words(subject: str, principal: Any) -> str:
     """What the thing an event is about (``subject_reference``) is called: a
     declaration by its record's name, anything else by the thing it names."""
@@ -349,7 +331,7 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     def _facts(self, attributed: Attribution) -> tuple[Fact, ...]:
         event = self.object
-        subject = _subject(event)
+        subject = subject_key(event)
         # A row about the operation itself has its id as its object's, already said there.
         operation_id = Code(event.operation_id) if event.operation_id != event.object_id else None
         return (

@@ -109,7 +109,7 @@ def raising(*records: dict, raises: tuple[Says, ...], **fields) -> Example:
     return Example(readings={KIND: stored(*records, **fields) if fields else records}, raises=raises)
 
 
-def on_host(claim: str) -> tuple[str, str]:
+def on_host(claim: str = "") -> tuple[str, str]:
     return on("example-controller", claim)
 
 
@@ -117,7 +117,7 @@ FAILED = on_host(f"{SERVICE} failed")
 READ_RUN = Do("Read the run's log on the machine, then reset its failure.", label="Read run log")
 STALLED = on_host(f"{TIMER} is not starting its job")
 LOOPING = on_host("“Example upload” keeps restarting")
-UNREAD = on_host("HQ cannot check its units")
+UNREAD = on_host()
 
 
 # Units that run: a job, its timer, a template's instance, the controller
@@ -308,6 +308,10 @@ EXAMPLES = (
                 given=edge,
             ),
         ),
+        # systemd's own word, which the renderer's status says in its place when
+        # read, and the health playbook's, which stands until the controller
+        # reads the machine's units itself.
+        unread=frozenset({"host.render_status", KIND}),
     ),
     Examples(
         "unit-not-installed",

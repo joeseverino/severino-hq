@@ -419,6 +419,8 @@ OBSERVATIONS = (
         "tailscale",
         "Tailscale OAuth client",
         OAuthClientRecord,
+        # Every scope may read the key in use.
+        asks_no_scope=True,
         title=lambda record: record.id,
         relation="Client of",
     ),

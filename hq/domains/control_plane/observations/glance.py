@@ -57,6 +57,7 @@ OBSERVATIONS = (
         WeatherReading,
         title=lambda record: str(record.city or record.point),
         relation="Forecast for",
+        credential="none",
         every=GLANCE_EVERY,
         on_open="when the dashboard opens",
     ),

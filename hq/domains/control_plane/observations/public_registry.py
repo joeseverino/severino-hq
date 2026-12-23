@@ -33,10 +33,12 @@ PUBLIC_DNS = "public_dns"
 
 class LookedUp(ObservationRecord):
     """One subject HQ looks up itself: when it last did, and why it could not
-    where that lookup was refused."""
+    where that lookup was refused. One refused after it had answered keeps
+    its answer, and when it was refused."""
 
     read_at: Stamp = None
     unread: str = ""
+    refused_at: Stamp = None
 
 
 class LookedUpInParts(LookedUp):
@@ -195,6 +197,7 @@ OBSERVATIONS = (
         relation="On the network of",
         facet="network",
         read_by="hq",
+        credential="none",
         every=_WEEK,
     ),
     # Read when a person looks an address up, never on the registry's clock:
@@ -208,6 +211,7 @@ OBSERVATIONS = (
         title=lambda record: record.address,
         relation="Reverse DNS of",
         read_by="hq",
+        credential="none",
         every=_WEEK,
         on_open="when an address is looked up",
     ),
@@ -221,6 +225,7 @@ OBSERVATIONS = (
         facet="registration",
         expires=lambda record: record.expires_at,
         read_by="hq",
+        credential="none",
         every=_WEEK,
     ),
     ObservationSpec(
@@ -231,6 +236,7 @@ OBSERVATIONS = (
         title=lambda record: record.image,
         relation="Published as",
         read_by="hq",
+        credential="none",
         every=_DAY,
     ),
     ObservationSpec(
@@ -241,6 +247,7 @@ OBSERVATIONS = (
         title=lambda record: record.repository,
         relation="Built from",
         read_by="hq",
+        credential="none",
         every=_DAY,
     ),
     ObservationSpec(
@@ -251,6 +258,7 @@ OBSERVATIONS = (
         title=lambda record: short_digests(record.digest),
         relation="Attested as",
         read_by="hq",
+        credential="none",
         every=_DAY,
     ),
     ObservationSpec(
@@ -261,6 +269,7 @@ OBSERVATIONS = (
         title=lambda record: short_digests(record.digest),
         relation="Checked against",
         read_by="hq",
+        credential="none",
         every=_DAY,
     ),
 )

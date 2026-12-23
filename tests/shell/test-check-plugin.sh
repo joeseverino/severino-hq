@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prove an extension's check refuses a package that declares no type check,
-# or whose test pins a table cell's closing tag, and goes on to its environment for one that does
-# none of them, and that it ends on the gate's
-# verdict, kept whole under the host's var/gate.
+# or adds a query to an address by hand, and goes on to its environment for one
+# that does neither, and that it ends on the gate's verdict, kept whole under
+# the host's var/gate.
 set -euo pipefail
 
 repo_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -48,14 +48,13 @@ case "$(head -n 1 "$work/out")" in *" $kept") ;; *) fail "the check does not ope
 [ "$(sed -n 2p "$kept")" = "$last" ] || fail "the kept verdict is not the closing line"
 
 printf '\n[tool.mypy]\nstrict = true\n' >>"$work/package/pyproject.toml"
-mkdir "$work/package/src/example_plugin/tests"
-printf 'def test(self, r):\n    self.assertContains(r, "<td>A</td>")\n' >"$work/package/src/example_plugin/tests/test_pages.py"
-if check; then fail "a package whose test pins a cell's closing tag passed"; fi
-grep -q 'cell-read-by-its-text' "$work/out" || fail "the refusal does not name the rule a pinned cell breaks"
-grep -q 'example_plugin/tests/test_pages.py:2' "$work/out" || fail "the refusal does not name the line that pins the cell"
-grep -qi "read the cell's text" "$work/out" || fail "the refusal does not say what to read instead"
-[ ! -e "$work/synced" ] || fail "a package that pins a cell was synced before it was refused"
-rm -r "$work/package/src/example_plugin/tests"
+printf 'def page(url, query):\n    return f"{url}?q={query}"\n' >"$work/package/src/example_plugin/pages.py"
+if check; then fail "a package that adds a query by hand passed"; fi
+grep -q 'query-added-by-with-query' "$work/out" || fail "the refusal does not name the rule a query added by hand breaks"
+grep -q 'example_plugin/pages.py:2' "$work/out" || fail "the refusal does not name the line that adds the query"
+grep -qF 'with_query(' "$work/out" || fail "the refusal does not say what to call instead"
+[ ! -e "$work/synced" ] || fail "a package that adds a query by hand was synced before it was refused"
+rm "$work/package/src/example_plugin/pages.py"
 if check; then fail "the stub environment passed"; fi
 [ -e "$work/synced" ] || fail "a package that declares its type check was refused"
 echo "plugin check tests passed"

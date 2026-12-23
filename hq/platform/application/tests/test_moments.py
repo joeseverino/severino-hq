@@ -198,7 +198,7 @@ class DaySpanTests(TestCase):
 
 class SpanTests(SimpleTestCase):
     def test_a_length_is_its_largest_whole_unit_alone(self):
-        from ..moments import Span
+        from ..moments import Span, the_last
 
         ladder = {
             timedelta(seconds=45): "45\xa0seconds",
@@ -215,6 +215,9 @@ class SpanTests(SimpleTestCase):
             with self.subTest(lasting=lasting):
                 self.assertEqual(Span(lasting), said)
                 self.assertEqual(Span(lasting).figure, max(lasting, timedelta(0)).total_seconds())
+        self.assertEqual(
+            [the_last(timedelta(days=days)) for days in (366, 12)], ["the last year", "the last 12\xa0days"]
+        )
 
     def test_a_count_of_days_is_a_length_overdue_or_away_with_its_near_days_named(self):
         from ..moments import days_away, span

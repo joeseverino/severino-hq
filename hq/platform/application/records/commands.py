@@ -50,7 +50,6 @@ def deleter(resource: str) -> Callable[..., RecordDeleted]:
         command: DeleteCommand,
         *,
         principal: Principal,
-        expected_updated_at: str | None = None,
         current: Any,
     ) -> RecordDeleted:
         return delete_record(
@@ -59,7 +58,6 @@ def deleter(resource: str) -> Callable[..., RecordDeleted]:
             command=command,
             type_name=records.noun,
             called=records.called,
-            expected_updated_at=expected_updated_at,
             after_commit=load(records.on_delete) if records.on_delete else None,
         )
 
@@ -124,8 +122,8 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
             command_type,
             load(handler) if isinstance(handler, str) else handler,
             target if targeted else None,
-            records.resource,
-            Kept(partial(as_sent, command=command)) if verb == "update" else None,
+            subject_resource=records.resource,
+            keeps=Kept(partial(as_sent, command=command)) if verb == "update" else None,
             label=wording.get(verb, ("", ""))[1] or label,
             verb={"update": EDIT, "delete": DELETE}.get(verb, ""),
             variants=tuple((variant, words) for of, variant, words in records.variants if of == verb),

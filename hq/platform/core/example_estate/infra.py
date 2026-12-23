@@ -121,7 +121,9 @@ def declare():
     )
     # The machine's tailnet device, a second record of the one machine.
     ManagedResource.objects.create(
-        key=f"{MACHINE}-device", kind="tailscale.device", spec={"connection_ref": TAILSCALE, "name": MACHINE}
+        key=f"{MACHINE}-device",
+        kind="tailscale.device",
+        spec={"connection_ref": TAILSCALE, "node_id": node_id(MACHINE), "name": MACHINE},
     )
     # One certificate installed in three places: the proxy, a Caddy on the
     # machine reached over SSH, and a vault item.
@@ -692,7 +694,7 @@ def host():
         "hq.request_path",
         {
             "address": LAPTOP,
-            "device": LAPTOP_NAME,
+            "device": node_id(LAPTOP_NAME),
             "channel": "tailnet",
             "carried": "direct",
             "forwarded_by": PROXY,

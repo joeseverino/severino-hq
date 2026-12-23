@@ -6,14 +6,14 @@ set the worker up, in docs/Deployment.md's order, since HQ cannot read why
 the host declined to start one.
 """
 
-from .findings.model import Finding, FindingEstate, FindingRule, matter_key, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Level, matter_key, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
 from .security import Principal
 from .tone import Tone
 lazy from .automation_runs import READ_PROFILE
 lazy from .automation_workers import ProfileWorker, profile_workers
-lazy from .dashboard import QueueItem
+lazy from .findings.told import Told
 lazy from .problems import About, problems_of
 lazy from .routes import reverse
 
@@ -36,7 +36,7 @@ _ENTRY = (
 _START = ByHand("Start worker", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
 
 
-def worker_problems(principal: Principal) -> tuple[QueueItem, ...]:
+def worker_problems(principal: Principal) -> tuple[Told, ...]:
     """That one of HQ's playbook workers is absent, as each open problem
     ``principal`` may read, for a page about a playbook's work
     (``partials/_problems.html``). It is about no record with a page, so it is
@@ -57,6 +57,10 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(_worker_absent(estate, worker) for worker in absent)
 
 
+_NEVER_REPORTED = Level(Tone.ATTENTION, "playbooks are not set up, or one profile's worker has never reported")
+_STOPPED = Level(Tone.SERIOUS, "playbooks stopped reporting, or one profile's worker did")
+
+
 def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     # The page whose scans and runs it holds, where its setup is shown.
     playbooks = opens("Open playbooks", reverse("control_plane:playbooks"))
@@ -65,25 +69,22 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     seen_at = worker.standing.seen_at
     if seen_at is None:
         return Finding(
-            rule=RULE,
-            subject="",
             part=worker.profile,
             read_capabilities=WORKER_READ,
+            crossed=_NEVER_REPORTED,
             claim="Playbooks are not set up" if read else f"{named} has never reported",
-            severity=Tone.ATTENTION,
             evidence=(("Last seen", "never"),),
-            fixes=(*_ENTRY, _START) if read else (_START,),
+            steps=(*_ENTRY, _START) if read else (_START,),
             primary=playbooks,
             follows=unit_causes(estate, AUTOMATION_UNIT),
         )
     return stopped_reporting(
         estate,
         seen_at,
-        rule=RULE,
         unit=AUTOMATION_UNIT,
         part=worker.profile,
         claim=f"{named} stopped reporting",
-        severity=Tone.SERIOUS,
+        crossed=_STOPPED,
         primary=playbooks,
     )
 
@@ -93,7 +94,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Playbooks not reporting",
-        Tone.ATTENTION,
+        (_NEVER_REPORTED, _STOPPED),
         _absent,
         gathered=True,
         remedy=Yours(
@@ -103,9 +104,5 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot change its own machine's setup.",
         ),
-        bars={
-            Tone.SERIOUS: "playbooks stopped reporting, or one profile's worker did",
-            Tone.ATTENTION: "playbooks are not set up, or one profile's worker has never reported",
-        },
     ),
 )

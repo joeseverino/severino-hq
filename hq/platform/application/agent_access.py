@@ -307,7 +307,7 @@ def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, curre
     user = person(principal)
     blocking = command.blocked
     with transaction.atomic():
-        row = held(current, None)
+        row = held(current)
         answer: AgentBlocked = {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": blocking}
         if (row.blocked_at is not None) == blocking:
             return answer
@@ -350,7 +350,7 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current:
 
     person(principal)
     with transaction.atomic():
-        row = held(current, None)
+        row = held(current)
         require((UNBLOCKED,), row)
         rules, _ = CapabilityRule.objects.filter(subject=_subject(row)).delete()
         devices = row.devices.count()

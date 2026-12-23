@@ -6,7 +6,7 @@ import re
 import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import KW_ONLY, asdict, dataclass, replace
 from enum import StrEnum
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
@@ -29,10 +29,11 @@ from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview, ended
 lazy from .action_items import item_key
 lazy from .action_links import open_link, read_link
-lazy from .dashboard import QueueItem, readable_queue
+lazy from .dashboard import readable_queue
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
+lazy from .findings.told import Told
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 53
+PLUGIN_API_VERSION = 54
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -113,6 +114,7 @@ class NavigationItem:
     # the matching dropdown. Defaults to inline so a surface stays reachable in
     # one click, and so existing manifests keep their current placement.
     group: str = ""
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         if violations := _violations(self, NAVIGATION_CHECKS):
@@ -136,6 +138,7 @@ class NavigationGroup:
 
     name: RequiredText
     description: RequiredText
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         holds_something(self)
@@ -154,6 +157,7 @@ class DashboardPlace(StrEnum):
 class PluginIntegration:
     """One extension's complete, lazy executable contribution to HQ."""
 
+    _: KW_ONLY
     capabilities: Callable[[], Iterable[Any]] | None = None
     resources: Callable[[], Iterable[Any]] | None = None
     connections: Callable[[], Iterable[Any]] | None = None
@@ -214,6 +218,7 @@ class PluginManifest:
     source_workflow: str
     api_version: int
     integration_provider: str
+    _: KW_ONLY
     django_apps: tuple[str, ...] = ()
     url_prefix: str = ""
     urlconf: str = ""
@@ -505,7 +510,7 @@ def unreadable_attention(
             rule=UNREADABLE,
             subject=Kind.SECTION.of(source_id),
             subject_link=read_link("subject", label, ""),
-            severity=Tone.ATTENTION,
+            crossed=finding_model.Level(Tone.ATTENTION),
             claim=said(error),
             primary=page[0] if page else None,
             remedy=finding_steps.Outside(
@@ -582,7 +587,7 @@ def judged_attention(source_id: str, items: tuple[Any, ...]) -> tuple[tuple[Find
         if not isinstance(item, finding_model.Finding):
             refused.append(f"{source_id!r} produced an attention item that is not a Finding: {item!r}.")
             continue
-        if item.asks and not (item.steps or item.fixes or item.primary or item.remedy or item.held):
+        if item.asks and not (item.steps or item.primary or item.remedy or item.held):
             refused.append(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
             continue
         key = item_key(source_id, finding_key(item))
@@ -812,7 +817,7 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
 
 def plugin_attention_items(
     source_id: str | None = None, *, reader: AbstractBaseUser | AnonymousUser
-) -> tuple[QueueItem, ...]:
+) -> tuple[Told, ...]:
     """The rows of ``reader``'s queue the installed extensions' finding rules
     raise, or the one ``source_id`` names: the queue as they read it
     (``dashboard.readable_queue``) less what they dismissed, so a page lists
@@ -825,7 +830,7 @@ def plugin_attention_items(
 
     sources = {plugin.id for plugin in installed_plugins()} if source_id is None else {source_id}
     rows = readable_queue(web_principal(reader), only=lambda row: row["source_id"] in sources and not row["notice"])
-    return tuple(row for row in rows if not row["aside"])
+    return tuple(row for row in rows if not row["dismissed"])
 
 
 def plugin_outbound_work() -> tuple[Any, ...]:

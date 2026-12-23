@@ -32,10 +32,6 @@ ON_BOX = {"host": "example-box", "host_address": "192.0.2.10", "connection_ref":
 MARK = "Mark as intended"
 
 
-def pressed(row: dict) -> list[dict]:
-    return [step["link"] for step in row["steps"] if step["kind"] == "press"]
-
-
 class CertificatePageTests(TestCase):
     def setUp(self):
         operator(self.client)
@@ -136,7 +132,7 @@ class PageTests(TestCase):
     def test_every_check_search_offers_opens_its_row_on_the_checks_page(self):
         managing_everything()
         operator(self.client)
-        offered = command_center("", principal=READER, shown=True)["checks"]
+        offered = command_center("", principal=READER)["checks"]
         page = self.client.get(reverse("control_plane:checks"))
 
         self.assertEqual([item.name for item in offered], [rule.name for rule in finding_rules()])
@@ -191,16 +187,16 @@ class ContainerRecordPageTests(TestCase):
         page = self.open(privileged=True, pid_mode="host")
         problems = page.context["view"].container.problems
 
-        marks = [press["url"] for row in problems["runtime"] for press in pressed(row) if press["label"] == MARK]
+        marks = [press["url"] for row in problems["runtime"] for press in row["presses"] if press["label"] == MARK]
         self.assertEqual(len(set(marks)), 2)
         self.assertTrue(all("by_design" in url for url in marks))
         # Above the page stands one row for them all, leading nowhere it already is.
         (above,) = problems["page"]
-        led = [press["url"] for press in pressed(above)]
+        led = [press["url"] for press in above["presses"]]
         self.assertNotIn(self.url, led)
         drawn = page.content.decode()
         for row in problems["runtime"]:
-            for press in pressed(row):
+            for press in row["presses"]:
                 with self.subTest(press["label"], url=press["url"]):
                     self.assertEqual(drawn.count(escape(press["url"])), 1 + (press["url"] in led))
 

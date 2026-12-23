@@ -10,6 +10,8 @@
   --tracks-floor: var(--band-floor);
   --tracks-gutter: var(--band-gutter);
   gap: var(--band-row-gap, 0px) var(--band-gutter);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a band's cells in one frame, counted into whole rows (below) */
+  grid-template-columns: repeat(auto-fit, minmax(var(--band-track), 1fr));
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the band clips its cells' outer rim, not their text */
   overflow: clip;
 }
@@ -18,19 +20,17 @@
   --surface-inset: initial;
 }
 
-/* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, read off the band itself, so no page says how many it holds and none is left with three over one; cells are counted, not children. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track the width of N in a row (the tracks, below), its count's track `--band-track`. Small figures read across (`is-small`) lay out their own way (below). */
-/* stylelint-disable declaration-property-value-disallowed-list -- a band's cells in one frame, counted into whole rows */
-[data-band]:not(.is-small) { grid-template-columns: repeat(auto-fit, minmax(var(--band-track), 1fr)); }
-[data-band]:not(.is-small):has(> :nth-child(1 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: 100%; }
-[data-band]:not(.is-small):has(> :nth-child(2 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: var(--tracks-2-1); }
-[data-band]:not(.is-small):has(> :nth-child(3 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: var(--tracks-3-1); }
-[data-band]:not(.is-small):has(> :nth-child(4 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: var(--tracks-4-2-1); }
-[data-band]:not(.is-small):has(> :nth-child(5 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: var(--tracks-5-3-1); }
-[data-band]:not(.is-small):has(> :nth-child(6 of :not(dialog)):nth-last-child(1 of :not(dialog))) { --band-track: var(--tracks-6-3-2-1); }
-[data-band]:not(.is-small):has(> :nth-child(7 of :not(dialog))) {
+/* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, written where it is drawn (`data-band`), so none is left with three over one. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track the width of N in a row (the tracks, below), its count's track `--band-track`. Small figures read across (`is-small`) lay out their own way (below). */
+[data-band="1"] { --band-track: 100%; }
+[data-band="2"] { --band-track: var(--tracks-2-1); }
+[data-band="3"] { --band-track: var(--tracks-3-1); }
+[data-band="4"] { --band-track: var(--tracks-4-2-1); }
+[data-band="5"] { --band-track: var(--tracks-5-3-1); }
+[data-band="6"] { --band-track: var(--tracks-6-3-2-1); }
+[data-band="many"] {
   --band-track: var(--tracks-6-4-3-2-1);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the same, its last row's cells their track's width */
   grid-template-columns: repeat(auto-fill, var(--band-track));
-  /* stylelint-enable declaration-property-value-disallowed-list */
 }
 /* The width of N cells in a row of a frame counted into whole rows (a band, above; a flow of sections, layout.css), read against the frame's own width: N stand in a row once the frame holds N of its least width (`--tracks-floor`) and the gaps between them (`--tracks-gutter`), `(x - 100%) * 999` a step, hugely positive below x and negative above it, so clamp() lands on one end or the other. */
 :is([data-band], .section-flow) {
@@ -49,14 +49,10 @@
 span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 .chart-grid { stroke: var(--line-2); stroke-width: 1; }
 /* Axis labels are a layer over the plot with no viewBox, placed by percentage of the geometry's: text inside the drawing scales with it and shrinks to illegibility in a phone-width card. */
-/* Capped with the drawing it labels, since every label is a percentage of this box. */
 .chart-frame {
   position: relative;
   container: chart / inline-size;
-  max-width: var(--chart-max);
 }
-/* Bar and line charts stretch to their card, so their frame has no cap either. */
-.chart-frame:has(> .bar-chart), .chart-frame:has(> .line-chart) { max-width: none; }
 /* A crowded axis in a narrow card: the chart says how wide its labels want the frame (`Chart.half_at`, `Chart.ends_at`), only the container query knows how wide the card is. Every other label stands first, then only the first and last, which say the range; every period is still named in the table under the chart. A hidden label keeps its column, so the rest stay over their bars, and has no width there, so a shown one may widen into it. */
 @container chart (width <= 300px) {
   .chart-half-300 .chart-cats .chart-category:nth-child(even),
@@ -109,7 +105,7 @@ foreignObject > .chart-cats {
 }
 foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; white-space: normal; }
 /* A line's last point is the plot's right edge, which is the drawing's, so its label ends there rather than hanging past the frame, whatever its length; a bar's is centered on its bar, half a column in. */
-.chart-frame:has(> .line-chart) .chart-cats .chart-category:last-child { text-anchor: end; }
+.chart-labels text.chart-category:last-child { text-anchor: end; }
 /* A picture of a document (a receipt's scan or photo), whose size HQ does not
    store: its box is a page's shape at most most of a screen tall, drawn
    before the picture arrives so nothing moves when it does, and the picture
@@ -349,34 +345,32 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
    level. A shorter label stands at the foot of its line, on its value. Its
    one column is its band's track and never its contents' least width, so a
    drawing sized to its cell (an allocation's bar) is never wider than it. */
-.facts-band:not(.is-small, .is-large, .is-lead) > .fact {
+.facts-band:is(.is-regular, .is-glance) > .fact {
   display: grid;
   grid-row: span 3;
   grid-template-rows: subgrid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
-.facts-band:not(.is-small, .is-large, .is-lead) > .fact > dt { align-self: end; }
-.facts-band:not(.is-small, .is-large, .is-lead):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
-/* A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
-:is(.page-head, .page-head-copy) > :has(> .facts-band) { flex: 1 1 32rem; min-width: 0; }
-.page-head .facts-band { margin-block: 0; }
+.facts-band:is(.is-regular, .is-glance) > .fact > dt { align-self: end; }
+.facts-band:is(.is-regular, .is-glance):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
+/* A band of facts beside a page's title (`is-glance`, the dashboard's) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
+.page-head :has(> .is-glance) { flex: 1 1 32rem; min-width: 0; }
+.facts-band.is-glance { margin-block: 0; }
 /* There each reading stands at the middle of its column, so the readings spread through the room beside the greeting rather than crowding it; in a head under 30rem they stand from the page's edge, as many to a row as a label beside its value fits, each its label beside its value over its note, whose run wraps whole parts to the lines it needs. The fact keeps its column's width and centers its own content, since a grid item shrunk to fit and centered is sized short of the lines its content then lays out (Chromium), which run past the column. */
-@container band (width >= 24rem) { .page-head .facts-band > .fact { justify-content: center; } }
+@container band (width >= 24rem) { .facts-band.is-glance > .fact { justify-content: center; } }
 /* Fewer than four readings take a column each as wide as four would, from
    the band's start, so two never stand at the far ends of the room with
    nothing between them. */
-.page-head .facts-band:not(:has(> :nth-child(4))) {
-  --band-readings: 3; max-inline-size: calc(var(--band-readings) * 16rem);
-}
-.page-head .facts-band:not(:has(> :nth-child(4))):not(:has(> :nth-child(3))) { --band-readings: 2; }
-.page-head .facts-band:not(:has(> :nth-child(4))):not(:has(> :nth-child(2))) { --band-readings: 1; }
+.facts-band.is-glance[data-band="3"] { max-inline-size: 48rem; }
+.facts-band.is-glance[data-band="2"] { max-inline-size: 32rem; }
+.facts-band.is-glance[data-band="1"] { max-inline-size: 16rem; }
 @container page-head (width < 30rem) {
-  .page-head .facts-band { --band-floor: 10rem; --band-row-gap: var(--space-5); --band-column-gap: var(--space-6); }
-  .page-head .facts-band > .fact { display: flex; grid-row: auto; flex-flow: row wrap; align-content: start; align-items: baseline; gap: 0 var(--space-3); }
-  .page-head .facts-band > .fact > dt { align-self: auto; }
-  .page-head .facts-band > .fact > .fact-detail { flex-basis: 100%; }
-  .page-head .facts-band .fact-value { font-size: var(--text-md); }
+  .facts-band.is-glance { --band-floor: 10rem; --band-row-gap: var(--space-5); --band-column-gap: var(--space-6); }
+  .facts-band.is-glance > .fact { display: flex; grid-row: auto; flex-flow: row wrap; align-content: start; align-items: baseline; gap: 0 var(--space-3); }
+  .facts-band.is-glance > .fact > dt { align-self: auto; }
+  .facts-band.is-glance > .fact > .fact-detail { flex-basis: 100%; }
+  .facts-band.is-glance .fact-value { font-size: var(--text-md); }
 }
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
 .facts-band dt { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--muted); font-size: var(--text-xs); }
@@ -428,38 +422,38 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
 .facts-band:is(.is-large, .is-lead) :is(.fact-shown, .figure-dots) { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
 .facts-band.is-lead :is(.fact-shown, .figure-dots) { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
-/* Headline figures counted into rows (any but a lead of three or four, below) flow as wrapped lines, each cell as wide as its count's track (`--band-track`), so one cell can take a row where the others share theirs: a grid spans tracks by count, never by the band's width. A cell's own need widens only that cell: where the band's floor is raised (a line of parts, a legend, a value held whole) and its count's rows would hold one cell each, the cells share rows two to a row on the facts' own floor instead (`--band-pair`). A cell that cannot share keeps a row of its own: one whose legend holds its entries whole, at its track, and any other whose value's line (its label and detail wrap, `contain`; a run of dots three over three) is wider than a half. A cell with no partner left on its line grows to the row's end, so no row is left half empty. */
-.facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) {
+/* Headline figures counted into rows (any but a lead of three or four, `is-led`, below) flow as wrapped lines, each cell as wide as its count's track (`--band-track`), so one cell can take a row where the others share theirs: a grid spans tracks by count, never by the band's width. A cell's own need widens only that cell: where the band's floor is raised (a line of parts, a legend, a value held whole) and its count's rows would hold one cell each, the cells share rows two to a row on the facts' own floor instead (`--band-pair`). A cell that cannot share keeps a row of its own: one whose legend holds its entries whole, at its track, and any other whose value's line (its label and detail wrap, `contain`; a run of dots three over three) is wider than a half. A cell with no partner left on its line grows to the row's end, so no row is left half empty. */
+.facts-band:is(.is-large, .is-lead):not(.is-led) {
   display: flex; flex-wrap: wrap;
   --band-pair: clamp(calc((100% - var(--band-gutter)) / 2 - .1px), (2 * var(--facts-floor) + var(--band-gutter) - 100%) * 999, 100%);
 }
 /* A pair counts only where the floor is raised past the facts' own: elsewhere the count's tracks already stand on that floor. */
-.facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) > .fact { flex: 1 1 min(var(--band-track), max(var(--band-pair), (var(--facts-floor) - var(--band-floor) + 1px) * 99999)); min-inline-size: fit-content; }
-.facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) > .fact > :is(dt, .fact-detail) { contain: inline-size; }
-.facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) > .fact:has(.chart-legend) { flex-basis: var(--band-track); min-inline-size: 0; }
+.facts-band:is(.is-large, .is-lead):not(.is-led) > .fact { flex: 1 1 min(var(--band-track), max(var(--band-pair), (var(--facts-floor) - var(--band-floor) + 1px) * 99999)); min-inline-size: fit-content; }
+.facts-band:is(.is-large, .is-lead):not(.is-led) > .fact > :is(dt, .fact-detail) { contain: inline-size; }
+.facts-band:is(.is-large, .is-lead):not(.is-led) > .fact:has(.chart-legend) { flex-basis: var(--band-track); min-inline-size: 0; }
 /* Past six, the last row's cells keep their track's width, as the grid's do. */
-.facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))):has(> :nth-child(7 of :not(dialog))) > .fact { flex-grow: 0; }
-/* Headline figures led by the first: of three or four, the lead is larger and in the accent. Where the band holds the lead at two cells' least width and each figure after it at one, with the gaps between them, all stand on one line: the lead at its two cells, or its figure's width where wider, and the figures after it in even shares of what it leaves. Where not, the lead takes a row of its own, its whole width, with a rule under it, and the figures after it share the rows under it in even shares: of three, the two after it share a row where each holds the facts' own floor, a detail wrapping at its words, and take a row each where not; of four, the three after it stand three across. Beside the lead each figure after it starts from nothing and is never narrower than its longest word, so a wordy one wraps its words in its share and none is ever pushed to a row alone. `(x - 100%) * 999` is the band's step (the tracks, above), read against the band's width (`100cqi` where a percentage would read the cell's). */
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) {
+.facts-band:is(.is-large, .is-lead)[data-band="many"] > .fact { flex-grow: 0; }
+/* Headline figures led by the first: of three or four (`is-led`), the lead is larger and in the accent. Where the band holds the lead at two cells' least width and each figure after it at one, with the gaps between them, all stand on one line: the lead at its two cells, or its figure's width where wider, and the figures after it in even shares of what it leaves. Where not, the lead takes a row of its own, its whole width, with a rule under it, and the figures after it share the rows under it in even shares: of three, the two after it share a row where each holds the facts' own floor, a detail wrapping at its words, and take a row each where not; of four, the three after it stand three across. Beside the lead each figure after it starts from nothing and is never narrower than its longest word, so a wordy one wraps its words in its share and none is ever pushed to a row alone. `(x - 100%) * 999` is the band's step (the tracks, above), read against the band's width (`100cqi` where a percentage would read the cell's). */
+.facts-band.is-led {
   --lead-cells: 4;
   --lead-room: calc(var(--lead-cells) * var(--band-floor) + (var(--lead-cells) - 2) * var(--band-gutter));
   display: flex; flex-wrap: wrap;
   --lead-under: var(--facts-floor);
 }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) > .fact { flex: 1 1 clamp(0px, (var(--lead-room) - 100%) * 999, var(--lead-under)); min-inline-size: min-content; }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) > .fact:first-child {
+.facts-band.is-led > .fact { flex: 1 1 clamp(0px, (var(--lead-room) - 100%) * 999, var(--lead-under)); min-inline-size: min-content; }
+.facts-band.is-led > .fact:first-child {
   flex: 0 1 clamp(2 * var(--band-floor), (var(--lead-room) - 100%) * 999, 100%);
   padding-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, var(--space-8));
   border-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, 1px) solid var(--line-2);
 }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) > .fact:first-child :is(.fact-value, .fact-shown, .figure-dots) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) > .fact:first-child .figure-trend { height: 40px; }
+.facts-band.is-led > .fact:first-child :is(.fact-value, .fact-shown, .figure-dots) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
+.facts-band.is-led > .fact:first-child .figure-trend { height: 40px; }
 /* A whole's bar is read by its parts' shares, so beside the figures after it it is as long as the lead stands at its least; on a row of its own it takes the row. */
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) > .fact:first-child .allocation { max-inline-size: clamp(2 * var(--band-floor), (var(--lead-room) - 100cqi) * 999, 100%); }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))):has(> .fact:nth-child(4)) { --lead-cells: 5; --lead-under: 0px; }
-/* Of four led by a figure with no drawing beside it (a line of readings, a bar of parts), where the line does not hold them all, the lead stands beside the figure after it, each half the row, over the two after them; a lead whose figure is wider than the room a third leaves takes its row whole, over the three after it three across. Each figure after the lead grows ahead of it (`flex-grow`), so on one line with them the lead keeps its least width, and alone it takes its row. */
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))):has(> .fact:nth-child(4)):not(:has(> .fact:first-child :is(.figure-trend, .allocation))) > .fact { flex: 999 1 clamp(0px, (var(--lead-room) - 100%) * 999, (100% - 2 * var(--band-gutter)) / 3 - .1px); }
-.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))):has(> .fact:nth-child(4)):not(:has(> .fact:first-child :is(.figure-trend, .allocation))) > .fact:first-child { flex: 1 1 clamp(min(2 * var(--band-floor), (100% - var(--band-gutter)) / 2 - .1px), (var(--lead-room) - 100%) * 999, (100% - var(--band-gutter)) / 2 - .1px); padding-block-end: 0; border-block-end: 0; }
+.facts-band.is-led > .fact:first-child .allocation { max-inline-size: clamp(2 * var(--band-floor), (var(--lead-room) - 100cqi) * 999, 100%); }
+.facts-band.is-led[data-band="4"] { --lead-cells: 5; --lead-under: 0px; }
+/* Of four led by a figure with no line of readings or bar of parts beside it (`is-halved`), where the line does not hold them all, the lead stands beside the figure after it, each half the row, over the two after them; a lead whose figure is wider than the room a third leaves takes its row whole, over the three after it three across. Each figure after the lead grows ahead of it (`flex-grow`), so on one line with them the lead keeps its least width, and alone it takes its row. */
+.facts-band.is-halved > .fact { flex: 999 1 clamp(0px, (var(--lead-room) - 100%) * 999, (100% - 2 * var(--band-gutter)) / 3 - .1px); }
+.facts-band.is-halved > .fact:first-child { flex: 1 1 clamp(min(2 * var(--band-floor), (100% - var(--band-gutter)) / 2 - .1px), (var(--lead-room) - 100%) * 999, (100% - var(--band-gutter)) / 2 - .1px); padding-block-end: 0; border-block-end: 0; }
 /* Small figures read across, as a forecast's hours are: as many to a line as the band holds, each centered over its few characters, and a note under one marked, since one is said only where something stands out. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- small figures read across, each a column of one strip */
 .facts-band.is-small { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); --band-row-gap: var(--space-4); --band-column-gap: 0px; }
@@ -474,6 +468,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* The panel: what the figure stands for, read in place, its head over it and its foot under it. */
 .fact-panel { display: grid; gap: var(--space-6); width: min(340px, calc(100vw - 32px)); padding: var(--space-6) var(--space-7); font-size: var(--text-sm); font-weight: 400; letter-spacing: normal; line-height: 1.4; text-align: start; }
 .fact-panel > p { margin: 0; color: var(--muted); font-size: var(--text-xs); }
+.fact-panel > .facts-band { margin: 0; }
 .fact-panel-head { display: grid; gap: 1px; font-size: var(--text-xs); color: var(--muted); }
 .fact-panel-head strong { color: var(--ink); font-size: var(--text-sm); }
 .fact-panel-head time { color: var(--muted-2); font-size: var(--text-3xs); }
@@ -491,10 +486,10 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
   background: var(--accent-tint); color: var(--accent-2); font-size: var(--text-3xl);
 }
 .fact:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-mark); }
-/* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The cover is the link's ::before, since its ::after is the arrow an outside link draws; a standing state's, whose ::before is its dot, is its ::after. */
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; }
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) > .fact-value a:not(.toned-dot)::before,
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) > .fact-value a.toned-dot::after { content: ""; position: absolute; inset: 0; }
+/* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The fact says so once (`--cover`), and its link draws the cover only where it does: its ::before, since its ::after is the arrow an outside link draws; a standing state's, whose ::before is its dot, is its ::after. */
+.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; --cover: ""; }
+.fact-shown > a:only-child:not(.toned-dot)::before,
+.fact-shown > a.toned-dot:only-child::after { content: var(--cover); position: absolute; inset: 0; }
 
 /* A line of facts (`{% facts layout="inline" %}`): a card's summary, each fact one phrase, its value bold then its words ("3 rules"), then a dot and its detail, a fixed gap apart, wrapping fact by fact. Under the card's head it takes a rule above. A fact with an address is a link whole, every line of which is a target tall. */
 .facts-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-10); margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--target-min); }

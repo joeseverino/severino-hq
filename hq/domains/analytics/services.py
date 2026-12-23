@@ -27,10 +27,10 @@ from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDai
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
 from hq.platform.application.card_items import Answer
-from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
-from hq.platform.application.moments import Span, stamp_day, today
+from hq.platform.application.moments import stamp_day, today
 from hq.platform.application.projection import page_of
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import measured
@@ -288,10 +288,10 @@ def coverage_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
     }
 
 
-# The breakdowns whose values are Cloudflare's own identifiers for a country,
-# a device type, a browser or an operating system: shown as it sends them, in
-# code, never worded as a sentence.
-IDENTIFIED = frozenset(
+# The breakdowns whose values are Cloudflare's own names for a country, a
+# device type, a browser or an operating system: said as it sends them, never
+# worded as a sentence.
+NAMED = frozenset(
     (RumDaily.Dimension.COUNTRY, RumDaily.Dimension.DEVICE, RumDaily.Dimension.BROWSER, RumDaily.Dimension.OS)
 )
 
@@ -317,7 +317,7 @@ def breakdowns(
     )
     found: dict[str, list[dict[str, Any]]] = {dimension: [] for dimension in dimensions}
     for row in rows if limit is None else rows.filter(place__lte=limit):
-        kind = Code if row["dimension"] in IDENTIFIED else str
+        kind = Quoted if row["dimension"] in NAMED else str
         found[row["dimension"]].append(
             {"value": kind(row["value"]), "pageviews": row["pageviews"], "visits": row["visits"]}
         )
@@ -605,9 +605,9 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     found = breakdowns(OVERVIEW_DIMENSIONS, days=days, limit=limit)
     return {
         "kpis": (
-            Fact("Page views", totals["pageviews"], Span(timedelta(days=days))),
+            Fact("Page views", totals["pageviews"]),
             Fact("Visits", totals["visits"]),
-            Fact("Different pages viewed", measured_paths),
+            Fact("Unique pages", measured_paths),
         ),
         "totals": totals,
         "coverage": coverage,

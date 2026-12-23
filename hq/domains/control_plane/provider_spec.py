@@ -168,8 +168,9 @@ class Observes:
     label: str
     summary: str
     subject_resource: str
-    # The permissions a scoped credential needs for it.
+    # The permissions a scoped credential needs for it, or that it asks for none.
     requires: tuple[Permission, ...] = ()
+    asks_no_scope: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -460,6 +461,10 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # comparison it means "the live record says empty". An NPM proxy host is
     # the case: NPM holds a numeric certificate id, not an HQ resource key.
     unobservable_fields: tuple[str, ...] = ()
+    # Fields that only say in words what ``identity`` finds the record by, as
+    # the provider names it: a form reads them from the record picked, and a
+    # rename there is never drift.
+    worded_fields: tuple[str, ...] = ()
     # Fields whose live value is the thing's own account of how far it is from
     # what the setting asks: a sentence it wrote, not a setting someone
     # changed. A difference in one is a problem said in those words. It is
@@ -770,11 +775,11 @@ class ProviderSpec[R: ObservationRecord = Any]:
     @property
     def uncompared_fields(self) -> frozenset[str]:
         """The fields a read is never held to: those no sweep can report back
-        (``unobservable_fields``), and each naming the connection HQ reaches
-        the thing through, which HQ chooses, so a read through another one is
-        never a change made outside HQ."""
+        (``unobservable_fields``), its words (``worded_fields``), and each
+        naming the connection HQ reaches the thing through, which HQ chooses,
+        so a read through another one is never a change made outside HQ."""
 
-        return frozenset(self.unobservable_fields) | connection_fields(self.spec_type)
+        return frozenset((*self.unobservable_fields, *self.worded_fields)) | connection_fields(self.spec_type)
 
     def why_not_adoptable(self) -> Sentence:
         """Why a found record of this kind is never taken on, as a refusal says it."""

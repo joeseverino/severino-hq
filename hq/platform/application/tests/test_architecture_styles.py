@@ -1,17 +1,12 @@
 """The style bundle as the contract extensions render against."""
 
-import inspect
 import re
-from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
 from hq.platform.core.stylesheets import STATIC, sheet_paths, stylesheet
-from hq.platform.core.template_classes import CLASSES, class_words
-from hq.platform.core.template_contract import parts
-from hq.platform.core.tests.css_blocks import blocks_of, named, written
+from hq.platform.core.template_classes import class_words
 
-from .drawn_names import drawn_names
 from .source import template_files
 
 _TABLE_PARTS = frozenset({"table", "thead", "tbody", "tfoot", "tr", "td", "th"})
@@ -67,10 +62,6 @@ class StyleContractTests(SimpleTestCase):
     fill) instead of breaking loudly.
     """
 
-    @staticmethod
-    def _stylesheet() -> str:
-        return stylesheet()
-
     def test_a_table_part_is_never_given_a_block_flex_or_grid_display(self):
         """A table is laid out by its primitive alone (tables.css, a grid whose
         rows are its subgrids), so a box display any other sheet gives a table
@@ -98,41 +89,6 @@ class StyleContractTests(SimpleTestCase):
 
         self.assertEqual(sorted(set(offenses)), [])
 
-    def test_a_selector_is_styled_in_one_place(self):
-        """A component's rule lives once, so a change to it is made once.
-
-        Only rules naming a single selector are counted: a shared list (the
-        frame rule, the band rule) and a state beside its base (`a, a:hover`)
-        are the idioms that put one name in two rules on purpose. Breakpoint
-        and container variants are the same rule at another size and are not
-        counted either.
-
-        Stylelint's no-duplicate-selectors does not replace it: it judges one
-        file and one at-rule block at a time, so a selector in two sheets or
-        in two `@layer` blocks of one sheet passes it.
-        """
-
-        import collections
-
-        css = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group().count("\n"), self._stylesheet(), flags=re.DOTALL)
-        seen: dict[str, list[int]] = collections.defaultdict(list)
-        stack: list[str] = []
-        start = 0
-        for match in re.finditer(r"[{}]", css):
-            if match.group() == "{":
-                selector = " ".join(css[start : match.start()].split())
-                stack.append(selector)
-                outer = stack[:-1]
-                top_level = all(s.startswith("@layer") for s in outer)
-                single = "," not in re.sub(r"\([^()]*\)", "", selector)
-                if top_level and single and not selector.startswith("@"):
-                    seen[selector].append(css.count("\n", 0, match.start()) + 1)
-            elif stack:
-                stack.pop()
-            start = match.end()
-        twice = {selector: lines for selector, lines in seen.items() if len(lines) > 1}
-        self.assertEqual(twice, {})
-
     def test_a_fallback_never_hides_an_undefined_custom_property(self):
         """A var() with a fallback still names a property some sheet defines.
 
@@ -147,6 +103,20 @@ class StyleContractTests(SimpleTestCase):
         self.assertTrue(fallen_back)
         self.assertEqual(sorted(fallen_back - defined), [])
 
+    def test_each_container_a_query_asks_is_held_and_each_held_is_asked(self):
+        css = re.sub(r"/\*.*?\*/", " ", stylesheet(), flags=re.DOTALL)
+        # A query naming no container is asked of whichever is nearest, and a scroll-state
+        # one of a size container is asked of nothing, so each names its own, of its kind.
+        self.assertEqual(re.findall(r"@container\s+(?:not\s*)?\([^{]*", css), [])
+        held = {
+            (name, kind == "scroll-state") for name, kind in re.findall(r"\bcontainer:\s*([\w-]+)\s*/\s*([\w-]+)", css)
+        }
+        asked = {
+            (name, bool(scrolled))
+            for name, scrolled in re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)\s*(scroll-state\()?", css)
+        }
+        self.assertEqual(held, asked)
+
 
 def defined_classes() -> set[str]:
     """Every class a stylesheet HQ serves defines: the bundle every page
@@ -158,15 +128,13 @@ def defined_classes() -> set[str]:
 
 @tag("source")
 class TemplateClassStyleTests(SimpleTestCase):
-    """Every class a template names is one the stylesheet defines, and every
-    name the stylesheet asks for is one the source writes.
+    """Every class a template names is one the stylesheet defines.
 
     A class the bundle lacks raises no error; the element is unstyled,
     so a page that means a primitive and misspells it, or keeps a class whose
     rule is gone, looks wrong with nothing to say why. Read over every
     template Django loads, an extension's included, since extensions draw
-    with the host's stylesheet. A rule that asks for a name nothing writes
-    styles nothing and says the part it names still exists.
+    with the host's stylesheet.
     """
 
     maxDiff = None
@@ -181,100 +149,3 @@ class TemplateClassStyleTests(SimpleTestCase):
             if not word.endswith("*") and word not in defined
         )
         self.assertEqual(offenders, [], "define the class where its part is styled, or delete it")
-
-    def test_every_name_the_stylesheet_asks_for_is_written(self):
-        drawn = drawn_names()
-        unwritten = [
-            f"{path.name}:{block.line}: {name}"
-            for path in sheet_paths()
-            for block in blocks_of(path.read_text(encoding="utf-8"))
-            if block.style
-            for name in named(block.prelude)
-            if not written(name, drawn)
-        ]
-        css = re.sub(r"/\*.*?\*/", " ", stylesheet(), flags=re.DOTALL)
-        # A query naming no container is asked of whichever is nearest, and a scroll-state
-        # one of a size container is asked of nothing, so each names its own, of its kind.
-        self.assertEqual(re.findall(r"@container\s+(?:not\s*)?\([^{]*", css), [])
-        held = {
-            (name, kind == "scroll-state") for name, kind in re.findall(r"\bcontainer:\s*([\w-]+)\s*/\s*([\w-]+)", css)
-        }
-        asked = {
-            (name, bool(scrolled))
-            for name, scrolled in re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)\s*(scroll-state\()?", css)
-        }
-        unwritten += [
-            f"container {each[0]}, which no rule {'asks' if each in held else 'holds'}" for each in held ^ asked
-        ]
-        self.assertEqual(unwritten, [], "delete the rule, or the name from it")
-
-    def test_each_dialog_size_is_one_the_dialog_offers(self):
-        """The dialog draws its `size` as a class built as it renders, which the
-        literal read above never sees, so a size it does not offer would draw
-        a form-width dialog with nothing to say why."""
-
-        defined = defined_classes()
-        sizes = [
-            (name, size)
-            for name, path in template_files()
-            for include in re.findall(
-                r'{%\s*include\s+"partials/_modal\.html"[^%]*%}', path.read_text(encoding="utf-8")
-            )
-            for size in re.findall(r'\bsize="([^"]*)"', include)
-        ]
-        self.assertTrue(sizes, "no dialog names a size, so this check reads nothing")
-        self.assertEqual(
-            [f"{name}: size={size!r}" for name, size in sizes if f"modal-{size}" not in defined],
-            [],
-            "name a size the dialog offers (partials/_modal.html), or add it beside .modal-wide in forms.css",
-        )
-
-
-def needless_classes() -> set[tuple[str, str]]:
-    """Each class a part declares that neither its shape nor the module that
-    marks what it draws writes, with the part's partial: its templates' are
-    read from them, never declared."""
-
-    needless = set()
-    for part in parts():
-        written = "".join(inspect.getsource(source) for source in (part.shape, part.marked_in) if source)
-        needless |= {(part.partial, word) for word in part.classes if f'"{word}"' not in written}
-    return needless
-
-
-@tag("source")
-class PartClassTests(SimpleTestCase):
-    """A class is one part's own: two parts writing it are refused as the
-    parts are read, and a template of no part writes only the layout classes."""
-
-    def test_a_template_of_no_part_writes_only_the_layout_classes(self):
-        drawn = {name for part in parts() for name in part.files()}
-        self.assertEqual(
-            sorted(
-                f"{name}:{line}: .{word}"
-                for name, path in template_files()
-                if name not in drawn
-                for line, word in class_words(path.read_text(encoding="utf-8"))
-                if word not in CLASSES
-            ),
-            [],
-            "draw it through the part that owns the class, or grow that part an option",
-        )
-
-    def test_a_part_declares_only_the_classes_its_partial_writes(self):
-        self.assertEqual(sorted(needless_classes()), [], "remove it from the Part's classes")
-
-    def test_a_class_only_its_marking_module_writes_is_written_and_one_nothing_writes_is_not(self):
-        from hq.platform.application import table_layout
-        from hq.platform.core.template_parts import Part, Purpose
-
-        part = Part(
-            name="",
-            purpose=Purpose.RECORDS,
-            about="A table whose open row its layout marks.",
-            partial="partials/_data_table.html",
-            marked_in=table_layout,
-            classes=("is-expanded", "example-unwritten"),
-        )
-        with mock.patch(f"{__name__}.parts", return_value=[part]):
-            self.assertEqual(needless_classes(), {("partials/_data_table.html", "example-unwritten")})

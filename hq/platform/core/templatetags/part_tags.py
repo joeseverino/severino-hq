@@ -17,7 +17,6 @@ from django.template.base import FilterExpression, Parser, Token
 from django.template.library import TagHelperNode, parse_bits
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.application import page_parts
 from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_LEVEL, SectionPart
 from hq.platform.application.ui import counted_forms
 from hq.platform.core.part_examples import section
@@ -149,7 +148,6 @@ def _section() -> Part:
         classes=("section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
-        marked_in=page_parts,
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",
         parts=parts,
         ordered={"heading": _option(named["heading"])},

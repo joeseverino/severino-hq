@@ -46,6 +46,7 @@ from .model import (
     FindingEstate,
     FindingRule,
     Held,
+    Level,
     LookInto,
     Said,
     distinct,
@@ -108,10 +109,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
         kind = (lower_first(kind_label(node.kind_key)), lower_first(_many(node.kind_key)))
         found.append(
             Finding(
-                rule="skipped-by-a-sweep",
                 **held.placed,
-                claim="Missing from HQ's last read",
-                severity=Tone.SERIOUS,
                 gist=say(
                     t"Last seen {when(node.observed_at)}{'; others read ' if others else '; last read '}{when(newest)}."
                 ),
@@ -120,7 +118,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                     _when("Others read" if others else LAST_READ, newest),
                     *((("Others", counted(others, *kind)),) if others else ()),
                 ),
-                fixes=_skipped_remedies(node),
+                steps=_skipped_remedies(node),
             )
         )
     return tuple(found)
@@ -216,7 +214,6 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
         )
         found.append(
             Finding(
-                rule="environment-read-empty",
                 subject=subject,
                 # A refresh reads the containers, which is what proves it.
                 scope=CONTAINER_KIND,
@@ -226,7 +223,6 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     if name and name != machine
                     else "Portainer lists no containers"
                 ),
-                severity=Tone.SERIOUS,
                 gist=say(t"Listed {counted(len(containers), 'container')} until {when(emptied.listed_at)}."),
                 evidence=(
                     ("Environment", name or machine),
@@ -235,7 +231,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
-                fixes=(Press(READ_NOW_CAPABILITY), *restart),
+                steps=(Press(READ_NOW_CAPABILITY), *restart),
             )
         )
     return tuple(found)
@@ -280,11 +276,8 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule="kind-never-swept",
-                subject="",
                 scope=kind_key,
                 claim=say(t"{Phrase(_many(kind_key))} have not been read for {length(newest)}"),
-                severity=Tone.SERIOUS,
                 evidence=(
                     _when(LAST_READ, newest),
                     ("Read every", Span(sweep_interval())),
@@ -299,11 +292,8 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule="kind-never-swept",
-                subject="",
                 scope=kind_key,
                 claim=f"{_many(kind_key)} have never been read",
-                severity=Tone.SERIOUS,
                 evidence=(
                     _when(LAST_READ, None),
                     ("In HQ", str(estate.declared_counts.get(kind_key, 0))),
@@ -343,10 +333,7 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
     last = max((estate.latest_by_kind[kind] for kind in kinds if kind in estate.latest_by_kind), default=None)
     read = get_text_list(sorted(_many(kind) for kind in kinds), "and")
     return Finding(
-        rule="controller-sweep-stale",
         subject=controller,
-        claim="The controller stopped reading",
-        severity=Tone.SERIOUS,
         gist=say(t"{Phrase(read)} last read {when(last)}.") if last else ended(f"{read} never read"),
         evidence=(
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
@@ -495,13 +482,11 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
     doing = doing_itself(ManagedResource.objects.filter(key__in=reports)) if reports else frozenset()
     return tuple(
         Finding(
-            rule="reporting-a-fault",
             **held.placed,
             claim=claim,
-            severity=Tone.SERIOUS,
             gist=explanation,
             evidence=_fault_evidence(node),
-            fixes=_fault_remedies(node),
+            steps=_fault_remedies(node),
             remedy=_fixed_where_reported(node),
         )
         for held, claim, explanation in faults
@@ -521,22 +506,18 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="reconciled-but-still-wrong",
             **held.placed,
             claim=claim,
-            severity=Tone.SERIOUS,
             gist=explanation,
             evidence=_fault_evidence(node),
             # Applying again is the one thing already known not to work. Where
             # the live record was changed, the choice is which side to keep.
-            fixes=(
-                (
-                    _keep_live(node),
-                    Press("infrastructure.resource.update", node.label),
-                )
-                if node.status_label == DRIFT_LABEL
-                else ()
-            ),
+            steps=(
+                _keep_live(node),
+                Press("infrastructure.resource.update", node.label),
+            )
+            if node.status_label == DRIFT_LABEL
+            else (),
         )
         for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
         if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
@@ -554,10 +535,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="never-observed",
             **held.placed,
-            claim="Never found",
-            severity=Tone.ATTENTION,
             gist=say(t"Others of its kind read {when(estate.latest_by_kind[node.kind_key])}."),
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
         )
@@ -581,10 +559,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="resource-unchecked",
             **held.placed,
-            claim="Could not be checked",
-            severity=Tone.ATTENTION,
             gist=(say(t"{LAST_READ} {when(node.observed_at)}.") if node.observed_at else "Never read.")
             if node.status_label == OUT_OF_DATE
             else "Its reading reports no state of its own.",
@@ -606,10 +581,8 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="weakly-verified",
             **held.placed,
             claim=f"HQ could not confirm {counted(len(node.unconfirmed_fields), 'setting')}",
-            severity=Tone.ATTENTION,
             gist=ended(f"Could not check {_settings(node)}"),
             evidence=(
                 ("Could not check", _settings(node)),
@@ -629,10 +602,8 @@ def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
     records = estate.by_key()
     return distinct(
         Finding(
-            rule="fact-not-saved",
             **held.placed,
             claim=f"Not saved to {fact.target}",
-            severity=Tone.SERIOUS,
             gist=ended(fact.detail),
             evidence=(("Item", fact.target),),
         )
@@ -667,8 +638,6 @@ def _work_that_keeps_failing(estate: FindingEstate) -> tuple[Finding, ...]:
     return per_connection(
         estate,
         "work-unfinished",
-        rule="work-that-keeps-failing",
-        severity=Tone.ATTENTION,
         shown_as="Keeps failing",
         says=lambda node, unfinished: _keeps_failing(node, unfinished, machines.get(node.id, "")),
     )
@@ -707,17 +676,15 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
             since = when(min(fact_values(each, UNREPORTED)[0] for each in about))
             found.append(
                 Finding(
-                    rule="connections-lost",
                     subject=subject,
                     claim="The controller reports no connections" if whole else "The controller no longer reports it",
-                    severity=Tone.SERIOUS,
                     gist=say(t"None since {since}.") if whole else say(t"Not reported since {since}."),
                     evidence=(
                         *(("Last reported", node_link(each)) for each in about),
                         ("None since" if whole else "Not reported since", since),
                     ),
                     # The refresh job reports them, which no read of HQ's starts.
-                    fixes=(
+                    steps=(
                         *_refresh_steps(node.label),
                         *(
                             Press(FORGET, each.connection_ref, intent=f"Forget {each.label}" if len(about) > 1 else "")
@@ -747,11 +714,9 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="report-refused",
             subject=node.id,
             part=refusal.action,
             claim=f"HQ refuses the controller's {refusal.action} report",
-            severity=Tone.SERIOUS,
             gist=ended(refusal.detail),
             evidence=(
                 ("Report", refusal.action),
@@ -977,15 +942,13 @@ def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
         return ()
     return tuple(
         Finding(
-            rule="pocket-id-drifted",
             subject=held.placed["subject"],
             # Each thing left is an item of its own in the queue, which keys
             # an item by its rule, subject and part.
             part=f"{item.owner}: {item.claim}",
             claim=item.claim,
             part_label=item.owner,
-            severity=Tone.SERIOUS,
-            fixes=item.steps,
+            steps=item.steps,
         )
         for item in reading.left
         if item.drifted
@@ -997,7 +960,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "report-refused",
         "Controller report refused",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "HQ refuses the controller's report, so nothing new is read"),),
         _report_refused,
         gathered=True,
         remedy=Yours(
@@ -1007,12 +970,11 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot change what the controller sends.",
         ),
-        bars={Tone.SERIOUS: "HQ refuses the controller's report, so nothing new is read"},
     ),
     FindingRule(
         "connections-lost",
         "A connection is no longer reported",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "the controller leaves out a connection it reported before"),),
         _connections_lost,
         remedy=Yours(
             Do(
@@ -1022,35 +984,33 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "Only the machine's vault holds its connection items.",
         ),
-        bars={Tone.SERIOUS: "the controller leaves out a connection it reported before"},
     ),
     FindingRule(
         "work-that-keeps-failing",
         "Work that keeps failing",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "work through a connection that answers keeps failing"),),
         _work_that_keeps_failing,
         remedy=Yours(
             Do("Read the controller's log and fix the error it reports.", label="Read controller log"),
             "HQ cannot read the controller's log.",
         ),
-        bars={Tone.ATTENTION: "work through a connection that answers keeps failing"},
     ),
     FindingRule(
         "controller-sweep-stale",
         "Controller stopped reading",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "one controller is behind on two or more types of record"),),
         _controller_sweep_stale,
+        claim="The controller stopped reading",
         remedy=Runs(
             READ_NOW_CAPABILITY,
             otherwise=Yours(Do("Check the controller is running.", label="Check controller"), RUNS_DECLARED_UNITS),
         ),
         subsumes=("kind-never-swept",),
-        bars={Tone.SERIOUS: "one controller is behind on two or more types of record"},
     ),
     FindingRule(
         "environment-read-empty",
         "Docker lists no containers",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a Docker environment that had containers lists none"),),
         _environment_read_empty,
         remedy=Yours(
             Do(
@@ -1059,13 +1019,12 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ restarts containers through Portainer, which cannot reach Docker there.",
         ),
-        bars={Tone.SERIOUS: "a Docker environment that had containers lists none"},
         tools=("portainer",),
     ),
     FindingRule(
         "skipped-by-a-sweep",
         "Missing from HQ's last read",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "the last read found the others but not it"),),
         _skipped_by_a_sweep,
         remedy=Yours(
             Do(
@@ -1075,13 +1034,12 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot tell whether it was removed on purpose.",
         ),
         subsumes=("resource-unchecked",),
-        bars={Tone.SERIOUS: "the last read found the others but not it"},
         unattended=True,
     ),
     FindingRule(
         "kind-never-swept",
         "Not read lately",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a type of record has gone unread past its interval"),),
         _kind_never_swept,
         remedy=Runs(
             READ_NOW_CAPABILITY,
@@ -1093,31 +1051,28 @@ RULES: tuple[FindingRule, ...] = (
         # When the sweep itself is the fault, every record of the kind looks
         # skipped. Saying it once about the kind beats saying it about each.
         subsumes=("skipped-by-a-sweep", "never-observed", "environment-read-empty", "resource-unchecked"),
-        bars={Tone.SERIOUS: "a type of record has gone unread past its interval"},
     ),
     FindingRule(
         "reporting-a-fault",
         "Errors reported",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "the service reports an error"),),
         _reporting_a_fault,
         remedy=Yours(_FIX_THE_ERROR, "HQ cannot tell what to change from the error."),
-        bars={Tone.SERIOUS: "the service reports an error"},
     ),
     FindingRule(
         "reconciled-but-still-wrong",
         "Differs from HQ's config",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "HQ applied its config and the service still differs"),),
         _reconciled_but_still_wrong,
         remedy=Yours(
             Do("Change HQ's config to one the service accepts, then apply again.", label="Change config"),
             "HQ cannot tell which setting was refused.",
         ),
-        bars={Tone.SERIOUS: "HQ applied its config and the service still differs"},
     ),
     FindingRule(
         "weakly-verified",
         "Unconfirmed settings",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "HQ cannot confirm a setting it applied"),),
         _weakly_verified,
         remedy=Runs(
             RECONCILE,
@@ -1127,12 +1082,11 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         subsumes=("resource-unchecked",),
-        bars={Tone.ATTENTION: "HQ cannot confirm a setting it applied"},
     ),
     FindingRule(
         "fact-not-saved",
         "Facts not saved",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "the controller could not write a fact where its record says to"),),
         _not_saved,
         gathered=True,
         remedy=Runs(
@@ -1145,13 +1099,13 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot tell what to change from what the write said.",
             ),
         ),
-        bars={Tone.SERIOUS: "the controller could not write a fact where its record says to"},
     ),
     FindingRule(
         "never-observed",
         "Records never found",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a record in HQ was never found on its service"),),
         _never_observed,
+        claim="Never found",
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
@@ -1160,14 +1114,14 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         subsumes=("resource-unchecked",),
-        bars={Tone.ATTENTION: "a record in HQ was never found on its service"},
         unattended=True,
     ),
     FindingRule(
         "resource-unchecked",
         "Records not checked",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "HQ has no way to check a record against its service"),),
         _unchecked,
+        claim="Could not be checked",
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
@@ -1175,17 +1129,15 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ does not change this type. Change it at its source.",
             ),
         ),
-        bars={Tone.ATTENTION: "HQ has no way to check a record against its service"},
     ),
     FindingRule(
         "pocket-id-drifted",
         "Pocket ID changed from what HQ read before",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "HQ read it right in Pocket ID before and reads it wrong now"),),
         _pocket_id_drifted,
         remedy=Yours(
             Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID"),
             "HQ only reads Pocket ID's clients and policies, and never writes them.",
         ),
-        bars={Tone.SERIOUS: "HQ read it right in Pocket ID before and reads it wrong now"},
     ),
 )

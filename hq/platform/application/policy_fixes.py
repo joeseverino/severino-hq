@@ -184,17 +184,17 @@ def opened_paths(document: str, resource: ManagedResource) -> str:
             continue
         if target is None or not port:
             continue
-        verdict = tailnet.may_reach(watcher.name, target.name, port, known)
+        verdict = tailnet.may_reach(watcher.key, target.key, port, known)
         if verdict.known and not verdict.allowed:
-            shut.add((target.name, port))
+            shut.add((target.selector, port))
     if not shut:
         raise PolicyError(
             "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
         )
 
     opened = document
-    for target_name, port in sorted(shut):
-        opened = tailnet.policy_allowing(opened, source=watcher.name, target=target_name, port=port)
+    for selector, port in sorted(shut):
+        opened = tailnet.policy_allowing(opened, source=watcher.selector, target=selector, port=port)
     if opened == document:
         raise PolicyError("The tailnet policy already allows every needed path.")
     return opened

@@ -8,7 +8,8 @@ beyond which Worker or name.
   and at a custom domain is taken.
 - Removing a name takes a hostname nothing routes off every Access
   application that names it, under Access: Apps and Policies Write; a name
-  anything answers at, a wildcard's included, is refused, and an application
+  anything answers at, a wildcard's included, or that HQ cannot say nothing
+  answers at (``paths.unanswered``) is refused, and an application
   left in front of nothing is refused by the controller. Its declaration is
   gone once its apply ends (``ends_with``), so a name routed again later is
   never taken off again.
@@ -29,16 +30,15 @@ lazy from hq.domains.control_plane.observations.cloudflare import (
 )
 
 from .approval_subjects import Change, Declaration, Declares, every_call
-from .checks import Need, Reading
+from .checks import Need, Reading, Standing
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .record_errors import PolicyError
+from .paths import unanswered
 from .resource_operations import OperationCommand, declare
 from .security import Capability
 from .workers import WORKER
 lazy from .facts import Joined, readings
-lazy from .paths import answers_at
 
 CLOSE_WORKERS_DEV = "infrastructure.worker.workers_dev.close"
 REMOVE_ACCESS_NAME = "infrastructure.access_name.remove"
@@ -55,6 +55,11 @@ CUSTOM_DOMAIN = Need(
     "worker-custom-domain",
     lambda worker: bool(worker.domains),
     "The Worker answers at no custom domain, so workers.dev is the only address it has",
+)
+UNANSWERED = Need(
+    "name-unanswered",
+    unanswered,
+    "Something answers at that name, so its Access applications keep it",
 )
 
 
@@ -91,17 +96,14 @@ def _without_name(name: str) -> Change:
     """The names of each application naming it, as read, and those it would be
     left with, kept off by a declaration for each."""
 
-    if answers_at(name):
-        raise PolicyError("Something answers at that name, so its Access applications keep it.")
-
     def kept_off(joined: Joined[AccessAppRecord]) -> Declaration:
         application = {"account_id": joined.record.account_id, "app_id": joined.record.id}
         held = ManagedResource.objects.filter(
             kind=ACCESS_NAMES_KIND, **{f"spec__{field}": value for field, value in application.items()}
         )
         waiting = held.values_list("spec__removed", flat=True).first() or ()
-        # A removal still waiting keeps only the names nothing answers at now.
-        removed = sorted({*(each for each in waiting if not answers_at(each)), name})
+        # A removal still waiting keeps each name but one something answers at now.
+        removed = sorted({*(each for each in waiting if unanswered(each).standing is not Standing.UNMET), name})
         return Declaration(spec={**application, "removed": removed})
 
     naming = _naming(name)
@@ -143,6 +145,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OperationCommand,
             declare,
             ACCESS_NAME,
+            needs=(UNANSWERED,),
             change=Declares(ACCESS_NAMES_KIND, _without_name),
             waits=every_call,
             execution_notes=(

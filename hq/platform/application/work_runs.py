@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
-from django.db.models.expressions import Combinable, RawSQL
+from django.db.models.expressions import Combinable
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.utils import timezone
@@ -37,7 +37,7 @@ from .projection import Combined, projected, read_once
 from .quoted import Quoted
 from .run_evidence import STOPPED_REPORTING, RunEvidence, run_events, run_said, stated, stopped_at
 from .run_outcome import OUTCOME, Ending
-from .security import CONTROLLER_INTERFACE, Capability, Principal
+from .security import Capability, Principal
 from .tone import Phrase, Tone, Toned
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
@@ -331,22 +331,6 @@ def _routine() -> Q:
     return Q(actor=SCHEDULER, state=JobState.SUCCEEDED, note="")
 
 
-def _routine_run() -> Q:
-    """An operation that is HQ's own upkeep, as ``_routine`` is a job's: its
-    controller asked for it, and it ended well changing nothing and finding
-    no problem."""
-
-    problem = RawSQL(
-        "EXISTS (SELECT 1 FROM json_each(result, '$.conditions') AS said"
-        " WHERE json_extract(said.value, '$.status') = 1"
-        " AND json_extract(said.value, '$.type') IN (SELECT value FROM json_each(%s)))",
-        (json.dumps(PROBLEMS),),
-        output_field=BooleanField(),
-    )
-    asked = Q(requested_interface=CONTROLLER_INTERFACE, state=OperationState.SUCCEEDED, result__changed=False)
-    return asked & ~Q(problem)
-
-
 # What the list keeps while its routine toggle is off.
 NOT_ROUTINE = Q(routine=False)
 
@@ -365,7 +349,7 @@ def work(search: str = "") -> Combined:
 
     now = timezone.now()
     jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
-    runs = OperationRequest.objects.annotate(seen=run_seen_state(now), kind=_run_kind(), routine=_holds(_routine_run()))
+    runs = OperationRequest.objects.annotate(seen=run_seen_state(now), kind=_run_kind())
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(

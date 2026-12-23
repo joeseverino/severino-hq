@@ -523,7 +523,8 @@ says who it admits, worst first:
   its path and the services list all show.
 - **unrouted**: nothing HQ reads routes a name to it.
 - **unknown**: nothing HQ saw routes to it, but HQ has not read every kind that
-  could (`paths.reads_every_route`), or the container publishes ports and no
+  could through each connection it holds, or reads no proxy or no DNS at all
+  (`paths.reads_every_route`), or the container publishes ports and no
   perimeter check has run on its machine. Unknown ranks next to open: a gap in
   what HQ read is not evidence that the internet cannot reach something.
 
@@ -592,6 +593,14 @@ they describe something that cannot work.
 stored readings for its rules, polling nothing; the Checks page
 (`/infrastructure/findings/checks/`) lists each with its bars and what
 resolves it.
+
+A rule that says something is not there raises it only once each kind the
+install has that could list it was read whole (`paths.reads_whole`): a read
+that failed, or that one connection or one domain refused, leaves the rule
+quiet and the unread kind to its own finding. A kind the install has nothing to
+read with silences no rule whose claim stands without it, such as a published
+port that answers from the internet where there is no proxy. A command that acts on the same absence asks the same
+question of it (`paths.unanswered`) and refuses what HQ has not read.
 
 A machine where a container publishes 80 or 443 itself is never called
 unserved, since HQ cannot enumerate what it answers for. Removal is
@@ -689,9 +698,9 @@ container that runs it, with one step for each compose project
 (`hq/platform/application/containers/findings.py`). A version with a move to
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
-is raised only where the release that fixes it is no move to make. A finding's id is the hash
-of its queue key (`findings.derived.finding_id`), so two findings a page tells apart
-never share one.
+is raised only where the release that fixes it is no move to make. Every
+door names a finding by its queue key, so two findings a page tells apart never
+share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
   (`hq/platform/application/certificate_expiry.py`).
@@ -723,20 +732,36 @@ RDAP needs no credential, so HQ reads it rather than a controller:
 domain's registrar and expiry), in
 `hq/domains/control_plane/observations/public_registry.py`.
 `hq.platform.application.public_registry.refresh` runs as the scheduled
-`registry.refresh` job, never from a page. HQ starts it as often as the most
-often read of its readings comes due (the `every` below), and at once when a
-sweep found an image or digest HQ has not read.
+`registry.refresh` job, never from a page.
 
-It reads only subjects that are due, a bounded number at a time, through the
-same ingest as a sweep, so a run with nothing due makes no request. Each
-reading stands as long as what it reads is slow to change (its `every`):
+When each subject is next read is one stored row (`ReadingDue`), and
+`hq.platform.application.reading_due` is the only module that moves one. HQ
+starts the job when a row is due (`OutboundWork.owed`), and the System page's
+"Next due" reads the same rows. A run takes the rows due the longest, a
+bounded number of each kind, and stores what it read through the same ingest
+as a sweep, so a run with nothing due makes no request. What moves a row:
+
+| When | The row is next due |
+| --- | --- |
+| a read takes it | in 5 minutes, so one that dies without a word is tried again |
+| its answer is stored | its reading's `every` after that run began, so what one run reads comes due together |
+| its read is refused, or answers only in part | in an hour, or when the service said to ask again, where that is later and within its `every` |
+| somebody asks for it, or a container runs its image by another tag | now, and still so if a read that began before the ask ends |
+
+After each report the controller stores, a subject its readings newly name (an
+image, a digest, a project, a domain, an address) gets a row due at once, and
+the row of one they no longer name goes. Each kind has a row of its own, which
+says when its list is next checked with no report. How old a reading is
+(`freshness.stale`) is judged without the rows, so one that never came due
+would still read as out of date.
+
+Each reading stands as long as what it reads is slow to change (its `every`):
 
 | Reading | Stands for |
 | --- | --- |
 | who holds an address or registers a domain | a week |
 | tags, releases and vulnerabilities | a day |
 | a digest's attestations | forever, since a digest never changes |
-| a subject that could not be read | an hour, then it is retried |
 
 Each record carries `read_at`, its age. An unconfigured registry is stored as
 not connected; one that cannot be reached, as a refused read.

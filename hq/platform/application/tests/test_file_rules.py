@@ -24,8 +24,8 @@ class FileRuleTests(SimpleTestCase):
             partials, shipped = root / "templates" / "partials", root / "example" / "templates" / "example"
             partials.mkdir(parents=True)
             shipped.mkdir(parents=True)
-            written = "{% for error in form.non_field_errors %}{{ error }}{% endfor %}\n"
-            (partials / "_form_errors.html").write_text(written)
+            written = '<a href="{{ url }}" target="_blank">Example</a>\n'
+            (partials / "_outside_link.html").write_text(written)
             (partials / "_example.html").write_text("\n" + written)
             (shipped / "page.html").write_text("<p>Example</p>")
             vendored = root / "static" / "vendor" / "example.html"
@@ -38,7 +38,7 @@ class FileRuleTests(SimpleTestCase):
                 found,
                 {
                     "extension-template": ["example/templates/example/page.html:1"],
-                    "form-errors": ["templates/partials/_example.html:2"],
+                    "outside-link": ["templates/partials/_example.html:2"],
                 },
             )
-            self.assertEqual(violations(root, partials / "_form_errors.html"), {})
+            self.assertEqual(violations(root, partials / "_outside_link.html"), {})

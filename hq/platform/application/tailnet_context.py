@@ -18,8 +18,9 @@ from hq.platform.application.url_query import with_query
 from .connections.answers import PolicyGrantPart
 from .connections.credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
-from .findings.derived import estate_findings, serialize_finding
+from .findings.derived import estate_findings
 from .findings.model import Finding
+from .findings.told import FINDING, told
 from .integration_specs import ListRead, ResourceSpec
 from .json_schemas import as_written
 from .labels import Listed
@@ -140,7 +141,7 @@ class TailnetContext:
             )
         )
 
-    def as_dict(self) -> Tailnet:
+    def as_dict(self, reader: Principal) -> Tailnet:
         """The derived facts, for the API, MCP, CLI and SDK."""
 
         found = self.policy
@@ -176,11 +177,11 @@ class TailnetContext:
             "app_connectors": [connector.stored() for connector in found.app_connectors],
             "funnel": list(found.funnel) if found.funnel is not None else None,
             "tests": [test.stored() for test in found.tests],
-            "locked_out": list(found.locked_out),
+            "locked_out": [device.label for device in found.locked_out],
             "signers": [
                 {"key": signer.key, "votes": signer.votes, "machine": signer.machine or None} for signer in self.signers
             ],
-            "findings": [serialize_finding(finding) for finding in self.findings],
+            "findings": told(self.findings, reader, FINDING),
             "unread": [_unread(sight) for sight in self.unread],
             "credential_refusal": self.credential_refusal or None,
         }
@@ -325,7 +326,7 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
 def get_tailnet(*, principal: Principal) -> dict[str, Any]:
     """The tailnet as one item, for the registered read."""
 
-    found = tailnet_context(principal=principal).as_dict()
+    found = tailnet_context(principal=principal).as_dict(principal)
     return page_of([found])
 
 

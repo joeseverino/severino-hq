@@ -197,13 +197,12 @@ def _one(members: list[Finding]) -> Finding:
     since = [member.since for member in members if member.since is not None]
     cause = Finding(
         rule=first.rule,
-        subject="",
         scope=_kind(first),
         # Kept apart from another cause of its rule by what it claims.
         part=first.claim,
         part_label=counted(len(members), named.noun, named.plural),
         claim=first.claim,
-        severity=first.severity,
+        crossed=first.crossed,
         # What was read of each: the one gist they share, else the first's and how many more.
         gist=first.gist
         if len(gists) == 1

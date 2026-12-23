@@ -1,7 +1,7 @@
 """A bar a finding's detector compares what it read against.
 
 Declared once beside its rule, so the detector compares against its value and
-the rule's bars and clears say it in its own words, and the two cannot part.
+the rule's levels and clears say it in its own words, and the two cannot part.
 """
 
 from dataclasses import dataclass

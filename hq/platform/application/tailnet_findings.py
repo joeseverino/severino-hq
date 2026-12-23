@@ -12,6 +12,7 @@ from .findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     Said,
     per_connection,
 )
@@ -27,10 +28,7 @@ def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]
 
     return tuple(
         Finding(
-            rule="devices-join-without-approval",
             subject=node.id,
-            claim="New devices join the tailnet without approval",
-            severity=Tone.ATTENTION,
         )
         for node in estate.nodes()
         if node.kind == "connection" and any(key == "devices-join-unapproved" for key, _ in node.facts)
@@ -45,7 +43,7 @@ class _GrantedToNobody:
     title for several is their count, said with ``counted_as``, then ``many``.
     """
 
-    rule: str
+    fact: str
     shown_as: str
     one: str
     counted_as: tuple[str, str]
@@ -57,9 +55,7 @@ class _GrantedToNobody:
     def findings(self, estate: FindingEstate) -> tuple[Finding, ...]:
         return per_connection(
             estate,
-            self.rule,
-            rule=self.rule,
-            severity=Tone.NEUTRAL,
+            self.fact,
             shown_as=self.shown_as,
             says=lambda _node, names: self._said(names),
         )
@@ -75,14 +71,14 @@ class _GrantedToNobody:
 
 
 _EMPTY_GROUP_GRANTED = _GrantedToNobody(
-    rule="empty-group-granted",
+    fact="empty-group-granted",
     shown_as="Empty group",
     one="{names} has no members but is still granted access",
     counted_as=("group has", "groups have"),
     many="no members but are still granted access",
 )
 _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
-    rule="tag-granted-to-nobody",
+    fact="tag-granted-to-nobody",
     shown_as="Tag",
     one="{names} is granted access but no device has it",
     counted_as=("tag is", "tags are"),
@@ -120,8 +116,6 @@ def _tailnet_dns_off_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
     return per_connection(
         estate,
         "tailnet-dns-off-tailnet",
-        rule="tailnet-dns-off-tailnet",
-        severity=Tone.ATTENTION,
         shown_as="DNS server",
         says=lambda _node, resolvers: {
             "claim": (
@@ -152,9 +146,7 @@ def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
     return Finding(
-        rule=GRANT_REACHES_ONLY_LOOPBACK,
         subject=node.id,
-        severity=Tone.NEUTRAL,
         claim=_loopback_title(grants),
         gist=ended(
             get_text_list(
@@ -194,7 +186,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "tag-granted-to-nobody",
         "Tag no device has",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "the policy grants a tag that no device carries"),),
         _tag_granted_to_nobody,
         remedy=Runs(
             "infrastructure.resource.update",
@@ -204,13 +196,12 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot tell whether the rule or the devices are wrong.",
             ),
         ),
-        bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
         tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-dns-off-tailnet",
         "Tailnet DNS is not a tailnet address",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "the tailnet's nameserver is not a tailnet address"),),
         _tailnet_dns_off_tailnet,
         remedy=Yours(
             Do(
@@ -219,25 +210,24 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot change the tailnet's DNS settings.",
         ),
-        bars={Tone.ATTENTION: "the tailnet's nameserver is not a tailnet address"},
         tools=("tailscale",),
     ),
     FindingRule(
         "devices-join-without-approval",
         "New devices join without approval",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a new device can join the tailnet without anyone approving it"),),
         _devices_join_without_approval,
+        claim="New devices join the tailnet without approval",
         remedy=Yours(
             Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"),
             "HQ cannot change this setting.",
         ),
-        bars={Tone.ATTENTION: "a new device can join the tailnet without anyone approving it"},
         tools=("tailscale",),
     ),
     FindingRule(
         "empty-group-granted",
         "Empty group still granted access",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "the policy grants access to a group with no members"),),
         _empty_group_granted,
         remedy=Runs(
             "tailnet.policy.remove_empty_groups",
@@ -247,13 +237,12 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ edits only a policy it manages.",
             ),
         ),
-        bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
         tools=("tailscale",),
     ),
     FindingRule(
         GRANT_REACHES_ONLY_LOOPBACK,
         "Grant to a loopback port",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "a grant opens a port that only answers on the machine itself"),),
         _grant_reaches_only_loopback,
         gathered=True,
         remedy=Runs(
@@ -267,13 +256,12 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ edits only a policy it manages.",
             ),
         ),
-        bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
         tools=("tailscale",),
     ),
     FindingRule(
         "trusted-wider-than-tailnet",
         "Trusted networks wider than the tailnet",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "HQ trusts addresses beyond the tailnet's"),),
         trusted_networks.wider_than_tailnet,
         remedy=Yours(
             Do(
@@ -282,7 +270,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot change its own deploy settings.",
         ),
-        bars={Tone.NEUTRAL: "HQ trusts addresses beyond the tailnet's"},
         tools=("tailscale",),
     ),
 )

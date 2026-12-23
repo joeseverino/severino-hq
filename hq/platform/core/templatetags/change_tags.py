@@ -1,11 +1,10 @@
 """The change table: what a change moves, each value before and after it."""
 
-from typing import Annotated, Any
+from typing import Any
 
 from django import template
 from django.utils.text import slugify
 
-from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
 from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
 from hq.platform.core.part_examples import tags
@@ -61,15 +60,10 @@ def _cells(
     after = _side(row, "after", whole=whole)
     tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
     note = (Cell(row.note, muted=True),) if row.note else ()
-    return (Cell(row.label, header=True, name=True, lines=note, **head), *sides, after, *tail)
+    return (Cell(row.label, header=True, lines=note, **head), *sides, after, *tail)
 
 
-def change_table(
-    preview: ChangePreview,
-    section: Annotated[
-        bool, Describe("False draws the rows alone as part of the section around them, with no head of their own.")
-    ] = True,
-) -> dict[str, Any]:
+def change_table(preview: ChangePreview) -> dict[str, Any]:
     """The table of ``preview``: what belongs to no record, then each record
     that changes, one row with its fields folded under it by the id its fold
     is named by. A record that comes or goes ``whole`` says its change on its
@@ -98,7 +92,7 @@ def change_table(
     status = (Field("Status", kind="status", css="key-col"),) if preview.compares else ()
     columns = (Field("Field", kind="identifier"), *sides, *status)
     table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True)
-    return {"preview": preview, "table": table if bodies else None, "section": section}
+    return {"preview": preview, "table": table if bodies else None}
 
 
 CHANGE_TABLE = Part(
@@ -106,7 +100,7 @@ CHANGE_TABLE = Part(
     name="change_table",
     about="What a change moves, each value before and after it, from an `approval_review.ChangePreview`.",
     rules="""
-    A change's before and after is `{% change_table preview %}`: a section named by its label. Each
+    A change's before and after is `{% change_table preview %}`, in the section around it. Each
     value that moves stands under Field, Before and After, how each row stands under Status (its
     kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
     under Field and Value where nothing stood before. Each column is as wide as its values, so a
@@ -119,12 +113,11 @@ CHANGE_TABLE = Part(
     line under the table. A record a held request's warning names has its rows marked for attention
     (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
     change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-    the whole as `more_label` and `more_url`, the section's quiet link. An empty preview says why it is empty (`ChangePreview.nothing`), or
+    the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
     draws nothing where its title says all of it. What a row leaves out for its reader is
     said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
     not read is Not read under Before.
-    Drawn with `section=False`, its rows stand in the section around them with no head of their own,
-    its more link in its foot. An approval card and an audit event draw it.
+    An approval card and an audit event draw it.
     """,
     partial="partials/_change_table.html",
     function=change_table,

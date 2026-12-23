@@ -33,9 +33,9 @@ from .action_links import ActionLink
 from .answer_clock import reached
 from .display_words import Code
 from .facts import last_held, records_for_connection
-from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import ByHand, Do, Why, Yours
-from .github_public import repository_key
+from .github_public import RepositoryKey, repository_key
 from .labels import capfirst, lower_first, say
 from .moments import when, when_at
 from .plugins import installed_plugins
@@ -119,11 +119,9 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
             on = f" on {account}" if account else ""
             found.append(
                 Finding(
-                    rule=RULE,
                     subject=node.id,
                     part=account,
                     claim=f"Something besides HQ spent {spent} GitHub requests{on}",
-                    severity=Tone.ATTENTION,
                     gist=f"{capfirst(between)}; usually at most {OTHERS_SPENT_ATTENTION:,} an hour.",
                     evidence=(
                         ("Requests", spent),
@@ -131,7 +129,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                         *((("Account", account),) if account else ()),
                         ("Usual at most", f"{OTHERS_SPENT_ATTENTION:,} an hour"),
                     ),
-                    fixes=STEPS,
+                    steps=STEPS,
                 )
             )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -208,16 +206,14 @@ def _webhook(record: WebhookRecord, subject: str) -> Finding | None:
         facts.append(("Not subscribed", events))
     app = opens("Open the App's settings", settings) if settings else None
     return Finding(
-        rule=WEBHOOK_RULE,
         subject=subject,
         part=record.app,
         claim=claim,
-        severity=Tone.ATTENTION,
         gist=gist,
         evidence=tuple(facts),
         primary=opens("Open events", reverse("control_plane:events")) if missed else app,
-        investigations=(app,) if missed and app else (),
-        fixes=(
+        offers=(app,) if missed and app else (),
+        steps=(
             *((Do(f"Tick {events} under Subscribe to events, then save.", label="Tick events"),) if missing else ()),
             *(
                 (
@@ -249,13 +245,13 @@ def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
 UNREACHED_RULE = "github-unreached"
 
 
-def configured() -> dict[str, tuple[str, str]]:
+def configured() -> dict[RepositoryKey, tuple[str, str]]:
     """Each repository HQ acts on, by ``repository_key``: its name and what
     names it. Each is read from where it is declared: the composition set,
     the deploy declaration, and the projects opted in to dependency and app
     updates, which Renovate's run covers."""
 
-    found: dict[str, tuple[str, str]] = {}
+    found: dict[RepositoryKey, tuple[str, str]] = {}
 
     def named(repository: str, by: str) -> None:
         if key := repository_key(repository):
@@ -301,15 +297,13 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
             primary, where = _install(key.partition("/")[0], records)
             found.append(
                 Finding(
-                    rule=UNREACHED_RULE,
                     subject=node.id,
                     part=key,
                     claim=f"Cannot reach {name}",
-                    severity=Tone.ATTENTION,
                     gist=ended(f"Named by {lower_first(by)}"),
                     evidence=(("Repository", name), ("Named by", by)),
                     primary=primary,
-                    fixes=(Do(ended(f"Choose {name} {where}"), label="Choose repository"),),
+                    steps=(Do(ended(f"Choose {name} {where}"), label="Choose repository"),),
                 )
             )
     return tuple(found)
@@ -319,20 +313,19 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "App requests HQ did not make",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "something besides HQ spends the App's requests in an hour"),),
         others_spent,
         gathered=True,
         remedy=Yours(
             Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete other keys"),
             "GitHub lists the App's keys only on its settings page.",
         ),
-        bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
         tools=("github_app",),
     ),
     FindingRule(
         WEBHOOK_RULE,
         "App webhook not reaching HQ",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "the App's log holds an event HQ never stored, or it is not sent an event HQ takes"),),
         webhook,
         gathered=True,
         remedy=Yours(
@@ -342,14 +335,13 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ reads the App's settings and never changes them.",
         ),
-        bars={Tone.ATTENTION: "the App's log holds an event HQ never stored, or it is not sent an event HQ takes"},
         clears="the App's newest deliveries all reached HQ and it is subscribed to every event HQ takes",
         tools=("github_app",),
     ),
     FindingRule(
         UNREACHED_RULE,
         "Repository the App cannot reach",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "HQ acts on a repository no installation of its App covers"),),
         unreached,
         gathered=True,
         remedy=Yours(
@@ -359,7 +351,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "Only the account's owner can choose which repositories an installation covers.",
         ),
-        bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",
         tools=("github_app",),
     ),

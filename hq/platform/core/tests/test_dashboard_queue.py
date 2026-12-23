@@ -14,14 +14,15 @@ from hq.platform.application.action_links import read_link
 from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.cadence import ControllerSweepCommand
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.dashboard import work_queue
+from hq.platform.application.dashboard import offered_rows, work_queue
 from hq.platform.application.derivation_testing import uncached
-from hq.platform.application.findings.model import Finding, opens
+from hq.platform.application.findings.model import Finding, Level, opens
 from hq.platform.application.findings.steps import Do, OfferedPress
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.application.plugins import gather_attention
-from hq.platform.application.security import Capability, Principal
+from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests.writers import keyed, runbook
+from hq.platform.application.tone import Tone
 from hq.platform.core.testing import SignedInTestCase
 
 
@@ -30,7 +31,7 @@ def serious(count):
         Finding(
             rule="example",
             subject=str(n),
-            severity="serious",
+            crossed=Level(Tone.SERIOUS),
             claim=f"Example finding {n}",
             gist="Inspect it.",
             steps=(Do("Look into it.", label="Look into it"),),
@@ -43,7 +44,7 @@ MIXED = (
     Finding(
         rule="example-reading",
         subject="one",
-        severity="attention",
+        crossed=Level(Tone.ATTENTION),
         claim="Check the reading",
         gist="Supporting facts.",
         primary=opens("Reconcile the bill", ""),
@@ -52,13 +53,12 @@ MIXED = (
     ),
     Finding(
         rule="example-service",
-        subject="",
-        severity="serious",
+        crossed=Level(Tone.SERIOUS),
         claim="A service needs you",
         gist="Inspect the dependency.",
         primary=opens("", "/infrastructure/services/"),
     ),
-    Finding(rule="example-context", subject="", severity="neutral", claim="An observation", gist="No decision."),
+    Finding(rule="example-context", crossed=Level(Tone.NEUTRAL), claim="An observation", gist="No decision."),
 )
 
 
@@ -74,12 +74,10 @@ class DashboardQueueTests(SignedInTestCase):
         self.enterContext(patch("hq.platform.application.dashboard.domain_attention_items", return_value=entries))
 
     def test_an_item_keeps_its_severity_its_steps_and_what_reads_it_again(self):
-        urgent, calm = work_queue()
+        urgent, calm = offered_rows(work_queue(), cli_principal())
 
-        self.assertEqual((urgent["status"], calm["status"]), ("serious", "attention"))
-        self.assertEqual(
-            (calm["action"], calm["steps"][0]["link"]["url"]), ("Reconcile the bill", "/example/evidence/")
-        )
+        self.assertEqual((urgent["severity"], calm["severity"]), ("serious", "attention"))
+        self.assertEqual((calm["action"], calm["presses"][0]["url"]), ("Reconcile the bill", "/example/evidence/"))
         # The queue's one Refresh is a write: posted, never a link, and nothing is read until it is.
         queue = self.client.get("/action-items/")
         read = reverse("control_plane:read_now")

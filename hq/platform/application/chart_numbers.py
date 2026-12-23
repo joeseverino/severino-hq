@@ -99,11 +99,19 @@ def fitted_range(values: list[float], minimum: float | None, maximum: float | No
     """
     low = minimum if minimum is not None else min(values)
     high = maximum if maximum is not None else max(values)
+    # Readings closer together than this differ only in digits a glance cannot
+    # hold ("$62.7405k"), and a flat series has no range at all. Either is
+    # drawn in the middle of a range wide enough for distinct, short ticks.
+    least = max(abs(low), abs(high)) * 0.01
     if high == low:
-        # A flat series still has to be drawn somewhere other than on the axis
-        # itself. Half a unit either side keeps the line in the middle of the
-        # plot and keeps the ticks distinct.
-        return round_axis(low - 0.5, high + 0.5)
+        least = max(least, 1.0)
+    if high - low < least:
+        middle = (low + high) / 2
+        # Never past a bound the caller gives, which no reading crosses.
+        return round_axis(
+            middle - least / 2 if minimum is None else max(minimum, middle - least / 2),
+            middle + least / 2 if maximum is None else min(maximum, middle + least / 2),
+        )
     padding = (high - low) * 0.08
     padded_low, padded_high = low - padding, high + padding
     # Do not invent axis below a floor the measure cannot cross. Walking

@@ -15,7 +15,7 @@ from ..reading_facts import OnEachMachine, ReadingRow
 from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import counted, ended, measured
-from .model import FindingRule, LookInto
+from .model import FindingRule, Level, LookInto
 from .steps import Do, Yours
 
 GIB = 1 << 30
@@ -59,14 +59,17 @@ def _share(filesystem: FilesystemSpace) -> str:
     return measured(filesystem.free_bytes * 100 / filesystem.total_bytes, "%", 1)
 
 
+_FULL = Level(Tone.SERIOUS, f"free space is under {SERIOUS_FREE} and {SERIOUS_SHARE} of the disk")
+_FILLING = Level(Tone.ATTENTION, f"free space is under {ATTENTION_FREE} and {ATTENTION_SHARE} of the disk")
+
+
 # A filesystem whose free space, when it was read, was under both the floor
 # and the share of its size: one finding per machine, at the worst
 # filesystem's severity.
 _nearly_full = OnEachMachine(
-    rule="filesystem-nearly-full",
     row=FilesystemSpace,
     picked=lambda row: bool(row.mount and row.severity),
-    severity=lambda full: Tone.SERIOUS if any(row.severity == Tone.SERIOUS for row in full) else Tone.ATTENTION,
+    crossed=lambda full: _FULL if any(row.severity == Tone.SERIOUS for row in full) else _FILLING,
     claim=lambda full: (
         f"The filesystem at {full[0].mount} is nearly full"
         if len(full) == 1
@@ -92,14 +95,10 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "filesystem-nearly-full",
         "Filesystem nearly full",
-        Tone.SERIOUS,
+        (_FULL, _FILLING),
         _nearly_full,
         gathered=True,
         remedy=Yours(Do("Free space on the mount.", label="Free space"), "Which files to remove is yours to judge."),
-        bars={
-            Tone.SERIOUS: f"free space is under {SERIOUS_FREE} and {SERIOUS_SHARE} of the disk",
-            Tone.ATTENTION: f"free space is under {ATTENTION_FREE} and {ATTENTION_SHARE} of the disk",
-        },
         clears=f"free space is back above {ATTENTION_FREE} or {ATTENTION_SHARE} of the disk",
     ),
 )

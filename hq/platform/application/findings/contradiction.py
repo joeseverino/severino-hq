@@ -12,16 +12,16 @@ from typing import Any, NotRequired, TypedDict
 
 from django.utils.text import Truncator
 
-from hq.domains.control_plane.names import in_zone
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
-lazy from hq.domains.control_plane.observations.portainer import ContainerRecord
+lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 
 from ..action_links import Press
+from ..checks import Standing
 from ..display_words import Code
 from ..entity_links import entity_link
-from ..exposure import FRONT_DOOR_PORTS, front_door_names, listening_ports, public_name, publicly_answering
+from ..exposure import front_door_names, may_answer_names, public_name, publicly_answering
 from ..labels import say
 from ..quoted import Quoted
 from ..references import Kind
@@ -33,18 +33,19 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     distinct,
     fact_values,
     opens,
 )
 from .steps import Advice, ByHand, Do, Runs, Why, Yours
-lazy from .. import exposure, zones
+lazy from .. import exposure
 lazy from ..certificates import served
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import readings, records_of
 lazy from ..infrastructure import enabled_resources
 lazy from ..path_model import Route
-lazy from ..paths import answers_at, path_to, routed_names
+lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_nodes
 lazy from ..whereabouts import reads_containers_on
@@ -103,8 +104,12 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
     # network a proxy publishes nothing, so what it listens on is what its
     # image exposes.
     read = containers()
-    known = {item.machine.name for item in read}
-    serving = {item.machine.name for item in read if FRONT_DOOR_PORTS & set(listening_ports(item))}
+    known = {
+        name
+        for name, machine in {item.machine.name: item.machine for item in read}.items()
+        if reads_whole((CONTAINER_KIND,), addresses=(*machine.addresses, machine.address))
+    }
+    serving = {item.machine.name for item in read if may_answer_names(item)}
     found = []
     for name in routed_names():
         for route in path_to(name).routes:
@@ -113,8 +118,8 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                 not public_name(route)
                 or last is None
                 or last.step != "machine"
-                or last.unread
                 or route.unread
+                or not reads_every_route("proxy", name=name)
                 or last.name not in known
                 or last.name in serving
             ):
@@ -123,10 +128,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
             keys = _declared(name, dns_kinds)
             found.append(
                 Finding(
-                    rule="public-name-served-by-nothing",
                     **_about(estate, name, last.name),
-                    claim="Leads nowhere",
-                    severity=Tone.ATTENTION,
                     gist=f"Nothing on {last.name} serves it.",
                     evidence=(
                         ("Name", entity_link("service", name)),
@@ -134,7 +136,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Proxy route", "none"),
                         ("Container on a web port", "none"),
                     ),
-                    fixes=(
+                    steps=(
                         *(_update(key, intent="Change target") for key in keys),
                         Do(
                             f"Remove the public record for {name} if nothing should answer "
@@ -186,6 +188,10 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
     return by_hand or (Do(f"Start {container} on {machine}", label="Start container"),)
 
 
+_STOPPED = Level(Tone.SERIOUS, "a proxy route leads to a stopped container")
+_UNPUBLISHED = Level(Tone.ATTENTION, "a proxy route forwards to a port no container publishes")
+
+
 def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
     states = _container_states()
     found = []
@@ -202,12 +208,11 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                     shown, steps = ("Forwards to", state), ()
                 found.append(
                     Finding(
-                        rule="route-to-stopped-container",
                         **_about(estate, name, machine),
                         claim=claim,
-                        severity=Tone.SERIOUS if container else Tone.ATTENTION,
+                        crossed=_STOPPED if container else _UNPUBLISHED,
                         evidence=(("Name", entity_link("service", name)), ("Path", route.line), shown),
-                        fixes=(*(_update(key, intent="Change target") for key in proxies), *steps),
+                        steps=(*(_update(key, intent="Change target") for key in proxies), *steps),
                     )
                 )
     return distinct(found)
@@ -225,9 +230,6 @@ _OFF_ACCESS = Runs("infrastructure.access_name.remove", target_of=_the_name)
 
 
 def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
-    # Only a name in a domain HQ reads can be said to have no record: a gate on
-    # the provider's own login domain names nothing HQ could have seen.
-    domains = zones.zone_names()
     found = []
     for spec in OBSERVATIONS.values():
         if not spec.restricts:
@@ -235,22 +237,19 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
         for joined in readings().of(spec.record):
             title = Quoted(joined.title)
             for name in sorted(joined.keys.hostnames):
-                if "*" in name or answers_at(name) or not any(in_zone(name, zone) for zone in domains):
+                if unanswered(name).standing is not Standing.MET:
                     continue
                 console = spec.console(joined.record)
                 found.append(
                     Finding(
-                        rule="gate-guards-nothing",
                         subject=Kind.SERVICE.of(name),
-                        claim="Has an access rule but no DNS record",
                         part_label=name,
-                        severity=Tone.NEUTRAL,
                         gist=say(t"Named by {Phrase(joined.label)} {title}."),
                         evidence=(
                             ("Access rule", say(t"{Phrase(joined.label)} {title}")),
                             ("Name", entity_link("service", name)),
                         ),
-                        fixes=(
+                        steps=(
                             Do(
                                 say(t"Remove {Code(name)} from {title}"),
                                 notes=((console,) if console else ()),
@@ -270,7 +269,7 @@ def _split_horizon(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for name in routed_names():
         routes = path_to(name).routes
-        if apart := _machines_apart(routes):
+        if (apart := _machines_apart(routes)) and reads_routes(name=name):
             found.append(_split_horizon_finding(estate, name, routes, *apart))
     return distinct(found)
 
@@ -301,12 +300,10 @@ def _split_horizon_finding(
     estate: FindingEstate, name: str, routes: tuple[Route, ...], public: set[str], internal: set[str]
 ) -> Finding:
     return Finding(
-        rule="split-horizon-disagrees",
         **_about(estate, name, min(public)),
         claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
-        severity=Tone.ATTENTION,
         evidence=tuple(("Path", route.line) for route in routes),
-        fixes=(
+        steps=(
             *(_update(key, intent="Change internal record") for key in _declared(name, _dns_kinds(public=False))),
             *(_update(key, intent="Change public record") for key in _declared(name, _dns_kinds(public=True))),
             Do(
@@ -321,6 +318,8 @@ def _split_horizon_finding(
 
 
 def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
+    if not reads_routes():
+        return ()
     routed = exposure.routed_containers()
     found = []
     for item in containers():
@@ -337,20 +336,18 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         found.append(
             Finding(
-                rule="published-port-unfronted",
                 subject=Kind.MACHINE.of(machine.name),
                 part=item.running.name,
                 part_label=item.running.name,
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
-                severity=Tone.SERIOUS,
                 gist=ended(f"Published as {item.running.published}"),
                 evidence=(
                     ("Container", item.link),
                     ("Published", item.running.published),
                     ("Open to the internet", ", ".join(str(port) for port in open_ports)),
                 ),
-                fixes=(
+                steps=(
                     Do(
                         f"Bind {item.running.name}'s ports to 127.0.0.1 in its compose file, "
                         "or put a proxy route in front of it.",
@@ -384,10 +381,8 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
         names = ", ".join(item.domain or item.consumer for item in wrong)
         found.append(
             Finding(
-                rule="served-certificate-not-held",
                 **held.placed,
                 claim=f"{names} serves another certificate",
-                severity=Tone.SERIOUS,
                 evidence=tuple(
                     (
                         item.consumer or item.domain,
@@ -429,9 +424,7 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
 
     claim, rest = _fault_said(faults)
     return Finding(
-        rule="service-wiring-incomplete",
         subject=_subject(hostname),
-        severity=Tone.ATTENTION,
         claim=claim,
         part_label=hostname,
         gist=rest,
@@ -440,11 +433,21 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
     )
 
 
+WIRING_INCOMPLETE = FindingRule(
+    "service-wiring-incomplete",
+    "Service not fully set up",
+    (Level(Tone.ATTENTION, "a service's records disagree about how it is reached"),),
+    _wiring_incomplete,
+    remedy=Yours(
+        Do("Change the service's records on its page so they agree.", label="Align records"),
+        "HQ cannot tell which of the records is meant.",
+    ),
+)
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "served-certificate-not-held",
         "Another certificate served",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a site serves a certificate HQ does not hold for it"),),
         _served_not_held,
         gathered=True,
         remedy=Runs(
@@ -455,14 +458,14 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot tell why the site serves another certificate.",
             ),
         ),
-        bars={Tone.SERIOUS: "a site serves a certificate HQ does not hold for it"},
     ),
     FindingRule(
         "public-name-served-by-nothing",
         "Public name leads nowhere",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a public name has no proxy route behind it"),),
         _answered_by_nothing,
         gathered=True,
+        claim="Leads nowhere",
         remedy=Yours(
             Do(
                 "Remove the public record, or add the proxy route that serves the name.",
@@ -470,13 +473,12 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot tell whether the name should still exist.",
         ),
-        bars={Tone.ATTENTION: "a public name has no proxy route behind it"},
         unserved_names=True,
     ),
     FindingRule(
         "route-to-stopped-container",
         "Route to nothing running",
-        Tone.SERIOUS,
+        (_STOPPED, _UNPUBLISHED),
         _routed_to_stopped,
         gathered=True,
         remedy=Yours(
@@ -486,43 +488,38 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ starts a container only through the connection that watches it, and none watches this one.",
         ),
-        bars={
-            Tone.SERIOUS: "a proxy route leads to a stopped container",
-            Tone.ATTENTION: "a proxy route forwards to a port no container publishes",
-        },
         tools=("portainer",),
     ),
     FindingRule(
         "gate-guards-nothing",
         "Access rule for a removed name",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "an access rule names a name that no longer exists"),),
         _gates_guarding_nothing,
         gathered=True,
+        claim="Has an access rule but no DNS record",
         remedy=Yours(
             Do("Remove the name from the rule.", label="Remove name"),
             "HQ edits Cloudflare Access applications, and no other access list.",
         ),
-        bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
         unserved_names=True,
         tools=("cloudflare_api",),
     ),
     FindingRule(
         "split-horizon-disagrees",
         "One name, two machines",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a name's internal and public records point at different machines"),),
         _split_horizon,
         gathered=True,
         remedy=Yours(
             Do("Point the internal and public records at the same machine.", label="Align records"),
             "HQ cannot tell which one is right.",
         ),
-        bars={Tone.ATTENTION: "a name's internal and public records point at different machines"},
         unserved_names=True,
     ),
     FindingRule(
         "published-port-unfronted",
         "Container open to the internet",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a container's port is open to the internet with no proxy in front"),),
         _unfronted_ports,
         gathered=True,
         remedy=Yours(
@@ -532,18 +529,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             CANNOT_EDIT_COMPOSE,
         ),
-        bars={Tone.SERIOUS: "a container's port is open to the internet with no proxy in front"},
         tools=("portainer",),
     ),
-    FindingRule(
-        "service-wiring-incomplete",
-        "Service not fully set up",
-        Tone.ATTENTION,
-        _wiring_incomplete,
-        remedy=Yours(
-            Do("Change the service's records on its page so they agree.", label="Align records"),
-            "HQ cannot tell which of the records is meant.",
-        ),
-        bars={Tone.ATTENTION: "a service's records disagree about how it is reached"},
-    ),
+    WIRING_INCOMPLETE,
 )

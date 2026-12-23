@@ -47,7 +47,7 @@ class _Drawn:
 
 
 # A page head's band of facts, as the dashboard's glance draws it.
-_GLANCE = '<div data-example-region>{% facts layout="band" label="Example glance" items=glance %}</div>'
+_GLANCE = '<div data-example-region>{% facts layout="band" size="glance" label="Example glance" items=glance %}</div>'
 
 
 def _glance_fact(label: str, state: Phrase, *under: Any, icon: str = "network", **data: str) -> Fact:

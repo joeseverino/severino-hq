@@ -4,6 +4,8 @@ Connections, located origins and tailnet devices, folded onto the one declared
 name they belong to.
 """
 
+from collections import Counter
+
 from hq.domains.control_plane.models import ProviderConnection
 
 from .locate import Machines, points_at_host
@@ -30,81 +32,57 @@ def _located_aliases(index: Machines, located: dict[str, str]) -> dict[str, str]
     return aliases
 
 
-def _presence_address_aliases(index: Machines, present: dict[str, Device]) -> dict[str, str]:
-    aliases = {}
-    for name, presence in present.items():
-        owner = next(
-            (owner for address in presence.addresses if (owner := index.at(address)) and owner != name),
-            None,
-        )
-        if owner:
-            aliases[name] = owner
-    return aliases
-
-
-def _presence_name_aliases(index: Machines, present: dict[str, Device], claimed: dict[str, str]) -> dict[str, str]:
-    aliases = {}
-    known = {_folded(existing): existing for existing in index.names}
-    for name, presence in present.items():
-        if name in claimed:
-            continue
-        owner = next(
-            (
-                owner
-                for candidate in (name, presence.dns_name.partition(".")[0])
-                if (owner := known.get(_folded(candidate))) and owner != name
-            ),
-            None,
-        )
-        if owner:
-            aliases[name] = owner
-    return aliases
-
-
 def same_machine(
-    index: Machines,
-    located: dict[str, str],
-    connections: tuple[ProviderConnection, ...],
-    present: dict[str, Device] | None = None,
+    index: Machines, located: dict[str, str], connections: tuple[ProviderConnection, ...]
 ) -> dict[str, str]:
     """Names that are one machine.
 
-    A Portainer, a 1Password SSH item and a tailnet each name one machine their
-    own way and none is wrong; kept apart, it is several rows with a fraction
-    of its facts each. The address they agree on is the identity, and the name
+    A Portainer and a 1Password SSH item each name one machine their own way
+    and neither is wrong; kept apart, it is several rows with a fraction of
+    its facts each. The address they agree on is the identity, and the name
     kept is the index's (``index_of``), so this fold and the machine a proxy
     forwards to are one judgment.
     """
 
-    presence = present or {}
     # A machine whose address HQ has never recorded folds nowhere and stays its
     # own row: HQ declines to assert two things are one when nothing it holds
     # says so.
     aliases = _connection_aliases(index, connections)
     # A credential that opens a shell at an address something else already
-    # claims is a second name for that machine, not a second machine.
+    # claims is a second name for that machine, not a second machine. And what
+    # a controller calls the host it found is not always that host's name:
+    # Portainer's own environment is called "local", and a controller filling
+    # that in has only its own hostname to offer.
     aliases.update(_located_aliases(index, located))
-    # What a controller calls the host it found is not always that host's name
-    # Portainer's own environment is called "local", and a controller
-    # filling that in has only its own hostname to offer. Run the sweep from
-    # somewhere else and every container lands on a machine that is not
-    # running them.
-    aliases.update(_presence_address_aliases(index, presence))
-    # The tailnet is the first source that names machines HQ already knows
-    # without using HQ's name for them.
-    # And the ones no shared address folds, because the address was only ever
-    # in the declaration and has now been left out of it. A tailnet device is
-    # often the same machine under a name somebody typed into that laptop years
-    # ago, but its MagicDNS name is a slug, and a slug is what HQ names
-    # machines with. `Sam's MacBook Pro` does not match `sams-laptop`;
-    # `sams-laptop.example.ts.net` does.
-    #
-    # Only where an address did not already answer, so a recorded address still
-    # decides. Where neither matches (a device whose owner named it something
-    # unrelated to HQ's name for the machine) it stays its own row, which is
-    # HQ declining to assert two things are one when nothing says so.
-    aliases.update(_presence_name_aliases(index, presence, aliases))
     return aliases
+
+
+def device_machines(index: Machines, present: dict[str, Device], aliases: dict[str, str]) -> dict[str, str]:
+    """The machine each tailnet device is, by the device's key: the one at an
+    address the two share, else the one its label names, else the one its
+    hostname does where no other device goes by it, else one of its own called
+    by its label.
+
+    A name decides only where no address does, for a machine declared without
+    its tailnet address: the label first, the slug HQ names machines with,
+    since a hostname is whatever its owner typed and several may report one.
+    """
+
+    # The first name of a spelling is the declared one.
+    known = {_folded(name): name for name in reversed(index.names)}
+    goes_by = Counter(name for each in present.values() for name in {_folded(each.label), _folded(each.name)})
+    found = {}
+    for key, device in present.items():
+        label, hostname = device.label, _folded(device.name)
+        at = (index.at(address) for address in device.addresses)
+        owner = (
+            next((name for name in at if name and name != label), "")
+            or known.get(_folded(label))
+            or (known.get(hostname) if goes_by[hostname] == 1 else None)
+            or label
+        )
+        found[key] = aliases.get(owner, owner)
+    return found
 
 
 def _folded(name: str) -> str:

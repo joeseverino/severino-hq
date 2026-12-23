@@ -24,6 +24,7 @@ from .findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     distinct,
 )
 from .findings.steps import ByHand, Do, Why, Yours
@@ -149,11 +150,9 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
             seen.add((node.id, name, host))
             found.append(
                 Finding(
-                    rule="unrecognized-container",
                     subject=node.id,
                     claim=f"Unrecognized container {name}",
-                    severity=Tone.SERIOUS,
-                    fixes=(
+                    steps=(
                         adopts(record_token(CONTAINER_KIND, (host, name)), "Adopt container"),
                         *ByHand.on(
                             host or node.label,
@@ -208,13 +207,11 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
             size = human_bytes(sum(record.size or 0 for record in spare))
             found.append(
                 Finding(
-                    rule=IMAGES_UNUSED,
                     subject=node.id,
                     claim=counted(len(spare), "unused image", "unused images"),
-                    severity=Tone.NEUTRAL,
                     gist=ended(f"They take {size}"),
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
-                    fixes=ByHand.on(
+                    steps=ByHand.on(
                         host,
                         "Remove images",
                         "docker image rm "
@@ -231,11 +228,9 @@ def images_behind(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return distinct(
         Finding(
-            rule="container-image-behind",
             subject=node.id,
             claim=f"Runs an older {reference}",
             part_label=container,
-            severity=Tone.ATTENTION,
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),
@@ -243,7 +238,7 @@ def images_behind(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Running", running),
                 ("Tagged now", tagged),
             ),
-            fixes=_recreate(container, service, host or node.label),
+            steps=_recreate(container, service, host or node.label),
         )
         for node, container, host, reference, running, tagged, service in _stated(estate, IMAGE_BEHIND)
     )
@@ -254,18 +249,15 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return distinct(
         Finding(
-            rule="container-image-untagged",
             subject=node.id,
-            claim="Runs an untagged image",
             part_label=container,
-            severity=Tone.ATTENTION,
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),
                 ("Image", running),
                 *((("Started from", reference),) if reference else ()),
             ),
-            fixes=(
+            steps=(
                 Do("Pin a tag in its compose file.", label="Pin tag"),
                 *_recreate(container, service, host or node.label),
             ),
@@ -291,7 +283,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "unrecognized-container",
         "Container started outside compose",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a container runs that no compose project started"),),
         unrecognized_containers,
         gathered=True,
         remedy=Yours(
@@ -299,13 +291,12 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot remove a container it did not start.",
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.SERIOUS: "a container runs that no compose project started"},
         tools=("portainer",),
     ),
     FindingRule(
         "container-image-behind",
         "Container runs an older image than its tag",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a container runs an older image than its tag names now"),),
         images_behind,
         gathered=True,
         remedy=Yours(
@@ -313,24 +304,23 @@ RULES: tuple[FindingRule, ...] = (
             "HQ's Portainer connection restarts a container and does not recreate one.",
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "a container runs an older image than its tag names now"},
         tools=("portainer",),
     ),
     FindingRule(
         "container-image-untagged",
         "Container runs an untagged image",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a container runs an image with no tag"),),
         images_untagged,
         gathered=True,
+        claim="Runs an untagged image",
         remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin tag"), CANNOT_EDIT_COMPOSE),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "a container runs an image with no tag"},
         tools=("portainer",),
     ),
     FindingRule(
         IMAGES_UNUSED,
         "Unused images",
-        Tone.NEUTRAL,
+        (Level(Tone.NEUTRAL, "a machine has images no container runs and HQ does not keep"),),
         images_unused,
         gathered=True,
         remedy=Yours(
@@ -338,7 +328,6 @@ RULES: tuple[FindingRule, ...] = (
             "HQ's Portainer connection does not remove images.",
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.NEUTRAL: "a machine has images no container runs and HQ does not keep"},
         tools=("portainer",),
     ),
 )

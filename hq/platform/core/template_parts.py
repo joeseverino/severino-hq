@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cache, wraps
 from pathlib import Path
-from types import ModuleType
 from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type_hints, override
 
 from django import template
@@ -181,9 +180,6 @@ class Part:
     example: Example | str = ""
     states: Mapping[str, Example] = field(default_factory=dict)
     shape: Shape | None = None
-    # The module that writes classes on what its function draws, beside its
-    # templates (a table's rows, marked by ``table_layout``).
-    marked_in: ModuleType | None = None
     # The classes of its own that code writes on what it draws, its partial's
     # read from the partial (``owned``).
     classes: tuple[str, ...] = ()
@@ -192,10 +188,6 @@ class Part:
     # The templates the partial includes that draw a piece of it alone, which
     # write its classes too and are drawn wherever it is.
     pieces: tuple[str, ...] = ()
-    # The one page whose own drawing this part is, a job no other page has
-    # (the topology page's map): its rules stand only while that page is the
-    # one place that draws it (test_part_sheets.py).
-    drawing_of: str = ""
     # A function part's rules over a pairing of its options, each reading
     # them by name and refusing one it cannot draw; its function holds them
     # as it draws, and its tag as it compiles where the options a rule reads

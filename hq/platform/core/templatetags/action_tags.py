@@ -32,8 +32,9 @@ lazy from hq.platform.application.action_links import Press, offer
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
-lazy from hq.platform.application.dashboard import QueueItem, rows_by_key
+lazy from hq.platform.application.dashboard import rows_by_key
 lazy from hq.platform.application.derived_inputs import region
+lazy from hq.platform.application.findings.told import Told
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, offered_now
 lazy from hq.platform.application.request.identity import signed_in
@@ -86,14 +87,14 @@ def triage(
         return PageAction.of(Press(action_items.SET_ASIDE, given={**shown, "family": family}))
     if item is None:
         return None
-    command = action_items.RESTORE if item["aside"] else action_items.SET_ASIDE
+    command = action_items.RESTORE if item["dismissed"] else action_items.SET_ASIDE
     return PageAction.of(Press(command, sends={"key": action_items.row_value(item)}))
 
 
 @answers(register, takes_context=True)
 def queue_table(
     context: Context,
-    items: Iterable[QueueItem] | None = (),
+    items: Iterable[Told] | None = (),
     *,
     fold: object = False,
     grouped: object = False,
@@ -675,7 +676,7 @@ slotted(
         for a phone is shortened where it is declared. Words that carry data (the permissions a change
         needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
         target asks for its area with `hit=True`. *Gates:* `one line` in the
-        layout survey, and the `action-intent-names-no-value` ast-grep rule.
+        layout survey.
         """,
         about=(
             "Every control that looks like a button: a link, a post through the page's one shared form, its "

@@ -13,7 +13,7 @@ from hq.platform.application.connections.reachable import (
 )
 from hq.platform.application.contracts import effect_glossary
 from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
-from hq.platform.application.findings.derived import FindingsQuery
+from hq.platform.application.findings.read import FindingsQuery
 from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD

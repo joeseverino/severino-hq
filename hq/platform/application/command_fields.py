@@ -8,7 +8,7 @@ module that declares a command loads no validation library at startup.
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, TypeAliasType, get_args, get_origin, get_type_hints
 
@@ -62,6 +62,7 @@ class Names:
     """
 
     resource: str
+    _: KW_ONLY
     key: str = ""
 
     def __get_pydantic_json_schema__(self, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:
@@ -97,6 +98,7 @@ class Choices:
     validated, before anything else is done with it."""
 
     options: tuple[tuple[Any, str], ...]
+    _: KW_ONLY
 
     def __init__(self, options: Iterable[tuple[Any, Any]]) -> None:
         object.__setattr__(self, "options", tuple((value, str(label)) for value, label in options))

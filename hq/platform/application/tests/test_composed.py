@@ -23,7 +23,7 @@ from hq.platform.application.domains import (
     domain_dashboard_sections,
 )
 from hq.platform.application.findings.derived import estate_findings
-from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import (
     ComposedPluginTestCase,
@@ -39,6 +39,7 @@ from hq.platform.application.plugins import (
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tables import Fact
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import DomainOverview
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import operator
@@ -48,8 +49,7 @@ from .test_derivations import MOMENT
 WINDOW = (date(2026, 1, 1), date(2026, 12, 31))
 ITEM = Finding(
     rule="alpha-wrong",
-    subject="",
-    severity="serious",
+    crossed=Level(Tone.SERIOUS),
     claim="Something is wrong",
     gist="Body.",
     steps=(Do("Look into it.", label="Look into it"),),

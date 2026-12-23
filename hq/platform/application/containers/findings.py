@@ -18,7 +18,7 @@ from hq.platform.application.routes import reverse
 from ..checks import Check
 from ..display_words import Code
 from ..entity_links import entity_link
-from ..exposure import LEVELS, OPEN, UNKNOWN, Level, exposure_of_container, status_at
+from ..exposure import LEVELS, OPEN, UNKNOWN, Level as Exposed, exposure_of_container, status_at
 from ..findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
@@ -26,8 +26,10 @@ from ..findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     LookInto,
     distinct,
+    level_at,
     opens,
     opens_its_kind,
 )
@@ -69,15 +71,15 @@ def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
     """The detector of ``rule``: its findings among every image's."""
 
     def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
-        found = distinct(finding for finding in _image_findings() if finding.rule == rule)
+        found = distinct(finding for of, finding in _image_findings() if of == rule)
         return tuple(sorted(found, key=lambda finding: finding.said))
 
     return detect
 
 
 @projected
-def _image_findings() -> tuple[Finding, ...]:
-    """Each image's findings, on the machine they run on."""
+def _image_findings() -> tuple[tuple[str, Finding], ...]:
+    """Each image's findings, each with the rule it is of, on the machine they run on."""
 
     machine = machine_nodes()
     images: dict[tuple[str, str], list[Container]] = {}
@@ -86,12 +88,12 @@ def _image_findings() -> tuple[Finding, ...]:
             images.setdefault((at, item.standing.label), []).append(item)
     moved = ((machine(items[0].machine.name), items) for items in _moved_together().values())
     return (
-        *(finding for at, items in moved if at for finding in _offered(items, at)),
-        *(finding for (at, _label), running in images.items() for finding in _of(running, at)),
+        *(found for at, items in moved if at for found in _offered(items, at)),
+        *(found for (at, _label), running in images.items() for found in _of(running, at)),
     )
 
 
-def _of(running: list[Container], subject: str) -> Iterator[Finding]:
+def _of(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]:
     """What one image at one version asks of the machine that runs it, said
     once however many of its containers run it."""
 
@@ -103,12 +105,12 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
         if not state.workflow:
             yield from _offered(running, subject)
     elif standing.state == VULNERABLE and needs_you(running):
-        yield _advisory(running, subject, plan)
+        yield ADVISORY, _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
-        yield _unpinned_finding(by_tag, subject)
+        yield UNPINNED, _unpinned_finding(by_tag, subject)
 
 
-def _offered(running: list[Container], subject: str) -> Iterator[Finding]:
+def _offered(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]:
     """The one row of the update that moves ``running``, while it asks anything of anyone here."""
 
     lead = _lead(running)
@@ -121,7 +123,7 @@ def _offered(running: list[Container], subject: str) -> Iterator[Finding]:
     # on HQ's next read, which its machine's own finding asks for.
     fixes = state.row is not None and state.row.finding
     if not (fixes or _held_on_github(lead, state) or state.approval.waits or state.flow.unread or _set_going(state)):
-        yield _update(running, subject, state)
+        yield UPDATE, _update(running, subject, state)
 
 
 @projected
@@ -136,6 +138,12 @@ def _moved_together() -> dict[str, list[Container]]:
     return {way: sorted(items, key=lambda item: not item.running.watcher) for way, items in moved.items()}
 
 
+_UPDATE_LEVELS = (
+    Level(Tone.ATTENTION, "a newer release of a container's image is out"),
+    Level(Tone.SERIOUS, "a container anyone may reach has a serious vulnerability the newer release fixes"),
+)
+
+
 def _update(running: list[Container], subject: str, state: UpdateState) -> Finding:
     """The one move of a change, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
@@ -146,8 +154,8 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     vulnerable = [item.standing for item in running if item.standing.state == VULNERABLE]
     if vulnerable:
         standing = next((each for each in vulnerable if each.serious), vulnerable[0])
-        level, reached = _reach(running)
-        severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, level)))
+        exposed, reached = _reach(running)
+        severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, exposed)))
         # An open pull request's facts already say what it fixes.
         labels = {label for label, _value in upgrade["evidence"]}
         upgrade["evidence"] = (
@@ -168,8 +176,7 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     return _found(
         running,
         subject,
-        rule=UPDATE,
-        severity=severity,
+        crossed=level_at(_UPDATE_LEVELS, severity),
         claim=UPDATE_FLOW.about(state) if state.workflow else f"Update {_names(running)}",
         names_itself=True,
         gist=said,
@@ -295,14 +302,14 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
         planned = state.step or opens(plan.upgrade_said, page.url)
-        return {"primary": planned, "fixes": _by_hand(running, plan), "evidence": evidence}
+        return {"primary": planned, "steps": _by_hand(running, plan), "evidence": evidence}
     primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
         return {"primary": primary, **_said_once(UNLESS_STALLED, evidence)}
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back.
-        return {"primary": primary, "fixes": (press.remedy,), "evidence": evidence}
+        return {"primary": primary, "steps": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
         return {"primary": primary, **_said_once(Do(held.said, label=state.approval.clears), evidence)}
@@ -310,7 +317,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         # No press of the person's moves it now: where its way stands is the one step.
         said = Do(_way_said(state), label=state.lines.claim if state.lines else "")
         return {"primary": primary, **_said_once(said, evidence)}
-    return {"primary": primary, "evidence": evidence, "fixes": (offered.remedy,)}
+    return {"primary": primary, "evidence": evidence, "steps": (offered.remedy,)}
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
@@ -362,8 +369,6 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
     return _found(
         running,
         subject,
-        rule=ADVISORY,
-        severity=Tone.ATTENTION,
         claim=f"{standing.label} has {standing.summary}{_held_back(standing)}",
         gist=reached,
         **upgrade,
@@ -390,11 +395,9 @@ def _unpinned_finding(running: list[Container], subject: str) -> Finding:
     return _found(
         running,
         subject,
-        rule=UNPINNED,
-        severity=Tone.ATTENTION,
         claim=f"{running[0].running.image} runs by tag alone",
         evidence=tuple(("Pin it as", Code(pin)) for pin in pins),
-        fixes=_compose_steps(running, _pin),
+        steps=_compose_steps(running, _pin),
         primary=_containers(),
     )
 
@@ -489,7 +492,7 @@ def _reached(item: Container, severity: Tone) -> tuple[Tone, str]:
     return status_at(severity, level), reached
 
 
-def _reach(running: list[Container]) -> tuple[Level, str]:
+def _reach(running: list[Container]) -> tuple[Exposed, str]:
     """What reaches the most exposed of ``running``, and the sentence that says so.
 
     What ranks a finding: the same problem is urgent where the internet
@@ -509,18 +512,17 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
 HARDENING_STANDARD = Standard(
     name=HARDENING,
     title="Container hardening",
-    severity=Tone.SERIOUS,
+    levels=(
+        Level(Tone.SERIOUS, "a container anyone may reach fails a serious hardening check"),
+        Level(Tone.ATTENTION, "a container behind a login or on the tailnet fails a serious hardening check"),
+        Level(Tone.NEUTRAL, "nothing routes to the container"),
+    ),
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
     remedy=Yours(
         Do("Make the compose change on the container's page.", label="Change compose file"), CANNOT_EDIT_COMPOSE
     ),
-    bars={
-        Tone.SERIOUS: "a container anyone may reach fails a serious hardening check",
-        Tone.ATTENTION: "a container behind a login or on the tailnet fails a serious hardening check",
-        Tone.NEUTRAL: "nothing routes to the container",
-    },
     primary=_containers,
     helps=_posture_help,
 )
@@ -530,40 +532,37 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ADVISORY,
         "Image advisories",
-        Tone.ATTENTION,
+        (
+            Level(
+                Tone.ATTENTION, "a container the internet may reach has an advisory whose fixing release brings its own"
+            ),
+        ),
         _images(ADVISORY),
         gathered=True,
         remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "a container the internet may reach has an advisory whose fixing release brings its own"},
         tools=("portainer",),
     ),
     FindingRule(
         UPDATE,
         "Image updates",
-        Tone.ATTENTION,
+        _UPDATE_LEVELS,
         _images(UPDATE),
         gathered=True,
         remedy=Yours(Do("Move it to the newer release.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
-        bars={
-            Tone.SERIOUS: "a container anyone may reach has a serious vulnerability the newer release fixes",
-            Tone.ATTENTION: "a newer release of a container's image is out",
-            Tone.NEUTRAL: "nothing routes to the container",
-        },
         tools=("portainer",),
     ),
     FindingRule(
         UNPINNED,
         "Image run by tag alone",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a container runs a registry image by its tag, with no digest"),),
         _images(UNPINNED),
         gathered=True,
         remedy=Yours(
             Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"), CANNOT_EDIT_COMPOSE
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "a container runs a registry image by its tag, with no digest"},
         tools=("portainer",),
     ),
     HARDENING_STANDARD.rule(card=CONTAINERS_CARD, tools=("portainer",)),

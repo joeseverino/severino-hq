@@ -47,7 +47,7 @@ width. Four to six sections are counted
 into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
 two over two or one to a row, five three over two or one to a row. A row's last ones share what it
 leaves, and each stands on a row as tall as the tallest, a
-section's foot at its frame's bottom. While a member holds an open fold (a chart's data) or a table of
+section's foot at its frame's bottom. While a member holds a fold (a chart's data) or a table of
 nine rows or more, its row stops sharing its height and each member stands at its own, so a partner
 is never stretched into an empty box. Every member grows into what its row leaves and none caps its
 width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
@@ -367,7 +367,8 @@ content's edge.
 `size` sets the values: `small`, an even grid of small centered figures read across, as a
 forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
 figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-a row of its own where the band has no room for it beside them. Under 24rem a band reads as a list, each fact a row of its own, its
+a row of its own where the band has no room for it beside them; `glance`, the readings beside a
+page's title. Under 24rem a band reads as a list, each fact a row of its own, its
 value beside its label; a value holding an identifier stays there only while it fits whole, and
 takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
 row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
@@ -398,7 +399,7 @@ a row narrower than it wraps at its words.
 figure the same size, in its contributor's order. Overview cards fit their available width, placing three domains side by side
 when space permits; empty contributors take no space.
 
-A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
+A band of facts beside a page's title (`glance`, the dashboard's) stands on the page's ground: beside
 the title while its facts fit there, and on a line of its own under it, from the page's edge,
 where not. Fewer than four readings take a column each as wide as four would, so two stand
 together rather than at the far ends of the head.
@@ -609,15 +610,13 @@ mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its 
 to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
 that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
 wraps between its words and never inside one. *Catalog:*
-`status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
-the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
-written as a class.
+`status/icon`.
 
 ### Lists and tables
 
 #### change_table
 
-A change's before and after is `{% change_table preview %}`: a section named by its label. Each
+A change's before and after is `{% change_table preview %}`, in the section around it. Each
 value that moves stands under Field, Before and After, how each row stands under Status (its
 kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
 under Field and Value where nothing stood before. Each column is as wide as its values, so a
@@ -630,12 +629,11 @@ row (its name and its summary, its fields folded under it), and names the ones t
 line under the table. A record a held request's warning names has its rows marked for attention
 (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
 change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-the whole as `more_label` and `more_url`, the section's quiet link. An empty preview says why it is empty (`ChangePreview.nothing`), or
+the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
 draws nothing where its title says all of it. What a row leaves out for its reader is
 said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
 not read is Not read under Before.
-Drawn with `section=False`, its rows stand in the section around them with no head of their own,
-its more link in its foot. An approval card and an audit event draw it.
+An approval card and an audit event draw it.
 
 #### data_table
 
@@ -796,7 +794,7 @@ the row at the table's width. Never a `<details>` inside a cell.
 
 **A table is laid out before any script runs.** Nothing is measured to lay a table out:
 `tables.js` only sorts, selects and opens rows, and loads deferred (*Gate:*
-`test_the_table_script_lays_nothing_out`). A table is a `DataTable` its view declares, never one
+`lint:js`). A table is a `DataTable` its view declares, never one
 a template writes.
 
 A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
@@ -907,8 +905,7 @@ the sentence. A list's table toolbar is the same bar, its count its pager's. A s
 holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
 it has a value. The search takes the line's room; every other control is as wide as what it says,
 a select its longest option. A control the script shows only once it has something to act on is
-drawn `hidden` in the bar and stays so. *Gate:* the `filter-bar-summary` and `filter-bar-count` file rules read every `{% filter_bar %}` in the
-templates. They refuse a count written in the summary and a narrowing bar with no count.
+drawn `hidden` in the bar and stays so.
 
 #### history_table
 
@@ -1084,7 +1081,7 @@ as every table does. It reads, in order:
   request's Approve and Reject); the owner's named page is its button only where no press would
   run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
   never a button beside a press. A step you take is read in the open row, never as the words of
-  a link to somewhere it is not done (`dashboard._queue_item`). Where its only step is a command run by hand, its
+  a link to somewhere it is not done (`findings.told.told_to`). Where its only step is a command run by hand, its
   one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
   its items share; else, where two or more items each press one command at an address of its
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
@@ -1132,7 +1129,7 @@ once dismissed, and an open problem stays on its record's, with no second Dismis
 how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
 open.
 
-Several items of one family (`Finding.family`) fold under a row saying how bad, what kind
+Several findings of one rule, a family, fold under a row saying how bad, what kind
 and how many, which opens to their rows: on the queue page (`queue_table`) and
 wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
 filter being by rule.
@@ -1160,7 +1157,7 @@ decisions the rule that refuses them lets that reader take (`approvals.offers`):
 state refuses now is its refused press, whose panel says why, and one the reader may never take is
 left out, saying why among the row's facts.
 
-**A family folds.** An owner names what kind of matter an item is (`Finding.family`, "Image
+**A family folds.** A finding's family is its rule's title ("Image
 advisories"), in the words it would head a list with. Several open items of one family from one
 domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
 can be dismissed whole. A family of one is the item alone.
@@ -1326,7 +1323,7 @@ rule takes the push button's look back off. A label keeps its line, from the but
 for a phone is shortened where it is declared. Words that carry data (the permissions a change
 needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
 target asks for its area with `hit=True`. *Gates:* `one line` in the
-layout survey, and the `action-intent-names-no-value` ast-grep rule.
+layout survey.
 
 #### button_row
 
@@ -1339,7 +1336,7 @@ items while closed, opening onto a line of its own the row's whole width.
 
 Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
 is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
-is `{% command id=... %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
+is `{% command %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
 detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
 The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
 alone.
@@ -1349,7 +1346,7 @@ alone.
 Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
 titled by what was asked and where (`approval_review.title`). A warning no row
 of the change carries stands above the change, whose rows stand in the card with no head of their
-own (`{% change_table section=False %}`). A change that compares says its state once, under its
+own (`{% change_table %}`). A change that compares says its state once, under its
 Status: what approving would do while it waits; once approved, how the work its call queued stands
 (`approval_review.work`), its kind of change once that work is done; else how the request ended
 (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when

@@ -28,6 +28,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import OutboundInRequest, serving_request
 from hq.platform.core.outbound_allowed import off_request
 from hq.platform.core.outside_requests import connections_of_its_own
+lazy from hq.platform.application.history import read_request_type
 
 from .models import LAPSE, LIVE, LOST_ERROR, Job, live
 
@@ -307,9 +308,12 @@ def _routine(job: Job) -> bool:
 
 def _changed(counts: list[Counts], written: list[AuditLog]) -> bool:
     """Whether a job's work changed anything: a row ``written`` in its
-    operation, or a count of records it made or changed."""
+    operation, or a count of records it made or changed. An ask for a reading
+    changes nothing."""
 
-    return bool(written) or any((count.created or 0) + (count.updated or 0) + (count.deleted or 0) for count in counts)
+    return any(row.object_type != read_request_type() for row in written) or any(
+        (count.created or 0) + (count.updated or 0) + (count.deleted or 0) for count in counts
+    )
 
 
 def _requester(job: Job) -> OperationContext:
@@ -346,10 +350,11 @@ def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> date
 RETRY = timedelta(hours=1)
 
 
-def due_at(kind: str, every: timedelta) -> datetime | None:
+def due_at(kind: str, every: timedelta, owed: Callable[[], datetime | None] | None = None) -> datetime | None:
     """When work of ``kind``, about no one subject, next comes due: ``every``
-    after it last succeeded, at once when it never has, ``RETRY`` after an
-    attempt that failed since, and None while it runs."""
+    after it last succeeded, at once when it never has, or when what it reads
+    is ``owed``, where that is stored; ``RETRY`` after an attempt that failed
+    since, and None while it runs or nothing is owed."""
 
     jobs = Job.objects.filter(kind=kind, request__subject="")
     if jobs.filter(state__in=LIVE).exists():
@@ -357,8 +362,8 @@ def due_at(kind: str, every: timedelta) -> datetime | None:
     ended = jobs.exclude(finished_at=None).order_by("-finished_at")
     succeeded = ended.filter(state=Job.State.SUCCEEDED).values_list("finished_at", flat=True).first()
     tried = ended.values_list("finished_at", flat=True).first()
-    at = timezone.now() if succeeded is None else succeeded + every
-    return at if tried is None or tried == succeeded else max(at, tried + RETRY)
+    at = owed() if owed else timezone.now() if succeeded is None else succeeded + every
+    return at if at is None or tried is None or tried == succeeded else max(at, tried + RETRY)
 
 
 def reap(kind: str | None = None) -> int:

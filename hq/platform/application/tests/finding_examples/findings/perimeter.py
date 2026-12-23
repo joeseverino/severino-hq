@@ -78,9 +78,9 @@ EXAMPLES = (
         "perimeter-unchecked",
         fires=(
             # An empty probe set is not a pass.
-            perimeter(ports_checked=[], raises=(on("SSH", "Not tested for open ports"),)),
+            perimeter(ports_checked=[], raises=(on("SSH"),)),
             # No public address checked nothing either.
-            perimeter(public_addresses=[], raises=(on("SSH", "Not tested for open ports"),)),
+            perimeter(public_addresses=[], raises=(on("SSH"),)),
         ),
         quiet=(perimeter(), perimeter(answered_publicly=[443])),
     ),
@@ -89,7 +89,7 @@ EXAMPLES = (
         fires=(
             perimeter(
                 firewall_unit="inactive",
-                raises=(Raised(on("SSH", "Its firewall is not running"), presses=played("firewall-stopped")),),
+                raises=(Raised(on("SSH"), presses=played("firewall-stopped")),),
             ),
         ),
         quiet=(perimeter(),),
@@ -103,7 +103,7 @@ EXAMPLES = (
                 "example.com",
                 measured=("counted.example.com",),
                 sites=True,
-                raises=(on("example.com", "No visitor counts"),),
+                raises=(on("example.com"),),
             ),
         ),
         quiet=(

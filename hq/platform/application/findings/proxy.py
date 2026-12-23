@@ -5,11 +5,9 @@ and the browser shows its own error page. The limit HQ needs is derived from
 every file field composed (``uploads``).
 """
 
-from hq.domains.control_plane.providers import PROVIDERS
-
 from ..resource_operations import ALLOW_UPLOADS
 from ..tone import Tone
-from .model import Finding, FindingEstate, FindingRule
+from .model import Finding, FindingEstate, FindingRule, Level
 from .steps import Runs
 lazy from .. import uploads
 lazy from ..infrastructure import enabled_resources
@@ -18,23 +16,16 @@ lazy from ..infrastructure import enabled_resources
 def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
     """Each proxy declared for one of HQ's names whose body limit is below the largest request HQ takes."""
 
-    serving = uploads.proxies_in_front()
-    if not serving:
-        return ()
-    needed = uploads.proxy_body_mib()
     found = []
     records = estate.by_key()
     for resource in enabled_resources():
-        field = PROVIDERS[resource.kind].body_limit if resource.kind in PROVIDERS else ""
-        limit = int(resource.spec.get(field) or 0) if field and resource.key in serving else 0
-        if not limit or limit >= needed or (held := records.get(resource.key)) is None:
+        if not (limit := uploads.refuses_over(resource)) or (held := records.get(resource.key)) is None:
             continue
+        needed = uploads.proxy_body_mib()
         found.append(
             Finding(
-                rule="proxy-refuses-uploads",
                 **held.placed,
                 claim=f"Refuses uploads over {limit} MB",
-                severity=Tone.SERIOUS,
                 gist=f"HQ takes up to {needed} MB.",
                 evidence=(("Proxy lets through", f"{limit} MB"), ("HQ takes", f"{needed} MB")),
             )
@@ -46,10 +37,9 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "proxy-refuses-uploads",
         "Proxy refuses uploads",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a proxy in front of HQ refuses a request smaller than the largest HQ takes"),),
         _refusing,
         gathered=True,
         remedy=Runs(ALLOW_UPLOADS),
-        bars={Tone.SERIOUS: "a proxy in front of HQ refuses a request smaller than the largest HQ takes"},
     ),
 )

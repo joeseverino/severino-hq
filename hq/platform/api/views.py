@@ -48,7 +48,7 @@ from hq.platform.application.command_target import TARGET_KINDS
 from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
-from hq.platform.application.findings.derived import Findings, FindingsQuery, findings as application_findings
+from hq.platform.application.findings.read import Findings, FindingsQuery, findings as application_findings
 from hq.platform.application.held_answer import AwaitingApproval
 from hq.platform.application.integration_specs import (
     CURRENT_API_VERSION,
@@ -195,7 +195,6 @@ def _json(payload: Mapping[str, Any], *, status: int = 200) -> HttpResponse:
     # A response body, which no fingerprint compares, and which fails on a
     # value JSON has no form for rather than writing its str.
     response = HttpResponse(
-        # ast-grep-ignore: json-digest-by-digests
         json.dumps(payload, separators=(",", ":"), sort_keys=True),
         content_type="application/json",
         status=status,
@@ -230,6 +229,12 @@ def _answer(refusal: Refusal) -> HttpResponse:
 
 def _fail(message: str, *, code: Code, details: Any = None) -> HttpResponse:
     return _answer(Refusal(code, message, details))
+
+
+def no_such_address() -> HttpResponse:
+    """What an address this API does not serve answers, in the one refusal shape."""
+
+    return _fail("HQ's API has no such address.", code=Code.NOT_FOUND)
 
 
 def _answering(principal: Principal, view: Callable[[], HttpResponse]) -> HttpResponse:

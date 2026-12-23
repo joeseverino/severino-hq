@@ -11,8 +11,8 @@ from django.utils.html import conditional_escape
 from django.utils.safestring import SafeString
 
 from hq.platform.application.command_routes import declared_runs
-from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.describe import Describe
+from hq.platform.application.findings.told import Told
 from hq.platform.application.page_body import (
     Asked,
     Band,
@@ -199,7 +199,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
         case Way():
             return Drawing(context).included("core/_route.html", route=body.route, tabled=body.tabled)
         case Change():
-            return placed(CHANGE_TABLE, context, body.of, section=False)
+            return placed(CHANGE_TABLE, context, body.of)
         case Asked():
             return _asked(body, heading, context)
         case Checks():
@@ -358,7 +358,7 @@ def _way_on(part: Confirm, context: Context) -> SafeString:
     return safe(does, back)
 
 
-def _part(part: PagePart, context: Context, problems: Iterable[QueueItem], headed: Section | None) -> SafeString:
+def _part(part: PagePart, context: Context, problems: Iterable[Told], headed: Section | None) -> SafeString:
     """One part of a page, whose title already heads ``headed``: its own heading is said only aloud."""
 
     match part:
@@ -412,7 +412,7 @@ def page_sections(
     context: Any,
     items: Annotated[Iterable[PagePart | Asked], Describe("The page's whole body, each a `page_body.Part`.")],
     *,
-    problems: Annotated[Iterable[QueueItem], Describe("The open problems of what the page is about.")] = (),
+    problems: Annotated[Iterable[Told], Describe("The open problems of what the page is about.")] = (),
     alone: Annotated[bool, Describe("One section or what one asks for, by itself.")] = False,
     under: Annotated[bool, Describe("Under what the page is, so its title heads none of them.")] = False,
 ) -> SafeString:

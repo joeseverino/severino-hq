@@ -143,8 +143,8 @@ class ProposedFixTests(TestCase):
         self.arrange(privileged=True)
         self.assertTrue(self.propose(check="not-privileged")["ok"])
 
-        (row,) = [item for item in readable_queue(PERSON) if item["instance"] or "app:" in item["label"]]
-        self.assertIn("Runs privileged", row["label"])
+        (row,) = [item for item in readable_queue(PERSON) if item["instance"] or "app:" in item["title"]]
+        self.assertIn("Runs privileged", row["title"])
         self.assertTrue(row["asked_by"] and row["under_way"])
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])
 

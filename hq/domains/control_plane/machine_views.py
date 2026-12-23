@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import cached_property
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, override
 
 from django.urls import reverse_lazy
@@ -190,7 +191,7 @@ GRANT_NEEDED = (
 def policy_test(request, default: str = "", *, target_default: str | None = None) -> dict[str, Any]:
     """The policy test's choices, and its answer once it is asked whole.
 
-    ``default`` is the device a page is already about, so opening the dialog
+    ``default`` is the device a page is already about, by its key, so opening the dialog
     there starts with the question most likely being asked.
     """
 
@@ -200,7 +201,7 @@ def policy_test(request, default: str = "", *, target_default: str | None = None
         "port": request.GET.get("port", ""),
     }
     context: dict[str, Any] = {
-        "device_names": sorted(tailnet.devices()),
+        "devices": sorted(((key, found.label) for key, found in tailnet.devices().items()), key=itemgetter(1)),
         "ports": ports(),
         "asked": asked,
         "policy_edit": policy_edit(declaration()),
@@ -591,7 +592,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         return Section(
             "Tailnet",
             tailnet_facts(self.record, approve),
-            presses=(test,) if self.policy["device_names"] else (),
+            presses=(test,) if self.policy["devices"] else (),
             problems=self.by_part.get(TAILNET_CARD, ()),
         )
 
@@ -601,9 +602,9 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         HQ's, the question its page is usually asked; on HQ's own the operator names the target."""
 
         presence = self.record["presence"]
-        own = presence["tailnet_name"] if presence else ""
+        own = presence["node_id"] if presence else ""
         hq = next((item for item in machine_catalog() if item.runs_hq), None)
-        hq_device = hq.presence.name if hq and hq.presence else ""
+        hq_device = hq.presence.key if hq and hq.presence else ""
         return policy_test(self.request, default=own, target_default="" if hq_device == own else hq_device)
 
 

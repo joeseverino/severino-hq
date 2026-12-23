@@ -5,21 +5,21 @@ import json
 from datetime import timedelta
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.public_registry import (
     DIGEST_KIND as DIGEST,
-    DigestRecord,
-    VulnerabilityFinding,
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_due import ReadingDue
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
+from .. import public_registry
 from ..containers.running import DECLARED, LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
-from ..freshness import RETRY_AFTER
-from ..public_registry import _due, registry_due, vulnerability_reader, wanted_images
+from ..derivation_testing import frozen
+from ..public_registry import vulnerability_reader, wanted_images
 from ..relationships import relationships_for
 from ..report_testing import bridged
 from ..security import cli_principal
@@ -217,7 +217,7 @@ class VulnerabilityTests(TestCase):
         store("portainer.image", WEB_IMAGE)
         store("registry.digest", {**attested(WEB, packages=(MAIN, DEPENDENCY), revision=""), "main": [MAIN]})
         with answering(osv_recorded):
-            record = vulnerability_reader({})(WEB)
+            record = vulnerability_reader()(WEB)
         store("registry.vulnerabilities", *[{**record, "read_at": timezone.now().isoformat()}])
 
         standing = item("web").standing
@@ -284,58 +284,64 @@ class UpgradeTests(TestCase):
 
 
 class CadenceTests(TestCase):
-    def test_a_digest_is_read_once_and_a_failure_is_retried_later(self):
-        now = timezone.now()
-        read = DigestRecord(digest="x", read_at=now - timedelta(days=400))
-        failed = DigestRecord(digest="x", unread="down", read_at=now)
-
-        self.assertFalse(_due(read, DIGEST, now, force=True))
-        self.assertFalse(_due(failed, DIGEST, now, force=False))
-        self.assertTrue(_due(failed, DIGEST, now + RETRY_AFTER + timedelta(seconds=1), force=False))
-        self.assertTrue(_due(None, DIGEST, now, force=False))
-
     def test_a_vulnerability_detail_is_read_once_until_osv_modifies_it_and_past_the_budget_next_run(self):
         estate()
         store("registry.digest", attested(APP))
-        held = {("A", "a", "1"): VulnerabilityFinding.model_validate(found("A"))}
+        store("registry.vulnerabilities", checked(APP, [found("A")]))
         listed = {"pkg:npm/a@1": [("A", "m"), ("B", "m"), ("C", "m")]}
         with (
             mock.patch("hq.platform.application.osv.matches", return_value=(1, listed)),
             mock.patch("hq.platform.application.osv.detail", side_effect=lambda id_: {"id": id_}) as asked,
         ):
-            record = vulnerability_reader(held, budget=1)(APP)
+            record = vulnerability_reader(budget=1)(APP)
 
         self.assertEqual([call.args[0] for call in asked.call_args_list], ["B"])
         self.assertIn("A", [each["id"] for each in record["findings"]])
         self.assertEqual(record["unresolved"], ["C"])
 
-    def test_a_sweep_starts_a_read_only_for_what_hq_has_not_read_as_it_runs_now(self):
-        def starts() -> bool:
+    def test_a_sweep_owes_a_read_only_of_what_hq_has_not_read_as_it_runs_now(self):
+        images, digests = {}, []
+
+        def owed(**ran) -> set[str]:
+            """What of the registry's a sweep of the containers leaves due."""
+
             containers = list(ProviderInventory.objects.get(kind="portainer.container").records)
+            for record in containers:
+                record["image"] = ran.get(record["name"], record["image"])
+            bridged("inventory", {"portainer.container": {"ok": True, "records": containers}})
+            due = ReadingDue.objects.filter(kind__in=("registry.image", DIGEST), due_at__lte=timezone.now())
+            return set(due.exclude(subject="").values_list("subject", flat=True))
+
+        def read():
             with (
-                mock.patch("hq.platform.application.outbound_work.start_for_host") as start,
-                self.captureOnCommitCallbacks(execute=True),
+                mock.patch.object(
+                    public_registry,
+                    "read_image",
+                    side_effect=lambda name, runs: images.setdefault(name, {"references": list(runs)}),
+                ),
+                mock.patch.object(
+                    public_registry, "read_digest", side_effect=lambda key: digests.append(key) or {"packages": []}
+                ),
+                mock.patch.object(public_registry, "read_upstream", return_value={}),
+                override_settings(SEVERINO_RDAP_ENDPOINT=""),
             ):
-                bridged("inventory", {"portainer.container": {"ok": True, "records": containers}})
-            self.assertIn(start.mock_calls, ([], [mock.call("registry.refresh")]))
-            return start.called
+                public_registry.refresh(principal=cli_principal())
 
         estate()
-        self.assertTrue(starts())
-
-        store("registry.digest", attested(APP), attested(KUMA))
-        read_for = {name: list(references) for name, references in wanted_images().items()}
-        images = ProviderInventory.objects.get(kind="registry.image")
-        images.records = [{**record, "references": read_for.get(record["image"], [])} for record in images.records]
-        images.save()
-        self.assertFalse(starts())
+        self.assertLessEqual(set(wanted_images()), owed())
+        read()
+        self.assertEqual(owed(), set())
 
         # An upgrade applied: the container now runs a tag the image was not read for.
-        for record in images.records:
-            if record["image"] == "ghcr.io/example/app":
-                record["references"] = ["ghcr.io/example/app:v1.1.0"]
-        images.save()
-        self.assertTrue(registry_due())
+        self.assertEqual(owed(app="ghcr.io/example/app:v1.1.0"), {"ghcr.io/example/app"})
+        images.clear()
+        with frozen() as clock:
+            clock.shift(timedelta(days=2))
+            read()
+        # What a digest carries never changes, so none is read twice.
+        self.assertEqual(set(images), set(wanted_images()))
+        self.assertTrue(digests)
+        self.assertEqual(len(digests), len(set(digests)))
 
 
 class ContainerJoinTests(TestCase):

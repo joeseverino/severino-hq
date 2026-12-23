@@ -9,6 +9,7 @@ from hq.platform.application.resources import resource_search_definitions
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.core.database import ROWS, delete_by_rows, serialized
 
+from .backends import search_backend
 from .models import SearchDocument
 
 # The columns a definition draws (``SearchDefinition.columns``).
@@ -69,20 +70,21 @@ def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
     definitions = resource_search_definitions()
     total = sum(definition.model._default_manager.count() for definition in definitions)
     counts = {"seen": 0, "created": 0, "updated": 0, "deleted": 0}
-    for definition in definitions:
-        held: set[str] = set()
-        after = None
-        while batch := serialized(partial(_draw, definition, after)):
-            written, ids, after = batch
-            held.update(ids)
-            counts["seen"] += len(ids)
-            counts["created"] += written["created"]
-            counts["updated"] += written["updated"]
-            if progress is not None:
-                progress(percent=counts["seen"] * 100 // max(total, 1))
-        counts["deleted"] += _remove_gone(definition, held)
-    retired = SearchDocument.objects.exclude(scope__in=[each.scope for each in definitions])
-    counts["deleted"] += delete_by_rows(retired).total()
+    with search_backend.scrubbed_after():
+        for definition in definitions:
+            held: set[str] = set()
+            after = None
+            while batch := serialized(partial(_draw, definition, after)):
+                written, ids, after = batch
+                held.update(ids)
+                counts["seen"] += len(ids)
+                counts["created"] += written["created"]
+                counts["updated"] += written["updated"]
+                if progress is not None:
+                    progress(percent=counts["seen"] * 100 // max(total, 1))
+            counts["deleted"] += _remove_gone(definition, held)
+        retired = SearchDocument.objects.exclude(scope__in=[each.scope for each in definitions])
+        counts["deleted"] += delete_by_rows(retired).total()
     return counts
 
 

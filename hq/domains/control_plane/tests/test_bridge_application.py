@@ -16,7 +16,7 @@ from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, Admission
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection, RefusedReport
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.connections.rows import record_connections, record_step_failures
-from hq.platform.application.findings.derived import findings
+from hq.platform.application.findings.read import findings
 from hq.platform.application.glance_refresh import record_dashboard_observations
 from hq.platform.application.sealing import sealer
 from hq.platform.application.security import internal_principal

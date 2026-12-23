@@ -48,7 +48,7 @@ from .resources import BoundedQuery, one_of
 from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability
-from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, TAILNET_KIND
+from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, ROUTES_WAITING, TAILNET_KIND
 lazy from .topology_estate import machine_nodes, stood_for
 
 RECORD = managed()
@@ -237,7 +237,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             operations.request_route_approval,
             managed(TAILNET_KIND),
             approves=True,
-            needs=acting(OperationRequest.Action.APPROVE_ROUTES),
+            needs=(*acting(OperationRequest.Action.APPROVE_ROUTES), ROUTES_WAITING),
             execution_notes=(
                 "Read what the device currently advertises and what is already approved.",
                 "Queue one approval for the controller; the API call runs outside this request.",
@@ -462,7 +462,9 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ManagedResourceListed,
                 fields=FIELDS,
                 filters=(
-                    ListFilter("kinds", "Type", [(kind, each.label) for kind, each in PROVIDERS.items()], "kind"),
+                    ListFilter(
+                        "kinds", "Type", [(kind, each.label) for kind, each in PROVIDERS.items()], lookup="kind"
+                    ),
                 ),
             ),
             detail=DetailRead(resource_context.get_managed_resource, ManagedResourceRecord, example="hq-dns"),

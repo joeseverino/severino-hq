@@ -180,7 +180,7 @@ def _writes() -> dict[str, tuple[str, ...]]:
     return {
         spec.name: tuple(spec.required_capabilities)
         for spec in capability_registry()
-        if spec.subject_resource in LOCAL_RECORDS and STALE_WRITE_KEYWORD in spec.takes
+        if spec.subject_resource in LOCAL_RECORDS and spec.checks_stale
     }
 
 

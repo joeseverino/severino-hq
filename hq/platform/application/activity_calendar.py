@@ -4,6 +4,7 @@
 day can be, and the legend that names what its days draw, are in one module.
 """
 
+from dataclasses import KW_ONLY
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -33,6 +34,7 @@ class CalendarDay:
 
     when: date
     state: str = "empty"
+    _: KW_ONLY
     slots: tuple[SeriesSlot, ...] = ()
     detail: str = ""
     # Whether the plan asked for this day, kept separately from `state` so a
@@ -71,6 +73,7 @@ class ActivityCalendar:
     title: str
     description: str
     weeks: tuple[tuple[CalendarDay, ...], ...]
+    _: KW_ONLY
     series: tuple[ChartSeries, ...] = ()
     # The period being shown, e.g. "May 2026". A calendar without one asks the
     # reader to infer the month from the date numbers, which they cannot do
@@ -150,6 +153,7 @@ class PlannedDay:
     label: str
     full_label: str
     slots: tuple[SeriesSlot, ...] = ()
+    _: KW_ONLY
     note: str = ""
     detail: str = ""
 
@@ -162,6 +166,7 @@ class PlannedDay:
 class PlanNote:
     label: str
     value: str
+    _: KW_ONLY
 
 
 @display
@@ -176,6 +181,7 @@ class WeekPlan:
 
     title: str
     days: tuple[PlannedDay, ...]
+    _: KW_ONLY
     notes: tuple[PlanNote, ...] = ()
     url: str = ""
 
