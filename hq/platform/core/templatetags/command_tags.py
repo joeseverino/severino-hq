@@ -16,7 +16,7 @@ slotted(
         rules="""
         Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
         is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
-        is `{% command id=... %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
+        is `{% command %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
         detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
         The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
         alone.
@@ -29,10 +29,7 @@ slotted(
             "then its `notes` part's `<li>`s, which stand alone when there is no code."
         ),
         parts=("content", "title", "detail", "notes"),
-        options={
-            "text": Option(about="A command, which makes it one tag with no end."),
-            "id": Option(about="The anchor a link to it names."),
-        },
+        options={"text": Option(about="A command, which makes it one tag with no end.")},
         bare_with="text",
         states=tags.COMMAND_STATES,
     ),

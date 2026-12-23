@@ -138,8 +138,7 @@ class PageAction:
     # A lone press that asks the controller for an operation, the ask that
     # says how that operation stands (``_followed``).
     followed: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
-    # The id of the command box (``{% command %}``) whose code it copies, as
-    # that box's own Copy does; "" for any other control.
+    # The command it copies; "" for any other control.
     copies: str = dataclasses.field(default="", init=False)
 
     @overload
@@ -194,12 +193,11 @@ class PageAction:
         return _followed(link.capability, link.target, cls._built(**values))
 
     @classmethod
-    def copy(cls, box: str) -> PageAction:
-        """The control that copies the command in the box drawn with the id
-        ``box``, said as what it does: a command a person runs by hand is
-        copied, never pressed."""
+    def copy(cls, command: str) -> PageAction:
+        """The control that copies ``command``, said as what it does: a
+        command a person runs by hand is copied, never pressed."""
 
-        return cls._built(label=COPY_COMMAND, url="", primary=True, copies=box)
+        return cls._built(label=COPY_COMMAND, url="", primary=True, copies=command)
 
     @classmethod
     def _built(cls, **values: Unpack[_Drawn]) -> PageAction:

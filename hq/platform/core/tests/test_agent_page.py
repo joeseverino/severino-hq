@@ -123,7 +123,9 @@ class AddingAnAgentTests(SimpleTestCase):
         for socket, placed in (("/example/tailscaled.sock", True), ("", False)):
             with (
                 self.subTest(socket=socket),
-                override_settings(SEVERINO_TAILSCALED_SOCKET=socket),
+                override_settings(
+                    SEVERINO_TAILSCALED_SOCKET=socket, SEVERINO_API_RESOURCE="https://hq.example.com/api"
+                ),
                 mock.patch("hq.platform.application.pocket_id_manager.pocket_id_reading", return_value=reading),
             ):
                 steps = " ".join(str(getattr(step, "text", "")) for step in pocket_id_manager.agent_steps())

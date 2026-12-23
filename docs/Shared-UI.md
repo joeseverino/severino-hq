@@ -1336,7 +1336,7 @@ items while closed, opening onto a line of its own the row's whole width.
 
 Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
 is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
-is `{% command id=... %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
+is `{% command %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
 detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
 The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
 alone.

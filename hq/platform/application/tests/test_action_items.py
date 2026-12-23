@@ -334,8 +334,7 @@ class PageTests(TestCase):
         page = self.page()
 
         (copy,) = [button for button in elements(page, "button") if button.attrs.get("data-copy")]
-        (box,) = select(page, "id", copy.attrs["data-copy"])
-        self.assertIn("systemctl restart example.service", box.text)
+        self.assertIn("systemctl restart example.service", copy.attrs["data-copy"])
         # No control says the step's words: it would press what it only copies.
         self.assertNotIn("Restart", [each.text.strip() for each in (*elements(page, "button"), *elements(page, "a"))])
 

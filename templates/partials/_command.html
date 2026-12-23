@@ -1,11 +1,11 @@
 {% comment %}
 Text to paste somewhere else, drawn by {% command %}: {% command text="example-cli status" %}, or
-{% command id="hardening" %}services: ...{% title %}Add to <code>compose.yaml</code>{% detail %}Then run it.{% notes %}<li>A note</li>{% endcommand %}.
+{% command %}services: ...{% title %}Add to <code>compose.yaml</code>{% detail %}Then run it.{% notes %}<li>A note</li>{% endcommand %}.
 The title over the code, the code with its Copy button in its corner
 (`data-copy`, app.js), the words under it, then the notes, a stack list of
 <li>s. With no code the notes stand alone. Its options are its Part's
 (command_tags).
-{% endcomment %}<div{% if id %} id="{{ id }}"{% endif %} class="command">
+{% endcomment %}<div class="command">
   {% if title %}<strong>{{ title|safe }}</strong>{% endif %}
   {% if text or content %}<div class="command-code"><pre tabindex="0" class="operator-command"><code>{% if text %}{{ text|seamed }}{% else %}{{ content|safe }}{% endif %}</code></pre>{% button "Copy" look="compact ghost" data_copy=True %}</div>{% endif %}
   {% if detail %}{% muted element="p" %}{{ detail|safe }}{% endmuted %}{% endif %}

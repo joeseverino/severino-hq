@@ -706,7 +706,7 @@ COMMAND_STATES = {
     # phone's, the words under it and its notes.
     "states": Example(
         '{% section "Example setup" %}{% command text="example-cli status" %}{% command text=long %}'
-        '{% command id="example-patch" %}{{ yaml }}'
+        "{% command %}{{ yaml }}"
         "{% title %}Add to <code>{{ compose_file }}</code>"
         "{% detail %}Where its service already has one of these keys, replace it. Then run "
         "<code>docker compose up -d {{ service }}</code> in that directory."

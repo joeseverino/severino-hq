@@ -536,22 +536,18 @@ document.addEventListener("input", (event) => {
 
 // A block meant to be pasted somewhere else: its button copies it. One
 // listener for the page, so a block drawn later (a fragment, an opened row)
-// copies the same way. The button (`data-copy`) copies the <pre> of the
-// nearest box around it that holds one, which is plain selectable text too;
-// one that names a box (`data-copy="<id>"`, a queue row's Copy command)
-// copies that box's, so the row and the box copy the one text.
+// copies the same way. The button copies the text it carries
+// (`data-copy="<text>"`, a queue row's Copy command), else the <pre> of the
+// nearest box around it that holds one, which is plain selectable text too.
 // A no-break space between two words is copied as the space
 // it stands for, as a selection copies it: a shell or a parser reads only that.
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-copy]");
   if (!button) return;
-  const named = button.dataset.copy && document.getElementById(button.dataset.copy);
-  const source = named
-    ? named.querySelector("pre")
-    : button.closest(":has(> pre)")?.querySelector(":scope > pre");
-  if (!source) return;
+  const text = button.dataset.copy || button.closest(":has(> pre)")?.querySelector(":scope > pre").textContent;
+  if (!text) return;
   try {
-    await navigator.clipboard.writeText(source.textContent.trim().replaceAll("\u00a0", " "));
+    await navigator.clipboard.writeText(text.trim().replaceAll("\u00a0", " "));
     button.textContent = "Copied";
   } catch {
     button.textContent = "Select it to copy";
