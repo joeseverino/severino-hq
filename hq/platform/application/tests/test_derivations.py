@@ -705,6 +705,8 @@ class DeclaredDerivationTests(TestCase):
         self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 
     def test_each_answer_is_stored_and_served_back_equal(self):
+        # Held still, since a length of time reads on between the two asks.
+        self.enterContext(frozen())
         for name in SAMPLES:
             with self.subTest(derivation=name):
                 first = self._run(name)
