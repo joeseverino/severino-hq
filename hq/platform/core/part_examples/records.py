@@ -594,6 +594,10 @@ def _reads(*reads: Read) -> DataTable:
     )
 
 
+CONNECTION_ABILITY = Example(
+    context={"state": {"available": True, "proven": True, "ability": {"label": "Example write"}}}
+)
+
 # A reading and the records its last sweep found, as a connection's row opens to it.
 CONNECTION_READ = Example(context=lambda: {"read": _read("Example host", records=3)})
 
@@ -633,13 +637,13 @@ CONNECTION_READ_STATES = {
 }
 
 
+CHANGE = Example(context={"from": "1.2", "to": "1.4"})
+
 CHANGE_STATES = {
-    # A value and the one that replaces it: as words, and as a cell's own
-    # identifiers, one pair linking outside HQ and one too long to share a
+    # A cell's own identifiers, one pair linking outside HQ and one too long to share a
     # line with its old value beside a note that asks for its whole length.
     "states": Example(
-        '{% section "Example versions" %}<p>{% include "partials/_change.html" with from="1.2" to="1.4" %}</p>'
-        "{% data_table table %}{% endsection %}",
+        '{% section "Example versions" %}{% data_table table %}{% endsection %}',
         lambda: {"table": _images()},
     ),
 }

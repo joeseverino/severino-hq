@@ -524,11 +524,10 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.open(next(iter(PAGES)), WIDTHS[-1])
         kept = {_plain_selector(selector) for selector in self.page.evaluate(KEPT_SELECTORS, f"/{DIRECTORY}/")}
         lacked = set(self.page.evaluate(UNSUPPORTED, sorted({each for _, guards in authored for each in guards})))
-        own = "-moz-" if self.browser.browser_type.name == "firefox" else "-webkit-"
 
         def anothers_part_alone(selector):
             parts = set(re.findall(r"::(-(?:moz|webkit)-)", selector))
-            return bool(parts) and own not in parts and not _top_level_comma(selector)
+            return bool(parts) and "-webkit-" not in parts and not _top_level_comma(selector)
 
         dropped = [
             selector

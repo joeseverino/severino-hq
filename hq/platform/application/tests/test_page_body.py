@@ -1,20 +1,21 @@
 """What a page's sections say of how they sit, and what a record's page may name."""
 
 import re
+from dataclasses import replace
 
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
-from hq.platform.core.testing import person
+from hq.platform.core.testing import person, render
 
 from .. import roles
-from ..markup_testing import text
+from ..markup_testing import text, texts
 from ..page_body import ROW_COLUMNS, Band, Readout, Section, arranged, listed
 from ..record_pages import RecordPageMixin
 from ..role_choices import Role
 from ..short_lists import short_list
-from ..tables import Cell, Fact
+from ..tables import LONG_ROWS, Cell, Fact
 
 
 def _table(*cells: str, **options) -> Section:
@@ -35,11 +36,36 @@ class ArrangementTests(SimpleTestCase):
         named = Section("Projects", short_list("Projects", ((Cell("One"),),)))
         told = Section("Projects", short_list("Projects", ((Cell("One").beside("Live, " * 10),),)))
         band = Section("Traffic", Band((*facts.body, Fact("Views"))))
+        long = Section("Grants", listed(("Host",), ((Cell("example-01"),),) * LONG_ROWS))
+        many = Section("Ways", (fold,) * ROW_COLUMNS)
 
         self.assertEqual(
-            list(arranged((facts, short, wide, blank, facts, fold, readout, named, band, told))),
-            [(facts, short), (wide,), (blank, facts), (fold,), (readout,), (named, band), (told,)],
+            list(arranged((facts, short, wide, blank, facts, fold, readout, named, band, told, long, short, many))),
+            [
+                (facts, short),
+                (wide,),
+                (blank, facts),
+                (fold,),
+                (readout,),
+                (named, band),
+                (told,),
+                (long,),
+                (short,),
+                (many,),
+            ],
         )
+
+    def test_a_pages_title_heads_only_the_facts_it_opens_on(self):
+        band = Section("Traffic", Band((Fact("Views", "3"),)))
+
+        for drawn, headings in (
+            ((band,), []),
+            ((replace(band, folded=True),), ["Traffic"]),
+            ((listed(("Host",), ((Cell("example-01"),),)), band), ["Traffic"]),
+        ):
+            with self.subTest(drawn=drawn):
+                page = render("{% page_sections sections %}", sections=drawn)
+                self.assertEqual(texts(page, "h2"), headings)
 
     def test_a_section_with_nothing_to_say_is_left_out(self):
         empty = (Section("Facts", (Fact("Host"),)), Section("Output", Readout(" \n")), Section("Table", listed((), ())))

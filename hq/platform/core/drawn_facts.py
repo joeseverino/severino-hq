@@ -117,7 +117,7 @@ def _several(lines: tuple[Cell, ...], drawing: Drawing) -> SafeString:
     return _items(
         (
             format_html(
-                "<span>{}</span> {}",
+                "<span>{}</span> <div>{}</div>",
                 line.text,
                 _run(parts[0], drawing) if len(parts) == 1 else _dots(parts, drawing),
             )

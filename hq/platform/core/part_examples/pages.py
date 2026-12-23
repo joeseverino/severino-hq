@@ -604,6 +604,8 @@ def _reading_ages() -> tuple[Fact, ...]:
     )
 
 
+READING_AGE = Example(context=lambda: {"at": DRAWN_AT - timedelta(hours=2)})
+
 READING_AGE_STATES = {
     # A reading's age in each state that says something: a heartbeat on
     # time, out of date, a try that failed, the moment alone, none, and none
@@ -716,13 +718,14 @@ def _sections() -> dict[str, tuple[Part, ...]]:
 
 PAGE_SECTIONS = Example("{% page_sections sections %}", _sections)
 PAGE_SECTIONS_STATES = {
-    # A page that is one table, which its title heads.
+    # A page that is one table, which its title heads, and the reference under it, which keeps its own heading.
     "table": Example(
         "{% page_sections sections %}",
         lambda: {
             "sections": (
                 listed(("Example host", "Role"), ((Cell("example-host-01"), Cell("Proxy")),)),
                 Cell("Read 5 minutes ago."),
+                Section("Example readings", Band((Fact("Example hosts", "1"),)), folded=True),
             )
         },
     ),

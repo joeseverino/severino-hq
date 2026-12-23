@@ -10,6 +10,7 @@ docs/Architecture.md#derived-once-per-change.
 import hashlib
 import inspect
 import logging
+import pickle
 import re
 import threading
 import time as monotonic_time
@@ -403,13 +404,17 @@ def _answer(
 
     key = None if _UNCACHED.get() else _key(declared, variant)
     entry = _stored_for_the_page(key)
-    found = entry is not None and key is not None and entry.stamp == key.stamp
-    value, until = (entry.value, entry.until) if entry is not None and found else (None, None)
-    if not found and entry is not None and key is not None and _refreshing(declared, variant, key, entry):
-        # Outdated only by writes the keeper has in hand: served while it
-        # refreshes it, never waiting on the keeper's own derivation of it.
-        derived_flight.note("refreshing", declared.name)
-        return entry.value, entry.until, None, True
+    until, found = None, False
+    if entry is not None and key is not None:
+        if entry.stamp == key.stamp:
+            value, until, found = _opened(entry)
+        elif _refreshing(declared, variant, key, entry):
+            # Outdated only by writes the keeper has in hand: served while it
+            # refreshes it, never waiting on the keeper's own derivation of it.
+            value, until, found = _opened(entry)
+            if found:
+                derived_flight.note("refreshing", declared.name)
+                return value, until, None, True
     if not found and not holds_write_lock() and (handed := derived_flight.awaited(key, declared.name)) is not None:
         # Another thread derived this very answer and stores it under ``key``.
         (value, until), found = handed, True
@@ -423,11 +428,12 @@ def _answer(
                 # request: served so too, never stored or handed on as current.
                 derived_flight.note("refreshing", declared.name)
                 return value, until, None, True
-            derived(value, until)
+            pickled = _pickled(value) if key is not None else None
+            derived(pickled, until)
             if learned and key is not None:
                 # Stored under a stamp that moves with what it was seen to read.
                 key = _key(declared, variant)
-            found = _keep(key, value, until)
+            found = _keep(key, pickled, until)
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
         _answered()[key] = until
@@ -456,8 +462,29 @@ class _Entry:
     stamp: str
     total: int
     access: tuple[int, ...] | None
-    value: Any
+    # The value pickled, so one read only to learn it no longer stands is never built.
+    value: bytes
     until: datetime | None
+
+
+def _opened(entry: _Entry) -> tuple[Any, datetime | None, bool]:
+    """The value ``entry`` holds and its moment, and whether it could be read."""
+
+    try:
+        return pickle.loads(entry.value), entry.until, True  # noqa: S301 - pickled by this code, whose identity keys the cache
+    except Exception:  # an unreadable cache is a miss, never an error page
+        logger.exception("The derived cache could not be read; deriving instead.")
+        return None, None, False
+
+
+def _pickled(value: Any) -> bytes | None:
+    """``value`` as the threads waiting for it are handed it and as it is stored, None where it cannot be."""
+
+    try:
+        return pickle.dumps(value, pickle.HIGHEST_PROTOCOL)
+    except Exception:  # a value that cannot be stored is still the answer
+        logger.exception("A derived value could not be stored.")
+        return None
 
 
 # What decides who a reader is and what they may read: accounts and their
@@ -685,11 +712,11 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     return value, frame.until, learned, frame.refreshed
 
 
-def _keep(key: _Key | None, value: Any, until: datetime | None) -> bool:
-    """Store the value as the newest for its name and variant; whether it is
-    there to be served again."""
+def _keep(key: _Key | None, value: bytes | None, until: datetime | None) -> bool:
+    """Store the pickled value as the newest for its name and variant;
+    whether it is there to be served again."""
 
-    if key is None:
+    if key is None or value is None:
         return False
     if reads_before_writing():
         # Stored once the transaction commits, never in it: storing would take
@@ -716,7 +743,7 @@ def _keep(key: _Key | None, value: Any, until: datetime | None) -> bool:
         if waits:
             logger.exception("A derived value could not be stored.")
         return False
-    except Exception:  # a value that cannot be stored is still the answer
+    except Exception:  # an answer the cache refused is still the answer
         logger.exception("A derived value could not be stored.")
         return False
     return True

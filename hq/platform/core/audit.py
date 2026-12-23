@@ -7,6 +7,7 @@ to whoever the request being answered signed in (``request.context``).
 """
 
 import json
+import pickle
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -167,16 +168,21 @@ def _capture(instance, names: tuple[str, ...]) -> dict:
     """What a later save is compared against, at the cost a read can afford.
 
     This runs for every instance a query returns, and almost none are saved.
-    An immutable value is held as it is; anything else (a JSON dict or list, a
-    file) is made readable now, since it can change in place. Only loaded fields
-    are read: a deferred one would fire a query per field per instance.
+    An immutable value is held as it is, and a JSON dict or list, which can
+    change in place, as the bytes of its pickle: the cheapest whole copy, opened
+    only by a save. Anything else (a file) is made readable now. Only loaded
+    fields are read: a deferred one would fire a query per field per instance.
     """
     loaded = instance.__dict__
     held = {}
     for name in names:
         if name in loaded:
             value = loaded[name]
-            held[name] = value if type(value) in _IMMUTABLE else _readable(value)
+            kind = type(value)
+            if kind in _IMMUTABLE:
+                held[name] = value
+            else:
+                held[name] = pickle.dumps(value) if kind is dict or kind is list else _readable(value)
     return held
 
 
@@ -190,7 +196,10 @@ def _shown(held: dict | None) -> dict | None:
     """A capture, as the log shows it."""
     if held is None:
         return None
-    return {name: _readable(value) for name, value in held.items()}
+    return {
+        name: _readable(pickle.loads(value) if type(value) is bytes else value)  # noqa: S301 - ``_capture`` wrote it
+        for name, value in held.items()
+    }
 
 
 def _changes(before: dict | None, after: dict, secret: frozenset) -> dict:

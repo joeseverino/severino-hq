@@ -28,6 +28,7 @@ from .linked import Linked
 from .moments import Span, when
 from .page_body import History, Section, listed
 from .published_sites import projects_by_hostname
+from .quoted import Quoted
 from .tables import Cell, Fact, Row
 from .tone import Phrase, Tone
 from .ui import counted, ended
@@ -342,7 +343,8 @@ def _certificate(path) -> Fact | None:
     )
     if certificate is None:
         return None
-    link = replace(certificate.link, label=certificate.name) if certificate.link else certificate.name
+    name = Quoted(certificate.name)
+    link = replace(certificate.link, label=name) if certificate.link else name
     return Fact("Certificate", link, lines(certificate.issuer, certificate.left), icon="lock")
 
 

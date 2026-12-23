@@ -1269,6 +1269,7 @@ DATA_TABLE_STATES = {
                         due(
                             date(2026, 1, 19),
                             "Example certificate with a name long enough to wrap",
+                            "/example/certificate/",
                             detail="example-host-01.example.com",
                             state=Phrase("Due soon", Tone.ATTENTION),
                         ),

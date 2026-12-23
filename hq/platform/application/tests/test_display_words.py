@@ -128,7 +128,13 @@ class CaseTests(SimpleTestCase):
         def drawn(value):
             return render("{{ value|capfirst }}", value=value)
 
-        for value in (Code("example-pull on example-host"), Quoted("ghcr.io/example/app is private"), "iOS example"):
+        for value in (
+            Code("example-pull on example-host"),
+            Quoted("ghcr.io/example/app is private"),
+            "iOS example",
+            "MagicDNS example",
+            "example.com",
+        ):
             with self.subTest(value=value):
                 self.assertEqual({capfirst(value), lower_first(value), drawn(value)}, {value})
                 # A page's text is read as it is heard, a no-break space as a space.

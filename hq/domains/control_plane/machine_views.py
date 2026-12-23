@@ -29,6 +29,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
     CREATE_CAPABILITY,
@@ -511,7 +512,12 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             None if record["reached_by"] else unread,
             None if shown else Cell(record["address"], readout=True),
             *(
-                Listed(Cell(at["label"], muted=True), Cell(at["address"], readout=True), at["holder"], join="spaced")
+                Listed(
+                    Cell(at["label"], muted=True),
+                    Cell(at["address"], readout=True),
+                    Quoted(at["holder"]),
+                    join="spaced",
+                )
                 for at in shown
             ),
             Listed("also known as", codes(record["aliases"]), join="spaced") if record["aliases"] else None,

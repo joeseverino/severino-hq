@@ -154,13 +154,6 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     }
 
 
-# The rows past which a table outgrows a card of facts beside it, where a
-# row of cards stops sharing its height (`data-long`, layout.css): a page
-# cannot compare two cards' heights, so the count stands for it. A short list
-# (no headings) is a card's own size, so it shares its row's.
-LONG_ROWS = 9
-
-
 def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
     """The attributes of the box a table fits past its classes (``data_table``'s rules).
 
@@ -179,7 +172,7 @@ def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
         if region["pane"] or region["chart"]
         else "",
         mark_safe(" data-chart") if region["chart"] else "",
-        mark_safe(" data-long") if table.headed and sum(len(group.rows) for group in groups) >= LONG_ROWS else "",
+        mark_safe(" data-long") if table.long else "",
         format_html(' id="table-{}" data-fragment=""', slugify(table.label)) if edits else "",
     )
 

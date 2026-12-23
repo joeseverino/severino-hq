@@ -78,12 +78,13 @@
 .section-tracks, .section-tracks > .section-body { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
 .section-tracks > .section-head { grid-column: 1 / -1; }
 .section-tracks > .section-body { row-gap: var(--space-3); }
-/* A layout any of whose members is or holds a fold, or holds a table longer
-   than a card (`data-long`, drawn_tables), does not share its rows' height:
-   each member stands at its own, so opening a fold changes no other member,
-   and a long table never stretches its partners into tall empty boxes. */
-:is(.split, .section-flow):has(> details, > .section :is(details, .table-scroll[data-long])) > * { align-self: start; }
-:is(.split, .section-flow):has(> details, > .section :is(details, .table-scroll[data-long])) > .section:not(details) { display: flex; }
+/* A layout any of whose members is or holds a fold, and a split that holds a
+   table longer than a card (`data-long`, `DataTable.long`, which takes the
+   row of a flow), does not share its rows' height: each member stands at its
+   own, so opening a fold changes no other member, and a long table never
+   stretches its partners into tall empty boxes. */
+:is(.split, .section-flow):has(> details, > .section details) > *,
+.split:has(> .section .table-scroll[data-long]) > * { align-self: start; }
 
 /* A card is as narrow as the column or track it is placed in, never as wide
    as its longest line, so on a phone its content wraps inside it rather than

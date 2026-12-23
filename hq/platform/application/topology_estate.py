@@ -558,6 +558,9 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
         for joined in index.about(subject):
             if joined.spec.is_container and not joined.on.containers and declared.intersection(joined.keys.containers):
                 continue
+            # A lookup that was refused found nothing to relate.
+            if joined.unread and not joined.title:
+                continue
             for source in _readers(joined, by_ref, by_provider, nodes, estate.machine):
                 grouped.setdefault((source, node_id, joined.kind), []).append(joined)
     for (source, target, kind), items in grouped.items():

@@ -100,7 +100,7 @@ sections in a row share it, and a fold, a wide table, a band, steps, a readout o
 drawing takes one of its own (`Section.spans_row`). A run is of short sections or of drawings
 (a chart, `charted`, a calendar or a week's plan, and the lead figures that sum one up), never both
 (`page_body.shares`). A drawing given its `heading` is the whole section. The facts a page opens with
-stand under its title, their own heading only said aloud where nothing stands beside it,
+stand under its title, their own heading only said aloud where nothing stands beside it and they are no fold,
 and what is wrong with the thing stands above them, or under them when they are a band, which sums
 it up; a page where neither holds places `Problems()` itself. Between sections may stand a
 `Switch` between its views, a `Notice` with the press that answers it and a value alone, a quiet line. A page that is one table

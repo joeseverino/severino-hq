@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 # their line (a number right-aligned in tabular figures), and a control column
 # holds a tick-box or a row's actions and is never sorted or dropped.
 COLUMN_KINDS = ("prose", "identifier", "numeric", "status", "control")
+# The rows from which a table is longer than a card (`DataTable.long`).
+LONG_ROWS = 9
 
 # The kind a column's classes already say, so it is not declared twice.
 _KIND_OF_CLASS = {"date-col": "status", "actions-col": "control", "row-actions": "control"}
@@ -915,6 +917,14 @@ class DataTable:
         """The rows that each show a thing, in every group (``Group.things``)."""
 
         return tuple(row for group in self.bodies for row in group.things)
+
+    @property
+    def long(self) -> bool:
+        """Whether it outgrows a card of facts beside it: a page cannot compare
+        two cards' heights, so its rows stand for its own. A short list (no
+        headings) is a card's own size."""
+
+        return self.headed and len(self.things) >= LONG_ROWS
 
     @property
     def bodies(self) -> tuple[Group, ...]:

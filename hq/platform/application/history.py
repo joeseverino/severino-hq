@@ -873,11 +873,9 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         each.append((place, condition))
     found: list[dict[str, Attribution]] = [{} for _ in asked]
     rows = AuditLog.objects.filter(Q(*(condition for _place, condition in each), _connector=Q.OR))
-    asks = Case(*(When(condition, then=Value(place)) for place, condition in each), default=Value(-1))
-    first = rows.annotate(
-        asked=asks,
-        place=Window(RowNumber(), partition_by=(asks, F("object_id")), order_by=(F("created_at").asc(), F("pk").asc())),
-    ).filter(place=1)
+    # Which act a row answers, which only a call asking for several has to be told.
+    if len(each) > 1:
+        rows = rows.annotate(asked=Case(*(When(condition, then=Value(place)) for place, condition in each)))
     labels = {label for acts in asked for label in acts.object_types}
     records = frozenset(model._meta.db_table for model, label in audited_labels().items() if label in labels)
     # A record's audit row is written in the transaction that writes the
@@ -885,8 +883,11 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
     # user table read with it: who did each moves with the records.
     reading = written_with(AuditLog._meta.db_table, records) if len(records) == len(labels) else nullcontext()
     with reading:
-        for row in first.select_related("user"):
-            found[row.asked][row.object_id] = who(row)
+        # A record has few rows of an act, so the first is kept as they are read.
+        for row in rows.select_related("user").order_by("created_at", "pk"):
+            answers = found[getattr(row, "asked", 0)]
+            if row.object_id not in answers:
+                answers[row.object_id] = who(row)
     return found
 
 

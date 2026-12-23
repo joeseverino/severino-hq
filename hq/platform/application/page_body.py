@@ -352,9 +352,9 @@ class Section:
     def sums_up(self) -> bool:
         """Whether it is a thing's facts or its band alone, its head its heading and
         no more, which the title of a page it opens already says, or it opens on an
-        account, whose own name is its title."""
+        account, whose own name is its title. A fold is opened by its heading."""
 
-        beside = self.more or self.lede or any(self.presses) or not Cell.saying(self.aside).says_nothing
+        beside = self.folded or self.more or self.lede or any(self.presses) or not Cell.saying(self.aside).says_nothing
         account = any(isinstance(each, Piece) and each.partial is Partial.IDENTITY for each in self.bodies[:1])
         return not beside and (account or isinstance(self.body, Band) or _are_facts(self.body))
 
@@ -389,10 +389,16 @@ class Section:
 
     @property
     def spans_row(self) -> bool:
-        """Whether it takes a whole row: a fold, a body that reads across one,
-        or a part problems are filed under, so none moves as one opens or clears."""
+        """Whether it takes a whole row: a fold, a body that reads across one, as many
+        parts of its own as fill one, or a part problems are filed under, so none moves
+        as one opens or clears."""
 
-        return self.folded or self.problems is not None or any(map(_reads_across, self.bodies))
+        return (
+            self.folded
+            or self.problems is not None
+            or any(map(_reads_across, self.bodies))
+            or sum(isinstance(body, Section) for body in self.bodies) >= ROW_COLUMNS
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -476,7 +482,7 @@ def _line(cell: Cell) -> int:
 
 def _reads_across(body: Body) -> bool:
     """Whether a body reads across a row: any but short facts, a value, words, a route,
-    a history, and a narrow band or table, whose blank cells and columns are not drawn."""
+    a history, and a narrow band or short, narrow table, whose blank cells and columns are not drawn."""
 
     match body:
         case Form() if not body.holds and len(body.of.visible_fields()) == 1:
@@ -490,6 +496,8 @@ def _reads_across(body: Body) -> bool:
         case Band():
             return body.size in ("large", "line") or sum(map(_shows, body.facts)) >= ROW_COLUMNS
         case DataTable():
+            if body.long:
+                return True
             rows = [row for group in body.bodies for row in group.rows]
             # A horizon sets its days side by side.
             if "horizon" in body.data and len(rows) >= ROW_COLUMNS:

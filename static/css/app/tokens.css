@@ -7,8 +7,8 @@
 
    There is deliberately no fourth layer for "things that must win": narrowing
    a component at a breakpoint is what "later in the same layer" means.
-   `StyleContractTests` fails the build if a rule lands outside a layer. The
-   sheets that fill these layers are linked in the order
+   Stylelint refuses a rule outside a layer (`tools/lint/stylelint.config.mjs`).
+   The sheets that fill these layers are linked in the order
    `hq/platform/core/stylesheets.py` lists them, which is their order in the
    cascade. */
 /* Inter, HQ's own copy, preloaded by base.html. Shown only if it is ready for

@@ -562,7 +562,7 @@ def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight
     connected = set(connections.values())
     return (
         by_ref,
-        tuple(found for found in credential_sight(inventory=inventory) if found.provider not in connected)
+        tuple(_sight(provider, "", inventory) for provider in sorted(CONNECTION_CREDENTIALS.keys() - connected))
         if connected
         else (),
     )
@@ -572,4 +572,5 @@ def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight
 def credential_refusals() -> Mapping[str, str]:
     """Each provider whose service refused its credential, with the service's reason."""
 
-    return {found.provider: found.credential_refusal for found in credential_sight() if found.credential_refusal}
+    held = _inventory()
+    return {provider: words for provider in sorted(CONNECTION_CREDENTIALS) if (words := _refused(provider, held))}

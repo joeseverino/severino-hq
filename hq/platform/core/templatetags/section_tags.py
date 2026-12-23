@@ -404,6 +404,10 @@ def _part(part: PagePart, context: Context, problems: Iterable[QueueItem], heade
     assert_never(part)
 
 
+# What stands over what a page holds, which its title still heads.
+_STANDING_OVER = (Problems, Notice, Switch, Filters, Cell)
+
+
 def page_sections(
     context: Any,
     items: Annotated[Iterable[PagePart | Asked], Describe("The page's whole body, each a `page_body.Part`.")],
@@ -423,8 +427,11 @@ def page_sections(
         )
     held = saying(each for each in items if not isinstance(each, Asked))
     title = getattr(context.get("page"), "title", "")
-    opening = next((each for each in held if isinstance(each, Section)), None)
-    headed = opening if opening and not under and (opening.sums_up or opening.heading == title) else None
+    # What a page opens on: a section after the table or the chart it is opened for keeps its heading.
+    opening = next((each for each in held if not isinstance(each, _STANDING_OVER)), None)
+    headed = None if under or not isinstance(opening, Section) else opening
+    if headed and not (headed.sums_up or headed.heading == title):
+        headed = None
     if Problems() not in held:
         # What sums the thing up stands over what is wrong with it.
         held.insert(headed is held[0] and isinstance(headed.body, Band) if headed else 0, Problems())
@@ -499,7 +506,7 @@ PAGE_SECTIONS = Part(
     drawing takes one of its own (`Section.spans_row`). A run is of short sections or of drawings
     (a chart, `charted`, a calendar or a week's plan, and the lead figures that sum one up), never both
     (`page_body.shares`). A drawing given its `heading` is the whole section. The facts a page opens with
-    stand under its title, their own heading only said aloud where nothing stands beside it,
+    stand under its title, their own heading only said aloud where nothing stands beside it and they are no fold,
     and what is wrong with the thing stands above them, or under them when they are a band, which sums
     it up; a page where neither holds places `Problems()` itself. Between sections may stand a
     `Switch` between its views, a `Notice` with the press that answers it and a value alone, a quiet line. A page that is one table

@@ -74,8 +74,10 @@ def printed(value: Any) -> SafeString:
 # What ends one piece of a name (a hostname, an address, a path, a URL) with
 # another after it. No engine breaks a line there by itself. A dot ends one
 # only where another follows in its run, so a hostname keeps its last two
-# labels together and a file its extension. A clock's colon ends nothing.
-SEAM = re.compile(r"(?<=[^\s/.:])([/.:]*[/:](?!\d\d(?::\d\d)?\s[AP]M)|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
+# labels together and a file its extension. A clock's colon ends nothing, nor
+# does what ends a name's first few letters (`tcp:`, `tag:`, `https://`),
+# which say nothing on a line of their own.
+SEAM = re.compile(r"(?<=\S{5}[^\s/.:])([/.:]*[/:](?!\d\d(?::\d\d)?\s[AP]M)|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
 
 
 def name_html(name: object) -> SafeString:

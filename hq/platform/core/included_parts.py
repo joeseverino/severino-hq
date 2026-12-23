@@ -148,6 +148,7 @@ READING_AGE = Part(
     a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
     said only there, on the reading's own row.
     """,
+    example=pages.READING_AGE,
     states=pages.READING_AGE_STATES,
 )
 TOPOLOGY_MAP = _part(
@@ -251,6 +252,7 @@ CHANGE = Part(
     not fit together, so a value breaks only where it is wider than its line alone. A reader hears
     "1.2.3 to 1.3.0" rather than an arrow.
     """,
+    example=records.CHANGE,
     states=records.CHANGE_STATES,
 )
 
@@ -291,6 +293,7 @@ CONNECTION_ABILITY = Part(
     A part of a connection's row, given the `state` and its `connection`: the ability's name, and its
     permission note in its tone where it differs from its neighbors or cannot be used.
     """,
+    example=records.CONNECTION_ABILITY,
 )
 
 PARTS = (

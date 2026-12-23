@@ -458,9 +458,14 @@ class SequenceSpec[Subject]:
     def subject_of(self, instance: str, reader: Principal | None = None) -> tuple[str, Subject] | None:
         """The subject, and its key, whose work is filed under ``instance``,
         or whose key that is, as ``reader`` may read it (``now``), from what
-        that one is read from alone; None for none now."""
+        that one is read from alone; None for none now. Each press drawn on
+        its row asks for it, so it is one read in a projection scope, as ``now`` is."""
 
-        return self._one(Filed(instance, open_row(self.name, instance), self._holds(reader).get(instance)))
+        held = self._holds(reader).get(instance)
+        return read_once(
+            f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}",
+            lambda: self._one(Filed(instance, open_row(self.name, instance), held)),
+        )
 
     def _one(self, filed: Filed) -> tuple[str, Subject] | None:
         records = self._records(filed)
