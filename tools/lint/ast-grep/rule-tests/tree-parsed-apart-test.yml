@@ -23,9 +23,9 @@ invalid:
         for node in ast.parse(path.read_text()).body:
             pass
   - |
-    for module, path in browser_modules().items():
+    for module, path in source_files().items():
         tree = ast.parse(path.read_text())
-  - "[ast.parse(path.read_text()) for module, path in browser_modules().items() if module != skipped]"
+  - "[ast.parse(path.read_text()) for module, path in source_files().items() if module != skipped]"
   - "{path: ast.parse(path.read_text()) for path in source_files(ROOT, '*.py')}"
   - |
     for directory, _, names in os.walk(ROOT):

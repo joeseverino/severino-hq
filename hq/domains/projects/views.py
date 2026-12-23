@@ -22,7 +22,7 @@ from hq.domains.projects.services import (
 )
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, Unreadable
-from hq.platform.application.action_links import Press, offer
+from hq.platform.application.action_links import Press, offer, read_now
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import (
@@ -35,7 +35,7 @@ from hq.platform.application.dependency_updates import (
 )
 from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
-from hq.platform.application.github_profile import READ_NOW, profile, standing
+from hq.platform.application.github_profile import KIND as PROFILE_KIND, profile
 from hq.platform.application.github_public import github_repository, repository_key
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
@@ -45,7 +45,6 @@ from hq.platform.application.page_body import Band, Empty, Section, Words
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
@@ -60,6 +59,7 @@ from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core import queue_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
 lazy from hq.platform.application.attention import standings_of
+lazy from hq.platform.application.cadence import ControllerSweepCommand
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
@@ -434,15 +434,7 @@ class WatchingView(PageMixin, TemplateView):
     def get_page_actions(self):
         if not self.login:
             return []
-
-        return [
-            Ask(
-                capability_words(READ_NOW),
-                reverse("watching_refresh"),
-                standing=standing(),
-                follows="estate",
-            ),
-        ]
+        return [PageAction.of(read_now(ControllerSweepCommand(kinds=(PROFILE_KIND,))))]
 
     @override
     def body(self):
@@ -550,25 +542,6 @@ def _written_as(url: str) -> str:
     """An address as a reader names it: no scheme, no closing slash."""
 
     return str(url or "").removeprefix("https://").removeprefix("http://").rstrip("/")
-
-
-class WatchingRefreshView(AskMixin, View):
-    """Ask the controller to read your GitHub profile now."""
-
-    capability = READ_NOW
-    back_to = "watching"
-
-    @cached_property
-    def login(self) -> str:
-        return linked_login(self.request.user, GITHUB)
-
-    @override
-    def cannot(self) -> Sentence:
-        return worded("" if self.login else "No GitHub account is linked to your sign-in.")
-
-    @override
-    def payload(self):
-        return {"login": self.login}
 
 
 def _checked(row) -> Cell:

@@ -30,7 +30,6 @@ from hq.platform.application.resources import BoundedQuery, limit_words
 from hq.platform.application.sealed_secrets import SEALS
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
-lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 
 # The agenda's page, bounded by how many entries a span may hold.
 type AgendaLimit = Annotated[
@@ -137,17 +136,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             feeds.SUBSCRIPTION,
             label="Rename a calendar",
             verb="Rename",
-        ),
-        CapabilitySpec(
-            feeds.REFRESH,
-            "Refresh the subscribed calendars' feeds now.",
-            Effect.READ_REQUEST,
-            (Capability.READ_CALENDAR, Capability.MANAGE_INFRASTRUCTURE),
-            feeds.RefreshCommand,
-            feeds.refresh_subscription,
-            feeds.SUBSCRIPTION,
-            label="Refresh a calendar",
-            verb=CONTROLLER_REFRESH.words(),
         ),
         CapabilitySpec(
             feeds.REMOVE,

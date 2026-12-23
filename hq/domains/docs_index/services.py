@@ -35,7 +35,7 @@ from hq.platform.application.labels import plural
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
-from hq.platform.application.records.saves import Link, linked_saver, row
+from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import RefusalEnvelope
@@ -414,15 +414,7 @@ def get_documentation(doc_id: str, *, principal: Principal | None = None) -> dic
     return serialize_documentation(record, principal=principal)
 
 
-save_documentation = linked_saver(
-    "documentation",
-    serialize_documentation,
-    links={
-        "related_projects": Link("slug", "A related project was not found."),
-        "related_assets": Link("slug", "A related asset was not found."),
-        "related_expenses": Link("id", "A related expense was not found."),
-    },
-)
+save_documentation = linked_saver("documentation", serialize_documentation)
 
 
 # What a sync of the vault's docs answers under every name it is published by.

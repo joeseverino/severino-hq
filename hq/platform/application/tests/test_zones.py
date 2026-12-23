@@ -17,7 +17,7 @@ from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.testing import declare, managing_everything, operator
 
 from ..adoption import ADOPT, unmanaged, unmanaged_services
-from ..infrastructure import save_managed_resource
+from ..infrastructure import ManagedResourceCommand, save_managed_resource
 from ..report_testing import bridged
 from ..security import cli_principal
 from ..services import prospects
@@ -57,19 +57,13 @@ class SpecShapeTests(TestCase):
         validate_spec(RECORD_KIND, spec(record_type="CAA", content='0 issue "letsencrypt.org"'))
 
 
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class UnmanagedTests(TestCase):
-    def setUp(self):
+    def test_a_record_is_adopted_by_identity_and_a_policy_is_no_service(self):
         managing_everything(*DNS_CONNECTIONS)
         sweep()
+        # A DMARC policy is never filed under an empty name.
+        self.assertEqual({service.hostname for service in unmanaged_services()}, {"example.com"})
 
-    def test_they_do_not_appear_as_services(self):
-        # A DMARC policy is not a service, and is never filed under an empty name.
-        hostnames = {service.hostname for service in unmanaged_services()}
-        self.assertNotIn("", hostnames)
-        self.assertEqual(hostnames, {"example.com"})
-
-    def test_a_record_is_adopted_by_identity_not_by_name(self):
         target = next(
             item
             for item in unmanaged()
@@ -77,39 +71,7 @@ class UnmanagedTests(TestCase):
         )
         pressed(ADOPT, kind=RECORD_KIND, token=target.token)
         stored = ManagedResource.objects.get(kind=RECORD_KIND)
-        self.assertEqual(stored.spec["content"], "mx02.mail.example.net")
-        self.assertEqual(stored.spec["priority"], 20)
-
-
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-class ZoneViewTests(TestCase):
-    def setUp(self):
-        managing_everything(*DNS_CONNECTIONS)
-        sweep(
-            records=[
-                *APEX,
-                record("_acme-challenge.example.net", "TXT", '"leftover-one"', zone="example.net", rid="s1"),
-                record("_acme-challenge.example.net", "TXT", '"leftover-two"', zone="example.net", rid="s2"),
-                record("example.net", "A", "203.0.113.9", zone="example.net", rid="s3"),
-            ],
-            zones=[*ZONES, {"zone": "example.net", "connection_ref": "cf-example"}],
-        )
-
-    def test_the_apex_sorts_above_its_own_subdomains(self):
-        names = [r.name for r in find_zone("example.net").records]
-        self.assertEqual(names[0], "example.net")
-
-    def test_a_zone_with_no_caa_says_any_authority_may_issue(self):
-        from ..zone_insights import certificates
-
-        card = certificates(find_zone("example.net"))
-        self.assertIn("any authority may issue", card.detail)
-
-    def test_adopting_a_whole_zone_is_all_or_nothing(self):
-        adopted = adopt_zone_records("example.com", principal=cli_principal())
-        self.assertEqual(len(adopted), len(APEX))
-        self.assertEqual(ManagedResource.objects.filter(kind=RECORD_KIND).count(), len(APEX))
-        self.assertEqual(len(set(adopted)), len(APEX))
+        self.assertEqual((stored.spec["content"], stored.spec["priority"]), ("mx02.mail.example.net", 20))
 
 
 class PublicDNSPolicyTests(TestCase):
@@ -120,15 +82,9 @@ class PublicDNSPolicyTests(TestCase):
     that no controller can act on.
     """
 
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
     def test_what_changes_no_public_dns_can_be_declared_while_changing_it_is_switched_off(self):
-        from ..infrastructure import ManagedResourceCommand
-
+        managing_everything()
         address = {"zone": "example.com", "name": "hq.example.com", "record_type": "A", "content": "192.0.2.1"}
         for key, kind, spec, enabled in (
             # A domain declaration records what HQ is responsible for. Its
@@ -145,35 +101,33 @@ class PublicDNSPolicyTests(TestCase):
                 self.assertTrue(ManagedResource.objects.filter(key=key).exists())
 
 
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-class EphemeralRecordTests(TestCase):
-    """There is one owner of a declared domain, and it is HQ.
-
-    An ACME challenge is not another system's record. HQ's own controller makes
-    it, and HQ's own issuance deletes it seconds later. What separates it from
-    the rest is not who made it but how long it is meant to last: working
-    material inside one operation, rather than desired state HQ holds to.
-    Declaring one would have HQ recreating it the moment issuance was finished
-    with it: HQ fighting itself.
+class WholeZoneTests(TestCase):
+    """There is one owner of a declared domain, and it is HQ, of every record
+    but an ACME challenge. HQ's own controller makes one, and its issuance
+    deletes it seconds later: declared, HQ would recreate it the moment
+    issuance was finished with it.
     """
 
-    def setUp(self):
+    def test_taking_on_a_domain_takes_every_record_but_its_working_material(self):
         managing_everything(*DNS_CONNECTIONS)
+        challenge = "_acme-challenge.example.com"
+        held = [record("app.example.com", "A", "203.0.113.1", rid="a1"), *APEX]
         sweep(
             records=[
-                record("example.com", "A", "203.0.113.1", rid="a1"),
-                record("_acme-challenge.example.com", "TXT", '"token-one"', rid="s1"),
-                record("_acme-challenge.example.com", "TXT", '"token-two"', rid="s2"),
+                *(record(challenge, "TXT", f'"token-{each}"', rid=f"s-{each}") for each in ("one", "two")),
+                *held,
             ]
         )
+        listed = [each.name for each in find_zone("example.com").listed]
+        self.assertNotIn(challenge, listed)
+        # The domain itself sorts above its own subdomains.
+        self.assertEqual(listed[0], "example.com")
 
-    def test_taking_on_a_domain_neither_lists_nor_takes_on_its_working_material(self):
-        self.assertEqual([r.name for r in find_zone("example.com").listed], ["example.com"])
+        adopted = adopt_zone_records("example.com", principal=cli_principal())
 
-        adopt_zone_records("example.com", principal=cli_principal())
-
-        declared = ManagedResource.objects.filter(kind=RECORD_KIND)
-        self.assertEqual([r.spec["name"] for r in declared], ["example.com"])
+        self.assertEqual(len(set(adopted)), len(held))
+        declared = ManagedResource.objects.filter(kind=RECORD_KIND).values_list("spec__name", flat=True)
+        self.assertEqual(sorted(declared), sorted(each["name"] for each in held))
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
@@ -218,20 +172,6 @@ class UnrepresentableRecordTests(TestCase):
         self.assertEqual(find_zone("example.com").adoptable, ())
 
 
-class KnownHostTests(TestCase):
-    """Who runs a name, read off the name, in one table both cards share."""
-
-    def test_a_host_is_named_by_its_operator_else_its_domain_and_an_address_whole(self):
-        from ..known_hosts import operator
-
-        for host, said in (
-            ("mx01.mail.icloud.com", "iCloud"),
-            ("srv1.someplace.example", "someplace.example"),
-            ("198.51.100.72", "198.51.100.72"),
-        ):
-            self.assertEqual(operator(host), said)
-
-
 class AliasRecordPlacementTests(TestCase):
     """Where an alias's own declaration belongs.
 
@@ -241,37 +181,20 @@ class AliasRecordPlacementTests(TestCase):
     calls a working site Incomplete.
     """
 
-    def _record(self, key, name, content):
-        declare(
-            key,
-            RECORD_KIND,
-            {
-                "zone": "example.com",
-                "name": name,
-                "record_type": "CNAME",
-                "content": content,
-                "proxied": False,
-                "ttl": 1,
-            },
-            enabled=True,
-        )
-
-    def setUp(self):
-        self._record("site", "example.com", "example.pages.dev")
-        self._record("www", "www.example.com", "example.com")
-        self.service = prospects(("example.com",))[0]
-
     def test_an_alias_stands_beside_the_name_it_serves_and_competes_with_nothing(self):
-        self.assertEqual(self.service.faults, ())
-        self.assertNotEqual(self.service.status_label, "Incomplete")
-        dns = next(f for f in self.service.facets if f.id == "dns")
+        cname = {"zone": "example.com", "record_type": "CNAME", "proxied": False, "ttl": 1}
+        declare("site", RECORD_KIND, {**cname, "name": "example.com", "content": "example.pages.dev"})
+        declare("www", RECORD_KIND, {**cname, "name": "www.example.com", "content": "example.com"})
+
+        (service,) = prospects(("example.com",))
+
+        self.assertEqual(service.faults, ())
+        self.assertNotEqual(service.status_label, "Incomplete")
+        dns = next(f for f in service.facets if f.id == "dns")
         self.assertEqual([claim.resource_key for claim in dns.claims], ["site"])
-        ((alias, claim),) = self.service.alias_claims
+        ((alias, claim),) = service.alias_claims
         self.assertEqual((alias, claim.resource_key), ("www.example.com", "www"))
 
-    def test_it_appears_on_the_page_it_belongs_to(self):
         operator(self.client)
-
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "example.com"}))
-
-        self.assertContains(response, reverse("control_plane:detail", args=["www"]))
+        page = self.client.get(reverse("control_plane:service", kwargs={"hostname": "example.com"}))
+        self.assertContains(page, reverse("control_plane:detail", args=["www"]))

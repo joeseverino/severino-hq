@@ -89,7 +89,7 @@ class Asset(TimestampedModel):
     @override
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = free_slug(self, self.item_name, "asset")
+            self.slug = free_slug(Asset.objects, "slug", self.item_name, "asset")
         super().save(*args, **kwargs)
 
     def get_absolute_url(self) -> str:

@@ -36,7 +36,7 @@ ALLOWED = frozendict(
     }
 )
 
-# The request this context is serving ("POST /watching/refresh/"), or "".
+# The request this context is serving ("POST /infrastructure/connections/read/"), or "".
 serving: ContextVar[str] = ContextVar("hq_outbound_serving", default="")
 # The entry of ``ALLOWED`` this context is inside, or "".
 entered: ContextVar[str] = ContextVar("hq_outbound_allowed", default="")

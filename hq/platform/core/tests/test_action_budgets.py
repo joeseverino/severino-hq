@@ -58,25 +58,22 @@ class AnswersBeforeTheWorkTests(TestCase):
 
     def post(self, name: str):
         url, action = self.exercised[name]
-        action.prepare(self.seeded)
         return self.client.post(url, form_keyed(action.data(self.seeded)))
 
     def stored(self) -> dict[str, object]:
         return dict(ProviderInventory.objects.values_list("kind", "read_at"))
 
     def test_a_read_is_asked_for_and_not_taken(self):
-        for name in ("watching_refresh", "control_plane:read_now"):
-            with self.subTest(name):
-                before = self.stored()
-                asked = ReadRequest.objects.count()
+        before = self.stored()
+        asked = ReadRequest.objects.count()
 
-                response = self.post(name)
+        response = self.post("control_plane:read_now")
 
-                # Answered with the page, which draws the read as under way.
-                self.assertEqual(response.status_code, 302)
-                self.assertEqual(ReadRequest.objects.count(), asked + 1)
-                # No reading moved: the controller has not been here.
-                self.assertEqual(self.stored(), before)
+        # Answered with the page, which draws the read as under way.
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ReadRequest.objects.count(), asked + 1)
+        # No reading moved: the controller has not been here.
+        self.assertEqual(self.stored(), before)
 
     def test_a_job_is_recorded_and_its_work_has_not_run(self):
         asked = ReadRequest.objects.count()

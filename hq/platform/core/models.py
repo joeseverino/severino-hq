@@ -4,7 +4,7 @@ import contextlib
 import functools
 import itertools
 import re
-from typing import override
+from typing import Any, override
 
 from django.conf import settings
 from django.db import DatabaseError, models
@@ -52,19 +52,16 @@ def object_type_label(stored: str) -> str:
     return capfirst(words)
 
 
-def free_slug(record: models.Model, text: str, fallback: str) -> str:
-    """The first slug no other row of ``record``'s model holds: ``text``
+def free_slug(rows: models.Manager[Any], column: str, text: str, fallback: str) -> str:
+    """The first slug none of ``rows`` holds in ``column``: ``text``
     slugified (``fallback`` when nothing of it survives), then ``-2``, ``-3``.
 
     One query for every slug that could collide, so a crowded name costs the
     same as a fresh one; the column's uniqueness still decides a race.
     """
 
-    length = longest(type(record), "slug")
-    base = (slugify(text) or fallback)[: length - 4].rstrip("-") or fallback
-    taken = set(
-        type(record)._default_manager.filter(slug__startswith=base).exclude(pk=record.pk).values_list("slug", flat=True)
-    )
+    base = (slugify(text) or fallback)[: longest(rows.model, column) - 4].rstrip("-") or fallback
+    taken = set(rows.filter(**{f"{column}__startswith": base}).values_list(column, flat=True))
     if base not in taken:
         return base
     return next(slug for n in itertools.count(2) if (slug := f"{base}-{n}") not in taken)

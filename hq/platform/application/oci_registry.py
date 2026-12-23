@@ -48,10 +48,6 @@ class RegistryPrivate(RegistryReadError):
         return cls(f"The registry keeps {image.name} private")
 
 
-# Named here so a test can stand in for resolution at the one place it is asked.
-_public_host = public_host
-
-
 def _checked(request: httpx2.Request) -> None:
     """Every request, the first and each redirect to a registry's CDN, checked
     before it is made. httpx2 leaves the registry's token behind once a
@@ -59,7 +55,7 @@ def _checked(request: httpx2.Request) -> None:
 
     if not https_url(str(request.url)):
         raise RegistryReadError("A registry pointed somewhere other than an HTTPS address.")
-    if not _public_host(request.url.host):
+    if not public_host(request.url.host):
         raise RegistryReadError(f"HQ does not read {request.url.host}, which is not a public address.")
 
 

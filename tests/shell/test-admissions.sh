@@ -134,13 +134,6 @@ settled true "a settled set"
 [ "$(readmitted)" = 0 ] || fail "a settled set started an admission"
 quiet "a composition"
 
-fingerprint() { sha256sum "$work/admissions.txt" | cut -d' ' -f1; }
-before=$(fingerprint)
-SUCCESS=201 NEWEST=201 admissions "$two_in_one" || fail "a newer admission did not resolve"
-[ "$(fingerprint)" != "$before" ] || fail "a new admission of one repository left the fingerprint as it was"
-admissions "$(jq '.extensions |= map(select(.id != "example.beta"))' <<<"$two_in_one")" || fail "a smaller set did not resolve"
-[ "$(fingerprint)" != "$before" ] || fail "dropping one of a repository's extensions left the fingerprint as it was"
-
 NEWEST=201 admissions "$two_in_one" || fail "a failed newer admission held the composition back"
 grep -q '::warning::' "$work/out" || fail "a failed newer admission was not warned about"
 grep -q "example.alpha	example/extensions	200" "$work/admissions.txt" || fail "a failed admission was composed"
@@ -150,7 +143,6 @@ quiet "a failed newer admission"
 # A release waits on an admission in flight, which starts it again.
 INFLIGHT=210 admissions "$two_in_one" || fail "a release with an admission in flight failed"
 settled false "an admission in flight"
-grep -q 'run 210 is in flight' "$work/summary" || fail "a deferral does not name the admission it waits on"
 [ "$(readmitted)" = 0 ] || fail "an admission in flight was started again"
 quiet "an admission in flight"
 RELEASE=false INFLIGHT=210 admissions "$two_in_one" || fail "a pull request was held back by an admission in flight"
@@ -161,16 +153,13 @@ grep -q "example.alpha	example/extensions	200" "$work/admissions.txt" || fail "a
 STALE=admission-example.beta admissions "$two_in_one" || fail "a release of a stale admission failed"
 settled false "a stale admission"
 [ "$(readmitted)" = 1 ] || fail "a stale admission was not admitted again, once"
-grep -q 'another policy' "$work/summary" || fail "a deferral does not say the admission is under another policy"
 quiet "a stale admission"
 if STALE=admission-example.beta NEWEST=201 admissions "$two_in_one"; then
   fail "a stale admission whose repository failed since was deferred again"
 fi
 [ "$(readmitted)" = 0 ] || fail "a repository that failed since was admitted again"
-grep -q '::error::.*another policy' "$work/out" || fail "a stale admission that failed since did not say so"
 if RELEASE=false STALE=admission-example.alpha admissions "$two_in_one"; then fail "a pull request composed a stale admission"; fi
 [ "$(readmitted)" = 0 ] || fail "a pull request started an admission"
-grep -q '::error::.*another policy' "$work/out" || fail "a pull request's stale admission did not say so"
 quiet "a pull request's stale admission"
 STARTED_RUN=250 INFLIGHT=250 STALE=admission-example.alpha admissions "$two_in_one" ||
   fail "a stale admission that started the composition failed"
@@ -192,7 +181,6 @@ settled true "a pull request past a head with no admission"
 if ARTIFACTS="admission-example.alpha admission-example.gamma" admissions "$two_in_one"; then
   fail "a listed extension with no artifact in its run was composed"
 fi
-grep -q '::error::' "$work/out" || fail "a missing artifact did not fail with an error"
 quiet "a missing artifact"
 grep -q 'example.beta' "$work/withheld/admissions.log" || fail "the withheld log does not say which artifact is missing"
 

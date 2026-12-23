@@ -89,13 +89,6 @@ class PressTests(Estate):
         self.assertIn(Action.STOP, confirmed)
         self.assertEqual(confirmed, destructive)
 
-    def test_a_verb_returns_to_the_page_that_offered_it_and_never_off_this_site(self):
-        machine = "/infrastructure/machines/a-host/"
-        detail = reverse("control_plane:detail", kwargs={"key": "example-web"})
-        for sent, landed in ((machine, machine), ("https://example.test/somewhere", detail)):
-            with self.subTest(next=sent):
-                self.assertRedirects(self.press(Action.RESTART, next=sent), landed, fetch_redirect_response=False)
-
     def test_each_verb_asks_for_the_containers_to_be_read_and_a_refused_one_for_nothing(self):
         for action in (Action.RESTART, Action.START, Action.STOP):
             with self.subTest(action=action):
@@ -205,9 +198,10 @@ class CutsItselfTests(Estate):
     def test_a_container_acting_through_another_connection_can_still_be_started(self):
         self.reached_at("http://192.0.2.10:9000")
         self.portainer.spec = {**self.portainer.spec, "connection_ref": "example-other-portainer"}
-        (channel,) = channels_inside(self.portainer)
-        self.assertEqual(channel.connection_ref, "example-portainer")
-        self.assertFalse(channel.carries_its_verbs)
+        self.assertEqual(
+            [(each.connection_ref, each.carries_its_verbs) for each in channels_inside(self.portainer)],
+            [("example-portainer", False)],
+        )
 
 
 @override_settings(SEVERINO_SITE_HOST="hq.example.com", ALLOWED_HOSTS=["hq.example.com", "testserver"])

@@ -36,7 +36,6 @@ from hq.platform.core import page_costs
 from hq.platform.core.bench import ZONES, Seeded
 from hq.platform.core.example_estate import automation
 lazy from hq.domains.jobs.testing import held_jobs
-lazy from hq.platform.core.models import LinkedAccount
 
 # Who the bench's machine client says signed its token, and for which API.
 BENCH_ISSUER = "https://sso.example.com"
@@ -133,21 +132,14 @@ ALSO: dict[str, tuple[str, Callable[[Seeded], dict[str, Any] | None]]] = {
 
 @dataclass(frozen=True, slots=True)
 class PostedAction:
-    """What one action is posted: its route arguments, its form, and what must
-    exist first (made inside the same rolled-back transaction)."""
+    """What one action is posted: its route arguments and its form."""
 
     kwargs: Callable[[Seeded], dict[str, Any]] = lambda _seeded: {}
     data: Callable[[Seeded], dict[str, Any]] = lambda _seeded: {}
-    prepare: Callable[[Seeded], None] = lambda _seeded: None
-
-
-def _link_github(seeded: Seeded) -> None:
-    LinkedAccount.objects.create(user=seeded.user, provider="github", login="example-user")
 
 
 # The actions that ask for work outside the request.
 ACTIONS: dict[str, PostedAction] = {
-    "watching_refresh": PostedAction(prepare=_link_github),
     "jobs:ask": PostedAction(kwargs=lambda _s: {"name": REFRESH}, data=lambda s: {SUBJECT_FIELD: s.project.slug}),
     "control_plane:read_now": PostedAction(data=lambda s: {"kind": s.resource.kind}),
     "control_plane:visit": PostedAction(data=lambda _s: {"subject": "machine", "name": "lab-1"}),
@@ -216,7 +208,6 @@ def post(client: Client, url: str, action: PostedAction, seeded: Seeded) -> tupl
     # Posted with the key the page's form draws fresh, and rolled back, so the
     # estate a later post sees is the seeded one.
     with transaction.atomic():
-        action.prepare(seeded)
         with page_costs.sending() as sent:
             response = client.post(url, {**action.data(seeded), RETRY_KEY_FIELD: new_key()})
         transaction.set_rollback(True)

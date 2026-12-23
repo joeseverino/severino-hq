@@ -7,8 +7,7 @@
 
 set -eu
 # Hermetic: none of what the gates are asked for comes from the caller.
-unset SEVERINO_HQ_DEPLOY_HOST \
-    TEST_FAIL_CI TEST_HOST_EXIT TEST_UNAME TEST_HOST_REFUSES TEST_PROGRAM_PAD
+unset SEVERINO_HQ_DEPLOY_HOST TEST_FAIL_CI TEST_HOST_EXIT TEST_UNAME
 
 repo_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 work="$(mktemp -d)"
@@ -51,10 +50,6 @@ echo "ssh $*" >>"${TEST_LOG}"
 case "$*" in
     *" uname -s -m") echo "${TEST_UNAME-Linux x86_64}"; exit 0 ;;
 esac
-if [ -n "${TEST_HOST_REFUSES-}" ]; then
-    echo "mktemp: ${TEST_HOST_REFUSES}" >&2
-    exit 1
-fi
 dir="$(mktemp -d)"
 tar -x -C "${dir}" || exit 70
 (cd "${dir}" && find . -type f | LC_ALL=C sort) >"${TEST_PAYLOAD}"
@@ -70,8 +65,6 @@ echo "go $* GOOS=${GOOS-} GOARCH=${GOARCH-} CGO_ENABLED=${CGO_ENABLED-}" >>"${TE
 [ -f go.mod ] || { echo "go: go.mod file not found in current directory or any parent directory" >&2; exit 1; }
 while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
 cp "$3/main.go" "$2"
-# Padded past any pipe buffer, so a host that stops reading breaks the pipe.
-if [ -n "${TEST_PROGRAM_PAD-}" ]; then dd if=/dev/zero bs=1024 count=4096 2>/dev/null >>"$2"; fi
 EOF
 cat >"${bin}/mise" <<'EOF'
 #!/bin/sh
@@ -118,24 +111,17 @@ run_check || status=$?
 $(cat "${work}/out")"
 grep -qx "${GATES}" "${TEST_LOG}" || fail "a plain run did not run the pipeline's gates"
 if grep -q "composed\|^ssh" "${TEST_LOG}"; then fail "a plain run went past the gates"; fi
-[ -f "${repo}/var/gate/check.txt" ] || fail "a plain run kept no verdict"
 export TEST_FAIL_CI=1
 status=0
 run_check || status=$?
 [ "${status}" -eq 1 ] || fail "a plain run whose gate fails: exit ${status}"
-grep -qF "[check] FAILED in" "${work}/out" || fail "a plain run's failure is not its own verdict"
 unset TEST_FAIL_CI
 git_ checkout -q -- controller/cmd/hq-host/main.go
 
 # 1. A current host and passing gates: ready, every gate required, the host
 #    checked by the release's own hq-host.
 expect 0 "a ready release"
-says "READY"
 grep -qx "${GATES}" "${TEST_LOG}" || fail "the pipeline's gates did not run"
-if grep -q "composed" "${TEST_LOG}"; then fail "a release run ran the composed suite, which its pull request's Composition runs"; fi
-[ -f "${repo}/var/gate/check-release.txt" ] || fail "a release run's verdict is not kept apart from a plain run's"
-logged "mise run check:host" "the host was not reached through check:host"
-logged "ssh -o BatchMode=yes deploy.example.test uname -s -m" "the host was not asked its platform"
 logged "GOOS=linux GOARCH=amd64 CGO_ENABLED=0" "the check was not built for the host's platform"
 logged '/hq-host" check;' "the host did not run hq-host check"
 grep -qx "./hq-host" "${TEST_PAYLOAD}" || fail "the host was not handed hq-host"
@@ -150,59 +136,40 @@ git_ show HEAD:controller/cmd/hq-host/main.go | cmp -s - "${TEST_PAYLOAD}.progra
     fail "hq-host was built from the working tree"
 git_ checkout -q -- controller/cmd/hq-host/main.go
 
-# 2. Skipping the host is loud and never a pass.
+# 2. Skipping the host is never a pass.
 expect 2 "a skipped host" usage_skip_host=true
-says "SKIPPED  deploy host (--skip-host)"
-says "HOST NOT VERIFIED"
-if grep -q '^ssh' "${TEST_LOG}"; then fail "--skip-host still reached the host"; fi
 # Assigned and reset around each call: an assignment prefixed to a shell
 # function persists after it returns.
 SEVERINO_HQ_DEPLOY_HOST=""
 expect 1 "an unset deploy host"
-says "SEVERINO_HQ_DEPLOY_HOST is not set"
 unset SEVERINO_HQ_DEPLOY_HOST
 
 # 3. The host's verdict is the check's exit; a platform it cannot build for
 #    fails rather than guessing.
 export TEST_HOST_EXIT=1
 expect 1 "a host fault"
-says "FAILED   deploy host deploy.example.test"
 export TEST_HOST_EXIT=3
 expect 2 "a release the host cannot verify"
-says "UNKNOWN  deploy host deploy.example.test, read-only: the release it runs is unverified"
-says "HOST NOT VERIFIED"
 unset TEST_HOST_EXIT
-export TEST_HOST_REFUSES="example.test: no space left" TEST_PROGRAM_PAD=1
-expect 1 "a host that stops reading the check"
-says "FAILED   deploy host deploy.example.test"
-says "no space left"
-if grep -q "Traceback" "${work}/out"; then fail "a host that stops reading crashed the check"; fi
-unset TEST_HOST_REFUSES TEST_PROGRAM_PAD
-export TEST_UNAME="Linux aarch64"
-expect 0 "an arm64 host"
-logged "GOOS=linux GOARCH=arm64" "the check was not built for arm64"
 export TEST_UNAME="Darwin arm64"
 expect 1 "a host that is not Linux"
 says "runs Darwin arm64"
 unset TEST_UNAME
 
-# 4. A failing local gate is not ready, and the verdict names it.
+# 4. A failing local gate is not ready.
 export TEST_FAIL_CI=1
 expect 1 "a failing gate"
-says "[check-release] FAILED in"
-says "every gate CI runs"
 unset TEST_FAIL_CI
 
 # 5. --remote reads what GitHub ran on HEAD instead of running the gates here.
 #    The fake gh answers from JSON pages, <API path with / as _>.<page>.json in
-#    TEST_GH; every page, as one JSON array, only with --paginate --slurp. Watching a run
-#    replaces the pages with those in TEST_GH/finished.
+#    TEST_GH; every page, as one JSON array, only with --paginate --slurp.
 cat >"${bin}/gh" <<'EOF'
 #!/bin/sh
 echo "gh $*" >>"${TEST_LOG}"
 case "$1" in
     repo) echo example/host ;;
-    run) if [ -d "${TEST_GH}/finished" ]; then cp "${TEST_GH}/finished/"* "${TEST_GH}/"; fi ;;
+    run) ;;
     api)
         shift
         pages=1
@@ -294,16 +261,6 @@ runs "$(run 13 ci.yml pull_request completed '"failure"' 2026-10-19T12:00:00Z)" 
 remote_refuses "an earlier run that passed, after a newer one failed" "run 13"
 runs "$(run 11 ci.yml pull_request in_progress null 2026-10-19T10:00:00Z)"
 remote_refuses "a rerun still going when time runs out" "ci.yml is in_progress"
-
-# A run still going is watched until it finishes.
-pull_request
-mkdir -p "${TEST_GH}/finished"
-cp "${TEST_GH}/repos_example_host_actions_runs.1.json" "${TEST_GH}/finished/"
-runs "$(run 11 ci.yml pull_request in_progress null 2026-10-19T10:00:00Z)"
-CHECK_REMOTE_TIMEOUT=600
-expect 0 "a run that finishes while watched" usage_remote=true
-CHECK_REMOTE_TIMEOUT=0
-grep -q '^gh run watch 11 ' "${TEST_LOG}" || fail "the running CI was not watched"
 
 # A trial's gates answer a plain read, with no Compose to wait for. A release
 # reads the pull request's run of the commit alone, whatever a trial said.

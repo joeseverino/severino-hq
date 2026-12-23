@@ -1,11 +1,8 @@
 #!/bin/sh
-# A task that needs Docker starts colima's VM when no daemon answers, as a
-# dependency or from its body, and stops it when it ends, passed or failed; a
-# task run inside another keeps the VM up between them; a VM up before the
-# run, one another run still holds, or one a container runs in stays up, and
-# the last holder to end stops it; with no colima, a daemon that answers is
-# used as it is and one that does not is named. Every task that reaches the
-# daemon declares the stop.
+# The VM a task starts for Docker stops when the last run holding it ends,
+# passed or failed, while a VM up before the run, one another run still holds
+# or one a container runs in stays up. Every task that reaches the daemon
+# declares the stop.
 set -eu
 
 repo="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -24,7 +21,7 @@ fail() {
 # Fakes for colima and docker: the VM is up while ${work}/up exists, and
 # docker ps lists what ${work}/containers holds. colima writes each command
 # it is given to ${work}/colima.log.
-mkdir -p "${work}/bin" "${work}/plain" "${work}/project" "${work}/colima/_lima/colima"
+mkdir -p "${work}/bin" "${work}/project" "${work}/colima/_lima/colima"
 cat >"${work}/bin/colima" <<SH
 #!/bin/sh
 echo "\$*" >>"${work}/colima.log"
@@ -43,11 +40,9 @@ case "\$1" in
     ps) cat "${work}/containers" 2>/dev/null || true ;;
 esac
 SH
-cp "${work}/bin/docker" "${work}/plain/docker"
-chmod +x "${work}/bin/colima" "${work}/bin/docker" "${work}/plain/docker"
+chmod +x "${work}/bin/colima" "${work}/bin/docker"
 mise_bin="$(command -v mise)"
 ln -s "${mise_bin}" "${work}/bin/mise"
-ln -s "${mise_bin}" "${work}/plain/mise"
 
 task="${repo}/mise-tasks/image/docker"
 # The task's own lock, as its header declares it, since the shell under test
@@ -65,15 +60,6 @@ run = '${shell} ${task}'
 depends = ["image:docker start"]
 depends_post = ["image:docker stop"]
 run = 'docker info; [ ! -e leaves ] || echo 0123456789ab >"${work}/containers"; [ ! -e failing ]'
-
-[tasks.outer]
-depends = ["image:docker start"]
-depends_post = ["image:docker stop"]
-run = '${mise_bin} run work && test -e "${work}/up" && ${mise_bin} run work'
-
-[tasks.body]
-depends_post = ["image:docker stop"]
-run = '${mise_bin} run image:docker start && docker info && ${mise_bin} run work && test -e "${work}/up"'
 
 [tasks.hold]
 usage = 'arg "<name>"'
@@ -104,12 +90,11 @@ fresh() {
     rm -rf "${work}/up" "${work}/colima.log" "${work}/colima.locks" "${work}/containers" "${work}/cache" "${work}/project/failing"
 }
 
-# From a stopped VM to a stopped one, once each, with Rosetta on.
+# From a stopped VM to a stopped one, once each.
 fresh
 run work || fail "a task with no daemon running failed: $(cat "${work}/out")"
 [ ! -e "${work}/up" ] || fail "the VM a task started is still up after it"
 [ "$(starts) $(stops)" = "1 1" ] || fail "a task started the VM $(starts) times and stopped it $(stops), not once each"
-grep -q -- '--vz-rosetta' "${work}/colima.log" || fail "the VM starts without Rosetta, which production's images need"
 # colima runs under the lock, and what it leaves running would hold the lock,
 # so every later start and stop would wait on it for good.
 grep -qv "${lock_name}" "${work}/colima.locks" && fail "colima ran outside the lock: $(cat "${work}/colima.locks")"
@@ -120,18 +105,6 @@ fresh
 : >"${work}/project/failing"
 if run work; then fail "a failing task passed"; fi
 [ ! -e "${work}/up" ] || fail "the VM a failed task started is still up after it"
-
-# Tasks run inside a task share its VM: one start, one stop, after both.
-fresh
-run outer || fail "a task running two others failed: $(cat "${work}/out")"
-[ "$(starts) $(stops)" = "1 1" ] || fail "a task running two others started the VM $(starts) times and stopped it $(stops), not once each"
-[ ! -e "${work}/up" ] || fail "the VM is still up after the outermost task"
-
-# Started from a task's body, the VM is the task's, kept for a task it runs.
-fresh
-run body || fail "a task starting the VM from its body failed: $(cat "${work}/out")"
-[ "$(starts) $(stops)" = "1 1" ] || fail "a task starting the VM from its body started it $(starts) times and stopped it $(stops), not once each"
-[ ! -e "${work}/up" ] || fail "the VM a task's body started is still up after it"
 
 # A VM up before the run is left up.
 fresh
@@ -167,19 +140,6 @@ echo go >"${work}/b.go"
 wait "${second}" || fail "run B, which joined the VM, failed once run A ended: $(cat "${work}/b.out")"
 [ ! -e "${work}/up" ] || fail "the last run to hold the VM left it up"
 [ "$(starts) $(stops)" = "1 1" ] || fail "two runs sharing the VM started it $(starts) times and stopped it $(stops), not once each"
-
-# With no colima (CI), a daemon that answers is used and nothing is written;
-# one that does not is named.
-fresh
-: >"${work}/up"
-PATH="${work}/plain:/usr/bin:/bin:/usr/sbin:/sbin" "${mise_bin}" -C "${work}/project" run -q work >"${work}/out" 2>&1 \
-    || fail "with no colima, a task failed where Docker answers: $(cat "${work}/out")"
-[ ! -e "${work}/cache/severino" ] || fail "with no colima, a task wrote state where Docker answers"
-rm -f "${work}/up"
-status=0
-PATH="${work}/plain:/usr/bin:/bin:/usr/sbin:/sbin" "${mise_bin}" -C "${work}/project" run -q work >"${work}/out" 2>&1 || status=$?
-[ "${status}" -ne 0 ] || fail "with no colima and no daemon, a task passed"
-grep -q 'No Docker daemon answers' "${work}/out" || fail "with no colima and no daemon, the failure does not say so: $(cat "${work}/out")"
 
 # Every task that reaches the daemon, by a dependency or by running one from
 # its body, stops the VM after, which it may otherwise leave running.

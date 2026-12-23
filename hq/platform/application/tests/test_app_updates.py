@@ -108,16 +108,12 @@ class AppUpdateTests(TestCase):
 
         assert_cost_does_not_grow(self, sizes=(1, 4), arrange=arrange, draw=draw, rows=updates)
 
-    def test_a_serious_finding_the_new_pin_brings_is_named(self):
-        arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
-
-        found = self.update()
-
-        self.assertEqual([item.id for item in found.brings], ["CVE-new"])
-        self.assertEqual(found.brings_said.tone, "serious")
-
-    def test_an_update_its_image_scan_refused_says_what_it_brings_never_the_digest(self):
+    def test_a_serious_finding_the_new_pin_brings_is_named_as_read_or_as_its_scan_refused_it(self):
         from ..app_updates import update_state
+
+        arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
+        read = self.update()
+        self.assertEqual(([item.id for item in read.brings], read.brings_said.tone), (["CVE-new"], "serious"))
 
         stated = f"{PINNED} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
         failure = {"step": "Scan", "annotations": [{"level": "failure", "message": stated}]}
@@ -170,35 +166,23 @@ class AppUpdateTests(TestCase):
         self.assertIn("v1.2.1 fixes", pinned.vulnerabilities_note)
         self.assertEqual([item.id for item in self.update().fixes], ["CVE-new"])
 
-    def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
+    def test_each_page_weighs_the_move_its_pull_request_offers_and_names_a_later_release_beside(self):
         from django.urls import reverse
 
         from hq.platform.core.testing import declare, operator
 
         arranged(pull(moves=[moved()]))
-        # A major release published since Renovate opened the patch.
-        published(app_tags=("v1.2.0", "v1.2.1", "v2.0.0"))
+        # A later release of the pin's line, and a major one beyond it.
+        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
         operator(self.client)
         spec = {"host": "example-box", "name": "app", "connection_ref": "example-portainer"}
         declare("example-box-app", "portainer.container", spec)
 
         container = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["view"].container
-
         self.assertEqual((container.plan.target_tag, container.plan.change), ("v1.2.1", "patch"))
         self.assertEqual(container.state.move.said, "v1.2.0 to v1.2.1")
 
-    def test_each_row_names_the_pin_its_pull_request_moves_to_and_a_later_release_of_its_line_beside(self):
-        from django.urls import reverse
-
-        from hq.platform.core.testing import operator
-
-        arranged(pull(moves=[moved()]))
-        # A later release of the pin's line, and a major one beyond it.
-        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
-        operator(self.client)
-
         response = self.client.get(reverse("control_plane:containers"))
-
         tables = {each.heading: each.bodies[0] for each in response.context["sections"] if each.bodies}
         image, size = next(
             row.cells[:2] for row in tables["Update now"].rows if "ghcr.io/example/app" in row.cells[0].piece.words

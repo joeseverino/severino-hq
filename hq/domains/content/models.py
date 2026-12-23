@@ -66,7 +66,7 @@ class ContentItem(TimestampedModel):
     @override
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = free_slug(self, self.title, "content-item")
+            self.slug = free_slug(ContentItem.objects, "slug", self.title, "content-item")
         super().save(*args, **kwargs)
 
     def get_absolute_url(self) -> str:

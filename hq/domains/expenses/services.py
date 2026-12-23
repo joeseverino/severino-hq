@@ -20,7 +20,7 @@ from hq.platform.application.money import money
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes, OneOf, TotalCost
-from hq.platform.application.records.saves import Link, linked_saver, row
+from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import shared_doc
@@ -186,16 +186,7 @@ def get_expense(identifier: int, *, principal: Principal | None = None) -> Expen
     return serialize_expense(expense, principal=principal)
 
 
-save_expense = linked_saver(
-    "expenses",
-    serialize_expense,
-    links={
-        "related_project": Link("slug", "A related project was not found."),
-        "related_asset": Link("slug", "A related asset was not found."),
-        "related_content": Link("slug", "A related writeup or page was not found."),
-        "related_documentation": Link("doc_id", "A related documentation record was not found."),
-    },
-)
+save_expense = linked_saver("expenses", serialize_expense)
 
 
 class ExpenseRow(TypedDict):

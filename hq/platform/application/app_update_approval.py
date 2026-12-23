@@ -39,6 +39,7 @@ from .resource_operations import (
     REFUSED as REFUSAL,
     OperationAsked,
     acting_for,
+    declare_one,
     queue_carried,
     request_step,
 )
@@ -78,7 +79,7 @@ lazy from .containers.running import Container
 lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
-lazy from .infrastructure import declare, save_carried, save_managed_resource
+lazy from .infrastructure import save_carried, save_managed_resource
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
@@ -344,7 +345,7 @@ def _merging(
 
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
-    pull = declare(PULL_REQUEST_KIND, spec, "repository", "number", save=save)
+    pull, _ = declare_one(PULL_REQUEST_KIND, spec, save)
     row = opened_in(rows_naming(updates[0]), updates[0])
     flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=_bound(manifest, hosts))
     return pull, {"head_sha": head}, flow

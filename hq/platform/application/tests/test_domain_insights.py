@@ -24,6 +24,9 @@ class ZoneInsightTests(TestCase):
         return next(each for each in find_zone("example.com").insights if each.label == label)
 
     def test_a_certificate_covering_the_zone_is_named_alone_and_with_none_what_may_issue_is(self):
+        # Naming no authority leaves it to any of them.
+        sweep(records=[record("example.com", "A", "203.0.113.1", rid="a1")])
+        self.assertIn("any authority may issue", certificates(find_zone("example.com")).detail)
         sweep(records=[record("example.com", "CAA", '0 issue "letsencrypt.org"', rid="c1")])
         # The certificate half of the Security card, asked directly.
         unmanaged = certificates(find_zone("example.com"))

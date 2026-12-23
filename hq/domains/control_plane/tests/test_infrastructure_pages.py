@@ -1,17 +1,23 @@
 """What a resource's page says of it, and what it hands over."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from pydantic import ValidationError
 
+from hq.platform.application.capabilities import Ran
 from hq.platform.application.command_center import command_center
+from hq.platform.application.containers.running import EXAMPLES
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.findings.rules import finding_rules
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import hrefs, select, text
+from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
@@ -21,6 +27,13 @@ from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
 from ..providers import validate_spec
 from .certificate_cases import certificate_spec
+
+ON_BOX = {"host": "example-box", "host_address": "192.0.2.10", "connection_ref": "example-portainer"}
+MARK = "Mark as intended"
+
+
+def pressed(row: dict) -> list[dict]:
+    return [step["link"] for step in row["steps"] if step["kind"] == "press"]
 
 
 class CertificatePageTests(TestCase):
@@ -144,6 +157,70 @@ class PageTests(TestCase):
         )
 
         self.assertEqual(response.context["form"].initial["by_design"], {**held, "not-root": ""})
+
+
+class ContainerRecordPageTests(TestCase):
+    def setUp(self):
+        operator(self.client)
+        declare("example-box", "machine", {"name": "example-box", "addresses": ["192.0.2.10"]})
+        for name in ("web", "gone"):
+            spec = {"host": "example-box", "name": name, "connection_ref": "example-portainer"}
+            declare(f"example-box-{name}", "portainer.container", spec)
+        # The sweep reads the machine and finds only one of the two declared.
+        store(
+            "portainer.container",
+            {**ON_BOX, "name": "web", "stack": "web", "image": "example/web:1.0.0", "state": "running", "ports": []},
+        )
+
+    def open(self, name: str = "web", **runtime):
+        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", **runtime})
+        self.url = reverse("control_plane:detail", args=[f"example-box-{name}"])
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def test_a_container_the_reading_lacks_still_has_its_page(self):
+        gone, web = self.open("gone").context, self.open("web").context
+
+        # Nothing runs, so the page keeps the record's own status.
+        self.assertIsNone(gone["view"].container.standing)
+        self.assertTrue(gone["page_status"])
+        self.assertIsNotNone(web["view"].container.standing)
+
+    def test_each_check_it_fails_is_marked_intended_from_its_own_row_and_each_press_stands_once(self):
+        page = self.open(privileged=True, pid_mode="host")
+        problems = page.context["view"].container.problems
+
+        marks = [press["url"] for row in problems["runtime"] for press in pressed(row) if press["label"] == MARK]
+        self.assertEqual(len(set(marks)), 2)
+        self.assertTrue(all("by_design" in url for url in marks))
+        # Above the page stands one row for them all, leading nowhere it already is.
+        (above,) = problems["page"]
+        led = [press["url"] for press in pressed(above)]
+        self.assertNotIn(self.url, led)
+        drawn = page.content.decode()
+        for row in problems["runtime"]:
+            for press in pressed(row):
+                with self.subTest(press["label"], url=press["url"]):
+                    self.assertEqual(drawn.count(escape(press["url"])), 1 + (press["url"] in led))
+
+
+class ToolsTests(TestCase):
+    def test_a_lookup_is_asked_by_get_and_only_a_press_reads_a_stored_answer_again(self):
+        operator(self.client)
+        address = "203.0.113.7"
+        observed = datetime(2026, 1, 2, tzinfo=UTC).isoformat()
+        stored = Ran({"ok": True, "address": address, "version": 4, "observed_at": observed})
+        with mock.patch("hq.domains.control_plane.tool_views.run_capability", return_value=stored) as run:
+            page = self.client.get(reverse("control_plane:tools"), {"tab": "dns", "address": address, "refresh": "1"})
+        self.assertTrue(run.called)
+        self.assertFalse(any(call.args[1].get("refresh") for call in run.call_args_list), "a GET reached out again")
+        (again,) = select(page, "formaction", reverse("address_look_up_again"))
+        self.assertEqual((again.attrs["name"], again.attrs["value"]), ("address", address))
+
+        with mock.patch("hq.platform.core.writes.run_posted", return_value=Ran({"ok": True})) as run:
+            self.client.post(again.attrs["formaction"], form_keyed({"address": address}))
+        self.assertEqual(run.call_args.args[2], {"address": address, "refresh": True})
 
 
 class DeclaredShapeTests(SimpleTestCase):

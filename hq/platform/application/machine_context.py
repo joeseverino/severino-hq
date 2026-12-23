@@ -34,7 +34,7 @@ lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
 lazy from .problems import About, problems_about
 lazy from .public_registry import public_endpoints
-lazy from .reach import network_of
+lazy from .reach import NETWORKS, network_of
 lazy from .read_requests import connection_providers
 lazy from .records.timeline import record_timeline
 lazy from .routes import reverse
@@ -221,9 +221,6 @@ def reached_through(record: MachineRecord, ref: str):
     return replace(entity_link("connection", ref, label=kinds), title=ref)
 
 
-_NETWORKS = {"tailnet": "Tailnet", "network": "LAN", "public": "Public"}
-
-
 def labeled_addresses(record: MachineRecord) -> tuple[tuple[str, str], ...]:
     """``(label, address)`` for each address the machine is reached at, by the
     network it is on, each once.
@@ -247,7 +244,7 @@ def _label(host: str) -> str:
     network = network_of(host)
     if not network:
         return "Name"
-    return f"{_NETWORKS[network]} IPv6" if ":" in host else _NETWORKS[network]
+    return f"{NETWORKS[network]} IPv6" if ":" in host else NETWORKS[network]
 
 
 def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
@@ -263,9 +260,12 @@ def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
     seen = tailnet_sightings()
     lan = seen.lan_address(presence)
     return (
-        ((("Tailnet", presence.tailnet_address, ""),) if presence.tailnet_address else ())
-        + ((("LAN", lan, ""),) if lan else ())
-        + tuple(("Public", address, holder) for address, holder in public_endpoints(seen.public_addresses(presence)))
+        (((NETWORKS["tailnet"], presence.tailnet_address, ""),) if presence.tailnet_address else ())
+        + (((NETWORKS["network"], lan, ""),) if lan else ())
+        + tuple(
+            (NETWORKS["public"], address, holder)
+            for address, holder in public_endpoints(seen.public_addresses(presence))
+        )
     )
 
 

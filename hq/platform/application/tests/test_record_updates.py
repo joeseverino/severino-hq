@@ -1,18 +1,23 @@
 """A write to a record that exists sets the fields its caller sent, and every
-field left out keeps what the record holds; a new record takes its defaults."""
+field left out keeps what the record holds; a new record takes its defaults.
+Every command that writes to a record it targets is told which fields its
+caller sent, says what it keeps, and so requires none of them."""
 
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
 from hq.platform.core.testing import SignedInTestCase, operator
 
-from ..capabilities import execute_capability
+from ..capabilities import capability_registry, execute_capability
 from ..command_routes import command_url
+from ..domains import host_records
+from ..integration_specs import SENT_KEYWORD, capability_schema, command_schema
 from ..plugin_testing import form_keyed
+from ..records.commands import KEPT
 from ..security import OPERATOR_CAPABILITIES, Principal
 
 OPERATOR = Principal("operator", "cli", OPERATOR_CAPABILITIES)
@@ -99,3 +104,30 @@ class TheCommandFormKeepsWhatIsLeftBlankTests(TestCase):
             (asset.total_cost, asset.item_name, asset.notes, asset.vendor),
             (Decimal("12.00"), "Example box", "Kept.", "Example Supply"),
         )
+
+
+class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):
+    def test_every_targeted_write_that_shares_its_fields_with_a_create_is_told_and_says_what_it_keeps(self):
+        registry = capability_registry()
+        # A command with no fields has nothing to reset, whatever else takes it.
+        creating = {
+            spec.command_type
+            for spec in registry
+            if not spec.target and command_schema(spec.command_type).get("properties")
+        }
+        updates = {f"{records.noun}.update" for records in host_records()}
+        sharing = {spec.name for spec in registry if spec.command_type in creating and spec.effect.changes}
+        self.assertIn("calendar.entry.update", sharing)
+        for spec in registry:
+            if not spec.target:
+                continue
+            with self.subTest(spec.name):
+                told = SENT_KEYWORD in spec.takes
+                if spec.name in updates | sharing:
+                    self.assertTrue(told, "it would reset what it was not sent")
+                self.assertEqual(spec.keeps is not None, told, "it needs a field it could keep")
+                if spec.keeps is not None:
+                    schema = capability_schema(spec)
+                    self.assertEqual(schema["description"], KEPT)
+                    self.assertLessEqual(set(schema.get("required", ())), spec.keeps.always_sent)
+                    self.assertFalse([name for name, field in schema["properties"].items() if "default" in field])

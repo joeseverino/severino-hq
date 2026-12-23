@@ -493,7 +493,7 @@ one is its writer and that gate; everything else reads the declaration:
 - `.gitattributes` marks each declared file `linguist-generated`, written by
   `lint:drift-gitattributes` (a hand-written attribute goes in a
   `.gitattributes` in its own directory);
-- `tools/tests/test_drift_gates.py` fails on a drift gate that neither
+- `tools/tests/test_drift_sources.py` fails on a drift gate that neither
   declares its files nor records itself, and on a declared file that is not
   in the checkout.
 

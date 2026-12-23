@@ -206,7 +206,6 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="Repositories starred on GitHub, and what changed in them.",
         navigation=(NavigationItem("Starred repos", "watching", "", 102, "Projects"),),
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.github_profile:capabilities"),
             dashboard=_provider("hq.platform.application.sections:watching"),
         ),
     ),

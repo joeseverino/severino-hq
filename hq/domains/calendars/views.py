@@ -14,7 +14,8 @@ from django.views.generic import CreateView, DeleteView, TemplateView, UpdateVie
 from hq.domains.calendars import feeds
 from hq.domains.calendars.services import calendar_choices, repeat_label, upcoming, when_label
 from hq.domains.control_plane.models import ManagedResource
-from hq.platform.application.action_links import Press
+from hq.domains.control_plane.observations.calendar import FEED_KIND
+from hq.platform.application.action_links import Press, read_now
 from hq.platform.application.calendar import (
     CHOOSE_SOURCE,
     CalendarDayView,
@@ -44,6 +45,7 @@ from hq.platform.core.writes import (
     CommandPress,
     RecordWrite,
 )
+lazy from hq.platform.application.cadence import ControllerSweepCommand
 
 from .models import Entry
 
@@ -268,7 +270,7 @@ class FeedView(PageMixin, TemplateView):
     def get_page_actions(self):
         key = self.subscription.key
         return (
-            PageAction.of(Press(feeds.REFRESH, key), primary=True),
+            PageAction.of(read_now(ControllerSweepCommand(kinds=(FEED_KIND,))), primary=True),
             PageAction.of(Press(feeds.RENAME, key)),
             PageAction.of(Press(feeds.REMOVE, key)),
         )

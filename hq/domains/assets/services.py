@@ -16,7 +16,7 @@ from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, OneOf, Slug
 from hq.platform.application.records.links import linked
-from hq.platform.application.records.saves import Link, linked_saver, row
+from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
 lazy from hq.platform.application import zones
 
@@ -111,11 +111,7 @@ def get_asset(slug: str) -> dict[str, Any]:
     return addressable(Asset, serialize_asset, slug)
 
 
-save_asset = linked_saver(
-    "assets",
-    partial(serialize_asset, relationships=True),
-    links={"related_projects": Link("slug", "A related project was not found.")},
-)
+save_asset = linked_saver("assets", partial(serialize_asset, relationships=True))
 
 
 class AssetRow(TypedDict):

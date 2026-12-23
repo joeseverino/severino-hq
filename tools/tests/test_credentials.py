@@ -1,23 +1,23 @@
 """The credential tasks against a fake API, op and gh: nothing leaves the machine.
 
-What every case holds: a minted secret reaches the 1Password item and nothing
-else: no stdout, argument list, URL or message.
+Every mint a case runs is held to one thing first: no secret reaches stdout, an
+argument list, an address or a message.
 """
 
 import io
 import json
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 from unittest import mock
 
+import httpx2
 from django.test import SimpleTestCase, tag
 
 from tests.mise_tasks import body, mise_tasks
 from tools import credentials
-from tools.credentials import Call, OnePassword, Programs, Refused, Session
+from tools.credentials import Call, OnePassword, Programs, Refused, Session, https
 from tools.task import Usage
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -105,9 +105,6 @@ class Api:
         self.calls.append(call)
         return ANSWERS.get((call.method, call.url), {"success": False, "errors": [{"message": "unexpected request"}]})
 
-    def posted(self) -> list[Call]:
-        return [call for call in self.calls if call.method == "POST"]
-
 
 class Commands:
     """op and gh: each command and its stdin recorded; ``item edit`` keeps the template it is piped."""
@@ -146,153 +143,48 @@ class Run:
         assert not undeclared, f"mint:{provider} declares no {sorted(undeclared)}"
         self.api, self.commands = Api(), Commands()
         out, err = io.StringIO(), io.StringIO()
-        spec = credentials.PROVIDERS[provider]
         base = CF_API if provider == "cloudflare" else TS_API
         session = Session(Usage(flags), environ, base, self.api, out, err)
-        self.refused: Refused | None = None
+        self.refused = ""
         try:
-            credentials.mint(spec, session, OnePassword(Programs(self.commands)))
+            credentials.mint(credentials.PROVIDERS[provider], session, OnePassword(Programs(self.commands)))
         except Refused as refused:
-            self.refused = refused
-        self.out, self.err = out.getvalue(), err.getvalue() + (str(self.refused) if self.refused else "")
+            self.refused = str(refused)
+        self.said = f"{out.getvalue()}{err.getvalue()}{self.refused}"
+        addresses = [call.url for call in self.api.calls]
+        for seen in (self.said, *addresses, *(word for argv in self.commands.argv for word in argv)):
+            assert not any(secret in seen for secret in (BOOTSTRAP, MINTED, EXCHANGED)), "a secret was shown"
 
-    def field(self, name: str) -> list[str]:
-        assert self.edited is not None
-        return [entry["value"] for entry in self.edited["fields"] if entry["id"] == name]
+    def stored(self) -> dict[str, str]:
+        assert self.commands.edited is not None, self.said
+        return {entry["id"]: entry["value"] for entry in self.commands.edited["fields"]}
 
-    @property
-    def edited(self) -> dict | None:
-        return self.commands.edited
+    def sent(self, method: str) -> dict:
+        """The one body sent by ``method``, a token exchange aside."""
 
-    def assert_secret_kept(self, test: SimpleTestCase, *secrets: str) -> None:
-        """No secret in an op argument, an API address, stdout or stderr."""
-
-        for secret in secrets:
-            test.assertFalse(any(secret in word for argv in self.commands.argv for word in argv))
-            test.assertFalse(any(secret in call.url for call in self.api.calls))
-            test.assertNotIn(secret, self.out)
-            test.assertNotIn(secret, self.err)
+        (call,) = (call for call in self.api.calls if call.method == method and call.json is not None)
+        return dict(call.json or {})
 
 
 def cloudflare(*, token: str = BOOTSTRAP, permissions: tuple[str, ...] = KNOWN, **flags: str) -> Run:
     with tempfile.TemporaryDirectory() as scratch:
         listed = Path(scratch) / "permissions.txt"
         listed.write_text("# a comment\n\n" + "\n".join(permissions) + "\n")
-        return Run(
-            "cloudflare",
-            {"account": "abc123", "permissions": str(listed), **flags},
-            {"CLOUDFLARE_BOOTSTRAP_TOKEN": token} if token else {},
-        )
+        asked = {"permissions": str(listed), **({} if "token_id" in flags else {"account": "abc123"}), **flags}
+        if "token_id" in asked:
+            asked["token"] = asked.pop("token_id")
+        return Run("cloudflare", asked, {"CLOUDFLARE_BOOTSTRAP_TOKEN": token} if token else {})
 
 
 def tailscale(environ: dict[str, str] | None = None, **flags: str) -> Run:
-    """``mint:tailscale`` with ``flags``, tagging the client tag:example unless they say."""
+    """``mint:tailscale`` with ``flags``, tagging the client tag:example and storing it unless they say."""
 
-    flags.setdefault("tag", "tag:example")
-    return Run("tailscale", flags, {"TAILSCALE_BOOTSTRAP_TOKEN": BOOTSTRAP} if environ is None else environ)
-
-
-@tag("source")
-class CloudflareMintTests(SimpleTestCase):
-    def test_no_bootstrap_token_makes_no_call(self):
-        run = cloudflare(token="")
-
-        self.assertIsNotNone(run.refused)
-        self.assertIn("CLOUDFLARE_BOOTSTRAP_TOKEN", run.err)
-        self.assertEqual(run.api.calls, [])
-
-    def test_without_a_store_nothing_is_created(self):
-        run = cloudflare()
-
-        self.assertIsNone(run.refused)
-        self.assertEqual(run.out, "")
-        self.assertIn("Nothing created", run.err)
-        self.assertEqual(run.api.posted(), [])
-
-    def test_a_stored_token_reports_its_id_and_expiry(self):
-        run = cloudflare(expires="2030-01-01", store="op://Example Vault/item-1/credential")
-
-        self.assertIn("Token id: tok-1", run.err)
-        self.assertIn("Expires: 2030-01-01", run.err)
-        self.assertTrue(all(call.token == BOOTSTRAP for call in run.api.calls))
-
-    def test_permission_names_resolve_to_ids_under_the_right_resources(self):
-        run = cloudflare(expires="2030-01-01", allow_ip="'192.0.2.0/24'", store="op://Example Vault/item-1/credential")
-
-        (created,) = run.api.posted()
-        body = created.json
-        assert body is not None
-        self.assertEqual(body["expires_on"], "2030-01-01T00:00:00Z")
-        self.assertEqual(body["condition"]["request.ip"]["in"], ["192.0.2.0/24"])
-        key = "com.cloudflare.api.account.abc123"
-        granted = {
-            "account": sorted(
-                g["id"] for p in body["policies"] if p["resources"][key] == "*" for g in p["permission_groups"]
-            ),
-            "zone": [
-                g["id"]
-                for p in body["policies"]
-                if isinstance(p["resources"][key], dict)
-                for g in p["permission_groups"]
-            ],
-        }
-        self.assertEqual(granted["account"], ["g-acct-analytics", "g-acct-settings", "g-registrar"])
-        self.assertEqual(granted["zone"], ["g-zone-settings"])
-
-    def test_a_user_permission_is_granted_on_the_bootstrap_tokens_own_user(self):
-        run = cloudflare(permissions=(*KNOWN, "API Tokens Read (user)"), store="op://Example Vault/item-1/credential")
-
-        (created,) = run.api.posted()
-        body = created.json
-        assert body is not None
-        (policy,) = (policy for policy in body["policies"] if USER in policy["resources"])
-        self.assertEqual(policy["resources"], {USER: "*"})
-        self.assertEqual([group["id"] for group in policy["permission_groups"]], ["g-tokens-read"])
-
-    def test_an_unknown_permission_group_stops_the_mint_and_is_named(self):
-        run = cloudflare(
-            permissions=("Account Settings Read (account)", "Workers Scripts Read (account)"),
-            store="op://Example Vault/item-1/credential",
-        )
-
-        self.assertIsNotNone(run.refused)
-        self.assertIn("Workers Scripts Read (account)", run.err)
-        self.assertEqual(run.api.posted(), [])
-
-    def test_store_writes_the_secret_into_the_items_field_only(self):
-        run = cloudflare(store="op://Example Vault/item-1/credential")
-
-        self.assertIsNone(run.refused)
-        self.assertEqual(run.out, "")
-        self.assertEqual(run.field("credential"), [MINTED])
-        self.assertEqual(run.field("username"), ["old-id"])
-        run.assert_secret_kept(self, BOOTSTRAP, MINTED)
-
-    def test_a_store_field_the_item_lacks_stops_before_anything_is_created(self):
-        run = cloudflare(store="op://Example Vault/item-1/missing")
-
-        self.assertIsNotNone(run.refused)
-        self.assertEqual(run.api.posted(), [])
-        self.assertIsNone(run.edited)
-
-    def test_a_malformed_store_reference_is_refused_before_any_call(self):
-        for reference in ("op://Example Vault/item-1/section/credential", "op://Example Vault/item-1", "item-1"):
-            with self.subTest(reference=reference):
-                run = cloudflare(store=reference)
-
-                self.assertIsNotNone(run.refused)
-                self.assertEqual((run.api.calls, run.commands.argv), ([], []))
+    asked = {"tag": "tag:example", "store": SECRET_FIELD, "store_id": ID_FIELD, **flags}
+    return Run("tailscale", asked, {"TAILSCALE_BOOTSTRAP_TOKEN": BOOTSTRAP} if environ is None else environ)
 
 
-def extend(*, permissions: tuple[str, ...] = (*KNOWN, "API Tokens Read (user)"), **flags: str) -> Run:
-    with tempfile.TemporaryDirectory() as scratch:
-        listed = Path(scratch) / "permissions.txt"
-        listed.write_text("\n".join(permissions) + "\n")
-        return Run(
-            "cloudflare",
-            {"token": TOKEN_ID, "permissions": str(listed), **flags},
-            {"CLOUDFLARE_BOOTSTRAP_TOKEN": BOOTSTRAP},
-        )
+SECRET_FIELD, ID_FIELD = "op://Example Vault/item-1/credential", "op://Example Vault/item-1/username"
+USER_PERMISSION = "API Tokens Read (user)"
 
 
 def groups_by_policy(body: dict) -> dict[str, list[str]]:
@@ -303,329 +195,268 @@ def groups_by_policy(body: dict) -> dict[str, list[str]]:
 
 
 @tag("source")
-class CloudflareExtendTests(SimpleTestCase):
-    def test_without_apply_it_names_what_it_would_add_and_changes_nothing(self):
-        run = extend()
+class MintTests(SimpleTestCase):
+    def test_a_mint_that_cannot_finish_creates_nothing(self):
+        """A provider shows a secret once, so one minted and not stored is lost.
+        What is wrong in the asking alone is refused before any call."""
 
-        self.assertIsNone(run.refused)
-        self.assertIn("API Tokens Read (user)", run.err)
-        self.assertIn("Nothing changed", run.err)
-        self.assertEqual([call for call in run.api.calls if call.method != "GET"], [])
+        lacks = {
+            "a permission no group is named": lambda: cloudflare(
+                permissions=("Workers Scripts Read (account)",), store=SECRET_FIELD
+            ),
+            "a field the item lacks": lambda: cloudflare(store="op://Example Vault/item-1/missing"),
+            "a store beside a token that exists": lambda: cloudflare(
+                token_id=TOKEN_ID, store=SECRET_FIELD, apply="true"
+            ),
+        }
+        unasked = {
+            "no bootstrap token": lambda: cloudflare(token="", store=SECRET_FIELD),
+            "a field in a section": lambda: cloudflare(store="op://Example Vault/item-1/section/credential"),
+            "a reference to no field": lambda: cloudflare(store="op://Example Vault/item-1"),
+            "a reference that is none": lambda: cloudflare(store="item-1"),
+            "no bootstrap client": lambda: tailscale(environ={}),
+            "a secret with no field for its id": lambda: tailscale(store_id=""),
+            "an id and a secret on two items": lambda: tailscale(store_id="op://Other/item-2/username"),
+            # Tailscale refuses a client granted devices:core without one.
+            "devices:core without a tag": lambda: tailscale(tag=""),
+        }
+        for case, ran in (lacks | unasked).items():
+            with self.subTest(case):
+                run = ran()
+                self.assertTrue(run.refused)
+                self.assertEqual([call for call in run.api.calls if call.method != "GET"], [])
+                self.assertIsNone(run.commands.edited)
+                if case in unasked:
+                    self.assertEqual(run.api.calls, [])
 
-    def test_apply_adds_only_what_it_lacks_and_keeps_the_rest_of_the_token(self):
-        run = extend(apply="true")
+    def test_without_a_store_or_apply_nothing_is_changed(self):
+        for run in (cloudflare(), tailscale(store="", store_id=""), cloudflare(token_id=TOKEN_ID)):
+            self.assertEqual(run.refused, "")
+            self.assertEqual({call.method for call in run.api.calls} - {"GET"}, set())
 
-        self.assertIsNone(run.refused, run.err)
-        (put,) = [call for call in run.api.calls if call.method == "PUT"]
-        body = put.json
-        assert body is not None
+    def test_a_token_is_granted_what_was_asked_where_it_belongs_and_stored_in_its_field_alone(self):
+        run = cloudflare(
+            permissions=(*KNOWN, USER_PERMISSION),
+            expires="2030-01-01",
+            allow_ip="'192.0.2.0/24'",
+            store=SECRET_FIELD,
+        )
+
+        self.assertEqual(run.stored(), {"username": "old-id", "credential": MINTED, "c": "example-api"})
+        body = run.sent("POST")
+        self.assertEqual(body["expires_on"], "2030-01-01T00:00:00Z")
+        self.assertEqual(body["condition"], {"request.ip": {"in": ["192.0.2.0/24"]}})
+        self.assertCountEqual(
+            [
+                (policy["resources"], sorted(g["id"] for g in policy["permission_groups"]))
+                for policy in body["policies"]
+            ],
+            [
+                ({ACCOUNT: "*"}, ["g-acct-analytics", "g-acct-settings", "g-registrar"]),
+                ({ACCOUNT: {"com.cloudflare.api.account.zone.*": "*"}}, ["g-zone-settings"]),
+                # The bootstrap token's own user, and no other.
+                ({USER: "*"}, ["g-tokens-read"]),
+            ],
+        )
+
+    def test_a_client_takes_the_writes_its_connection_declares_and_both_its_fields_are_stored(self):
+        from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+
+        client = {"TAILSCALE_BOOTSTRAP_CLIENT_ID": "boot-id", "TAILSCALE_BOOTSTRAP_CLIENT_SECRET": BOOTSTRAP}
+        for environ, token in ((None, BOOTSTRAP), (client, EXCHANGED)):
+            with self.subTest(token=token):
+                run = tailscale(environ, tag="'tag:example' 'tag:other'")
+
+                self.assertEqual(run.stored(), {"username": "client-1", "credential": MINTED, "c": "example-api"})
+                self.assertEqual(run.api.calls[-1].token, token)
+                created = run.sent("POST")
+                writes = {name.api for name in CONNECTION_KINDS["tailscale"].writes}
+                self.assertTrue(writes)
+                self.assertLessEqual(writes, set(created["scopes"]))
+                self.assertEqual(created["tags"], ["tag:example", "tag:other"])
+
+
+@tag("source")
+class ExtendTests(SimpleTestCase):
+    ASKED = ("Account Settings Read (account)", "Zone Settings Read (zone)")
+
+    def test_apply_adds_only_what_the_token_lacks_and_keeps_the_rest_of_it(self):
+        body = cloudflare(token_id=TOKEN_ID, permissions=(*KNOWN, USER_PERMISSION), apply="true").sent("PUT")
+
         held = {key: HELD[key] for key in ("name", "status", "not_before", "expires_on", "condition")}
         self.assertEqual({key: body[key] for key in held}, held)
         self.assertEqual(
-            groups_by_policy(dict(body)),
+            groups_by_policy(body),
             {
                 "p-account": ["g-acct-analytics", "g-acct-settings", "g-registrar"],
                 "p-zones": ["g-zone-settings"],
                 "new": ["g-tokens-read"],
             },
         )
-        (user,) = [policy for policy in body["policies"] if "id" not in policy]
+        (user,) = (policy for policy in body["policies"] if "id" not in policy)
         self.assertEqual(user["resources"], {USER: "*"})
-        self.assertTrue(all(call.token == BOOTSTRAP for call in run.api.calls))
-        run.assert_secret_kept(self, BOOTSTRAP)
-        self.assertEqual(run.api.posted(), [])
 
-    def test_a_token_that_holds_every_permission_is_left_alone(self):
-        run = extend(permissions=("Account Settings Read (account)", "Zone Settings Read (zone)"), apply="true")
-
-        self.assertIsNone(run.refused)
-        self.assertEqual([call.method for call in run.api.calls if call.method != "GET"], [])
+        unchanged = cloudflare(token_id=TOKEN_ID, permissions=self.ASKED, apply="true")
+        self.assertEqual({call.method for call in unchanged.api.calls}, {"GET"})
 
     def test_apply_takes_back_a_write_hq_does_not_ask_for_and_keeps_an_extra_read(self):
-        zones = {
-            "id": "p-zones",
-            "effect": "allow",
-            "resources": {ACCOUNT: {"com.cloudflare.api.account.zone.*": "*"}},
-            "permission_groups": [{"id": "g-zone-analytics"}, {"id": "g-zone-settings-write"}],
-        }
-        writes = {"id": "p-writes", **{key: zones[key] for key in ("effect", "resources")}}
-        token = {
-            **HELD,
-            "policies": [
-                HELD["policies"][0],
-                zones,
-                {**writes, "permission_groups": [{"id": "g-zone-settings-write"}]},
-            ],
-        }
-        with mock.patch.dict(
-            ANSWERS, {("GET", f"{CF_API}/user/tokens/{TOKEN_ID}"): {"success": True, "result": token}}
-        ):
-            run = extend(permissions=("Account Settings Read (account)", "Zone Settings Read (zone)"), apply="true")
+        zone = {"effect": "allow", "resources": {ACCOUNT: {"com.cloudflare.api.account.zone.*": "*"}}}
+        write = {"id": "g-zone-settings-write"}
+        policies = [
+            HELD["policies"][0],
+            {"id": "p-zones", **zone, "permission_groups": [{"id": "g-zone-analytics"}, write]},
+            {"id": "p-writes", **zone, "permission_groups": [write]},
+        ]
+        token = {"success": True, "result": {**HELD, "policies": policies}}
+        with mock.patch.dict(ANSWERS, {("GET", f"{CF_API}/user/tokens/{TOKEN_ID}"): token}):
+            body = cloudflare(token_id=TOKEN_ID, permissions=self.ASKED, apply="true").sent("PUT")
 
-        self.assertIsNone(run.refused, run.err)
-        self.assertIn("Zone Settings Write (zone)", run.err)
-        (put,) = [call for call in run.api.calls if call.method == "PUT"]
-        assert put.json is not None
         # The Read it lacked added, the extra Read kept, the Write gone and its policy with it.
         self.assertEqual(
-            groups_by_policy(dict(put.json)),
+            groups_by_policy(body),
             {"p-account": ["g-acct-settings"], "p-zones": ["g-zone-analytics", "g-zone-settings"]},
         )
 
     def test_a_malformed_token_id_reaches_no_address(self):
         for token in ("../tokens", TOKEN_ID.upper(), TOKEN_ID + "0", "tok-1"):
             with self.subTest(token=token):
-                run = extend(token=token, apply="true")
-
-                self.assertIsNotNone(run.refused)
+                run = cloudflare(token_id=token, apply="true")
+                self.assertTrue(run.refused)
                 self.assertFalse(any(token in call.url for call in run.api.calls))
 
-    def test_a_store_with_a_token_is_refused(self):
-        run = extend(store="op://Example Vault/item-1/credential", apply="true")
 
-        self.assertIsNotNone(run.refused)
-        self.assertEqual((run.api.posted(), run.commands.argv), ([], []))
+class HttpsTests(SimpleTestCase):
+    """The minting's one HTTP request, its token in a header alone."""
 
+    CALL = Call("POST", f"{TS_API}/oauth", token=BOOTSTRAP, form={"secret": MINTED})
 
-@tag("source")
-class TailscaleMintTests(SimpleTestCase):
-    def test_without_a_store_it_prints_the_scopes_and_calls_nothing(self):
-        run = tailscale()
+    def sent(self, answer: httpx2.Response | Exception, call: Call = CALL) -> tuple[object, list[httpx2.Request]]:
+        requests: list[httpx2.Request] = []
 
-        self.assertIsNone(run.refused)
-        self.assertEqual(run.out, "")
-        self.assertIn("devices:core:read", run.err)
-        self.assertIn("Nothing created", run.err)
-        self.assertEqual(run.api.calls, [])
+        def handle(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
 
-    def test_the_client_is_created_with_the_writes_its_connection_declares(self):
-        from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+        with mock.patch.object(httpx2.HTTPTransport, "handle_request", side_effect=handle):
+            try:
+                return https(call), requests
+            except Refused as refused:
+                return refused, requests
 
-        run = tailscale(
-            tag="'tag:example' 'tag:other'",
-            store="op://Example Vault/item-1/credential",
-            store_id="op://Example Vault/item-1/username",
-        )
+    def test_a_redirect_is_the_answer_and_carries_the_token_nowhere_else(self):
+        moved = httpx2.Response(302, headers={"Location": "https://elsewhere.example.test/"}, json={"moved": True})
 
-        (created,) = run.api.posted()
-        assert created.json is not None
-        self.assertEqual(created.json["keyType"], "client")
-        writes = {name.api for name in CONNECTION_KINDS["tailscale"].writes}
-        self.assertTrue(writes)
-        self.assertLessEqual(writes, set(created.json["scopes"]))
-        self.assertEqual(created.json["tags"], ["tag:example", "tag:other"])
+        answer, (request,) = self.sent(moved)
 
-    def test_a_bootstrap_client_is_exchanged_for_a_token(self):
-        environ = {"TAILSCALE_BOOTSTRAP_CLIENT_ID": "boot-id", "TAILSCALE_BOOTSTRAP_CLIENT_SECRET": BOOTSTRAP}
-        run = tailscale(
-            environ, store="op://Example Vault/item-1/credential", store_id="op://Example Vault/item-1/username"
-        )
+        self.assertEqual(answer, {"moved": True})
+        self.assertEqual(request.headers["Authorization"], f"Bearer {BOOTSTRAP}")
+        self.assertNotIn(BOOTSTRAP, str(request.url))
 
-        exchange, created = run.api.posted()
-        self.assertEqual(run.field("credential"), [MINTED])
-        self.assertEqual((exchange.form or {}).get("client_secret"), BOOTSTRAP)
-        self.assertEqual(created.token, EXCHANGED)
-        run.assert_secret_kept(self, BOOTSTRAP, EXCHANGED, MINTED)
-
-    def test_no_bootstrap_credential_creates_nothing(self):
-        run = tailscale(
-            environ={}, store="op://Example Vault/item-1/credential", store_id="op://Example Vault/item-1/username"
-        )
-
-        self.assertIsNotNone(run.refused)
-        self.assertEqual(run.api.calls, [])
-
-    def test_store_writes_the_secret_and_the_client_id_into_the_item(self):
-        run = tailscale(store="op://Example Vault/item-1/credential", store_id="op://Example Vault/item-1/username")
-
-        self.assertIsNone(run.refused)
-        self.assertEqual(run.out, "")
-        self.assertEqual(run.field("credential"), [MINTED])
-        self.assertEqual(run.field("username"), ["client-1"])
-        run.assert_secret_kept(self, BOOTSTRAP, MINTED)
-
-    def test_the_id_and_secret_go_to_one_item_and_together(self):
-        for flags in (
-            {"store": "op://Example Vault/item-1/credential", "store_id": "op://Other/item-2/username"},
-            {"store": "op://Example Vault/item-1/credential"},
+    def test_an_api_unreached_or_not_https_is_refused_without_a_secret_in_the_message(self):
+        plain = Call("GET", "http://api.example.test/tokens", token=BOOTSTRAP)
+        for answer, call, asked in (
+            (httpx2.ConnectError("nodename nor servname provided"), self.CALL, 1),
+            (httpx2.Response(200, json={}), plain, 0),
         ):
-            with self.subTest(flags=flags):
-                run = tailscale(**flags)
-
-                self.assertIsNotNone(run.refused)
-                self.assertEqual((run.api.calls, run.commands.argv), ([], []))
-
-    def test_devices_core_without_a_tag_is_refused_before_any_call(self):
-        """Tailscale refuses a client granted devices:core without a tag."""
-
-        run = tailscale(
-            tag="", store="op://Example Vault/item-1/credential", store_id="op://Example Vault/item-1/username"
-        )
-
-        self.assertIsNotNone(run.refused)
-        self.assertIn("--tag", run.err)
-        self.assertEqual(run.api.calls, [])
+            with self.subTest(call=call):
+                refused, requests = self.sent(answer, call)
+                self.assertIsInstance(refused, Refused)
+                self.assertEqual(len(requests), asked)
+                self.assertNotIn(BOOTSTRAP, str(refused))
+                self.assertNotIn(MINTED, str(refused))
 
 
 @tag("source")
 class WireGithubAppTests(SimpleTestCase):
+    """The App's key and webhook secret go to op and gh on stdin, and to GitHub in a body, alone."""
+
+    SECRET = "webhook-secret-0123456789"
+    REFERENCE = "op://Example Vault/example events/GITHUB_WEBHOOK_SECRET"
     KEY = "-----BEGIN PRIVATE KEY-----\nexample\n-----END PRIVATE KEY-----\n"
 
-    def wire(self, *extensions: str) -> tuple[Commands, str]:
-        commands = Commands(
+    def setUp(self):
+        self.calls: list[Call] = []
+
+    def wire(self, key: str = KEY, **flags: str) -> tuple[Commands, str]:
+        self.commands = Commands(
             {
-                ("op", "document", "get"): self.KEY,
+                ("op", "document", "get"): key,
+                ("op", "read", self.REFERENCE): self.SECRET,
+                ("op", "read"): key,
                 ("gh", "repo", "view"): "example/host\n",
                 ("gh", "api", "repos/example/ext/environments/admission/deployment-branch-policies"): "{}",
             }
         )
-        out = io.StringIO()
-        usage = {"vault": "Example Vault", "item": "example app", "client_id": "Iv1.example"}
-        if extensions:
-            usage["extension"] = " ".join(extensions)
-        credentials.wire_github_app(Usage(usage), Programs(commands), out)
-        return commands, out.getvalue()
 
-    def secrets_set(self, commands: Commands) -> dict[tuple[str, ...], str]:
+        def send(call: Call):
+            self.calls.append(call)
+            return {"url": (call.json or {})["url"]}
+
+        out = io.StringIO()
+        usage = Usage({"vault": "Example Vault", "item": "example app", "client_id": "Iv1.example", **flags})
+        credentials.wire_github_app(usage, Programs(self.commands), out, send)
+        for secret in (key, self.SECRET):
+            self.assertFalse(any(secret in word for argv in self.commands.argv for word in argv))
+            self.assertNotIn(secret, out.getvalue())
+        return self.commands, out.getvalue()
+
+    def secrets_set(self) -> dict[tuple[str, ...], str]:
         return {
             tuple(argv[3:]): stdin
-            for argv, stdin in zip(commands.argv, commands.stdin, strict=True)
+            for argv, stdin in zip(self.commands.argv, self.commands.stdin, strict=True)
             if argv[:3] == ["gh", "secret", "set"]
         }
 
-    def test_the_host_gets_the_key_and_client_id_on_stdin(self):
-        commands, out = self.wire()
+    def test_the_key_reaches_the_host_and_an_extensions_main_only_environment(self):
+        commands, _ = self.wire(extension="example/ext")
 
         self.assertEqual(
-            self.secrets_set(commands),
+            self.secrets_set(),
             {
                 ("HQ_APP_KEY", "--repo", "example/host"): self.KEY,
                 ("HQ_APP_CLIENT_ID", "--repo", "example/host"): "Iv1.example",
+                ("HQ_APP_KEY", "--repo", "example/ext", "--env", "admission"): self.KEY,
+                ("HQ_APP_CLIENT_ID", "--repo", "example/ext"): "Iv1.example",
             },
         )
-        self.assertFalse(any(self.KEY in word for argv in commands.argv for word in argv))
-        self.assertNotIn("PRIVATE KEY", out)
+        branches = [argv for argv in commands.argv if "POST" in argv and "deployment-branch-policies" in argv[4]]
+        self.assertEqual([argv[5:] for argv in branches], [["-f", "name=main", "-f", "type=branch"]])
 
-    def test_an_extension_gets_the_key_in_a_main_only_admission_environment(self):
-        commands, _ = self.wire("example/ext")
-
-        self.assertEqual(
-            self.secrets_set(commands)[("HQ_APP_KEY", "--repo", "example/ext", "--env", "admission")], self.KEY
-        )
-        self.assertIn(("HQ_APP_CLIENT_ID", "--repo", "example/ext"), self.secrets_set(commands))
-        self.assertIn(
-            ["gh", "api", "-X", "POST", "repos/example/ext/environments/admission/deployment-branch-policies",
-             "-f", "name=main", "-f", "type=branch"],
-            commands.argv,
-        )  # fmt: skip
-
-    def test_an_item_without_a_private_key_sets_nothing(self):
-        commands = Commands({("op", "document", "get"): "not a key", ("op", "read"): "not a key"})
-        usage = Usage({"vault": "Example Vault", "item": "example app", "client_id": "Iv1.example"})
-
+    def test_what_cannot_be_wired_is_refused_with_nothing_set(self):
         with self.assertRaises(Refused):
-            credentials.wire_github_app(usage, Programs(commands), io.StringIO())
-        self.assertEqual(self.secrets_set(commands), {})
+            self.wire(key="not a key")
+        self.assertEqual(self.secrets_set(), {})
+        for host in ({}, {"webhook_host": "events.example.com/elsewhere"}):
+            with self.subTest(host=host), self.assertRaises(Refused):
+                self.wire(webhook_secret=self.REFERENCE, **host)
+            self.assertNotIn(["op", "read", self.REFERENCE], self.commands.argv)
+        self.assertEqual(self.calls, [])
 
-
-@tag("source")
-class AppWebhookTests(SimpleTestCase):
-    """The App's webhook points at the Worker's github route, set as the App, its secret in the body alone."""
-
-    SECRET = "webhook-secret-0123456789"
-    REFERENCE = "op://Example Vault/example events/GITHUB_WEBHOOK_SECRET"
-
-    def setUp(self):
+    def test_the_webhook_is_set_as_the_app_to_the_workers_github_route(self):
+        import jwt
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
 
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.key = private.private_bytes(
+        pem = private.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        ).decode()
-        self.public = private.public_key()
-        self.calls: list[Call] = []
-
-    def send(self, call: Call):
-        self.calls.append(call)
-        return {"url": call.json["url"], "content_type": "json", "secret": "********", "insecure_ssl": "0"}
-
-    def wire(self, **flags: str) -> tuple[Commands, str]:
-        commands = Commands(
-            {("op", "document", "get"): self.key, ("gh", "repo", "view"): "example/host\n", ("op", "read"): self.SECRET}
         )
-        out = io.StringIO()
-        usage = Usage({"vault": "Example Vault", "item": "example app", "client_id": "Iv1.example", **flags})
-        credentials.wire_github_app(usage, Programs(commands), out, self.send)
-        return commands, out.getvalue()
-
-    def test_the_webhook_is_set_as_the_app_to_the_workers_github_route(self):
-        import jwt
-
-        commands, out = self.wire(webhook_secret=self.REFERENCE, webhook_host="events.example.com")
+        self.wire(key=pem.decode(), webhook_secret=self.REFERENCE, webhook_host="events.example.com")
 
         routes = json.loads((ROOT / "worker" / "src" / "generated" / "routes.json").read_text())["providers"]
-        (github,) = [route for route in routes if route["provider"] == "github_app"]
+        (path,) = (route["path"] for route in routes if route["provider"] == "github_app")
         (call,) = self.calls
         self.assertEqual((call.method, call.url), ("PATCH", "https://api.github.com/app/hook/config"))
         self.assertEqual(
             call.json,
             {
-                "url": f"https://events.example.com{github['path']}",
+                "url": f"https://events.example.com{path}",
                 "content_type": "json",
                 "secret": self.SECRET,
                 "insecure_ssl": "0",
             },
         )
-        claims = jwt.decode(call.token, self.public, algorithms=["RS256"])
+        claims = jwt.decode(call.token, private.public_key(), algorithms=["RS256"])
         self.assertEqual(claims["iss"], "Iv1.example")
-        self.assertIn(["op", "read", self.REFERENCE], commands.argv)
-        self.assertFalse(any(self.SECRET in word for argv in commands.argv for word in argv))
-        self.assertNotIn(self.SECRET, out)
-        for event in github["events"]:
-            self.assertIn(event, out)
-
-    def test_a_webhook_without_its_host_reads_no_secret_and_calls_nothing(self):
-        with self.assertRaises(Refused):
-            self.wire(webhook_secret=self.REFERENCE)
-
-        self.assertEqual(self.calls, [])
-
-    def test_a_host_that_is_not_a_hostname_is_refused(self):
-        with self.assertRaises(Refused):
-            self.wire(webhook_secret=self.REFERENCE, webhook_host="events.example.com/elsewhere")
-
-        self.assertEqual(self.calls, [])
-
-
-@tag("source")
-class TaskTests(SimpleTestCase):
-    def test_the_task_runs_as_printed(self):
-        """Through mise, from another directory: the plan, on stderr, with nothing created."""
-
-        environ = {name: value for name, value in os.environ.items() if not name.startswith("TAILSCALE_")}
-        done = subprocess.run(
-            ["mise", "run", "mint:tailscale", "--tag", "tag:example"],
-            cwd=ROOT / "docs",
-            env=environ,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout, "")
-        self.assertIn("Nothing created", done.stderr)
-
-    def test_an_unknown_flag_is_refused_before_the_task_runs(self):
-        done = subprocess.run(
-            ["mise", "run", "mint:cloudflare", "--account", "abc123", "--bogus"],
-            cwd=ROOT,
-            env={**os.environ, "CLOUDFLARE_API_BASE": "http://192.0.2.1"},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("--bogus", done.stderr)

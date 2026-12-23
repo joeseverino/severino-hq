@@ -489,14 +489,6 @@ def read_now_standing(url: str) -> Standing:
     return _drawn(read_standing(dict.fromkeys(forced), asked, connection_ref=ref))
 
 
-def kind_read_standing(kind: str) -> Standing:
-    """How the last ask for a read of ``kind`` stands, as a Read now control
-    of that kind draws it (``read_now_standing``)."""
-
-    asked = max((at for ref, asked_kind, at in _asked() if not ref and asked_kind == kind), default=None)
-    return Standing() if asked is None else _drawn(read_standing((kind,), asked))
-
-
 def _drawn(standing: Standing) -> Standing:
     """A read's standing as its control draws it: idle once it ended well,
     the page showing what it stored."""

@@ -1,6 +1,5 @@
 """Infrastructure desired state and policy-gated operation requests."""
 
-from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
@@ -30,6 +29,7 @@ from hq.domains.control_plane.providers import (
     validate_spec,
 )
 from hq.platform.application.json_schemas import MESSAGE, Int64
+from hq.platform.core.models import free_slug
 lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
 lazy from hq.domains.control_plane.providers import last_reported
 
@@ -278,17 +278,7 @@ def suggest_key(kind: str, spec: dict[str, Any]) -> str:
     # Dots become separators before slugify sees them. Left alone, slugify
     # deletes them, and "app.example.com" suggests the key "appexamplecom",
     # a permanent, unreadable name for the sake of one substitution.
-    base = slugify(hint.replace(".", "-"))[:180] or slugify(kind)
-    if not ManagedResource.objects.filter(key=base).exists():
-        return base
-    # Several records for one name is normal (a zone apex has nine) and
-    # stopping to ask for a name that is merely taken is not worth the
-    # interruption.
-    for suffix in range(2, 100):
-        candidate = f"{base[:176]}-{suffix}"
-        if not ManagedResource.objects.filter(key=candidate).exists():
-            return candidate
-    return base
+    return free_slug(ManagedResource.objects, "key", hint.replace(".", "-"), slugify(kind))
 
 
 def serialize_resource(resource: ManagedResource) -> ManagedResourceItem:
@@ -552,19 +542,6 @@ def save_carried(
     Consent(principal).require(command.kind)
     require_writable(command.kind, command.spec)
     _save(command, principal=principal, consented=None, current=current)
-
-
-@transaction.atomic
-def declare(kind: str, spec: dict[str, Any], *by: str, save: Callable[..., object]) -> ManagedResource:
-    """The one record of ``kind`` whose spec holds what ``spec`` does under
-    each field ``by`` names, as ``spec`` now: written by ``save``
-    (``save_managed_resource``, ``save_carried``) and held until the caller queues its step."""
-
-    named = {f"spec__{field}": spec[field] for field in by}
-    current = ManagedResource.objects.select_for_update().filter(kind=kind, **named).first()
-    key = current.key if current else suggest_key(kind, spec)
-    save(ManagedResourceCommand(key=key, kind=kind, spec=spec), current=current)
-    return ManagedResource.objects.select_for_update().get(key=key)
 
 
 @transaction.atomic

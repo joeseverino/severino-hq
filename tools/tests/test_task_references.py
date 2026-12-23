@@ -37,11 +37,6 @@ OPTION_VALUES = {
 # A word that stands for a task rather than naming one: a variable, a
 # placeholder, a template.
 STAND_IN = re.compile(r"[$%<>{}\[\]]|^$")
-# Names in a fixture's own mise config, which no task of this checkout's is.
-FIXTURE_TASKS = {
-    # The dead reference this file's own test shows on its line.
-    ("tools/tests/test_task_references.py", "of"),
-}
 # A word's quoting and the punctuation of the sentence around it.
 QUOTED = re.compile(r"^[('\"\\]+|[.,;:)'\"\\]+$")
 
@@ -104,32 +99,18 @@ SECOND_JOBS = {
 GATE_JOBS = set(tasks_named(GATES[2:]))
 
 
-def where_named(path: str, text: str, name: str) -> list[str]:
-    """Each line of ``text`` where a ``mise run`` command names ``name``, as
-    path:line: text, or the path alone when the command spans lines."""
-
-    lines = [
-        f"{path}:{number}: {line.strip()}"
-        for number, line in enumerate(text.splitlines(), 1)
-        if name in named_tasks(line)
-    ]
-    return lines or [f"{path}: {name}"]
-
-
 @tag("source")
 class TaskReferenceTests(SimpleTestCase):
     def test_every_task_a_tracked_file_names_exists(self):
         """A task renamed or retired leaves no command that names it: in a
         workflow, a doc, a message, a test or a script."""
         tasks = set(mise_tasks())
-        texts = dict(tracked_texts())
-        named = [(path, name) for path, text in texts.items() for name in named_tasks(text)]
+        named = {(path, name) for path, text in tracked_texts() for name in named_tasks(text)}
         self.assertGreater(len(named), 100)
-        dead = sorted({(path, name) for path, name in named if not a_task(name, tasks)} - FIXTURE_TASKS)
         self.assertEqual(
-            [line for path, name in dead for line in where_named(path, texts[path], name)],
+            sorted(each for each in named if not a_task(each[1], tasks)),
             [],
-            "each line runs `mise run` on a task that does not exist; in prose, reword it so no task name follows",
+            "each file runs `mise run` on a task that does not exist; in prose, reword it so no task name follows",
         )
 
 
@@ -145,15 +126,6 @@ class CommandLineTests(SimpleTestCase):
         self.assertTrue(a_task("lint:*", {"lint:ruff"}))
         self.assertFalse(a_task("lint:*", {"lint:a:b"}))
         self.assertFalse(a_task("checks:*", {"lint:ruff"}))
-
-    def test_a_dead_reference_is_shown_on_its_line(self):
-        text = "Runs the suite.\nThe gate is one mise run of every suite.\n"
-        self.assertEqual(
-            where_named("tools/example.py", text, "of"),
-            ["tools/example.py:2: The gate is one mise run of every suite."],
-        )
-        # A name no one line holds, as in a command split across lines, names its file alone.
-        self.assertEqual(where_named("a.yml", "mise run lint", "fast"), ["a.yml: fast"])
 
 
 @tag("source")

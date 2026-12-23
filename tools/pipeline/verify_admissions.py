@@ -9,13 +9,14 @@ entry and wheel for ``compose_plugins``. Stdlib only: its job sets up no toolcha
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+
+from tools.pipeline.compose_plugins import sha256
 
 POLICY = "policy/plugin-admission-v1.json"
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -32,10 +33,6 @@ Run = Callable[..., subprocess.CompletedProcess[bytes]]
 
 class Refused(Exception):
     """An admission that cannot be composed; the message is a public annotation."""
-
-
-def sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def first(directory: Path, pattern: str) -> Path | None:
@@ -106,7 +103,7 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     parser.add_argument("--out", type=Path, default=Path("build/compose-args"))
     arguments = parser.parse_args(argv)
     try:
-        policy_sha = sha256(arguments.policy.read_bytes())
+        policy_sha = sha256(arguments.policy)
         composition = json.loads(arguments.set.read_text())
         compose_args = verify(composition, policy_sha, arguments.artifacts, arguments.cordon, run)
     except Refused as refused:

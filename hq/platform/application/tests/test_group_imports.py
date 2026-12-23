@@ -10,6 +10,7 @@ A task runs with uv's default groups unless it names another with `uv run
 installs.
 """
 
+import fnmatch
 import importlib.metadata
 import itertools
 import re
@@ -21,7 +22,6 @@ from django.test import SimpleTestCase, tag
 
 from hq.platform.application.tests.facts import Import, imports, package_of
 from hq.platform.application.tests.source import source_files
-from hq.platform.application.tests.test_mise_config import context_admits
 from hq.platform.application.tests.tree import image_excludes
 from tests.mise_tasks import body, mise_tasks
 
@@ -164,6 +164,19 @@ def loaded_imports(found: list[Import], package: str, *, lazy_waits: bool) -> se
 
     waiting = {"called", "guarded", "typed"} | ({"lazy"} if lazy_waits else set())
     return {name for each in found if not each.waits & waiting for name in each.modules(package)}
+
+
+def context_admits(ignore: list[str], path: str) -> bool:
+    """Whether a .dockerignore leaves ``path`` in the build context: its last matching line decides."""
+    admitted = True
+    for raw in ignore:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        pattern = line.removeprefix("!").strip("/")
+        if fnmatch.fnmatchcase(path, pattern) or path.startswith(pattern + "/"):
+            admitted = line.startswith("!")
+    return admitted
 
 
 def collected() -> list[Path]:

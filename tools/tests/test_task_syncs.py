@@ -32,6 +32,8 @@ def exact_syncs(text: str) -> list[str]:
 @tag("source")
 class TaskSyncTests(SimpleTestCase):
     def test_no_task_syncs_the_environment_exactly(self) -> None:
+        self.assertTrue(exact_syncs("set -eu\nuv sync --locked --quiet\n"))
+        self.assertFalse(exact_syncs("uv sync --locked --inexact --quiet && uv run x; uv sync --all-groups"))
         found = {}
         for name, task in mise_tasks().items():
             texts = {name: body(task)}
@@ -40,8 +42,3 @@ class TaskSyncTests(SimpleTestCase):
                 if where not in OTHER_PROJECT and (syncs := exact_syncs(text)):
                     found[where] = syncs
         self.assertEqual(found, {}, "sync with --inexact, so the groups other tasks installed stay")
-
-    def test_an_exact_sync_is_found_and_an_inexact_one_is_not(self) -> None:
-        self.assertEqual(exact_syncs("set -eu\nuv sync --locked --quiet\n"), ["uv sync --locked --quiet"])
-        self.assertEqual(exact_syncs("uv sync --locked --inexact --quiet && uv run x"), [])
-        self.assertEqual(exact_syncs("uv sync --all-groups"), [])

@@ -35,7 +35,6 @@ from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
     delivery_targets,
-    managed,
     save_adopted,
     save_managed_resource,
     suggest_key,
@@ -520,13 +519,9 @@ def request_reconcile(
 
 
 @transaction.atomic
-def declare_applied(
-    kind: str, spec: dict[str, Any], command: OperationCommand, *, consented: Consented
-) -> ResourceSaved | OperationAsked:
-    """``spec`` as the one declaration of ``kind`` for its identity, applied
-    now: a save that changed nothing asks its reconcile again, as a fix pressed
-    after the provider moved back must, so no press says it worked having
-    applied nothing."""
+def declare_one[Said](kind: str, spec: dict[str, Any], save: Callable[..., Said]) -> tuple[ManagedResource, Said]:
+    """The one declaration of ``kind`` for its identity, as ``spec`` now, and
+    what ``save`` (``save_managed_resource``, ``save_carried``) answered as it wrote it."""
 
     identity = record_identity(kind, spec)
     current = next(
@@ -538,14 +533,8 @@ def declare_applied(
         None,
     )
     key = current.key if current else suggest_key(kind, spec)
-    saved = save_managed_resource(
-        ManagedResourceCommand(key=key, kind=kind, spec=spec),
-        consented=consented,
-        current=current,
-    )
-    if saved["applying"] is None:
-        return request_reconcile(command, consented=consented, current=managed().record(key))
-    return saved
+    said = save(ManagedResourceCommand(key=key, kind=kind, spec=spec), current=current)
+    return ManagedResource.objects.select_for_update().get(key=key), said
 
 
 @transaction.atomic
@@ -555,7 +544,12 @@ def declare(command: OperationCommand, *, consented: Consented, change: Change) 
 
     def write(each: Declaration) -> ResourceSaved | OperationAsked:
         if each.was is None:
-            return declare_applied(each.kind, dict(each.spec), command, consented=consented)
+            save = partial(save_managed_resource, consented=consented)
+            resource, saved = declare_one(each.kind, dict(each.spec), save)
+            # A fix pressed after the provider moved back saves no change, and is applied again.
+            if saved["applying"] is None:
+                return request_reconcile(command, consented=consented, current=resource)
+            return saved
         return save_managed_resource(
             ManagedResourceCommand(key=each.key, kind=each.kind, spec=dict(each.spec), enabled=each.enabled),
             consented=consented,

@@ -89,7 +89,7 @@ runs:
     # Each tool is checked against the attestation or signature its mise.lock
     # entry names, not only the entry's checksum, so an entry edited to an
     # artifact its publisher did not attest is refused. Every mise-action step
-    # sets it (test_pipeline.py, ProvenanceTests).
+    # sets it (test_pipeline.py, LeastPrivilegeTests).
     - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       env:
         MISE_LOCKED_VERIFY_PROVENANCE: "1"

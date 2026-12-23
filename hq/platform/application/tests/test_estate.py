@@ -154,7 +154,7 @@ class PublicAddressTests(TestCase):
             shown = get_resource("machines", "example-vps", principal=READ)["header_addresses"]
         self.assertEqual(
             [(item["label"], item["address"], item["holder"]) for item in shown],
-            [("Tailnet", "100.64.0.10", ""), ("Public", "203.0.113.7", "Example Hosting")],
+            [("Tailnet", "100.64.0.10", ""), ("Internet", "203.0.113.7", "Example Hosting")],
         )
 
 

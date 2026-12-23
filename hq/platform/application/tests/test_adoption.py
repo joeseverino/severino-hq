@@ -1,19 +1,31 @@
-"""Only a connection that manages adopts, and an operator's "not managed" sticks."""
+"""What HQ takes on of what the providers hold, exactly as each holds it and
+only through a connection that manages, and what it lets go: an operator's
+"not managed" and a record removed at its provider both stick."""
+
+from unittest import mock
 
 from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
+from hq.domains.control_plane.models import ManagedResource, NotManaged, OperationRequest, ProviderConnection
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy, validate_spec
+from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import connection, declare
+from hq.platform.core.testing import connection, declare, managing_everything, operator
 
-from ..adoption import ADOPT, unmanaged
-from ..infrastructure import managed, resolved_spec
-from ..report_testing import bridged
+from .. import adoption
+from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, unmanaged, unmanaged_services
+from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..infrastructure import ResourceState, managed, resolved_spec, resource_health
+from ..inventory import record_inventory
+from ..report_testing import bridged, refused_part
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
-from ..zones import find_zone
+from ..zones import adopt_zone_records, find_zone
+from .inventory_records import A_PROXY, A_REWRITE, ANOTHER, a_sweep
 
 ZONE_KIND = "cloudflare.zone"
 RECORD_KIND = "cloudflare.dns_record"
@@ -118,3 +130,247 @@ class AdoptionTests(TestCase):
         (found,) = [item for item in unmanaged() if item.kind == kind]
         self.assertEqual((found.hostname, found.observed_only, found.adoptable), ("status.example.com", True, False))
         self.assertEqual(resolved_spec(declared)["routes"], [{"domain": "app.example.com", "upstream": "app:8080"}])
+
+    def test_a_record_hq_removed_is_not_taken_back_on_from_a_list_read_before(self):
+        """Every path that writes a declaration reads the stored list, so the removal reaches the list itself."""
+
+        connection("cloudflare_api", "example-dns", manages=True)
+        swept_dns()
+        record = ManagedResource.objects.get(kind=RECORD_KIND)
+        request_removal(OperationCommand(), consented=consented(cli_principal()), current=record)
+        claim = claim_next_operation("example-controller", capabilities=((RECORD_KIND, "delete"),))
+        done = ControllerReport(success=True, observed_generation=record.generation, status={})
+        report_operation(claim["operation"]["id"], done, controller_id="example-controller")
+        self.assertEqual(held(), [ZONE_KIND])
+
+        self.assertEqual(adopt_zone_records("example.com", principal=cli_principal()), [])
+
+    def test_removal_through_a_connection_that_only_observes_forgets_and_deletes_nothing(self):
+        operator(self.client)
+        declare("app-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "10.0.0.10"})
+        connection("adguard", manages=False)
+
+        self.client.post(reverse("control_plane:remove", kwargs={"key": "app-dns"}), form_keyed({"reason": "Retired."}))
+
+        self.assertEqual((held(), OperationRequest.objects.count()), ([], 0))
+
+
+class AsItIsTests(TestCase):
+    """The declaration starts equal to the world, so the first reconcile is a
+    no-op: adopted with defaults, a host that had HSTS on would lose it."""
+
+    def setUp(self):
+        managing_everything(("portainer", "a-portainer"))
+
+    def test_a_hostname_is_taken_on_whole_with_every_setting_it_has_or_not_at_all(self):
+        rewrite = {"domain": "shop.example.com", "answer": "10.0.0.20"}
+        record_inventory(a_sweep(**{"adguard.rewrite": [rewrite], "npm.proxy_host": [A_PROXY]}))
+        take_on = adoption.take_on
+
+        def second_fails(found, **asked):
+            if ManagedResource.objects.exists():
+                raise RuntimeError("boom")
+            return take_on(found, **asked)
+
+        with mock.patch.object(adoption, "take_on", second_fails):
+            self.assertFalse(pressed(ADOPT_SERVICE, hostname="shop.example.com")["ok"])
+        self.assertEqual(held(), [])
+
+        pressed(ADOPT_SERVICE, hostname="shop.example.com")
+
+        self.assertEqual(held(), ["adguard.rewrite", "npm.proxy_host"])
+        self.assertEqual(unmanaged_services(), ())
+        spec = ManagedResource.objects.get(kind="npm.proxy_host").spec
+        for setting in ("hsts_enabled", "hsts_subdomains", "trust_forwarded_proto", "websocket"):
+            self.assertTrue(spec[setting], setting)
+        self.assertEqual(spec["forward_port"], 3000)
+        self.assertEqual(validate_spec("npm.proxy_host", spec), spec)
+
+    def test_a_sweep_takes_on_everything_adoptable_but_a_container_no_project_declares(self):
+        records = {
+            "adguard.rewrite": [A_REWRITE, ANOTHER],
+            "npm.proxy_host": [A_PROXY],
+            "portainer.container": [A_COMPOSED_CONTAINER, A_STRAY_CONTAINER],
+        }
+        # Nobody decided it should exist, so it waits for a person at every sweep.
+        for _sweep in range(2):
+            bridged("inventory", a_sweep(**records))
+            waiting = unmanaged()
+            self.assertEqual(
+                [(item.identity, item.adoptable) for item in waiting], [(("a-docker-host", "a-stray"), False)]
+            )
+        self.assertEqual(adopt_discovered("portainer.container", principal=cli_principal()), {"adopted": []})
+
+        pressed(ADOPT, kind="portainer.container", token=waiting[0].token)
+
+        self.assertEqual(unmanaged(), ())
+
+    def test_a_sweep_confirms_what_it_finds_as_declared_and_nothing_else(self):
+        """Nothing queues a reconcile for what has not drifted, so a sweep is
+        what says an untouched declaration was observed."""
+
+        bridged("inventory", a_sweep(**{"adguard.rewrite": [A_REWRITE]}))
+        resource = ManagedResource.objects.get(kind="adguard.rewrite")
+        for step in ("swept", "adopted again"):
+            with self.subTest(step):
+                if step == "adopted again":
+                    adopt_discovered("adguard.rewrite", principal=cli_principal())
+                    resource.refresh_from_db()
+                self.assertEqual(resource.observed_generation, resource.generation)
+                self.assertEqual(resource.status.get("domain"), A_REWRITE["domain"])
+                self.assertEqual(resource_health(resource)["state"], "healthy")
+
+        before = resource.last_observed_at
+        bridged("inventory", {"adguard.rewrite": {"ok": False, "records": [], "error": "timed out"}})
+        resource.refresh_from_db()
+        self.assertEqual(resource.last_observed_at, before)
+
+        # One that drifted is left for a reconcile.
+        resource.spec, resource.generation = {**resource.spec, "answer": "10.0.0.99"}, resource.generation + 1
+        resource.save(update_fields=["spec", "generation"])
+        bridged("inventory", a_sweep(**{"adguard.rewrite": [A_REWRITE]}))
+        resource.refresh_from_db()
+        self.assertNotEqual(resource.observed_generation, resource.generation)
+
+
+A_COMPOSED_CONTAINER = {
+    "name": "a-web",
+    "host": "a-docker-host",
+    "connection_ref": "a-portainer",
+    "stack": "a-project",
+}
+A_STRAY_CONTAINER = {
+    "name": "a-stray",
+    "host": "a-docker-host",
+    "connection_ref": "a-portainer",
+    "stack": "",
+}
+
+
+class AContainerIsWhatAComposeProjectDeclaresTests(TestCase):
+    """A container is forgotten once its machine lists it no more: HQ cannot
+    create one, so a declaration of a deleted one could never be met."""
+
+    ELSEWHERE = {**A_COMPOSED_CONTAINER, "name": "b-web", "host": "b-docker-host"}
+    ANOTHER = {**A_COMPOSED_CONTAINER, "name": "a-db"}
+
+    def setUp(self):
+        managing_everything(("portainer", "a-portainer"))
+
+    def names(self):
+        return {resource.spec.get("name") for resource in ManagedResource.objects.filter(kind="portainer.container")}
+
+    def sweep(self, *records, **report):
+        return bridged("inventory", {"portainer.container": {"ok": True, "records": list(records), **report}})
+
+    def test_one_its_machine_no_longer_lists_is_forgotten_until_it_returns(self):
+        self.sweep(A_COMPOSED_CONTAINER, self.ELSEWHERE)
+        declare("example-retired", "example.retired")
+
+        # A machine the sweep did not list keeps its containers.
+        result = self.sweep(self.ANOTHER)
+
+        self.assertEqual(self.names(), {"a-db", "b-web"})
+        # A record of a kind no provider declares goes with its adapter.
+        self.assertEqual(len(result["retired"]), 2)
+        self.assertIn("example-retired", result["retired"])
+        self.sweep(A_COMPOSED_CONTAINER, self.ANOTHER)
+        self.assertIn("a-web", self.names())
+
+    def test_a_partial_listing_or_one_on_demand_forgets_nothing(self):
+        self.sweep(A_COMPOSED_CONTAINER)
+        self.sweep(self.ANOTHER, refused_parts=[refused_part("")])
+        self.assertIn("a-web", self.names())
+        self.sweep(ok=False, error="down")
+        self.assertIn("a-web", self.names())
+
+        resource = ManagedResource.objects.get(spec__name="a-web")
+        resource.spec = {**resource.spec, "on_demand": True}
+        resource.save(update_fields=["spec"])
+        self.sweep(self.ANOTHER)
+        self.assertIn("a-web", self.names())
+
+
+def a_unit(name, **fields):
+    return {
+        "unit": name,
+        "load": "loaded",
+        "active": "active",
+        "sub": "running",
+        "read_at": "2026-01-01T00:00:00Z",
+        **fields,
+    }
+
+
+class HQsOwnUnitsAreTheInstalledSetTests(TestCase):
+    """The units HQ acts on are the ones its release installed, taken on and
+    forgotten by the reading alone, with no connection and no click."""
+
+    def sweep(self, *records):
+        return bridged("inventory", {"host.unit": {"ok": True, "records": list(records)}})
+
+    def units(self):
+        return set(ManagedResource.objects.filter(kind="host.unit").values_list("spec__unit", flat=True))
+
+    def test_a_shipped_unit_is_taken_on_and_forgotten_once_it_leaves(self):
+        self.sweep(a_unit("example-job.service"), a_unit("example-job.timer"), a_unit("other.service", foreign=True))
+
+        self.assertEqual(self.units(), {"example-job.service", "example-job.timer"})
+
+        timer = ManagedResource.objects.get(spec__unit="example-job.timer")
+        operation = OperationRequest.objects.create(
+            resource=timer, action="start", requested_actor="example", idempotency_key="example-start"
+        )
+        self.sweep(a_unit("example-job.service"))
+
+        self.assertEqual(self.units(), {"example-job.service", "example-job.timer"}, "an unfinished act keeps it")
+
+        operation.state, operation.completed_at = OperationRequest.State.SUCCEEDED, timezone.now()
+        operation.save(update_fields=["state", "completed_at"])
+        result = self.sweep(a_unit("example-job.service"))
+
+        self.assertEqual(self.units(), {"example-job.service"})
+        self.assertEqual(result["retired"], [timer.key])
+
+    def test_a_unit_of_any_type_that_failed_reads_failed_until_it_runs_again(self):
+        from ..findings.derived import findings
+
+        names = ("example-ring.path", "example-job.timer", "example-job.service", "example-unit.socket")
+        failed = {"active": "failed", "sub": "failed", "result": "unit-start-limit-hit"}
+
+        def health():
+            return {
+                r.spec["unit"]: resource_health(r)["state"] for r in ManagedResource.objects.filter(kind="host.unit")
+            }
+
+        self.sweep(*(a_unit(name, **failed) for name in names))
+        self.assertEqual(health(), dict.fromkeys(names, ResourceState.DEGRADED))
+        # Each said once, by the rule that says why and how to start it again.
+        rules = [finding["rule"] for finding in findings(principal=cli_principal())["findings"]]
+        self.assertEqual((rules.count("unit-failed"), rules.count("reporting-a-fault")), (len(names), 0))
+
+        self.sweep(*(a_unit(name) for name in names))
+        self.assertEqual(health(), dict.fromkeys(names, ResourceState.HEALTHY))
+
+
+class ADeclarationCanAlwaysBeGotRidOfTests(TestCase):
+    """Removing a declaration must not depend on HQ being able to delete the
+    thing it describes.
+
+    A tailnet device joined by somebody running `tailscale up` on it. HQ never
+    created it and has no delete for it, so removing the declaration forgets it.
+    """
+
+    def test_a_kind_can_be_removed_or_says_why_not_and_never_both(self):
+        for kind, provider in sorted(PROVIDERS.items()):
+            if provider.declaration_only:
+                removable, explanation = True, ""  # removal forgets the declaration; always available
+            else:
+                removable, explanation = controller_action_policy(kind, OperationRequest.Action.DELETE)
+            with self.subTest(kind=kind):
+                self.assertNotEqual(
+                    removable,
+                    bool(provider.removal_gap),
+                    f"{explanation} Implement the delete, mark it declaration-only, or say in `removal_gap` why "
+                    "its declarations cannot be removed, and only while they cannot.",
+                )

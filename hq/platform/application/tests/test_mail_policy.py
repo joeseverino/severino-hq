@@ -72,6 +72,9 @@ class SpfTests(SimpleTestCase):
                 self.assertIn(said, policy.default_result)
                 self.assertEqual(compose_spf(policy.terms), record)
         self.assertFalse(parse_spf("v=DMARC1; p=reject").valid)
+        # The senders form draws it as published: no record stops nobody, and one with no all term leaves them neutral.
+        for record, chosen in (("", "+"), ("v=spf1 include:example.net", "?"), ("v=spf1 ~all", "~")):
+            self.assertEqual(MailSendersForm(policy=parse_spf(record))["default"].initial, chosen)
 
     def test_only_terms_that_cost_a_lookup_count_toward_the_limit_past_which_all_fail(self):
         def policy(term, count):
@@ -84,13 +87,6 @@ class SpfTests(SimpleTestCase):
         ):
             with self.subTest(lookups=lookups):
                 self.assertEqual((found.lookups, found.over_limit), (lookups, over))
-
-    def test_the_senders_form_draws_what_an_unlisted_sender_meets_as_published(self):
-        def chosen(record):
-            return MailSendersForm(policy=parse_spf(record))["default"].initial
-
-        # No record stops nobody; a record with no all term leaves them neutral.
-        self.assertEqual((chosen(""), chosen("v=spf1 include:example.net"), chosen("v=spf1 ~all")), ("+", "?", "~"))
 
 
 class SummaryTests(SimpleTestCase):

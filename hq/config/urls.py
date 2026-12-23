@@ -11,7 +11,7 @@ from mozilla_django_oidc.views import OIDCLogoutView
 # is bound lazily and imported only when the setting below calls it.
 lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
-from hq.domains.projects.views import PostureView, WatchingRefreshView, WatchingView
+from hq.domains.projects.views import PostureView, WatchingView
 from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
@@ -162,7 +162,6 @@ urlpatterns = [
     path("commands/", commands, name="commands"),
     path("commands/<str:name>/", CommandView.as_view(), name="command"),
     path("watching/", WatchingView.as_view(), name="watching"),
-    path("watching/refresh/", WatchingRefreshView.as_view(), name="watching_refresh"),
     path("posture/", PostureView.as_view(), name="posture"),
     path("api/", public("hq.platform.api.urls", REFUSED_CREDENTIALS)),
     # Every host domain's own URL configuration, where its declaration mounts it.

@@ -7,8 +7,6 @@ from tools.source_scans import endpoint_findings, mise_trust_findings, python_fi
 
 @tag("source")
 class SourceScanCaseTests(SimpleTestCase):
-    """Each scan finds its form in every way a tool writes it, and passes the right one."""
-
     def test_a_shell_git_list_without_z_is_found_and_one_with_it_passes(self):
         text = (
             "git ls-files --others | while read -r f; do :; done\n"
@@ -37,6 +35,8 @@ class SourceScanCaseTests(SimpleTestCase):
                 "env = clean_env(MISE_TRUSTED_CONFIG_PATHS=str(tree))",
                 "os.environ['MISE_TRUSTED_CONFIG_PATHS'] = config",
                 "ENV MISE_TRUSTED_CONFIG_PATHS=/tools",
+                'trusted = os.environ.get("MISE_TRUSTED_CONFIG_PATHS")',
+                'echo "${MISE_TRUSTED_CONFIG_PATHS}"',
             )
         )
         self.assertEqual([line for line, _ in mise_trust_findings("a.sh", text)], [1, 2, 3, 4, 5, 6])
@@ -52,7 +52,3 @@ class SourceScanCaseTests(SimpleTestCase):
             )
         )
         self.assertEqual([line for line, _ in endpoint_findings("a.toml", text)], [1, 2, 3])
-
-    def test_a_read_of_the_mise_trust_passes(self):
-        text = 'trusted = os.environ.get("MISE_TRUSTED_CONFIG_PATHS")\necho "${MISE_TRUSTED_CONFIG_PATHS}"\n'
-        self.assertEqual(mise_trust_findings("a.sh", text), [])

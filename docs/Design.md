@@ -738,8 +738,7 @@ Decoration:
    in `hq/platform/core/part_examples/`, which the `Part` names. An entry that
    draws several parts together goes in the module of its family under
    `families/`, the prefix of its name (`table/`, `form/`); a new family is a
-   new module there, imported by the catalog's `__init__.py`, and the guards
-   over the browser modules find it themselves (`tools/tests/browser_modules.py`).
+   new module there, imported by the catalog's `__init__.py`.
    The entry is drawn through the part's own partial or tag, and held by the
    whole survey. An entry whose state is not on the page by itself says so as
    its premise, a finding of the survey wherever the entry is read. An

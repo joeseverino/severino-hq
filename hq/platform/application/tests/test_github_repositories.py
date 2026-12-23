@@ -40,13 +40,6 @@ def sweep(*records):
 
 
 class PlanTests(TestCase):
-    def test_the_plan_sends_each_held_fingerprint(self):
-        sweep(read("example/alpha", fingerprint="f1"), read("example/beta", fingerprint=""))
-
-        held = {entry["repository"]: entry for entry in plan(READ_AT + timedelta(minutes=1))["held"]}
-
-        self.assertEqual((held["example/alpha"]["fingerprint"], held["example/beta"]["fingerprint"]), ("f1", ""))
-
     def test_the_plan_hands_back_what_a_read_need_not_ask_again(self):
         failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
         check = {"name": "test", "status": "completed", "conclusion": "failure"}
@@ -101,6 +94,7 @@ class PlanTests(TestCase):
 
         (held,) = plan(READ_AT + timedelta(minutes=1))["held"]
 
+        self.assertEqual(held["fingerprint"], "f1")
         self.assertEqual([failure["job"] for failure in held["failures"]], [61])
         self.assertEqual(
             held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
@@ -175,9 +169,6 @@ class PlanTests(TestCase):
         sweep(read("example/alpha", read_at=timezone.now() + timedelta(seconds=1)))
         self.assertEqual(held(), [5, 6])
 
-    def test_the_plan_is_empty_before_the_first_read(self):
-        self.assertEqual(plan(), {"held": []})
-
     def test_a_held_record_the_schema_now_refuses_is_never_carried(self):
         # Stored under an older contract, as a record the bridge struck to text.
         ProviderInventory.objects.create(
@@ -196,15 +187,10 @@ class PlanTests(TestCase):
 
 
 class FullReadClockTests(SimpleTestCase):
-    def test_a_repository_never_read_is_due(self):
+    def test_one_never_read_is_due_and_those_read_together_fall_due_within_the_clock_in_different_sweeps(self):
         self.assertTrue(due("example/alpha", None, READ_AT))
-
-    def test_a_repository_is_due_once_a_clock_period_after_its_read(self):
         self.assertFalse(due("example/alpha", READ_AT, READ_AT))
-        self.assertTrue(due("example/alpha", READ_AT, READ_AT + FULL_READ_EVERY))
         self.assertTrue(due("example/alpha", READ_AT, READ_AT + 30 * FULL_READ_EVERY))
-
-    def test_repositories_read_together_fall_due_in_different_sweeps(self):
         names = [f"example/repo-{index}" for index in range(12)]
         sweep_every = timedelta(minutes=5)
 

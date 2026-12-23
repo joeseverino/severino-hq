@@ -9,20 +9,32 @@ offline CA, a phone. It carries what the machine is for and the addresses that
 reach it, and it puts the machine on the board by itself.
 """
 
+from datetime import timedelta
 from types import SimpleNamespace
+from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
+from hq.domains.analytics.models import AnalyticsSite, RumDaily
+from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.testing import connection, declare, operator
+from hq.platform.core.testing import connection, declare, managing_everything, operator
 
+from ..absence import DoesNotApply
 from ..capabilities import capability_words
+from ..connections.reach import connection_reach
+from ..facts import Subject
+from ..hq_self import hq_service
+from ..machine_context import reached_through, sections_for
 from ..machine_roles import role_context, roles_of
 from ..machines import machine
 from ..resource_capabilities import UPDATE_CAPABILITY
+from ..security import Capability, Principal
 from ..services import CONTAINER_KIND
+from ..url_query import with_query
 
 
 class MachinePageTests(TestCase):
@@ -87,73 +99,23 @@ class WhoeverSweptTests(TestCase):
         )
 
 
-class IdentifierIsFixedTests(TestCase):
-    """The identifier is filing, and a form should not ask about filing. Shown
-    as an input beneath a field called "Name", the resource appears to have two
-    names, and the fixed one looks like the optional one.
-    """
-
-    def setUp(self):
-        self.resource = declare("a-box", "machine", {"name": "a-box", "addresses": []})
-        operator(self.client, "op")
-
-    def test_a_save_keeps_the_identifier_it_already_had(self):
-        response = self.client.post(
-            reverse("control_plane:edit", kwargs={"key": "a-box"}),
-            form_keyed({"name": "a-box", "role": "A renamed purpose", "enabled": "on"}),
-        )
-
-        self.assertEqual(response.status_code, 302)
-        self.resource.refresh_from_db()
-        self.assertEqual(self.resource.key, "a-box")
-        self.assertEqual(self.resource.spec["role"], "A renamed purpose")
-
-
 class DeclareFromWhatHQKnowsTests(TestCase):
     """ "Add this machine to HQ" opens a form holding the name and addresses HQ has."""
 
-    def setUp(self):
+    def test_the_form_opens_holding_the_seed_and_saving_it_returns_to_the_machine_it_declares(self):
         operator(self.client)
         store("tailscale.device", {"name": "example-host", "online": True, "addresses": ["100.64.0.7"]})
+        page = reverse("control_plane:machine", kwargs={"name": "example-host"})
+        known = {"name": "example-host", "addresses": ["100.64.0.7", "192.0.2.7"]}
+        url = with_query(reverse("control_plane:create"), {"kind": "machine", "next": page, **known})
 
-    def test_the_form_opens_holding_the_seed(self):
-        from urllib.parse import urlencode
+        form = self.client.get(url).context["form"]
+        self.assertEqual({name: form.initial[name] for name in known}, known)
 
-        response = self.client.get(
-            reverse("control_plane:create")
-            + "?"
-            + urlencode(
-                {"kind": "machine", "name": "example-host", "addresses": ["100.64.0.7", "192.0.2.7"]},
-                doseq=True,
-            )
-        )
-
-        form = response.context["form"]
-        self.assertEqual(form.initial["name"], "example-host")
-        self.assertEqual(form.initial["addresses"], ["100.64.0.7", "192.0.2.7"])
-
-    def test_saving_it_returns_to_the_machine_it_now_declares(self):
-        from urllib.parse import urlencode
-
-        query = urlencode(
-            {
-                "kind": "machine",
-                "next": reverse("control_plane:machine", kwargs={"name": "example-host"}),
-            }
-        )
-        response = self.client.post(
-            reverse("control_plane:create") + "?" + query,
-            form_keyed({"name": "example-host", "addresses": ["100.64.0.7"]}),
-        )
-
-        self.assertRedirects(
-            response,
-            reverse("control_plane:machine", kwargs={"name": "example-host"}),
-            fetch_redirect_response=False,
-        )
+        response = self.client.post(url, form_keyed(known))
+        self.assertRedirects(response, page, fetch_redirect_response=False)
         self.assertEqual(machine("example-host").declaration, "example-host")
-        page = self.client.get(reverse("control_plane:machine", kwargs={"name": "example-host"}))
-        labels = [action.label for action in page.context["page"].actions]
+        labels = [action.label for action in self.client.get(page).context["page"].actions]
         self.assertIn(capability_words(UPDATE_CAPABILITY), labels)
 
 
@@ -172,3 +134,156 @@ class TailnetDnsRoleTests(TestCase):
                     {"record": "dns", "nameservers": [], "magic_dns": True, "search_paths": [], **said},
                 )
                 self.assertEqual((serves(resolver), serves(other)), (True, False))
+
+
+OPERATOR = Principal("example-operator", "web", frozenset({Capability.READ}))
+
+
+def a_machine(*hostnames, resources=(), name="probe"):
+    """The attributes the resolvers read, and nothing else.
+
+    Deliberately not a real Machine: a section must depend on what a machine
+    *declares*, not on how the catalog happens to build one.
+    """
+
+    return SimpleNamespace(
+        name=name,
+        hostnames=tuple(hostnames),
+        resources=tuple(resources),
+        aliases=(),
+        addresses=(),
+        runs_hq=False,
+        subject=Subject.of(machines=(name,)),
+    )
+
+
+def measure(host, *, pageviews=100, visits=60, sample_interval=1):
+    site = AnalyticsSite.objects.create(site_tag=f"tag-{host}", host=host)
+    RumDaily.objects.create(
+        site=site,
+        date=timezone.now().date() - timedelta(days=1),
+        dimension=RumDaily.Dimension.PATH,
+        value="/",
+        pageviews=pageviews,
+        visits=visits,
+        sample_interval=sample_interval,
+    )
+
+
+def by_id(machine):
+    # The names a machine serves are the catalog's grouping by path; here, the ones it is handed.
+    with mock.patch("hq.platform.application.machine_context.served_on", return_value=machine.hostnames):
+        return {section.id: section for section in sections_for(machine, principal=OPERATOR)}
+
+
+def names_table(machine):
+    """The table of the names ``machine`` serves."""
+
+    (table,) = by_id(machine)["names"].bodies
+    return table
+
+
+class NamesTests(TestCase):
+    """One row per name, and what supplies it read from the service model."""
+
+    @classmethod
+    def setUpTestData(cls):
+        managing_everything()
+
+    def test_a_name_s_parts_say_where_each_leads_and_what_nothing_supplies_says_so(self):
+        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
+
+        bare, supplied = (row.cells for row in names_table(a_machine("site.test", "bare.test")).rows)
+
+        # Declared once at most, its page is that record's, so it grows no band of them.
+        self.assertNotIn("identity", by_id(a_machine("site.test")))
+        # The answer, never the name its row already is.
+        self.assertEqual((supplied[0].text, supplied[2].text), ("site.test", "10.9.9.9"))
+        self.assertIn("site-dns", supplied[2].url)
+        self.assertEqual([cell.text for cell in bare[1:5]], [DoesNotApply()] * 4)
+
+    def test_a_part_with_an_open_problem_says_its_worst_in_its_tone(self):
+        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
+        worst = {"claim": "does not answer", "status": "serious"}
+
+        def about(url, _principal):
+            return [worst] if "site-dns" in url else []
+
+        with mock.patch("hq.platform.application.machine_context.problems_about", side_effect=about):
+            row = names_table(a_machine("site.test")).rows[0].cells
+
+        said = next(iter(row[2].parts)).status
+        self.assertEqual((said.words, said.parts[0].tone, said.pill), ("does not answer", "serious", False))
+        self.assertEqual(row[2].link.label, "10.9.9.9")
+        self.assertIn("site-dns", row[2].url)
+
+    def test_the_busiest_name_is_first_and_traffic_is_a_column_only_once_one_of_them_is_measured(self):
+        """The question a machine page raises is which names carry the traffic."""
+
+        measure("elsewhere.test", pageviews=9999)
+        names = a_machine("quiet.test", "dark.test", "busy.test")
+        self.assertNotIn("Pageviews", [column.label for column in names_table(names).columns])
+        self.assertNotIn("names", by_id(a_machine()))
+
+        measure("busy.test", pageviews=900)
+        measure("quiet.test", pageviews=5)
+
+        table = names_table(names)
+        self.assertEqual(table.columns[-1].label, "Pageviews")
+        self.assertEqual(
+            [(row.cells[0].text, row.cells[-1].text) for row in table.rows],
+            [("busy.test", "900"), ("quiet.test", "5"), ("dark.test", "unmeasured")],
+        )
+
+
+class ReachedThroughTests(TestCase):
+    """A connection named for the machine it reaches is not the machine reading itself."""
+
+    def test_a_connection_named_for_its_machine_is_named_by_its_kind(self):
+        provider, kind = next(iter(CONNECTION_LABELS.items()))
+        connection(provider, "box", manages=True)
+        connection(provider, "example-other", manages=True)
+        record = {"name": "box", "aliases": [], "addresses": [], "troubled": {}, "presence": None}
+        record["reached_by"] = ["box", "example-other"]
+
+        own, other = (reached_through(record, ref) for ref in record["reached_by"])
+
+        self.assertEqual((own.label, own.title), (kind, "box"))
+        self.assertTrue(own.url)
+        self.assertIn("example-other", other.label)
+        self.assertNotEqual(other.label, own.label)
+
+
+@override_settings(SEVERINO_SITE_HOST="hq.example.com", ALLOWED_HOSTS=["hq.example.com", "testserver"])
+class HQsOwnMachineTests(TestCase):
+    """The machine HQ runs on is one that holds an address of its own process."""
+
+    def own(self, *addresses):
+        held = frozenset({"127.0.0.1", "::1", *addresses})
+        return mock.patch("hq.platform.application.hq_self.host_addresses", return_value=held)
+
+    def test_an_endpoint_two_devices_report_names_neither(self):
+        store(
+            "tailscale.device",
+            *(
+                {"name": f"example-{name}", "addresses": [address], "endpoints": ["192.0.2.10:41641"]}
+                for name, address in (("laptop", "100.64.0.5"), ("desk", "100.64.0.6"))
+            ),
+        )
+
+        with self.own("192.0.2.10"):
+            self.assertEqual(hq_service().machine, "")
+
+    def test_a_connection_to_it_is_reached_locally(self):
+        for name, address in (("example-host", "100.64.0.9"), ("example-other", "100.64.0.10")):
+            declare(name, "machine", {"name": name, "addresses": [address]})
+        store("adguard.rewrite", {"domain": "hq.example.com", "answer": "100.64.0.9"})
+
+        with self.own():
+            found = connection_reach(
+                [("address", "100.64.0.9:22"), ("name", "example-host:22"), ("other", "example-other:22")]
+            )
+
+        for ref in ("address", "name"):
+            self.assertEqual((found[ref].network, found[ref].machine.label), ("loopback", "example-host"), ref)
+        self.assertNotEqual(found["other"].network, "loopback")

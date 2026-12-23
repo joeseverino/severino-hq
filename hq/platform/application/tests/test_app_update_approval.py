@@ -341,21 +341,6 @@ class ApproveUpdateTests(TestCase):
             [(part.title, part.standing.state, part.standing.note) for part in deployed(run)], [(APP, "failed", said)]
         )
 
-    def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
-        from ..app_updates import app_updates, update_state
-        from .procedures import RESTART_RUN
-
-        self.merged()
-        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
-        self.supply(applies(), manifest(hosts=(APP,)))
-        identity = update_state(app_updates()[0].containers[0]).way
-
-        payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
-        asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer
-
-        self.assertTrue(asked["ok"], asked)
-        self.assertEqual(self.standing().title, "Health check")
-
     def test_an_apply_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
         from ..labels import short_commit
         from ..work_runs import run_rows
@@ -382,18 +367,16 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
 
-    def test_an_agents_ask_of_a_head_that_moved_since_goes_stale_when_approved(self):
+    def test_an_agents_ask_goes_stale_once_its_head_moved_or_a_press_is_under_way_which_refuses_the_next(self):
         self.press(principal=AGENT)
-        github(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
+        with transaction.atomic():
+            github(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
+            self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
+            self.assertFalse(OperationRequest.objects.exists())
+            transaction.set_rollback(True)
 
-        self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
-        self.assertFalse(OperationRequest.objects.exists())
-
-    def test_a_press_under_way_settles_an_agents_ask_of_it_and_refuses_the_next_with_that_work(self):
-        self.press(principal=AGENT)
         self.assertTrue(self.press()["ok"])
         self.assertEqual(ApprovalRequest.objects.get().state, ApprovalRequest.State.STALE)
-
         for asker, key in ((PERSON, "example-approve-2"), (AGENT, "example-approve-agent")):
             again = self.press(principal=asker, key=key)
             self.assertFalse(again["ok"], again)
@@ -411,17 +394,15 @@ class ApproveUpdateTests(TestCase):
         def no_longer_may():
             assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
 
-        cases = {
-            "GitHub named no commit": (lambda: None, {"status": {"merge_sha": "not-a-sha"}}),
-            "who approved may no longer run its playbook": (no_longer_may, {}),
-        }
         # A playbook that would take any text as its commit.
         self.supply(applies().model_copy(update={"input_type": AnyRevision}))
-        for case, (since, settled) in cases.items():
+        for case, since, settled in (
+            ("GitHub named no commit", lambda: None, {"status": {"merge_sha": "not-a-sha"}}),
+            ("who approved may no longer run its playbook", no_longer_may, {}),
+        ):
             with self.subTest(case), transaction.atomic():
                 self.press()
                 since()
-
                 self.settle(**settled)
 
                 self.assertFalse(self.applies().exists())

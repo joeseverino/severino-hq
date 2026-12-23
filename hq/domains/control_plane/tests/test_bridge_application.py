@@ -1,5 +1,6 @@
 """The bridge application: what it refuses, where it can be reached from, and whose report it writes."""
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -12,15 +13,16 @@ from pydantic import BaseModel, TypeAdapter
 from hq.domains.analytics.services import record_analytics
 from hq.domains.control_plane import bridge_application
 from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, Admission, Admitted, Problem
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection, RefusedReport
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.connections.rows import record_connections, record_step_failures
+from hq.platform.application.findings.derived import findings
 from hq.platform.application.glance_refresh import record_dashboard_observations
 from hq.platform.application.sealing import sealer
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import record_sweep
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import managing_everything
+from hq.platform.core.testing import OPERATOR, managing_everything
 
 from . import bridge_client
 from .bridge_client import EXAMPLES
@@ -159,3 +161,27 @@ class AdmittedTests(TestCase):
         (written,) = AuditLog.objects.filter(object_id=str(adopted.pk))
         self.assertEqual(written.action, AuditLog.Action.CREATED)
         self.assertEqual((written.metadata["interface"], written.metadata["actor"]), ("internal", "controller"))
+
+
+class RefusedReportTests(TestCase):
+    def send(self, records: object, status: int, controller: str = "example-controller") -> list[dict]:
+        """The open refusals once ``controller`` has sent an inventory of ``records``."""
+
+        body = json.dumps({"adguard.rewrite": {"ok": True, "records": records}}).encode()
+        answer = bridge_client.request("/inventory", query={"controller-id": controller}, body=body)
+        self.assertEqual(answer.status, status, answer.body)
+        return findings(principal=OPERATOR, rule="report-refused")["findings"]
+
+    def test_a_refused_report_is_one_finding_until_its_controllers_next_is_accepted(self):
+        for _ in range(3):
+            (finding,) = self.send(["app.example.com"], 422)
+
+        said = " ".join([finding["title"], *(item["value"] for item in finding["evidence"])])
+        self.assertIn("inventory", said)
+        self.assertIn("adguard.rewrite.records[0]", said)
+        # It says where the report departs, and never what was sent there.
+        (row,) = RefusedReport.objects.all()
+        self.assertNotIn("app.example.com", said + row.detail)
+
+        self.assertEqual(len(self.send([], 200, controller="other-controller")), 1)
+        self.assertEqual(self.send([], 200), [])

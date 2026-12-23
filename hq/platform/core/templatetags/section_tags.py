@@ -152,22 +152,22 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
             # Its words are why a refused press is, so that one says no reason of its own.
             refused = next((press for press in body.presses if press is not None and press.refusal), None)
             presses = _presses((press for press in body.presses if press is not refused), context, "compact")
-            cells = [Cell.saying(each) for each in (body.said if isinstance(body.said, tuple) else (body.said,))]
-            # A drawing, a command to copy say, is no line of words.
-            said = [
-                _line(cell, context) if cell.piece else safe("<p>", _line(cell, context), "</p>")
-                for cell in cells
-                if cell.piece or not cell.says_nothing
-            ]
-            if len(cells) > 1 and all(cell.url for cell in cells):
-                # Links to several things are a list of them, where a paragraph would underline each.
+            each_said = (Cell.saying(each) for each in (body.said if isinstance(body.said, tuple) else (body.said,)))
+            cells = [cell for cell in each_said if cell.piece or not cell.says_nothing]
+            said = [_line(cell, context) for cell in cells]
+            one_line = len(cells) == 1 and not (body.title or cells[0].piece)
+            if one_line:
+                # One line takes its presses on the line.
+                said, presses = [safe(*said, " ", presses)], safe()
+            if cells and all(cell.url for cell in cells):
+                # A link alone is an item, never words to underline it among: several are marked as a list's are.
+                items = safe(*(safe("<li>", line, "</li>") for line in said))
+                said = [enclosed(LIST, items, kind="prose" if len(cells) > 1 else "down")]
+            elif not one_line:
+                # A drawing, a command to copy say, is no line of words.
                 said = [
-                    enclosed(LIST, safe(*(safe("<li>", _line(cell, context), "</li>") for cell in cells)), kind="prose")
+                    line if cell.piece else safe("<p>", line, "</p>") for cell, line in zip(cells, said, strict=True)
                 ]
-            elif len(cells) == 1 and not (body.title or cells[0].piece):
-                # One line of words takes its presses on the line.
-                said = [safe(_line(cells[0], context), " ", presses)]
-                presses = safe()
             asks = ("<p>", presses, "</p>") if presses else ()
             return placed(NOTICE, context, content=safe(*said, *asks), title=body.title, tone=body.tone, press=refused)
         case Empty():

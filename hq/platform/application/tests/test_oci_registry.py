@@ -1,253 +1,154 @@
+"""An image read from its registry, anonymously, and never from an address
+inside: every host here is named by someone else, so none is trusted."""
+
 from contextlib import contextmanager
 
 from django.test import SimpleTestCase
 
 from ..images import ImageRef
-from ..oci_registry import MAX_RESPONSE_BYTES, RegistryReadError, digest_of, labels, tags
+from ..oci_registry import (
+    MAX_RESPONSE_BYTES,
+    MAX_STATEMENT_BYTES,
+    RegistryReadError,
+    attestations,
+    digest_of,
+    labels,
+    tags,
+)
 from .network import PUBLIC, Response, answering, moved, resolving
 
-# The made-up hosts a registry, its token service and its CDN answer at.
-PUBLIC_NAMES = {"registry.example": PUBLIC, "auth.example": PUBLIC, "cdn.example": PUBLIC}
+# The made-up hosts a registry, its token service and its CDN answer at, and one inside.
+NAMES = dict.fromkeys(("registry.example", "auth.example", "cdn.example"), PUBLIC) | {"inside.example": "10.0.0.7"}
+IMAGE = ImageRef.parse("registry.example/team/app:1.0.0")
+PLATFORM = ImageRef.parse("registry.example/team/app@sha256:platform")
+# The digest a tag resolves to.
+DIGEST = "sha256:" + "f" * 64
+SOURCE = {"org.opencontainers.image.source": "https://github.com/team/app"}
+SPDX, SLSA = "https://spdx.dev/Document", "https://slsa.dev/provenance/v1"
+INDEX = {
+    "manifests": [
+        {"digest": "sha256:other", "platform": {"os": "linux", "architecture": "arm64"}},
+        {"digest": "sha256:platform", "platform": {"os": "linux", "architecture": "amd64"}},
+        {
+            "digest": "sha256:attached",
+            "platform": {"os": "unknown", "architecture": "unknown"},
+            "annotations": {
+                "vnd.docker.reference.type": "attestation-manifest",
+                "vnd.docker.reference.digest": "sha256:platform",
+            },
+        },
+    ]
+}
 
 
-def _challenge(realm="https://auth.example/token"):
-    return Response(
-        {"errors": [{"code": "UNAUTHORIZED"}]},
-        {"WWW-Authenticate": f'Bearer realm="{realm}",service="registry.example"'},
-        status=401,
-    )
+class Registry:
+    """A public registry: an anonymous token first, then what it holds, each
+    path answered as ``changed`` says where it names one."""
 
-
-class FakeRegistry:
-    """A public registry: anonymous token first, then pages of tags."""
-
-    def __init__(self, *, refuse_token=False):
-        self.refuse_token = refuse_token
-        self.calls = []
+    def __init__(self, changed=None, *, realm="https://auth.example/token"):
+        self.realm, self.asked = realm, []
+        self.paths = {
+            "/token": Response({"token": "anonymous"}),
+            "/v2/team/app/manifests/1.0.0": Response(INDEX, {"Docker-Content-Digest": DIGEST}),
+            "/v2/team/app/manifests/sha256:index": Response(INDEX),
+            "/v2/team/app/manifests/sha256:platform": Response({"config": {"digest": "sha256:config"}}),
+            "/v2/team/app/blobs/sha256:config": Response({"config": {"Labels": SOURCE}}),
+            "/blob": Response({"config": {"Labels": {"example": "label"}}}),
+            **(changed or {}),
+        }
 
     def __call__(self, request):
-        url = str(request.url)
-        self.calls.append(request.url)
-        authorized = request.headers.get("Authorization") == "Bearer anonymous"
-        if url.startswith("https://auth.example/token"):
-            if self.refuse_token:
-                return Response({"errors": [{"code": "UNAUTHORIZED"}]}, status=401)
-            return Response({"token": "anonymous"})
-        if not authorized:
-            return _challenge()
-        if "/tags/list" in url and "last=" not in url:
-            return Response(
-                {"tags": ["1.0.0", "1.1.0"]}, {"Link": '</v2/team/app/tags/list?last=1.1.0&n=1000>; rel="next"'}
-            )
-        if "/tags/list" in url:
-            return Response({"tags": ["2.0.0"]})
-        if "/manifests/" in url and "sha256:platform" not in url:
-            return Response(
-                {
-                    "manifests": [
-                        {"digest": "sha256:other", "platform": {"os": "linux", "architecture": "arm64"}},
-                        {"digest": "sha256:platform", "platform": {"os": "linux", "architecture": "amd64"}},
-                    ]
-                }
-            )
-        if "/manifests/sha256:platform" in url:
-            return Response({"config": {"digest": "sha256:config"}})
-        if "/blobs/sha256:config" in url:
-            return Response({"config": {"Labels": {"org.opencontainers.image.source": "https://github.com/team/app"}}})
-        raise AssertionError(url)
+        url, bearer = request.url, request.headers.get("Authorization")
+        self.asked.append((request.method, str(url), bearer))
+        if url.host == "registry.example" and bearer != "Bearer anonymous":
+            challenge = f'Bearer realm="{self.realm}",service="registry.example"'
+            return Response({}, {"WWW-Authenticate": challenge}, status=401)
+        if url.path == "/v2/team/app/tags/list":
+            if "last" in url.params:
+                return self.paths.get(url.path) or Response({"tags": ["2.0.0"]})
+            after = {"Link": '</v2/team/app/tags/list?last=1.1.0&n=1000>; rel="next"'}
+            return self.paths.get(url.path) or Response({"tags": ["1.0.0", "1.1.0"]}, after)
+        return self.paths[url.path]
 
 
 @contextmanager
-def reads(fake):
-    """The fake registry answering, at made-up hosts that resolve to the internet."""
+def reads(registry):
+    """``registry`` answering, at made-up hosts that resolve to the internet but for the one inside."""
 
-    with resolving(PUBLIC_NAMES), answering(fake):
-        yield
+    with resolving(NAMES), answering(registry):
+        yield registry
 
 
 class RegistryTests(SimpleTestCase):
-    image = ImageRef.parse("registry.example/team/app:1.0.0")
+    def test_an_image_is_read_anonymously_from_the_platform_the_machines_run(self):
+        with reads(Registry()) as registry:
+            self.assertEqual(tags(IMAGE), ["1.0.0", "1.1.0", "2.0.0"])
+            self.assertTrue(any("scope=repository%3Ateam%2Fapp%3Apull" in url for _method, url, _ in registry.asked))
+            self.assertEqual(labels(IMAGE), SOURCE)
+            registry.asked.clear()
+            self.assertEqual(digest_of(IMAGE, "1.0.0"), DIGEST)
+            # Its digest alone, which no pull is counted for.
+            self.assertNotIn("GET", [method for method, url, _ in registry.asked if "/manifests/" in url])
 
-    def test_tags_are_read_anonymously_across_pages(self):
-        fake = FakeRegistry()
-        with reads(fake):
-            found = tags(self.image)
-
-        self.assertEqual(found, ["1.0.0", "1.1.0", "2.0.0"])
-        token_url = next(call for call in fake.calls if call.host == "auth.example")
-        self.assertEqual(token_url.params["scope"], "repository:team/app:pull")
-
-    def test_labels_come_from_the_platform_the_machines_run(self):
-        with reads(FakeRegistry()):
-            found = labels(self.image)
-
-        self.assertEqual(found["org.opencontainers.image.source"], "https://github.com/team/app")
-
-    def test_a_tag_resolves_to_its_digest_with_a_head_request(self):
-        digest = "sha256:" + "f" * 64
-        seen = []
-
-        def head(request):
-            seen.append(request.method)
-            if request.headers.get("Authorization") != "Bearer anonymous":
-                if request.url.host == "auth.example":
-                    return Response({"token": "anonymous"})
-                return _challenge()
-            return Response({}, {"Docker-Content-Digest": digest})
-
-        with reads(head):
-            self.assertEqual(digest_of(self.image, "1.0.0"), digest)
-        self.assertIn("HEAD", seen)
-
-    def test_a_private_image_says_so(self):
-        with (
-            reads(FakeRegistry(refuse_token=True)),
-            self.assertRaisesMessage(RegistryReadError, "private"),
-        ):
-            tags(self.image)
-
-
-class BoundaryTests(SimpleTestCase):
-    """Every host here is named by someone else, so none is trusted."""
-
-    def test_a_registry_on_a_private_address_is_never_asked(self):
-        def opened(request):
-            raise AssertionError("no request may be made")
-
-        with resolving({}), answering(opened):
-            for reference in ("localhost:5000/team/app:1", "127.0.0.1:5000/team/app:1", "10.0.0.5:5000/team/app:1"):
-                with self.assertRaisesMessage(RegistryReadError, "not a public address"):
-                    tags(ImageRef.parse(reference))
-
-    def test_a_token_service_the_registry_names_is_checked_too(self):
-        def challenge_to_internal(request):
-            return _challenge("https://internal.example/token")
-
-        with (
-            resolving({"registry.example": PUBLIC, "internal.example": "10.0.0.7"}),
-            answering(challenge_to_internal),
-            self.assertRaisesMessage(RegistryReadError, "internal.example, which is not a public address"),
-        ):
-            tags(ImageRef.parse("registry.example/team/app:1"))
-
-    def blob_moved_to(self, location):
-        """The blob a registry moves to ``location``, and every request made for it."""
-
-        asked = []
-
-        def answer(request):
-            asked.append((str(request.url), request.headers.get("Authorization")))
-            if request.url.host == "auth.example":
-                return Response({"token": "anonymous"})
-            if request.url.host == "registry.example":
-                if request.headers.get("Authorization") != "Bearer anonymous":
-                    return _challenge()
-                if "/blobs/" in request.url.path:
-                    return moved(location, 307)
-                return Response({"config": {"digest": "sha256:config"}})
-            return Response({"config": {"Labels": {"example": "label"}}})
-
-        with resolving({**PUBLIC_NAMES, "inside.example": "10.0.0.5"}), answering(answer):
-            try:
-                found = labels(ImageRef.parse("registry.example/team/app@sha256:platform"))
-            except RegistryReadError as exc:
-                found = exc
-        return found, asked
-
-    def test_a_redirect_to_a_public_cdn_is_followed_without_the_registrys_token(self):
-        found, asked = self.blob_moved_to("https://cdn.example/blob")
-
-        self.assertEqual(found, {"example": "label"})
-        self.assertEqual(asked[-1], ("https://cdn.example/blob", None))
-
-    def test_a_redirect_to_plain_http_or_inside_is_never_asked(self):
-        for location in ("http://cdn.example/blob", "https://inside.example/blob", "https://10.0.0.5/blob"):
-            with self.subTest(location=location):
-                found, asked = self.blob_moved_to(location)
-
-                self.assertIsInstance(found, RegistryReadError)
-                # The blob was asked for, and the place it moved to never was.
-                self.assertEqual(asked[-1][0], "https://registry.example/v2/team/app/blobs/sha256:config")
-
-    def test_an_oversized_answer_is_refused(self):
-        with (
-            reads(lambda request: Response(content=b"x" * (MAX_RESPONSE_BYTES + 1))),
-            self.assertRaisesMessage(RegistryReadError, "too large"),
-        ):
-            tags(ImageRef.parse("registry.example/team/app:1"))
-
-
-class AttestationTests(SimpleTestCase):
-    image = ImageRef.parse("registry.example/team/app@sha256:index")
-
-    def registry(self, layers):
-        blobs = {f"sha256:{name}": body for name, (_type, _size, body) in layers.items()}
-
-        def answer(request):
-            url = str(request.url)
-            if url.startswith("https://auth.example/token"):
-                return Response({"token": "anonymous"})
-            if request.headers.get("Authorization") != "Bearer anonymous":
-                return _challenge()
-            if url.endswith("/manifests/sha256:index"):
-                return Response(
-                    {
-                        "manifests": [
-                            {"digest": "sha256:platform", "platform": {"os": "linux", "architecture": "amd64"}},
-                            {
-                                "digest": "sha256:attached",
-                                "platform": {"os": "unknown", "architecture": "unknown"},
-                                "annotations": {
-                                    "vnd.docker.reference.type": "attestation-manifest",
-                                    "vnd.docker.reference.digest": "sha256:platform",
-                                },
-                            },
-                        ]
-                    }
-                )
-            if url.endswith("/manifests/sha256:attached"):
-                return Response(
-                    {
-                        "layers": [
-                            {
-                                "digest": f"sha256:{name}",
-                                "size": size,
-                                "annotations": {"in-toto.io/predicate-type": kind},
-                            }
-                            for name, (kind, size, _body) in layers.items()
-                        ]
-                    }
-                )
-            for digest, body in blobs.items():
-                if url.endswith(f"/blobs/{digest}"):
-                    return Response(body)
-            raise AssertionError(url)
-
-        return reads(answer)
-
-    def test_the_sbom_and_provenance_beside_the_platform_are_read(self):
-        from ..oci_registry import attestations
-
-        with self.registry(
-            {
-                "sbom": ("https://spdx.dev/Document", 10, {"predicate": {"packages": []}}),
-                "provenance": ("https://slsa.dev/provenance/v1", 10, {"predicate": {"runDetails": {}}}),
-                "other": ("https://example.test/unknown", 10, {"predicate": {}}),
+    def test_the_statements_beside_the_platform_are_read_but_for_one_too_large_to_be_one(self):
+        def attached(size):
+            layers = [
+                {"digest": f"sha256:{name}", "size": size, "annotations": {"in-toto.io/predicate-type": kind}}
+                for name, kind in (("sbom", SPDX), ("provenance", SLSA), ("other", "https://example.test/unknown"))
+            ]
+            blobs = {
+                f"/v2/team/app/blobs/sha256:{name}": Response({"predicate": {}}) for name in ("sbom", "provenance")
             }
-        ):
-            found = attestations(self.image, "sha256:index")
+            return Registry({"/v2/team/app/manifests/sha256:attached": Response({"layers": layers}), **blobs})
 
+        with reads(attached(10)):
+            found = attestations(PLATFORM, "sha256:index")
         self.assertEqual(found["platform_digest"], "sha256:platform")
-        self.assertEqual(
-            [kind for kind, _predicate in found["statements"]],
-            ["https://spdx.dev/Document", "https://slsa.dev/provenance/v1"],
-        )
+        self.assertEqual([kind for kind, _predicate in found["statements"]], [SPDX, SLSA])
 
-    def test_an_attestation_too_large_to_be_one_is_refused_before_it_is_fetched(self):
-        from ..oci_registry import MAX_STATEMENT_BYTES, attestations
+        too_large = self.assertRaisesMessage(RegistryReadError, "larger than HQ reads")
+        with reads(attached(MAX_STATEMENT_BYTES + 1)) as registry, too_large:
+            attestations(PLATFORM, "sha256:index")
+        self.assertFalse([url for _method, url, _ in registry.asked if "/blobs/" in url])
 
-        with (
-            self.registry({"sbom": ("https://spdx.dev/Document", MAX_STATEMENT_BYTES + 1, {})}),
-            self.assertRaisesMessage(RegistryReadError, "larger than HQ reads"),
+    def test_a_private_or_oversized_answer_is_refused_in_its_own_words(self):
+        for case, changed, said in (
+            ("private", {"/token": Response({"errors": [{"code": "UNAUTHORIZED"}]}, status=401)}, "private"),
+            (
+                "oversized",
+                {"/v2/team/app/tags/list": Response(content=b"x" * (MAX_RESPONSE_BYTES + 1))},
+                "too large",
+            ),
         ):
-            attestations(self.image, "sha256:index")
+            with self.subTest(case), reads(Registry(changed)), self.assertRaisesMessage(RegistryReadError, said):
+                tags(IMAGE)
+
+    def test_no_address_inside_or_over_plain_http_is_ever_asked_whoever_names_it(self):
+        def elsewhere(location):
+            return Registry({"/v2/team/app/blobs/sha256:config": moved(location, 307)})
+
+        def read_tags(name):
+            return lambda: tags(ImageRef.parse(f"{name}/team/app:1"))
+
+        for case, registry, read, asked in (
+            ("a registry by its name here", Registry(), read_tags("localhost:5000"), 0),
+            ("a registry on this machine", Registry(), read_tags("127.0.0.1:5000"), 0),
+            ("a registry inside", Registry(), read_tags("10.0.0.5:5000"), 0),
+            ("a token service", Registry(realm="https://inside.example/token"), read_tags("registry.example"), 1),
+            *(
+                (f"a move to {location}", elsewhere(location), lambda: labels(PLATFORM), None)
+                for location in ("http://cdn.example/blob", "https://inside.example/blob", "https://10.0.0.5/blob")
+            ),
+        ):
+            with self.subTest(case), reads(registry):
+                with self.assertRaises(RegistryReadError):
+                    read()
+                hosts = {url.split("/")[2] for _method, url, _ in registry.asked}
+                self.assertLessEqual(hosts, {"registry.example", "auth.example"})
+                if asked is not None:
+                    self.assertEqual(len(registry.asked), asked)
+
+    def test_a_move_to_a_public_cdn_is_followed_without_the_registrys_token(self):
+        with reads(Registry({"/v2/team/app/blobs/sha256:config": moved("https://cdn.example/blob", 307)})) as registry:
+            self.assertEqual(labels(PLATFORM), {"example": "label"})
+        self.assertEqual(registry.asked[-1], ("GET", "https://cdn.example/blob", None))

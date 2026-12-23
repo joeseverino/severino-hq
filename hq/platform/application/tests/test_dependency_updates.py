@@ -11,35 +11,56 @@ from hq.domains.jobs.runner import SCHEDULER
 from hq.domains.projects.models import Project
 from hq.platform.core import bindings
 from hq.platform.core.models import AuditLog
+from hq.platform.core.testing import managing_everything
 
 from .. import dependency_updates
 from ..cadence import ask
 from ..capabilities import execute_capability
 from ..derivation_testing import frozen
 from ..freshness import RETRY_AFTER, cadence
+from ..read_requests import forced_reads
 from ..security import cli_principal, internal_principal
+from .test_app_updates import arranged
 
 KIND = dependency_updates.KIND
+
+
+# A branch Renovate holds for one app's newer release, as its run reports it.
+HELD = {
+    "repository": "example/alpha",
+    "branch": "renovate/app",
+    "result": "pending",
+    "upgrades": [{"file": "compose/app/compose.yaml", "image": "ghcr.io/example/app", "tag": "v1.3.0"}],
+}
 
 
 def opted_in(slug: str, repository_url: str, *, enabled: bool = True) -> Project:
     return Project.objects.create(name=slug, slug=slug, repository_url=repository_url, dependency_updates=enabled)
 
 
-def ran(*, started, outcome="ok", reachable=True, tried=None):
-    """Hold a ``github.dependency_run`` reading as a sweep would have stored it."""
-
-    record = {
-        "owner": "example",
-        "repositories": ["example/app"],
+def run_of(*repositories: str, started=None, outcome: str = "ok", branches=()) -> dict:
+    return {
+        "owner": repositories[0].partition("/")[0],
+        "repositories": list(repositories),
         "outcome": outcome,
         "exit_code": None if outcome == "handed_off" else 0,
-        "started_at": started.isoformat(),
-        "finished_at": "",
+        "started_at": (started or timezone.now()).isoformat(),
+        "branches": [{"pull_request": None, **each} for each in branches],
     }
-    row = ProviderInventory.objects.create(kind=KIND, records=[record], observed_at=started, reachable=reachable)
-    if tried is not None:
-        ProviderInventory.objects.filter(pk=row.pk).update(read_at=tried)
+
+
+def reading(*records: dict, tried=None, reachable: bool = True) -> None:
+    """Hold ``records`` as the one ``github.dependency_run`` reading, last tried at ``tried``."""
+
+    held = {"records": list(records), "observed_at": timezone.now(), "reachable": reachable}
+    row, _ = ProviderInventory.objects.update_or_create(kind=KIND, defaults=held)
+    ProviderInventory.objects.filter(pk=row.pk).update(read_at=tried or timezone.now())
+
+
+def ran(*branches: dict) -> None:
+    """The latest run of example/alpha, as its report left ``branches``."""
+
+    reading(run_of("example/alpha", branches=branches))
 
 
 class PlanTests(TestCase):
@@ -66,18 +87,13 @@ class PlanTests(TestCase):
         self.assertTrue(dependency_updates.plan()["due"], "a repository never run")
         now = timezone.now()
         every = cadence(KIND).every
-        for case, held, due_at in (
-            ("run", {"started": now}, now + every),
-            ("handed off, not finished", {"started": now, "outcome": "handed_off"}, None),
-            (
-                "a hand-off that failed",
-                {"started": now - 2 * every, "reachable": False, "tried": now},
-                now + RETRY_AFTER,
-            ),
+        for case, run, held, due_at in (
+            ("run", {}, {}, now + every),
+            ("handed off, not finished", {"outcome": "handed_off"}, {}, None),
+            ("a hand-off that failed", {"started": now - 2 * every}, {"reachable": False}, now + RETRY_AFTER),
         ):
             with self.subTest(case):
-                ProviderInventory.objects.all().delete()
-                ran(**held)
+                reading(run_of("example/app", **{"started": now, **run}), tried=now, **held)
                 self.assertFalse(dependency_updates.plan()["due"])
                 if due_at is not None:
                     with frozen(due_at):
@@ -85,7 +101,7 @@ class PlanTests(TestCase):
 
     def test_asking_makes_it_due_whatever_its_age_and_reading_a_run_s_end_does_not(self):
         opted_in("app", "https://github.com/example/app")
-        ran(started=timezone.now())
+        reading(run_of("example/app"))
         ask(reads=(KIND,), subject="example-renovate.service")
         self.assertFalse(dependency_updates.plan()["due"])
 
@@ -94,10 +110,29 @@ class PlanTests(TestCase):
         self.assertTrue(result["ok"], result)
         self.assertTrue(dependency_updates.plan()["due"])
 
+    def test_opening_an_app_s_held_update_asks_its_branch_of_its_repository_alone_and_once(self):
+        for name in ("alpha", "beta"):
+            opted_in(name, f"https://github.com/example/{name}")
+        managing_everything()
+        arranged()
+        ran(HELD)
+
+        def press():
+            app = {"repository": "example/alpha", "app": "app"}
+            return execute_capability("app_update.open", app, principal=cli_principal())
+
+        self.assertTrue(press()["ok"])
+        asked = {"owner": "example", "repositories": ["example/alpha"], "branches": ["renovate/app"]}
+        plan = dependency_updates.plan()
+        self.assertEqual((plan["owners"], plan["due"]), ([asked], True))
+        # Its run is under way, so its update offers no second press.
+        self.assertEqual(press()["error"]["code"], "precondition")
+
 
 class ReadingTests(TestCase):
     def test_a_record_with_an_unknown_outcome_or_repository_is_refused(self):
-        good = {"owner": "example", "repositories": ["example/app"], "outcome": "ok", "exit_code": 0}
+        good = run_of("example/app")
+        self.assertTrue(OBSERVATIONS[KIND].record.clean([good])[0])
         for bad in (
             {**good, "outcome": "great"},
             {**good, "repositories": ["example/app; rm"]},
@@ -107,29 +142,12 @@ class ReadingTests(TestCase):
             kept, refused = OBSERVATIONS[KIND].record.clean([bad])
             self.assertEqual((kept, bool(refused)), ([], True), bad)
 
-
-def reading(*records: dict) -> None:
-    ProviderInventory.objects.create(kind=KIND, records=list(records), observed_at=timezone.now())
-
-
-def run_of(owner: str, repositories: list[str], started, *, outcome: str = "ok") -> dict:
-    return {
-        "owner": owner,
-        "repositories": repositories,
-        "outcome": outcome,
-        "exit_code": 0,
-        "started_at": started.isoformat(),
-        "finished_at": (started + timedelta(minutes=5)).isoformat(),
-    }
-
-
-class LastRunTests(TestCase):
     def test_a_repository_s_last_run_is_the_latest_that_named_it_whatever_its_case(self):
         now = timezone.now()
         reading(
-            run_of("example", ["example/app", "example/tool"], now - timedelta(hours=1), outcome="handed_off"),
-            run_of("example", ["example/app"], now - timedelta(days=1), outcome="failed"),
-            run_of("example-org", ["example-org/site"], now - timedelta(days=3)),
+            run_of("example/app", "example/tool", started=now - timedelta(hours=1), outcome="handed_off"),
+            run_of("example/app", started=now - timedelta(days=1), outcome="failed"),
+            run_of("example-org/site", started=now - timedelta(days=3)),
         )
 
         for url, outcome in (
@@ -148,8 +166,6 @@ class RingTests(TestCase):
     """A tag the registry reading lists anew asks the run of the repository that manages its image."""
 
     def setUp(self):
-        from .test_app_updates import arranged
-
         opted_in("alpha", "https://github.com/example/alpha")
         arranged()
 
@@ -158,8 +174,6 @@ class RingTests(TestCase):
             return dependency_updates.ring_runs(before)
 
     def asks(self):
-        from ..read_requests import forced_reads
-
         return [read.subject for read in forced_reads() if read.kind == KIND]
 
     def test_a_new_tag_asks_one_run_of_its_repository_and_none_more_while_that_one_is_asked(self):
@@ -172,13 +186,9 @@ class RingTests(TestCase):
         self.assertEqual(row.metadata["actor"], SCHEDULER)
         self.assertEqual(row.metadata["released"], {"ghcr.io/example/app": ["v1.2.1"]})
 
-    def test_a_repository_whose_run_is_under_way_is_not_asked(self):
-        record = {"owner": "example", "repositories": ["example/alpha"], "outcome": "handed_off", "exit_code": None}
-        ProviderInventory.objects.create(kind=KIND, records=[{**record, "started_at": timezone.now().isoformat()}])
+    def test_a_run_under_way_or_an_image_read_for_the_first_time_asks_nothing(self):
+        self.assertEqual(self.ring({}), ())
+        reading(run_of("example/alpha", outcome="handed_off"))
 
         self.assertEqual(self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})}), ())
-        self.assertEqual(self.asks(), [])
-
-    def test_an_image_read_for_the_first_time_asks_nothing(self):
-        self.assertEqual(self.ring({}), ())
         self.assertEqual(self.asks(), [])

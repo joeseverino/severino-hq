@@ -36,7 +36,6 @@ from hq.domains.control_plane.provider_spec import key_from
 from hq.domains.control_plane.reading_parts import refused_parts
 from hq.platform.application import references
 from hq.platform.application.answer_fields import CallMessage
-from hq.platform.application.asks import AskedAnswer, asked_read
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
 from hq.platform.application.checks import Need
 from hq.platform.application.command_fields import Describe, RequiredText
@@ -53,6 +52,7 @@ from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.web_addresses import web_url
 from hq.platform.core.audit import say_on_save
+from hq.platform.core.models import free_slug
 lazy from hq.platform.application.cadence import ask
 lazy from hq.platform.application.facts import loaded, stored_snapshot
 lazy from hq.platform.application.freshness import RETRY_AFTER, freshness
@@ -61,7 +61,6 @@ lazy from hq.platform.application.read_requests import asked_at
 ADD = "calendar.subscription.create"
 RENAME = "calendar.subscription.update"
 REMOVE = "calendar.subscription.delete"
-REFRESH = "calendar.subscription.refresh"
 # The most calendars one HQ subscribes to, so one read stays bounded: each
 # feed is a fetch and up to EVENTS_PER_FEED records.
 SUBSCRIPTIONS = 20
@@ -108,11 +107,6 @@ class RenameCommand:
     name: CalendarName
 
 
-@dataclass(frozen=True, slots=True)
-class RefreshCommand:
-    pass
-
-
 type CalendarKey = Annotated[str, Describe("The subscribed calendar's key.")]
 
 
@@ -135,15 +129,8 @@ def feed_address(text: str) -> str:
     return urlunsplit(urlsplit(text)._replace(fragment=""))
 
 
-def _free_key(name: str) -> str:
-    base = f"feed-{key_from(name)}".rstrip("-")[:170]
-    taken = set(ManagedResource.objects.filter(key__startswith=base).values_list("key", flat=True))
-    return next(
-        key for number in range(1, len(taken) + 2) if (key := base if number == 1 else f"{base}-{number}") not in taken
-    )
-
-
 def _write(resource: ManagedResource, name: str, said: str) -> None:
+    resource.key = resource.key or free_slug(ManagedResource.objects, "key", f"feed-{key_from(name)}", "feed")
     resource.spec = {"name": name}
     resource.desired_fingerprint = desired_fingerprint(
         resource.kind, resource.spec, enabled=True, resource_key=resource.key
@@ -168,7 +155,7 @@ def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> S
 
     address = feed_address(command.address)
     name = command.name.strip()
-    resource = ManagedResource(key=_free_key(name), kind=SUBSCRIPTION_KIND)
+    resource = ManagedResource(kind=SUBSCRIPTION_KIND)
     _write(resource, name, f"Subscribed to the calendar {name}")
     set_secret(resource, ADDRESS_SLOT, address, principal)
     ask(reads=(FEED_KIND,), activity=True)
@@ -200,25 +187,6 @@ def remove_subscription(
         called="Calendar",
         expected_updated_at=expected_updated_at,
     )
-
-
-class FeedReadRequested(AskedAnswer):
-    """A read of a subscribed calendar's feed, asked for now."""
-
-    calendar: CalendarKey
-
-
-def refresh_subscription(
-    command: RefreshCommand, *, principal: Principal, current: ManagedResource
-) -> FeedReadRequested:
-    """Ask the controller to read the feeds now; it reads every subscription in one pass."""
-
-    del command, principal
-    at = ask(reads=(FEED_KIND,), activity=True)
-    return {**asked_read((FEED_KIND,), at, message="Reading the feed.").answer(), "calendar": current.key}
-
-
-# ----- The controller's plan --------------------------------------------------
 
 
 def subscriptions() -> tuple[ManagedResource, ...]:
@@ -387,7 +355,7 @@ def plant_calendar(name: str, events: Iterable[CalendarEvent]) -> str:
     record is audited, so a demo writes it inside ``seeded_by_hand``.
     """
 
-    resource = ManagedResource(key=_free_key(name), kind=SUBSCRIPTION_KIND)
+    resource = ManagedResource(kind=SUBSCRIPTION_KIND)
     _write(resource, name, f"Subscribed to the calendar {name}")
     records = (
         FeedEventRecord(

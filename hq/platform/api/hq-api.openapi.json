@@ -4012,21 +4012,6 @@
           }
         }
       },
-      "FeedReadRequestedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/FeedReadRequestedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "Forbidden": {
         "content": {
           "application/json": {
@@ -4335,21 +4320,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/PlaybookRecordSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "ProfileReadRequestedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProfileReadRequestedSuccess"
             }
           }
         },
@@ -8878,31 +8848,6 @@
         },
         "required": [
           "payload",
-          "target"
-        ],
-        "type": "object"
-      },
-      "CalendarSubscriptionRefreshRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
-            "properties": {},
-            "type": "object"
-          },
-          "target": {
-            "$ref": "#/components/schemas/CalendarSubscriptionUpdateTarget"
-          }
-        },
-        "required": [
           "target"
         ],
         "type": "object"
@@ -16598,44 +16543,6 @@
         },
         "type": "object"
       },
-      "FeedReadRequested": {
-        "additionalProperties": false,
-        "description": "A read of a subscribed calendar's feed, asked for now.",
-        "properties": {
-          "calendar": {
-            "$ref": "#/components/schemas/CalendarKey"
-          },
-          "message": {
-            "$ref": "#/components/schemas/AskedMessage"
-          },
-          "standing": {
-            "$ref": "#/components/schemas/StandingAnswer"
-          }
-        },
-        "required": [
-          "standing",
-          "message",
-          "calendar"
-        ],
-        "type": "object"
-      },
-      "FeedReadRequestedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/FeedReadRequested"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "FigureRecord": {
         "additionalProperties": false,
         "description": "One figure of a release whole, beside the previous release's on its testbed.",
@@ -17227,36 +17134,6 @@
       "GithubPath": {
         "description": "The doc's path in its repository; empty for none.",
         "type": "string"
-      },
-      "GithubProfileReadRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
-            "properties": {
-              "login": {
-                "description": "The GitHub login whose profile to read.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "login"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "payload"
-        ],
-        "type": "object"
       },
       "GlanceLimit": {
         "description": "How many queue items a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
@@ -25861,45 +25738,6 @@
             "$ref": "#/components/schemas/Problem/properties/url"
           }
         },
-        "type": "object"
-      },
-      "ProfileReadRequested": {
-        "additionalProperties": false,
-        "description": "A read of a GitHub profile, asked for now.",
-        "properties": {
-          "login": {
-            "description": "The GitHub account to read, by its login.",
-            "type": "string"
-          },
-          "message": {
-            "$ref": "#/components/schemas/AskedMessage"
-          },
-          "standing": {
-            "$ref": "#/components/schemas/StandingAnswer"
-          }
-        },
-        "required": [
-          "standing",
-          "message",
-          "login"
-        ],
-        "type": "object"
-      },
-      "ProfileReadRequestedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ProfileReadRequested"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
         "type": "object"
       },
       "ProjectCategory": {
@@ -38524,82 +38362,6 @@
         "x-hq-effect": "destructive"
       }
     },
-    "/api/v2/capabilities/calendar.subscription.refresh/": {
-      "post": {
-        "description": "Refresh the subscribed calendars' feeds now.",
-        "operationId": "calendarSubscriptionRefreshV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CalendarSubscriptionRefreshRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/FeedReadRequestedSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/TargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "read_calendar",
-              "manage_infrastructure"
-            ]
-          }
-        ],
-        "summary": "Refresh a calendar",
-        "tags": [
-          "hq.calendar"
-        ],
-        "x-hq-capability": "calendar.subscription.refresh",
-        "x-hq-effect": "read_request"
-      }
-    },
     "/api/v2/capabilities/calendar.subscription.update/": {
       "post": {
         "operationId": "calendarSubscriptionUpdateV2",
@@ -40014,81 +39776,6 @@
         ],
         "x-hq-capability": "expense.update",
         "x-hq-effect": "remote_write"
-      }
-    },
-    "/api/v2/capabilities/github.profile.read/": {
-      "post": {
-        "operationId": "githubProfileReadV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GithubProfileReadRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/ProfileReadRequestedSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/UntargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "look_up_public_records",
-              "manage_infrastructure"
-            ]
-          }
-        ],
-        "summary": "Refresh a GitHub profile",
-        "tags": [
-          "hq.watching"
-        ],
-        "x-hq-capability": "github.profile.read",
-        "x-hq-effect": "read_request"
       }
     },
     "/api/v2/capabilities/hq.import/": {
@@ -43093,7 +42780,6 @@
                 "calendar.source.choose",
                 "calendar.subscription.create",
                 "calendar.subscription.delete",
-                "calendar.subscription.refresh",
                 "calendar.subscription.update",
                 "certificate.renew",
                 "contact.submission.delete",
@@ -43113,7 +42799,6 @@
                 "expense.create",
                 "expense.delete",
                 "expense.update",
-                "github.profile.read",
                 "hq.import",
                 "infrastructure.access_name.remove",
                 "infrastructure.connection.remove",
@@ -44874,12 +44559,6 @@
                 "operationId": "calendarSubscriptionDeleteV2",
                 "requestBody": {
                   "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/uid}"
-                }
-              },
-              "calendarSubscriptionRefreshV2": {
-                "operationId": "calendarSubscriptionRefreshV2",
-                "requestBody": {
                   "target": "{$response.body#/data/uid}"
                 }
               },
@@ -51145,13 +50824,6 @@
       "name": "hq.docs",
       "parent": "hq.projects",
       "summary": "Docs"
-    },
-    {
-      "description": "Repositories starred on GitHub, and what changed in them.",
-      "kind": "nav",
-      "name": "hq.watching",
-      "parent": "hq.projects",
-      "summary": "Starred repos"
     },
     {
       "description": "The public site and what it publishes, the messages it receives and how it is read.\n\n- [Writeups](#tag/hqcontent)\n- [Contacts](#tag/hqcontacts)\n- [Domains](#tag/hqzones)\n- [Analytics](#tag/hqanalytics)",

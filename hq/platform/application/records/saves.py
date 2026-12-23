@@ -8,12 +8,12 @@ own; any other write that changes a record the caller read holds it with ``held`
 """
 
 from annotationlib import Format, call_annotate_function
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cache
-from types import MappingProxyType, NoneType, UnionType
+from types import NoneType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -44,7 +44,7 @@ from ..domains import records_of
 from ..host_sections import load
 from ..json_schemas import Written, as_written
 from ..labels import Listed
-from ..record_errors import RecordNotFound, Sentence, StaleRecord
+from ..record_errors import RecordNotFound, StaleRecord
 from ..refusal_codes import Code
 from ..security import Principal
 from .declaration import Records
@@ -81,18 +81,6 @@ def saved_type(resource: str) -> Any:
 
 def _saved_name(records: Records) -> str:
     return pascal(records.noun) + "Saved"
-
-
-@dataclass(frozen=True, slots=True)
-class Link:
-    """A command field that names other records: the field they are named by,
-    and what a write says when one it names is not there."""
-
-    key: str
-    missing: Sentence
-
-    def not_found(self, field: str) -> ValidationError:
-        return ValidationError({field: ValidationError(self.missing, code=Code.NOT_FOUND)})
 
 
 def held[Row: Model](record: Row, expected_updated_at: str | None) -> Row:
@@ -232,19 +220,12 @@ def written(command: Any, sent: frozenset[str] | None) -> dict[str, Any]:
     return values if sent is None else {name: value for name, value in values.items() if name in sent}
 
 
-def linked_saver(
-    resource: str,
-    serialize: Callable[[Any], Mapping[str, Any]],
-    *,
-    links: Mapping[str, Link] = MappingProxyType({}),
-) -> Save:
+def linked_saver(resource: str, serialize: Callable[[Any], Mapping[str, Any]]) -> Save:
     """The create-or-update service of ``resource``, in the host call contract.
 
-    ``links`` maps each command field that names other records to how they are
-    named; the model's field says whether it holds one record or a set. An
-    update writes only the fields its caller ``sent`` (``written``) and keeps
-    the rest (``CapabilitySpec.keeps``). The answer holds the record, serialized, under the
-    domain's noun.
+    An update writes only the fields its caller ``sent`` (``written``) and
+    keeps the rest (``CapabilitySpec.keeps``). The answer holds the record,
+    serialized, under the domain's noun.
     """
 
     records = records_of(resource)
@@ -258,7 +239,8 @@ def linked_saver(
         current: Model | None = None,
     ) -> dict[str, Any]:
         with transaction.atomic():
-            record = _saved(records, command, principal, current, expected_updated_at, sent, links)
+            record = load(records.model)() if current is None else held(current, expected_updated_at)
+            record = saved(record, type(command), written(command, None if current is None else sent))
             done = "created" if current is None else "updated"
             return {
                 "ok": True,
@@ -281,51 +263,39 @@ def linked_saver(
     return save
 
 
-def _saved(
-    records: Records,
-    command: Any,
-    principal: Principal,
-    current: Model | None,
-    expected_updated_at: str | None,
-    sent: frozenset[str] | None,
-    links: Mapping[str, Link],
-) -> Any:
-    model = load(records.model)
-    record = model() if current is None else held(current, expected_updated_at)
-    values = written(command, sent if current is not None else None)
+def saved[Row: Model](record: Row, command: type, values: dict[str, Any], *, checked: Collection[str] = ()) -> Row:
+    """``record`` saved holding ``values`` of ``command`` (``written``): a field
+    that names other records (``Names``) links to each one it names, or the
+    write is refused. ``checked`` are the fields the caller already validated."""
+
     sets = {}
-    for name, link in links.items():
+    for name, names, _read in _row_fields(command):
         if name not in values:
             continue
-        field = model._meta.get_field(name)
+        field = column(record, name)
+        value = values[name] if names is None else _named(field, names, values[name])
         if field.many_to_many:
-            sets[name] = _linked_set(field, link, values.pop(name))
+            sets[name] = value
         else:
-            values[name] = _linked_one(field, link, values.pop(name))
-    for name, value in values.items():
-        setattr(record, name, value)
-    record.full_clean()
+            setattr(record, name, value)
+    record.full_clean(exclude=checked)
     record.save()
     for name, found in sets.items():
         getattr(record, name).set(found)
     return record
 
 
-def _linked_set(field: Any, link: Link, values: tuple) -> list[Any]:
-    """The records a write links to: every one named, or a refusal."""
+def _named(field: Any, names: Names, value: Any) -> Any:
+    """The records ``value`` names, every one or a refusal; for a field that
+    holds one, that one, or None when it names none."""
 
-    found = list(field.related_model._default_manager.filter(**{f"{link.key}__in": values}))
-    if set(values) - {getattr(record, link.key) for record in found}:
-        raise link.not_found(field.name)
-    return found
-
-
-def _linked_one(field: Any, link: Link, value: Any) -> Any:
-    """The one record a write links to, None when it names none."""
-
-    if value in (None, ""):
+    many = field.many_to_many
+    if not many and value in (None, ""):
         return None
-    try:
-        return field.related_model._default_manager.get(**{link.key: value})
-    except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-        raise link.not_found(field.name) from exc
+    key, wanted = _key(names), set(value) if many else {value}
+    found = list(field.related_model._default_manager.filter(**{f"{key}__in": wanted}))
+    if wanted - {getattr(record, key) for record in found}:
+        records = records_of(names.resource)
+        missing = f"A related {records.title or records.noun} was not found."
+        raise ValidationError({field.name: ValidationError(missing, code=Code.NOT_FOUND)})
+    return found if many else found[0]

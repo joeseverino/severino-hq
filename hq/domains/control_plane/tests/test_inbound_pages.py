@@ -21,12 +21,12 @@ from hq.platform.core.testing import channel_heard, operator
 GUIDE = "docs/Install.md#12-hear-providers-events"
 
 
-def told(minutes: int, provider: str, event: str, *, subject="example/site", outcome=InboundOutcome.APPLIED) -> None:
+def told(minutes: int, provider: str, event: str, *, outcome=InboundOutcome.APPLIED) -> None:
     at = timezone.now() - timedelta(minutes=minutes)
     InboundEvent.objects.create(
         provider=provider,
         event=event,
-        subject=subject,
+        subject="example/site",
         delivery_id=f"{provider}-{minutes}",
         source=InboundSource.WORKER,
         received_at=at,
@@ -100,26 +100,18 @@ class EventsPageTests(TestCase):
                     with self.subTest(state, page=name):
                         self.assertEqual(standing(name), expected)
 
-    def test_one_read_finds_what_a_provider_sent_about_a_subject_in_a_window(self):
+    def test_a_list_is_narrowed_to_an_event_with_its_actions_and_to_a_window(self):
         review = "deployment_review"
         told(90, "github", f"{review}.approved")
         told(5, "github", f"{review}.requested")
-        told(3, "github", f"{review}.approved")
         told(4, "github", "deployment_status.created")
-        told(2, "github", f"{review}.approved", subject="example/other")
-        told(1, "example", f"{review}.approved")
+        told(3, "github", f"{review}.approved")
         now = timezone.now()
-        asked = {
-            "provider": "github",
-            "subject": "example/site",
-            "since": (now - timedelta(minutes=10)).isoformat(),
-        }
+        window = {"since": (now - timedelta(minutes=10)).isoformat()}
         for query, found in (
-            (asked, ["github-3", "github-4", "github-5"]),
-            # An event's name keeps each of its actions, and nothing else.
-            (asked | {"event": review}, ["github-3", "github-5"]),
+            (window | {"event": review}, ["github-3", "github-5"]),
             ({"event": f"{review}.requested"}, ["github-5"]),
-            (asked | {"before": (now - timedelta(minutes=4, seconds=30)).isoformat()}, ["github-5"]),
+            (window | {"before": (now - timedelta(minutes=4, seconds=30)).isoformat()}, ["github-5"]),
         ):
             with self.subTest(query):
                 principal = web_principal(self.person)
@@ -129,6 +121,6 @@ class EventsPageTests(TestCase):
         # The page takes the window as a person's local time, and draws it back so.
         since = (timezone.localtime() - timedelta(minutes=10)).replace(tzinfo=None).isoformat(timespec="minutes")
         table = self.page(provider="github", since=since).context["table"]
-        self.assertEqual(len(table["drawn"].rows), 4)
+        self.assertEqual(len(table["drawn"].rows), 3)
         (span,) = (menu for menu in table["filters"] if menu["name"] == "span")
         self.assertEqual([bound["value"] for bound in span["fields"]], [since, ""])

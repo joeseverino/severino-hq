@@ -4,11 +4,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.markup_testing import followed, select, text
-from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.markup_testing import select, text
 from hq.platform.core.models import LinkedAccount
 
 from .. import github_profile
+from ..cadence import ask
 from ..cadence_testing import controller_arrived
 from ..derivation_testing import frozen
 from ..freshness import RETRY_AFTER, cadence
@@ -95,15 +95,17 @@ class PlanTests(ProfileCase):
             return github_profile.plan()["due"]
 
         self.assertEqual(github_profile.plan(), {"accounts": ["example-user"], "due": True})
+        whole_sweep()
         hold(at=timezone.now() - PROFILE_EVERY)
         self.assertTrue(due())
+        # On its own clock: its age alone starts no sweep.
+        self.assertFalse(sweep_due()["due"])
         hold()
         self.assertFalse(due())
 
-        asked = github_profile.request_read(github_profile.ProfileReadCommand("example-user"))
+        ask(reads=(github_profile.KIND,))
 
         self.assertTrue(due())
-        self.assertEqual((asked["standing"]["state"], github_profile.standing().state), ("queued", "queued"))
         LinkedAccount.objects.all().delete()
         self.assertEqual(github_profile.plan(), {"accounts": [], "due": False})
 
@@ -118,12 +120,6 @@ class PlanTests(ProfileCase):
                 self.assertFalse(github_profile.plan()["due"])
                 with frozen(timezone.now() + RETRY_AFTER):
                     self.assertTrue(github_profile.plan()["due"])
-
-    def test_the_profiles_own_age_never_makes_a_sweep_due(self):
-        whole_sweep()
-        hold(at=timezone.now() - PROFILE_EVERY * 2)
-
-        self.assertFalse(sweep_due()["due"])
 
 
 class IngestTests(TestCase):
@@ -169,24 +165,12 @@ class PageTests(ProfileCase):
     def test_it_says_how_to_link_an_account_and_offers_the_first_read_of_one(self):
         unread = self.page()
         self.assertContains(unread, "Not read from GitHub yet.")
-        self.assertContains(unread, reverse("watching_refresh"))
+        self.assertContains(unread, f"kind={github_profile.KIND}")
 
         LinkedAccount.objects.all().delete()
         unlinked = self.page()
         self.assertContains(unlinked, "No GitHub account is linked to your sign-in.")
-        self.assertNotContains(unlinked, reverse("watching_refresh"))
-
-    def test_a_refresh_is_followed_until_the_read_lands_or_is_refused(self):
-        hold()
-        self.client.post(reverse("watching_refresh"), form_keyed())
-        self.assertEqual(followed(self.page()), ["estate"])
-
-        hold({**PROFILE, "followers": 4})
-        self.assertEqual(followed(self.page()), [])
-
-        hold(reachable=False, error="GitHub profile: provider answered 502")
-        self.assertTrue(select(self.page(), "data-ask-state", "failed"))
-        self.assertContains(self.page(), "GitHub profile: provider answered 502")
+        self.assertNotContains(unlinked, f"kind={github_profile.KIND}")
 
     def test_it_is_clearly_your_profile_and_the_app_reading_your_repositories_is_a_second_proof(self):
         hold()

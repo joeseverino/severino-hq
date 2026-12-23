@@ -21,8 +21,7 @@ from hq.platform.application.markup_testing import all_elements, hrefs, select, 
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests import test_github_estate as github
-from hq.platform.application.tests.test_github_estate import store
-from hq.platform.application.tests.test_github_posture import kept
+from hq.platform.application.tests.test_github_estate import kept, store
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase
 

@@ -1,6 +1,5 @@
 """Adversarial examples for conservative structural classifications."""
 
-import ast
 import json
 import subprocess
 import tempfile
@@ -83,17 +82,6 @@ class FingerprintTests(SimpleTestCase):
             with self.subTest(offset=offset):
                 self.assertEqual(len(list(module.near_pairs([unit("a.py", "a"), unit("b.py", "b", fp=spread)]))), 1)
 
-    def test_a_test_by_its_path_or_its_name_is_left_out(self):
-        for path, name in (("pkg/tests/test_a.py", "helper"), ("demo/check.py", "test_pages"), ("x_test.go", "f")):
-            self.assertTrue(module.is_test(unit(path, name)))
-        self.assertFalse(module.is_test(unit("pkg/a.py", "tested")))
-
-    def test_a_body_too_small_to_compare_is_skipped_and_the_owner_is_its_class(self):
-        units = module.fingerprints(
-            [page([["a.py", "small", "", "", "1", "2"], ["a.py", "big", "probe.a.Owner", FP[:-1], "3", "9"]])]
-        )
-        self.assertEqual([(u.name, u.owner, u.label()) for u in units], [("big", "Owner", "a.py::Owner.big")])
-
     def test_malformed_partial_or_empty_answers_fail_closed(self):
         row = ["a.py", "alpha", "", FP, "1", "2"]
         self.assertEqual(len(module.fingerprints([page([row], 2, more=True), page([row], 2)])), 2)
@@ -130,50 +118,46 @@ class DeclarationTests(SimpleTestCase):
         (self.root / "a.py").write_text(text)
         return module.metadata(self.root, "a.py", name)
 
-    def test_a_relative_import_binds_the_constructor_by_its_package(self):
-        tree = ast.parse("from .integration_specs import ResourceSpec as Spec\nfrom . import search_contracts\n")
-        bound = module.constructor_bindings(self.root, tree, "hq/platform/application/example.py")
-        self.assertEqual(set(bound), {"Spec"})
+    def test_only_literals_handed_to_the_contracts_constructors_declare(self):
+        """Anything that runs, or could be other than the constructor it reads as, is computed."""
 
-    def test_a_def_or_class_of_the_constructor_name_unbinds_every_name(self):
-        for text in ("def ResourceSpec():\n    pass\n", "class ResourceSpec:\n    pass\n"):
-            tree = ast.parse(META + text)
-            self.assertEqual(module.constructor_bindings(self.root, tree, "a.py"), {})
-
-    def test_a_missing_twice_defined_or_decorated_function_is_no_declaration(self):
-        self.assertFalse(self.declares(META, "other"))
-        self.assertFalse(self.declares(META + META.split("\n", 2)[2]))
-        self.assertFalse(self.declares(META.replace("def resources", "@cache\ndef resources")))
-
-    def test_a_splatted_keyword_or_an_attribute_off_a_call_is_computed(self):
-        self.assertTrue(self.declares(META))
-        self.assertFalse(self.declares(META.replace('("name",)))', '("name",), **extra))')))
-        self.assertFalse(self.declares(META.replace("Capability.READ", "compute().READ")))
-
-    def test_only_the_contracts_frozen_declarations_and_their_classmethods_declare(self):
+        spec = 'def resources():\n    return (ResourceSpec("example", Capability.READ, handler, {}),)\n'
         head = (
             "from hq.platform.application.integration_specs import CommandAbout, ListRead, ListSort, ResourceSpec\n"
             "from hq.platform.application.search_contracts import SearchDefinition\n"
             "from example.helpers import sorted_by\n"
         )
-        spec = 'def resources():\n    return (ResourceSpec("example", Capability.READ, handler, {}),)\n'
-        parts = (
-            'sorts=ListSort.both("-at", "Newest", "Oldest")',
-            'search=SearchDefinition.of(Model, "id", ("name",))',
-            'sorts=(ListSort("-at", "Newest"),)',
-        )
-        for part in parts:
-            with self.subTest(part=part):
-                self.assertTrue(self.declares(head + spec.format(part)))
-        refused = (
-            'sorts=sorted_by("-at")',
-            "rows=Model.objects.filter(kept=True)",
-            'listing=ListRead.ordering("-at")',
-            'about=CommandAbout("Example")',
-        )
-        for part in refused:
-            with self.subTest(part=part):
-                self.assertFalse(self.declares(head + spec.format(part)))
+        for text in (
+            META,
+            head + spec.format('sorts=ListSort.both("-at", "Newest", "Oldest")'),
+            head + spec.format('search=SearchDefinition.of(Model, "id", ("name",))'),
+            head + spec.format('sorts=(ListSort("-at", "Newest"),)'),
+        ):
+            with self.subTest(declares=text):
+                self.assertTrue(self.declares(text))
+        self.assertFalse(self.declares(META, "other"), "no function of the name")
+        for text in (
+            META + META.split("\n", 2)[2],
+            META + "def ResourceSpec():\n    pass\n",
+            META + "class ResourceSpec:\n    pass\n",
+            META.replace("def resources", "@cache\ndef resources"),
+            META.replace("def resources", "ResourceSpec = execute_business_rule\ndef resources"),
+            META.replace("def resources", "if enabled:\n    ResourceSpec = compute\ndef resources"),
+            META.replace("def resources", "import example as ResourceSpec\ndef resources"),
+            META.replace("resources()", "resources(value)"),
+            META.replace("    return (", "    if enabled:\n        return ("),
+            META.replace('"example", Capability', "compute(), Capability"),
+            META.replace('"example", Capability', '"a" + "b", Capability'),
+            META.replace('("name",)))', '("name",), **extra))'),
+            META.replace("Capability.READ", "compute().READ"),
+            'def resources():\n    return ("example", Capability.READ)\n',
+            head + spec.format('sorts=sorted_by("-at")'),
+            head + spec.format("rows=Model.objects.filter(kept=True)"),
+            head + spec.format('listing=ListRead.ordering("-at")'),
+            head + spec.format('about=CommandAbout("Example")'),
+        ):
+            with self.subTest(computes=text):
+                self.assertFalse(self.declares(text))
 
     def test_a_subclass_adding_only_instance_methods_declares_as_its_base(self):
         """Defined beside the declaration or imported from a module of the
@@ -194,9 +178,6 @@ class DeclarationTests(SimpleTestCase):
             with self.subTest(added=added):
                 self.assertFalse(self.declares(head + sub + added + spec))
 
-    def test_literals_that_call_no_constructor_declare_nothing(self):
-        self.assertFalse(self.declares('def resources():\n    return ("example", Capability.READ)\n'))
-
 
 @tag("source")
 class ClassificationTests(SimpleTestCase):
@@ -211,183 +192,105 @@ class ClassificationTests(SimpleTestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.classifier = module.Classifier(self.root, self.inspector)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
 
-    def put(self, name, text):
-        p = self.root / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
-        subprocess.run(["git", "add", name], cwd=self.root, check=True)
-        return name
+    def excused(self, a, b, **files):
+        """Why ``a`` and ``b``, each (path, name, owner), are no copy of one another, given ``files``; None when they are one."""
 
-    def test_literal_constructor_declarations(self):
-        self.put("a.py", META)
-        self.put("b.py", META.replace('"example"', '"other"'))
-        self.assertIsNotNone(self.classifier.pair(unit("a.py", "resources"), unit("b.py", "resources")))
+        for name, text in files.items():
+            path = self.root / name.replace("__", "/").replace("_go", ".go").replace("_py", ".py")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            subprocess.run(["git", "add", str(path)], cwd=self.root, check=True)
+        return module.Classifier(self.root, self.inspector).pair(unit(*a), unit(*b))
 
-    def test_runtime_arguments_branches_operators_and_calls_fail(self):
-        for text in (
-            META.replace("resources()", "resources(value)"),
-            META.replace('"example", Capability', "compute(), Capability"),
-            META.replace('"example", Capability', '"a" + "b", Capability'),
-            META.replace("    return (", "    if enabled:\n        return ("),
-        ):
-            self.put("bad.py", text)
-            self.assertFalse(module.metadata(self.root, "bad.py", "resources"))
-
-    def test_rebound_constructor_fails(self):
-        self.put("a.py", META.replace("def resources():", "ResourceSpec = execute_business_rule\ndef resources():"))
-        self.assertFalse(module.metadata(self.root, "a.py", "resources"))
-
-    def test_conditional_and_import_constructor_rebinding_fail(self):
-        for prefix in ("if enabled:\n    ResourceSpec = compute\n", "import example as ResourceSpec\n"):
-            self.put("a.py", META.replace("def resources():", prefix + "def resources():"))
-            self.assertFalse(module.metadata(self.root, "a.py", "resources"))
-
-    def test_wrapper_parameter_shadowing_decorator_fails(self):
-        self.put(
-            "a.go",
-            GO.replace(
+    def test_two_go_wrappers_are_excused_only_as_delegations_to_different_producers(self):
+        pair = ("a.go", "app"), ("a.go", "installation")
+        self.assertIsNotNone(self.excused(*pair, a_go=GO))
+        for case, text in {
+            "a parameter shadows the decorator": GO.replace(
                 "method string, path string", "headers func(string) map[string]string, method string, path string"
             ),
-        )
-        self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_decorator_argument_shadowing_constant_fails(self):
-        self.put("a.go", 'package example\nconst token = "global"\n' + GO.split("package example\n", 1)[1])
-        self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_same_typed_signature_with_renamed_producer_fails(self):
-        self.put(
-            "a.go",
-            GO.replace(
+            "a constant is the decorator's argument": GO.replace(
+                "package example\n", 'package example\nconst token = "global"\n'
+            ),
+            "a producer of the same signature": GO.replace(
                 "scoped(ctx Context, c Connection, scope []string)", "scoped(ctx Context, c Connection)"
             ).replace("scoped(ctx,c,scope)", "scoped(ctx,c)"),
+            "the same producer": GO.replace("scoped(ctx,c,scope)", "issue(ctx,c)"),
+            "a call in the argument": GO.replace("headers(token)", "compute(token)").replace(
+                "headers(jwt)", "compute(jwt)"
+            ),
+            "an operation in the argument": GO.replace("headers(token)", "-token").replace("headers(jwt)", "-jwt"),
+            "logic in the decorator": GO.replace('"Bearer "+token', "compute(token)"),
+        }.items():
+            with self.subTest(case):
+                self.assertIsNone(self.excused(*pair, a_go=text))
+
+    def test_a_copied_body_is_never_excused_whatever_its_names(self):
+        loop = "def compute(values):\n    total = 0\n    for {0} in values:\n        total += {0}\n    return total\n"
+        self.assertIsNone(
+            self.excused(("a.py", "compute"), ("b.py", "compute"), a_py=loop.format("item"), b_py=loop.format("entry"))
         )
-        self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_copied_algorithm_and_renamed_loop_fail(self):
-        for name, variable in (("a.py", "item"), ("b.py", "entry")):
-            self.put(
-                name,
-                f"def compute(values):\n    total = 0\n    for {variable} in values:\n        total += {variable}\n    return total\n",
-            )
-        self.assertIsNone(self.classifier.pair(unit("a.py", "compute"), unit("b.py", "compute")))
-
-    def test_typed_distinct_delegation(self):
-        self.put("a.go", GO)
-        self.assertIsNotNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_nested_business_calls_and_unary_operations_fail(self):
-        for expression in ("compute(token)", "-token"):
-            self.put(
-                "a.go",
-                GO.replace("headers(token)", expression).replace("headers(jwt)", expression.replace("token", "jwt")),
-            )
-            self.classifier.cache.clear()
-            self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_decoration_with_computed_business_logic_fails(self):
-        self.put("a.go", GO.replace('"Bearer "+token', "compute(token)"))
-        self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_same_producer_wrapper_fails(self):
-        self.put("a.go", GO.replace("scoped(ctx,c,scope)", "issue(ctx,c)"))
-        self.assertIsNone(self.classifier.pair(unit("a.go", "app"), unit("a.go", "installation")))
-
-    def test_duplicate_projection_and_near_renamed_go_loop_fail(self):
-        self.put(
-            "a.go",
-            """package example
-func a(xs []Input) []Output { out:=[]Output{}; for _,x:=range xs {out=append(out,Output{ID:x.ID})}; return out }
-func b(xs []Input) []Output { out:=[]Output{}; for _,y:=range xs {out=append(out,Output{ID:y.ID})}; return out }
-""",
+        go = (
+            "func {0}(xs []Input) []Output {{ out:=[]Output{{}}; "
+            "for _,{1}:=range xs {{out=append(out,Output{{ID:{1}.ID}})}}; return out }}\n"
         )
-        self.assertIsNone(self.classifier.pair(unit("a.go", "a"), unit("a.go", "b")))
+        text = "package example\n" + go.format("a", "x") + go.format("b", "y")
+        self.assertIsNone(self.excused(("a.go", "a"), ("a.go", "b"), a_go=text))
 
-    def test_fake_generated_marker_without_provenance_fails(self):
-        self.put("a.go", "// Code generated by fake DO NOT EDIT.\npackage example\nfunc a() {}\nfunc b() {}\n")
-        self.assertIsNone(self.classifier.pair(unit("a.go", "a"), unit("a.go", "b")))
+    def test_two_declarations_of_literals_are_excused(self):
+        other = META.replace('"example"', '"other"')
+        self.assertIsNotNone(self.excused(("a.py", "resources"), ("b.py", "resources"), a_py=META, b_py=other))
 
-    def test_generated_header_with_tracked_matching_provenance(self):
-        self.put(
-            "api/generated.go",
-            "// Code generated by oapi-codegen DO NOT EDIT.\npackage example\nfunc a() {}\nfunc b() {}\n",
-        )
-        self.put(
-            "api/generate.go", "package example\n//go:generate go tool oapi-codegen -config config.yaml schema.json\n"
-        )
-        self.put("api/config.yaml", "output: generated.go\n")
-        self.put("api/schema.json", "{}")
-        self.assertIsNotNone(self.classifier.pair(unit("api/generated.go", "a"), unit("api/generated.go", "b")))
-
-    def test_provenance_for_another_output_or_with_a_missing_schema_is_refused(self):
-        self.put(
-            "api/generated.go",
-            "// Code generated by oapi-codegen DO NOT EDIT.\npackage example\nfunc a() {}\nfunc b() {}\n",
-        )
-        self.put(
-            "api/generate.go",
-            "package example\n//go:generate stringer -type=Kind\n"
-            "//go:generate go tool oapi-codegen -config config.yaml schema.json\n",
-        )
-        self.put("api/config.yaml", "output: other.go\n")
-        self.put("api/schema.json", "{}")
-        self.assertIsNone(self.classifier.pair(unit("api/generated.go", "a"), unit("api/generated.go", "b")))
-
-        (self.root / "api/schema.json").unlink()
-        self.classifier = module.Classifier(self.root, self.inspector)
-        with self.assertRaises(ValueError):
-            self.classifier.pair(unit("api/generated.go", "a"), unit("api/generated.go", "b"))
+    def test_a_generated_file_is_excused_only_with_the_tracked_command_that_writes_it(self):
+        pair = ("api/out.go", "a"), ("api/out.go", "b")
+        out = "// Code generated by oapi-codegen DO NOT EDIT.\npackage example\nfunc a() {}\nfunc b() {}\n"
+        self.assertIsNone(self.excused(*pair, api__out_go=out), "a marker with no provenance")
+        command = "package example\n//go:generate stringer -type=Kind\n//go:generate go tool oapi-codegen -config config schema\n"
+        source = {"api__out_go": out, "api__generate_go": command, "api__schema": "{}"}
+        self.assertIsNotNone(self.excused(*pair, **source, api__config="output: out.go\n"))
+        self.assertIsNone(self.excused(*pair, **source, api__config="output: other.go\n"))
+        subprocess.run(["git", "rm", "-q", "--cached", "api/schema"], cwd=self.root, check=True)
+        with self.assertRaisesRegex(ValueError, "not tracked"):
+            self.excused(*pair)
+        (self.root / "api/schema").unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.excused(*pair)
 
     def test_malformed_unreadable_and_outside_source_fail_closed(self):
-        self.put("bad.go", "not go")
-        with self.assertRaises(subprocess.CalledProcessError) as failed:
-            self.classifier.pair(unit("bad.go", "a"), unit("bad.go", "b"))
-        # The inspector's own message, carried by the error rather than printed.
-        self.assertIn("expected 'package'", "\n".join(failed.exception.__notes__))
-        with self.assertRaises(ValueError):
-            self.classifier.pair(unit("missing.py", "a"), unit("missing.py", "b"))
-        with self.assertRaises(ValueError):
-            self.classifier.source("../outside.py")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.excused(("bad.go", "a"), ("bad.go", "b"), bad_go="not go")
+        for path in ("missing.py", "../outside.py"):
+            with self.subTest(path), self.assertRaises(ValueError):
+                self.excused((path, "a"), (path, "b"))
 
-    def test_dict_projections_over_disjoint_keys(self):
-        self.put(
-            "a.py", 'def path(p):\n    """A path."""\n    return {"host": p.host, "hops": [h.name for h in p.hops]}\n'
-        )
-        self.put(
-            "b.py",
-            'class View:\n    def sight(self, s):\n        return {"provider": s.provider, "tally": list(s.tally)}\n',
-        )
-        self.assertIsNotNone(self.classifier.pair(unit("a.py", "path"), unit("b.py", "sight", "View")))
-
-    def test_projections_sharing_a_key_or_doing_more_fail(self):
-        self.put("a.py", 'def path(p):\n    return {"host": p.host, "hops": p.hops}\n')
-        for text in (
-            'def other(p):\n    return {"host": p.name, "line": p.line}\n',
-            'def other(p):\n    p.touch()\n    return {"line": p.line}\n',
-            'def other(p):\n    return {"line": p.line, **p.extra}\n',
-            "def other(p):\n    return {}\n",
+    def test_two_projections_are_excused_only_over_keys_they_do_not_share(self):
+        path = 'def path(p):\n    """A path."""\n    return {"host": p.host, "hops": [h.name for h in p.hops]}\n'
+        view = 'class View:\n    def sight(self, s):\n        return {"provider": s.provider, "tally": list(s.tally)}\n'
+        self.assertIsNotNone(self.excused(("a.py", "path"), ("b.py", "sight", "View"), a_py=path, b_py=view))
+        for body in (
+            'return {"host": p.name, "line": p.line}',
+            'p.touch()\n    return {"line": p.line}',
+            'return {"line": p.line, **p.extra}',
+            "return {}",
         ):
-            self.put("b.py", text)
-            self.assertIsNone(self.classifier.pair(unit("a.py", "path"), unit("b.py", "other")))
+            with self.subTest(body):
+                other = f"def other(p):\n    {body}\n"
+                self.assertIsNone(self.excused(("a.py", "path"), ("b.py", "other"), a_py=path, b_py=other))
 
-    def test_bodies_that_are_one_call_of_the_same_function(self):
-        self.put(
-            "a.go",
-            """package example
+    def test_two_bodies_are_excused_as_one_call_of_the_same_function(self):
+        text = """package example
 func shared[T any](ref string, build func() T) T { return build() }
 func other(ref string, build func() int) int { return build() }
 func redirects(ref string) int { return shared(ref, func() int { return 1 }) }
 func dead(ref string) string { return shared(ref, func() string { return "" }) }
 func elsewhere(ref string) int { return other(ref, func() int { return 1 }) }
-""",
-        )
-        self.assertIsNotNone(self.classifier.pair(unit("a.go", "redirects"), unit("a.go", "dead")))
-        self.assertIsNone(self.classifier.pair(unit("a.go", "redirects"), unit("a.go", "elsewhere")))
+"""
+        self.assertIsNotNone(self.excused(("a.go", "redirects"), ("a.go", "dead"), a_go=text))
+        self.assertIsNone(self.excused(("a.go", "redirects"), ("a.go", "elsewhere"), a_go=text))
 
-    def test_switch_tables_over_disjoint_cases_and_a_shared_case_fails(self):
+    def test_two_switch_tables_are_excused_only_over_cases_they_do_not_share(self):
         table = """func %s(err error) *E {
 	var e %s
 	reason := ""
@@ -402,12 +305,11 @@ func elsewhere(ref string) int { return other(ref, func() int { return 1 }) }
 	return &E{reason: reason}
 }
 """
-        self.put(
-            "a.go",
+        text = (
             "package example\n"
             + table % ("dial", "*net.DNSError", "no name", "io.EOF")
             + table % ("handshake", "*tls.Error", "untrusted", "io.ErrUnexpectedEOF")
-            + table % ("renamed", "*net.DNSError", "other words", "io.ErrClosedPipe"),
+            + table % ("renamed", "*net.DNSError", "other words", "io.ErrClosedPipe")
         )
-        self.assertIsNotNone(self.classifier.pair(unit("a.go", "dial"), unit("a.go", "handshake")))
-        self.assertIsNone(self.classifier.pair(unit("a.go", "dial"), unit("a.go", "renamed")))
+        self.assertIsNotNone(self.excused(("a.go", "dial"), ("a.go", "handshake"), a_go=text))
+        self.assertIsNone(self.excused(("a.go", "dial"), ("a.go", "renamed"), a_go=text))

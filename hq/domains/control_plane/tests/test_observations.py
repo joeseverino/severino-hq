@@ -16,7 +16,6 @@ from hq.domains.control_plane.providers import record_type
 from hq.platform.application import adoption, zones
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.public_registry import READERS
-from hq.platform.application.read_requests import forced_kinds
 from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import managing_everything
@@ -112,15 +111,6 @@ class ReadOnTheClockTests(SimpleTestCase):
         scheduled = {kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "hq" and not spec.on_open}
 
         self.assertEqual(set(READERS), scheduled)
-
-    def test_asking_for_one_kind_of_a_repositorys_pass_asks_for_all_of_them(self):
-        """They are read in one pass, so one asked for alone comes back without
-        the others it was read beside."""
-
-        together = ("github.open_pull_request", "github.repository", "github.workflow_run")
-        for kind in together:
-            with self.subTest(kind=kind):
-                self.assertEqual(forced_kinds("", kind), together)
 
 
 class SweepTests(TestCase):

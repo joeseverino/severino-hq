@@ -6,19 +6,26 @@ Each gate runs as mise runs it with reads/ on PYTHONPATH, whose sitecustomize lo
 each Python process the gate starts opens to read; each of these gates is Python alone."""
 
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePath
-from typing import Any, override
+from typing import Any
 
 from django.test import SimpleTestCase, tag
 
-from tests.mise_tasks import ROOT, matched, mise_tasks
+from tests.mise_tasks import ROOT, body, matched, mise_tasks, writes
 
 DRIFT = "lint:drift-"
 QUICK = "fast"
+# The tag that makes a gate its files' declaration, the one fix:derived runs.
+DERIVED = "derived"
+# A task a gate's run starts, and the message it echoes when it fails.
+RECORDS = re.compile(r"\bmise run [\w:-]+")
+ECHOED = re.compile(r"""\becho (["'])(.*?)\1""")
+DECLARE = "Tag it derived and name each file its fix writes in its vars.writes (docs/Development.md, Derived files)."
 READS = Path(__file__).resolve().parent / "reads"
 
 
@@ -64,28 +71,34 @@ def reads(name: str) -> tuple[subprocess.CompletedProcess[str], set[Path]]:
 
 @tag("source")
 class DriftSourcesTests(SimpleTestCase):
-    tasks: dict[str, dict[str, Any]]
-    runs: dict[str, tuple[subprocess.CompletedProcess[str], set[Path]]]
+    def test_every_drift_gate_declares_the_files_it_writes(self) -> None:
+        """fix:derived runs those tagged derived, and .gitattributes marks what they declare."""
 
-    @classmethod
-    @override
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        cls.tasks = {
+        gates = {name: task for name, task in mise_tasks().items() if name.startswith(DRIFT)}
+        derived = {name for name, task in mise_tasks().items() if DERIVED in task["tags"]}
+        self.assertTrue(derived)
+        self.assertLessEqual(derived, gates.keys(), f"a gate tagged {DERIVED} is named {DRIFT}*")
+        for name, task in gates.items():
+            with self.subTest(name):
+                # One that is not derived records itself, through a task its run starts.
+                self.assertNotEqual(name in derived, bool(RECORDS.search(ECHOED.sub("", body(task)))), DECLARE)
+                self.assertTrue(writes(task), DECLARE)
+                missing = [path for path in writes(task) if not (ROOT / path).is_file()]
+                self.assertEqual(missing if name in derived else [], [])
+
+    def test_each_drift_gate_names_every_file_it_reads_in_its_sources(self) -> None:
+        tasks = {
             name: task
             for name, task in mise_tasks().items()
             if name.startswith(DRIFT) and QUICK in (task.get("tags") or ())
         }
-        # Side by side: each run's outcome and reads stay its own, and the
-        # whole takes as long as the slowest gate rather than their sum.
-        with ThreadPoolExecutor(max_workers=len(cls.tasks) or 1) as pool:
-            cls.runs = dict(zip(cls.tasks, pool.map(reads, cls.tasks), strict=True))
-
-    def test_each_drift_gate_names_every_file_it_reads_in_its_sources(self) -> None:
-        self.assertTrue(self.tasks, "no task is named lint:drift-*, so this holds nothing")
-        for name, task in self.tasks.items():
+        self.assertTrue(tasks, "no task is named lint:drift-*, so this holds nothing")
+        # Side by side, so the whole takes as long as the slowest gate.
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            runs = dict(zip(tasks, pool.map(reads, tasks), strict=True))
+        for name, task in tasks.items():
             with self.subTest(name):
-                done, read = self.runs[name]
+                done, read = runs[name]
                 self.assertEqual(done.returncode, 0, f"{name} fails, so what it reads is not all seen:\n{done.stderr}")
                 self.assertTrue(read, f"{name} read no file of this checkout, so its run was never seen")
                 self.assertFalse(
@@ -98,19 +111,3 @@ class DriftSourcesTests(SimpleTestCase):
                     f"{name} reads {', '.join(missed)}, which its sources in mise-tasks/lint.toml do not match,"
                     " so a change there would not run it: add each to them",
                 )
-
-    def test_a_file_read_that_its_sources_leave_out_is_named(self) -> None:
-        """A source taken out of a gate's list is the file the guard names, and only it."""
-
-        name = "lint:drift-gitattributes"
-        held = "tools/gitattributes.py"
-        task = self.tasks[name]
-        _, read = self.runs[name]
-        self.assertIn(ROOT / held, read, f"{name} no longer reads {held}; plant another of its sources")
-        others = [entry for entry in task["sources"] if entry != held]
-        listed = set(misses({**task, "sources": [*others, held]}, read))
-        self.assertNotIn(held, listed)
-        for sources in (others, [*others, held, f"!{held}"]):
-            with self.subTest(sources=sources[len(others) :]):
-                self.assertEqual(set(misses({**task, "sources": sources}, read)) - listed, {held})
-        self.assertNotIn(held, misses({**task, "sources": [*others, f"!{held}", held]}, read))

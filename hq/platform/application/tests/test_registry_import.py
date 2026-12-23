@@ -73,15 +73,18 @@ class ImportTests(TestCase):
         self.assertEqual(list(Project.objects.order_by("slug").values()), stored)
         self.assertEqual(imported_events().count(), 8)
 
-    def test_a_field_left_out_keeps_its_stored_value(self):
-        run()
+    def test_a_field_left_out_keeps_what_is_stored_and_a_stored_public_url_that_differs_is_kept_and_said(self):
+        Project.objects.create(slug="example-tool", name="Example tool", notes="Kept.")
+        Project.objects.create(slug="example-site", name="Example site", public_url="https://pages.example.com")
 
-        run({"projects": [{"slug": "example-tool", "name": "Example tool", "notes": "kept"}]})
-        run({"projects": [{"slug": "example-tool", "status": "paused"}]})
+        result = run()
 
-        project = Project.objects.get(slug="example-tool")
-        self.assertEqual(project.notes, "kept")
-        self.assertEqual(project.status, "paused")
+        self.assertTrue(result["ok"], result)
+        site = next(item for item in result["projects"] if item["slug"] == "example-site")
+        offered = {"kept": "https://pages.example.com", "offered": "https://www.example.com"}
+        self.assertEqual((site["kept"], result["summary"]["kept"]), ([{"field": "public_url", **offered}], 1))
+        self.assertEqual(Project.objects.get(slug="example-site").public_url, "https://pages.example.com")
+        self.assertEqual(Project.objects.get(slug="example-tool").notes, "Kept.")
 
 
 class ValidationTests(TestCase):
@@ -96,13 +99,15 @@ class ValidationTests(TestCase):
         self.assertFalse(imported_events().exists())
         return result
 
-    def test_every_problem_is_reported_at_once(self):
+    def test_every_problem_is_reported_at_once_and_no_more_records_are_taken_than_the_limit(self):
         shape = self.assert_refused({"projects": [{"name": "A"}, {"slug": "b", "name": "B", "hostname": "nope"}]})
         self.assertEqual(len(shape["error"]["details"]), 2)
         content = self.assert_refused(
             {"projects": [{"slug": "a", "name": "A", "status": "nope"}, {"slug": "b", "name": "B", "category": "nope"}]}
         )
         self.assertEqual(len(content["error"]["details"]), 2)
+        many = [{"slug": f"p-{index}", "name": "P"} for index in range(MAX_IMPORT_RECORDS + 1)]
+        self.assert_refused({"projects": many}, "the limit is")
 
     def test_a_refusal_names_its_cause_and_answers_the_code_of_what_it_depends_on(self):
         twice = {"projects": [{"slug": "twice", "name": "A"}, {"slug": "twice", "name": "B"}]}
@@ -121,10 +126,6 @@ class ValidationTests(TestCase):
             with self.subTest(code=code, document=document):
                 self.assertEqual(self.assert_refused(document, said)["error"]["code"], code)
 
-    def test_the_record_limit_is_enforced(self):
-        document = {"projects": [{"slug": f"p-{index}", "name": "P"} for index in range(MAX_IMPORT_RECORDS + 1)]}
-        self.assert_refused(document, "the limit is")
-
     def test_a_record_refused_while_writing_rolls_back_every_record(self):
         """Model validation passes a record that the use case then refuses."""
 
@@ -141,28 +142,6 @@ class ValidationTests(TestCase):
         self.assertIn("refused while writing", json.dumps(result["error"]["details"]))
         self.assertFalse(Project.objects.exists())
         self.assertFalse(imported_events().exists())
-
-
-class DerivedFieldTests(TestCase):
-    def test_a_stored_public_url_that_differs_is_kept_and_reported(self):
-        Project.objects.create(slug="example-site", name="Example site", public_url="https://pages.example.com")
-
-        result = run()
-
-        self.assertTrue(result["ok"], result)
-        site = next(item for item in result["projects"] if item["slug"] == "example-site")
-        self.assertEqual(
-            site["kept"],
-            [
-                {
-                    "field": "public_url",
-                    "kept": "https://pages.example.com",
-                    "offered": "https://www.example.com",
-                }
-            ],
-        )
-        self.assertEqual(Project.objects.get(slug="example-site").public_url, "https://pages.example.com")
-        self.assertEqual(result["summary"]["kept"], 1)
 
 
 class CapabilityGateTests(TestCase):

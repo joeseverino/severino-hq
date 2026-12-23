@@ -15,7 +15,7 @@ from ....machines import Machine
 from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
-from ...test_container_standard import KEPT, runtime
+from ...test_container_standard import KEPT, NO_PLAYBOOK, runtime
 from ...test_containers import HIGH, built, estate, exposed, running
 from ...test_github_estate import store as github
 from ...test_upgrades import TARGET
@@ -178,10 +178,6 @@ def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
 
     upgrade = {"file": "compose/app/compose.yaml", "image": image, "tag": tag, "digest": digest}
     return {"repository": "example/alpha", "branch": f"renovate/app-{tag}", "result": "pending", "upgrades": [upgrade]}
-
-
-# What holds an update back where no adopted playbook applies it, as the approval refuses it.
-NO_PLAYBOOK = "No adopted playbook applies app updates. Adopt one on Playbooks."
 
 
 # What holds it back where the playbook that applies it does not release it on its machine.

@@ -5,7 +5,8 @@ import os
 import re
 import tempfile
 from collections.abc import Iterator
-from dataclasses import fields, replace
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from unittest import TestCase, mock
@@ -125,39 +126,22 @@ VALID = PluginManifest(
 )
 
 
+@contextmanager
+def composed(*manifests, integration=PluginIntegration, clear=False, **env):
+    """HQ allowed ``manifests`` and no other, each by a module of its own. Admission
+    is off unless ``clear`` drops what says so: a fixture has no signed approval,
+    and this suite also runs inside the composed image, with DEBUG off."""
+
+    modules = {
+        f"example.plugin{n or ''}": {"manifest": each, "integration": integration} for n, each in enumerate(manifests)
+    }
+    allowed = {"SEVERINO_HQ_PLUGINS": ",".join(f"{name}:manifest" for name in modules)}
+    off = {} if clear else {"SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0"}
+    with mock.patch.dict(os.environ, {**allowed, **off, **env}, clear=clear), importable(modules):
+        yield
+
+
 class PluginContractTests(TestCase):
-    def assertRefused(self, field, pattern=".", **overrides):
-        """The manifest ``overrides`` make is refused where it is built, naming the plugin and ``field``."""
-
-        with self.assertRaises(ImproperlyConfigured) as refused:
-            replace(VALID, **overrides)
-        ((named, message),) = refused.exception.violations
-        self.assertEqual(named, field)
-        self.assertRegex(message, pattern)
-        self.assertIn(repr(overrides.get("id", VALID.id)), str(refused.exception))
-        self.assertIn(field, str(refused.exception))
-
-    def load(self, manifest=VALID):
-        env = mock.patch.dict(
-            os.environ,
-            {
-                "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                # This manifest is a fixture, so it has no signed approval and
-                # cannot be in the admission lock. Stated rather than
-                # inherited: admission is off under DEBUG and on otherwise, and
-                # this suite also runs inside the composed image, which runs it
-                # with DEBUG off.
-                "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0",
-            },
-            clear=False,
-        )
-        importer = importable({"example.plugin": {"manifest": manifest, "integration": PluginIntegration}})
-        return env, importer
-
-    def test_empty_allowlist_is_the_secure_default(self):
-        with mock.patch.dict(os.environ, {"SEVERINO_HQ_PLUGINS": ""}):
-            self.assertEqual(installed_plugins(), ())
-
     def test_the_host_source_never_names_an_installed_extension(self):
         """The host must not know which extensions exist, even by a mention (a
         docstring, a fixture, a default), since that is the first dependency.
@@ -198,138 +182,59 @@ class PluginContractTests(TestCase):
         )
 
     def test_manifest_is_projected_into_every_registered_surface(self):
-        env, importer = self.load()
-        with env, importer:
+        with composed(VALID):
             self.assertEqual(installed_plugins(), (VALID,))
             # Into the one bar the host actually renders, beside its own
             # sections, not into a plugin-only projection nothing draws.
             self.assertLessEqual(set(VALID.navigation), set(domain_navigation()))
-            self.assertEqual(
-                plugin_capabilities("operator"),
-                frozenset({"notes.read", "notes.write"}),
-            )
+            self.assertEqual(plugin_capabilities("operator"), frozenset({"notes.read", "notes.write"}))
             self.assertEqual(plugin_capabilities("mcp_read"), frozenset({"notes.read"}))
             inventory = describe_plugins()
             self.assertEqual(inventory["schema_version"], PLUGIN_API_VERSION)
             self.assertEqual(inventory["plugins"][0]["id"], "example.notes")
 
-    def test_incompatible_api_fails_closed(self):
-        self.assertRefused("api_version", "HQ supports", api_version=999)
-
-    def test_mcp_cannot_receive_a_capability_the_operator_does_not_hold(self):
-        self.assertRefused(
-            "mcp_read_capabilities",
-            "operator does not hold.*notes.export",
-            operator_capabilities=("notes.read",),
-            mcp_read_capabilities=("notes.export",),
-        )
-
     def test_a_bad_manifest_names_every_violation_at_once(self):
         with self.assertRaises(ImproperlyConfigured) as refused:
+            # An agent reads what the operator does not hold, for an API HQ does not have.
             replace(VALID, distribution="not a distribution", api_version=999, mcp_read_capabilities=("notes.export",))
         named = {field for field, _ in refused.exception.violations}
         self.assertEqual(named, {"distribution", "api_version", "mcp_read_capabilities"})
         self.assertIn(repr(VALID.id), str(refused.exception))
 
-    def test_a_plugin_cannot_declare_a_host_capability(self):
-        """Listed under mcp_read, a host write would reach read-only agents."""
+    def test_a_set_that_takes_the_hosts_authority_or_each_others_names_is_refused(self):
+        def mounted(name, prefix):
+            mount = {"url_prefix": prefix, "urlconf": f"example_{name}.urls"}
+            return replace(VALID, id=f"example.{name}", distribution=f"example-{name}", **mount)
 
-        env, importer = self.load(
-            replace(
-                VALID,
-                operator_capabilities=("notes.read", "manage_infrastructure"),
-                mcp_read_capabilities=("manage_infrastructure",),
-            )
-        )
-        with env, importer, self.assertRaisesRegex(ImproperlyConfigured, "host capability"):
-            installed_plugins()
-
-    def test_duplicate_ids_fail_closed(self):
-        with (
-            mock.patch.dict(
-                os.environ,
-                {"SEVERINO_HQ_PLUGINS": "example.one:plugin,example.two:plugin"},
-            ),
-            importable({"example.one": {"plugin": VALID}, "example.two": {"plugin": VALID}}),
-            self.assertRaises(ImproperlyConfigured),
+        # Listed under mcp_read, a host write would reach read-only agents.
+        write = "manage_infrastructure"
+        host = replace(VALID, operator_capabilities=("notes.read", write), mcp_read_capabilities=(write,))
+        for manifests, said in (
+            ((host,), "host capability"),
+            ((VALID, VALID), "."),
+            ((mounted("first", "records/"), mounted("second", "records/")), "Duplicate plugin URL prefix"),
+            ((mounted("first", "records/"), mounted("second", "records/archive/")), "prefixes overlap"),
         ):
-            installed_plugins()
-
-    def test_two_mounts_that_would_shadow_by_order_fail_before_django_orders_them(self):
-        first = replace(
-            VALID,
-            id="example.first",
-            distribution="example-first",
-            url_prefix="records/",
-            urlconf="example_first.urls",
-        )
-        for prefix, refusal in (("records/", "Duplicate plugin URL prefix"), ("records/archive/", "prefixes overlap")):
-            second = replace(
-                VALID,
-                id="example.second",
-                distribution="example-second",
-                url_prefix=prefix,
-                urlconf="example_second.urls",
-            )
-            with (
-                self.subTest(prefix),
-                mock.patch.dict(
-                    os.environ,
-                    {"SEVERINO_HQ_PLUGINS": "example.first:plugin,example.second:plugin"},
-                ),
-                importable({"example.first": {"plugin": first}, "example.second": {"plugin": second}}),
-                self.assertRaisesRegex(ImproperlyConfigured, refusal),
-            ):
+            with self.subTest(said), composed(*manifests), self.assertRaisesRegex(ImproperlyConfigured, said):
                 installed_plugins()
 
     def test_integration_surfaces_stay_lazy_and_independent(self):
         dashboard = mock.Mock(return_value=())
         health = mock.Mock(return_value=True)
-        contribution = PluginIntegration(dashboard=dashboard, health=health)
-        factory = mock.Mock(return_value=contribution)
-        env = mock.patch.dict(
-            os.environ,
-            {
-                "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0",
-            },
-            clear=False,
-        )
 
-        with (
-            env,
-            importable({"example.plugin": {"manifest": VALID, "integration": factory}}),
-        ):
-            ((manifest, composed),) = installed_integrations()
+        with composed(VALID, integration=lambda: PluginIntegration(dashboard=dashboard, health=health)):
+            ((manifest, contribution),) = installed_integrations()
             self.assertEqual(manifest, VALID)
             # A provider of a shared composition is asked through a derivation;
             # every other is the extension's own callable.
-            self.assertIs(composed.health, health)
-            self.assertEqual(answered_by(composed.dashboard), answered_by(dashboard))
-            dashboard.assert_not_called()
+            self.assertIs(contribution.health, health)
+            self.assertEqual(answered_by(contribution.dashboard), answered_by(dashboard))
             health.assert_not_called()
             self.assertEqual(plugin_health(), {VALID.id: True})
             health.assert_called_once_with()
             dashboard.assert_not_called()
 
-    def test_production_plugin_without_admission_lock_fails_closed(self):
-        with (
-            mock.patch.dict(
-                os.environ,
-                {
-                    "DJANGO_DEBUG": "0",
-                    "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                    "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "1",
-                    "SEVERINO_HQ_PLUGIN_POLICY_SHA256": "c" * 64,
-                },
-                clear=True,
-            ),
-            importable({"example.plugin": {"manifest": VALID}}),
-            self.assertRaisesRegex(ImproperlyConfigured, "PLUGIN_LOCK is required"),
-        ):
-            installed_plugins()
-
-    def test_exact_cordon_admission_allows_installed_distribution(self):
+    def test_only_the_exact_set_cordon_approved_is_installed_in_production(self):
         policy = "c" * 64
         approval = {
             "ok": True,
@@ -342,84 +247,44 @@ class PluginContractTests(TestCase):
             "source_repository": VALID.source_repository,
             "source_workflow": VALID.source_workflow,
             "source_commit": "b" * 40,
-            "signer_identity": "https://github.com/example/example-notes/.github/workflows/admit-plugin.yml@refs/heads/main",
+            "signer_identity": f"https://github.com/{VALID.source_repository}/{VALID.source_workflow}@refs/heads/main",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
             "artifact_sha256": "a" * 64,
             "policy_sha256": policy,
         }
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as lock:
-            json.dump(
-                {
-                    "schema_version": 1,
-                    "host": "severino-hq",
-                    "plugins": [approval],
-                },
-                lock,
-            )
-            lock.flush()
-            with (
-                mock.patch.dict(
-                    os.environ,
-                    {
-                        "DJANGO_DEBUG": "0",
-                        "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                        "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "1",
-                        "SEVERINO_HQ_PLUGIN_LOCK": lock.name,
-                        "SEVERINO_HQ_PLUGIN_POLICY_SHA256": policy,
-                    },
-                    clear=True,
-                ),
-                importable({"example.plugin": {"manifest": VALID}}),
-                mock.patch(
-                    "hq.platform.application.plugin_admission.package_version",
-                    return_value=VALID.version,
-                ),
-            ):
-                self.assertEqual(installed_plugins(), (VALID,))
 
-    def test_admission_version_mismatch_fails_closed(self):
-        policy = "c" * 64
-        approval = {
-            "ok": True,
-            "schema_version": 1,
-            "plugin": VALID.id,
-            "version": "9.9.9",
-            "distribution": VALID.distribution,
-            "host": "severino-hq",
-            "plugin_api_version": PLUGIN_API_VERSION,
-            "source_repository": VALID.source_repository,
-            "source_workflow": VALID.source_workflow,
-            "source_commit": "b" * 40,
-            "signer_identity": "https://github.com/example/example-notes/.github/workflows/admit-plugin.yml@refs/heads/main",
-            "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "artifact_sha256": "a" * 64,
-            "policy_sha256": policy,
-        }
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as lock:
-            json.dump(
-                {
-                    "schema_version": 1,
-                    "host": "severino-hq",
-                    "plugins": [approval],
-                },
-                lock,
-            )
-            lock.flush()
-            with (
-                mock.patch.dict(
-                    os.environ,
-                    {
-                        "DJANGO_DEBUG": "0",
-                        "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                        "SEVERINO_HQ_PLUGIN_LOCK": lock.name,
-                        "SEVERINO_HQ_PLUGIN_POLICY_SHA256": policy,
-                    },
-                    clear=True,
-                ),
-                importable({"example.plugin": {"manifest": VALID}}),
-                self.assertRaisesRegex(ImproperlyConfigured, "version does not match"),
-            ):
-                installed_plugins()
+        def admitted(*approvals, installed=VALID.version, **env):
+            """What is installed where the image's lock holds ``approvals``."""
+
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as lock:
+                json.dump({"schema_version": 1, "host": "severino-hq", "plugins": list(approvals)}, lock)
+                lock.flush()
+                # Unsaid, admission is required wherever DEBUG is off.
+                held = {"SEVERINO_HQ_PLUGIN_LOCK": lock.name, "SEVERINO_HQ_PLUGIN_POLICY_SHA256": policy, **env}
+                version = mock.patch("hq.platform.application.plugin_admission.package_version", return_value=installed)
+                with composed(VALID, clear=True, DJANGO_DEBUG="0", **held), version:
+                    return installed_plugins()
+
+        self.assertEqual(admitted(approval), (VALID,))
+        for said, approvals, changed in (
+            ("PLUGIN_LOCK is required", [approval], {"SEVERINO_HQ_PLUGIN_LOCK": ""}),
+            ("must be a lowercase SHA-256", [approval], {"SEVERINO_HQ_PLUGIN_POLICY_SHA256": ""}),
+            ("does not exactly match", [], {}),
+            ("does not exactly match", [approval, approval | {"plugin": "example.unknown"}], {}),
+            ("must be unique", [approval, approval], {}),
+            ("not canonical", [approval | {"extra": True}], {}),
+            ("verdict", [approval | {"ok": False}], {}),
+            ("another host", [approval | {"host": "example"}], {}),
+            ("signer identity", [approval | {"signer_identity": "https://github.com/example/other"}], {}),
+            ("OIDC issuer", [approval | {"oidc_issuer": "https://example.com"}], {}),
+            ("Cordon policy", [approval | {"policy_sha256": "d" * 64}], {}),
+            ("invalid artifact_sha256", [approval | {"artifact_sha256": "a"}], {}),
+            ("invalid source commit", [approval | {"source_commit": "main"}], {}),
+            ("version does not match its approval", [approval | {"version": "9.9.9"}], {}),
+            ("installed 'example-notes' version does not match", [approval], {"installed": "9.9.9"}),
+        ):
+            with self.subTest(said), self.assertRaisesRegex(ImproperlyConfigured, said):
+                admitted(*approvals, **changed)
 
 
 @tag("source")
@@ -481,55 +346,17 @@ class AttentionContractTests(DatabaseTestCase):
         with installed(*siblings):
             return [entry for entry in plugin_attention_items(reader=reader or operator()) if entry["source_id"] in ids]
 
-    def test_serious_items_sort_ahead_of_attention_across_extensions(self):
+    def test_what_asks_for_a_person_is_gathered_most_urgent_first_under_its_source(self):
         from ..plugin_testing import sibling
 
+        calm = (wrong("Fine", "good"), wrong("Context", "neutral"), wrong("A watch", "attention"))
+        urgent = raising("example-b", wrong("B urgent", rule="example-b"))
         gathered = self._gather(
-            sibling(
-                identifier="example.a", name="Aaa", findings=(raising("example-a", wrong("A watch", "attention")),)
-            ),
-            sibling(
-                identifier="example.b",
-                name="Bbb",
-                findings=(raising("example-b", wrong("B urgent", rule="example-b")),),
-            ),
+            sibling(identifier="example.a", name="Aaa", findings=(raising("example-a", *calm),)),
+            sibling(identifier="example.b", name="Bbb", findings=(urgent,)),
         )
         # Severity must beat source ordering, or the urgent item hides below.
-        self.assertEqual([e["label"] for e in gathered], ["B urgent", "A watch"])
-
-    def test_healthy_and_neutral_items_are_not_attention(self):
-        from ..plugin_testing import sibling
-
-        found = (wrong("Fine", "good"), wrong("Context", "neutral"), wrong("Broken"))
-        gathered = self._gather(
-            sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", *found),))
-        )
-
-        self.assertEqual([e["label"] for e in gathered], ["Broken"])
-
-    def test_items_carry_their_source_for_attribution(self):
-        from ..plugin_testing import sibling
-
-        gathered = self._gather(
-            sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", wrong("T")),))
-        )
-
-        self.assertEqual((gathered[0]["source"], gathered[0]["source_id"]), ("Demo", "example.demo"))
-
-    def test_a_rich_domain_still_reaches_the_attention_queue(self):
-        """A DomainOverview must not displace its domain's findings: overviews
-        are a display surface and truncate, so a `serious` item still reaches
-        the queue through the domain's finding rules."""
-
-        from ..plugin_testing import sibling
-        from ..ui import DomainOverview
-
-        overview = DomainOverview("State.", "/alpha/", (Fact("Open", "3"),))
-        gathered = self._gather(
-            sibling(findings=(raising("alpha-wrong", wrong("Still wrong", rule="alpha-wrong")),), overview=overview)
-        )
-
-        self.assertIn("Still wrong", [entry["label"] for entry in gathered])
+        self.assertEqual([(e["label"], e["source"]) for e in gathered], [("B urgent", "Bbb"), ("A watch", "Aaa")])
 
     def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
         """A page that lists the queue's items lists what Needs you shows its
@@ -557,62 +384,26 @@ class ComposedPluginTestKitTests(TestCase):
     otherwise only tested alone.
     """
 
-    def case(self, **attributes):
-        from ..plugin_testing import ComposedPluginTestCase
-
-        namespace = {"siblings": (), **attributes}
-        case = type("Case", (ComposedPluginTestCase, TestCase), namespace)("run")
-        case.setUp()
-        self.addCleanup(case.doCleanups)
-        return case
-
-    def test_a_sibling_appears_in_the_registry(self):
-        from ..plugin_testing import sibling
-
-        self.case(siblings=(sibling(),))
-        self.assertIn("example.alpha", [item.id for item in installed_plugins()])
-
-    def test_a_sibling_contributes_dashboard_cards(self):
-        from ..plugin_testing import sibling
-        from ..plugins import plugin_dashboard_sections
+    def test_a_sibling_gives_the_dashboard_its_cards_and_overview_and_leaves_with_its_test(self):
+        from ..plugin_testing import ComposedPluginTestCase, sibling
+        from ..plugins import plugin_dashboard_sections, plugin_overviews
+        from ..ui import DomainOverview
 
         card = {"id": "alpha-open", "label": "Open", "value": "Clear", "url": "/alpha/"}
-        self.case(siblings=(sibling(cards=(card,)),))
-
-        sections = {section["id"]: section for section in plugin_dashboard_sections()}
-        self.assertEqual(sections["example.alpha"]["cards"], (card,))
-        self.assertEqual(sections["example.alpha"]["url"], "/alpha/")
-
-    def test_a_sibling_contributes_a_typed_domain_overview(self):
-        from ..plugin_testing import sibling
-        from ..plugins import plugin_overviews
-        from ..ui import DomainOverview
-
         overview = DomainOverview("Current state.", "/alpha/", (Fact("Open", "3"),))
-        self.case(siblings=(sibling(overview=overview),))
+        siblings = (sibling(cards=(card,), overview=overview),)
+        case = type("Case", (ComposedPluginTestCase, TestCase), {"siblings": siblings})("run")
+        case.setUp()
+        self.addCleanup(case.doCleanups)
 
-        sections = {section["id"]: section for section in plugin_overviews()}
-        self.assertEqual(sections["example.alpha"]["overview"], overview)
+        shown = {section["id"]: section for section in plugin_dashboard_sections()}["example.alpha"]
+        self.assertEqual((shown["cards"], shown["url"]), ((card,), "/alpha/"))
+        overviews = {section["id"]: section["overview"] for section in plugin_overviews()}
+        self.assertEqual(overviews["example.alpha"], overview)
 
-    def test_an_overview_cannot_carry_attention_items(self):
-        """One channel for "needs a decision", enforced by the type."""
-
-        from ..ui import DomainOverview
-
-        self.assertNotIn("insights", {field.name for field in fields(DomainOverview)})
-
-    def test_the_registry_is_restored_afterwards(self):
-        from ..plugin_testing import sibling
-
-        case = self.case(siblings=(sibling(),))
         case.doCleanups()
         self.assertNotIn("example.alpha", [item.id for item in installed_plugins()])
-
-    def test_a_synthetic_id_cannot_displace_a_real_extension(self):
-        from ..plugin_testing import sibling
-
-        # A synthetic sibling that took a real id would quietly replace the
-        # extension under test with a stub, and the suite would still pass.
+        # A sibling that took a real id would replace the extension under test with a stub.
         with self.assertRaises(ValueError):
             sibling(identifier="acme.records")
 

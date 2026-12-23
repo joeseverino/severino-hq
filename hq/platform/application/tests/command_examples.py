@@ -57,12 +57,12 @@ from .finding_examples.connections.findings import TAILNET
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
 from .procedures import RESTART_RUN, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
-from .test_app_update_open import HELD, ran
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
 from .test_automation_adoption import catalog, procedure
 from .test_cloudflare_fixes import APPLICATION, worker
 from .test_container_standard import KEPT, runtime
+from .test_dependency_updates import HELD, ran
 from .test_github_estate import store as github
 from .test_paths import record as dns_record
 from .test_zone_fixes import renewing

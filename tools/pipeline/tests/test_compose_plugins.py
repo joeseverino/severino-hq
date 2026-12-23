@@ -11,174 +11,103 @@ from django.test import SimpleTestCase
 
 from tools.pipeline import compose_plugins
 
+A, B = "a" * 64, "b" * 64
+
 
 class ComposeCandidateTests(SimpleTestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.module = compose_plugins
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
+        self.beta = self.wheel("example_beta-1.0-py3-none-any.whl")
 
     def wheel(self, name: str) -> Path:
-        path = self.root / "in" / name
-        path.parent.mkdir(exist_ok=True)
+        path = self.root / name
         path.write_bytes(name.encode())
         return path
 
-    def run_main(self, *argv: str) -> tuple[int, dict[str, str]]:
-        """The exit code and the build arguments written beside the wheels."""
-        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            code = self.module.main(list(argv))
-        out = Path(argv[argv.index("--out") + 1])
-        written = {
-            name: (out / name).read_text()
-            for name in ("references", "digests", "policy-sha256")
-            if (out / name).exists()
-        }
-        return code, written
-
-    def cordon(self, plugins: list[dict]) -> None:
-        """A stand-in for Cordon's lock tool that merges into ``plugins``."""
-        tool = self.root / "cordon-lock"
-        tool.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps({'plugins': plugins})}\nEOF\n")
-        tool.chmod(0o755)
-        patcher = patch.object(self.module, "CORDON_LOCK", str(tool))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def admitted(self, wheel: Path, policy: str = "a" * 64, digest: str | None = None) -> dict:
+    def admitted(self, wheel: Path, policy: str = A, digest: str | None = None) -> dict:
         return {
-            "distribution": self.module.distribution_of(wheel),
-            "artifact_sha256": digest or self.module.sha256(wheel),
+            "distribution": compose_plugins.distribution_of(wheel),
+            "artifact_sha256": digest or compose_plugins.sha256(wheel),
             "policy_sha256": policy,
         }
 
-    def entry(self) -> str:
-        path = self.root / "entry.json"
-        path.write_text("{}")
-        return str(path)
+    def compose(self, *argv: str, wheels: tuple[Path, ...] = (), merged: list[dict] | None = None) -> dict[str, str]:
+        """What one composition of ``wheels`` stages in a directory that held an
+        earlier one's lock, Cordon merging their entries into ``merged``, or
+        refusing them when it is None; nothing when it is refused."""
 
-    def test_an_admitted_composition_writes_its_lock_and_references(self):
-        alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        self.cordon([self.admitted(alpha)])
-        out = self.root / "out"
-        code, output = self.run_main("--entry", self.entry(), "--wheel", str(alpha), "--out", str(out))
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            json.loads((out / "plugin-lock.json").read_text())["plugins"][0]["distribution"], "example-alpha"
-        )
-        self.assertEqual(output["references"], "example_alpha.plugin:plugin\n")
-        self.assertEqual(output["policy-sha256"], f"{'a' * 64}\n")
-
-    def test_an_admitted_composition_refuses_what_its_lock_does_not_approve(self):
-        alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        beta = self.wheel("example_beta-1.0-py3-none-any.whl")
-        cases = {
-            "a wheel with no entry": [self.admitted(beta)],
-            "a wheel that is not the admitted artifact": [self.admitted(alpha, digest="0" * 64)],
-        }
-        for why, plugins in cases.items():
-            with self.subTest(why=why):
-                self.cordon(plugins)
-                code, output = self.run_main(
-                    "--entry", self.entry(), "--wheel", str(alpha), "--out", str(self.root / "out")
-                )
-                self.assertEqual(code, 1)
-                self.assertEqual(output, {})
-        self.cordon([self.admitted(alpha), self.admitted(beta, policy="b" * 64)])
-        code, _ = self.run_main(
-            "--entry",
-            self.entry(),
-            "--wheel",
-            str(alpha),
-            "--entry",
-            self.entry(),
-            "--wheel",
-            str(beta),
-            "--out",
-            str(self.root / "out"),
-        )
-        self.assertEqual(code, 1, "two admission policies cannot satisfy one runtime")
-
-    def test_a_refused_merge_stops_the_composition(self):
-        tool = self.root / "cordon-refuses"
-        tool.write_text("#!/bin/sh\necho 'duplicate plugin id' >&2\nexit 1\n")
+        tool = self.root / "cordon-lock"
+        answer = "exit 1" if merged is None else f"cat <<'EOF'\n{json.dumps({'plugins': merged})}\nEOF"
+        tool.write_text(f"#!/bin/sh\n{answer}\n")
         tool.chmod(0o755)
-        alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        with patch.object(self.module, "CORDON_LOCK", str(tool)):
-            code, output = self.run_main(
-                "--entry", self.entry(), "--wheel", str(alpha), "--out", str(self.root / "out")
-            )
-        self.assertEqual(code, 1)
-        self.assertEqual(output, {})
+        out = Path(tempfile.mkdtemp(dir=self.root))
+        given = [part for wheel in wheels for part in ("--wheel", str(wheel))]
+        if "--candidate" in argv:
+            (out / "plugin-lock.json").write_text("{}")
+        elif wheels:
+            given += [part for wheel in wheels for part in ("--entry", str(wheel))]
+        with (
+            patch.object(compose_plugins, "CORDON_LOCK", str(tool)),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            code = compose_plugins.main([*argv, *given, "--out", str(out)])
+        staged = {path.name: path.read_text() for path in out.iterdir()}
+        self.assertEqual(code, 0 if staged else 1)
+        return staged
 
-    def test_a_composition_of_no_extensions_is_the_host_alone(self):
-        out = self.root / "out"
-        code, output = self.run_main("--policy-sha256", "a" * 64, "--out", str(out))
-        self.assertEqual(code, 0)
+    def test_only_the_wheels_one_policy_admitted_are_composed(self):
+        alpha = self.admitted(self.alpha)
+        staged = self.compose("--policy-sha256", A, wheels=(self.alpha,), merged=[alpha])
+        self.assertEqual(json.loads(staged["plugin-lock.json"]), {"plugins": [alpha]})
+        self.assertEqual(staged["references"], "example_alpha.plugin:plugin\n")
+        self.assertEqual(staged["policy-sha256"], f"{A}\n")
+        self.assertIn(self.alpha.name, staged)
+
+        both = (self.alpha, self.beta)
+        for why, wheels, merged, argv in (
+            ("a wheel with no entry", (self.alpha,), [self.admitted(self.beta)], ()),
+            ("not the admitted artifact", (self.alpha,), [self.admitted(self.alpha, digest="0" * 64)], ()),
+            ("two policies", both, [alpha, self.admitted(self.beta, policy=B)], ()),
+            ("a policy that is not this one's", (self.alpha,), [alpha], ("--policy-sha256", B)),
+            ("a merge Cordon refused", (self.alpha,), None, ()),
+        ):
+            with self.subTest(why):
+                self.assertEqual(self.compose(*argv, wheels=wheels, merged=merged), {})
+
+    def test_a_composition_of_no_extensions_is_the_host_alone_under_the_policy_it_states(self):
+        staged = self.compose("--policy-sha256", A)
         self.assertEqual(
-            json.loads((out / "plugin-lock.json").read_text()),
-            {"schema_version": 1, "host": "severino-hq", "plugins": []},
+            json.loads(staged.pop("plugin-lock.json")), {"schema_version": 1, "host": "severino-hq", "plugins": []}
         )
-        self.assertEqual(output["references"], "\n")
-        self.assertEqual(output["policy-sha256"], f"{'a' * 64}\n")
-        self.assertEqual(list(out.glob("*.whl")), [])
-
-    def test_a_composition_of_no_extensions_must_state_its_policy(self):
+        self.assertEqual((staged["references"], staged["policy-sha256"]), ("\n", f"{A}\n"))
+        self.assertFalse([name for name in staged if name.endswith(".whl")])
         for argv in ((), ("--policy-sha256", "not-a-digest")):
             with self.subTest(argv=argv):
-                code, output = self.run_main(*argv, "--out", str(self.root / "out"))
-                self.assertEqual(code, 1)
-                self.assertEqual(output, {})
+                self.assertEqual(self.compose(*argv), {})
 
-    def test_an_admission_under_another_policy_than_the_compositions_is_refused(self):
-        alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        self.cordon([self.admitted(alpha, policy="b" * 64)])
-        code, output = self.run_main(
-            "--policy-sha256", "a" * 64, "--entry", self.entry(), "--wheel", str(alpha), "--out", str(self.root / "out")
-        )
-        self.assertEqual(code, 1)
-        self.assertEqual(output, {})
+    def test_a_candidate_is_staged_with_no_lock_so_it_is_never_admitted(self):
+        staged = self.compose("--candidate", wheels=(self.beta, self.alpha))
+        self.assertEqual(staged.keys() - {"digests"}, {self.alpha.name, self.beta.name, "references"})
+        self.assertEqual(staged["references"], "example_alpha.plugin:plugin,example_beta.plugin:plugin\n")
+        self.assertIn(f"{compose_plugins.sha256(self.alpha)}  {self.alpha.name}", staged["digests"])
 
-    def test_a_candidate_stages_wheels_with_no_lock(self):
-        out = self.root / "out"
-        out.mkdir()
-        (out / "plugin-lock.json").write_text("{}")
-        beta = self.wheel("example_beta-1.0-py3-none-any.whl")
-        alpha = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        code, output = self.run_main("--candidate", "--wheel", str(beta), "--wheel", str(alpha), "--out", str(out))
-        self.assertEqual(code, 0)
-        self.assertFalse((out / "plugin-lock.json").exists())
-        self.assertEqual(sorted(path.name for path in out.glob("*.whl")), [alpha.name, beta.name])
-        self.assertIn("example_alpha.plugin:plugin,example_beta.plugin:plugin\n", output["references"])
-        self.assertIn(f"{self.module.sha256(alpha)}  {alpha.name}", output["digests"])
-        self.assertNotIn("policy-sha256", output)
-
-    def test_a_distribution_twice_is_refused(self):
-        first = self.wheel("example_alpha-1.0-py3-none-any.whl")
-        second = self.wheel("example_alpha-2.0-py3-none-any.whl")
-        code, _ = self.run_main(
-            "--candidate",
-            "--wheel",
-            str(first),
-            "--wheel",
-            str(second),
-            "--out",
-            str(self.root / "out"),
-        )
-        self.assertEqual(code, 1)
-
-    def test_a_candidate_takes_no_admission_entries(self):
-        wheel = self.wheel("example_alpha-1.0-py3-none-any.whl")
-        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-            self.module.main(
-                [
-                    "--candidate",
-                    "--entry",
-                    str(self.root / "entry.json"),
-                    "--wheel",
-                    str(wheel),
-                    "--out",
-                    str(self.root / "out"),
-                ]
-            )
+        for argv in (
+            # A wheel with no entry is no candidate unless it is asked for as one.
+            ("--wheel", str(self.alpha), "--policy-sha256", A),
+            (
+                "--candidate",
+                "--wheel",
+                str(self.alpha),
+                "--wheel",
+                str(self.wheel("example_alpha-1.0-py3-none-any.whl")),
+            ),
+            ("--candidate", "--wheel", str(self.alpha), "--entry", str(self.alpha)),
+        ):
+            with self.subTest(argv=argv), redirect_stderr(io.StringIO()):
+                try:
+                    code = compose_plugins.main([*argv, "--out", str(self.root / "out")])
+                except SystemExit as stopped:
+                    code = stopped.code
+                self.assertTrue(code)
