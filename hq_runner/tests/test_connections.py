@@ -16,6 +16,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from hq_runner.ansible import LOGIN, LOGINS, PINNED, PLUGIN_PATHS, arguments, extravars, write_extravars
+from hq_runner.claim import Procedure, Run
+from hq_runner.connections import ConnectionsError, runner_targets
+
 from . import fakes
 
 
@@ -31,15 +35,11 @@ class DocumentTestCase(unittest.TestCase):
         return fakes.write_connections(self.path, *connections, schema_version=schema_version, mode=mode)
 
     def targets(self) -> dict:
-        from hq_runner.connections import runner_targets
-
         return runner_targets(self.path, self.ssh_dir)
 
 
 class InventoryTests(DocumentTestCase):
     def test_each_host_is_reached_as_its_runner_connection_says_and_no_other_way(self):
-        from hq_runner.ansible import LOGIN, LOGINS, PINNED, arguments, extravars
-
         run = self.bound_run(
             connections=(
                 fakes.runner("app.example.com", host="192.0.2.10"),
@@ -81,8 +81,6 @@ class InventoryTests(DocumentTestCase):
         )
 
     def test_a_connection_s_shell_type_is_told_to_ansible_only_when_it_carries_one(self):
-        from hq_runner.ansible import arguments
-
         for transport, shell in (({"shell_type": "powershell"}, "powershell"), ({}, None)):
             with self.subTest(shell=shell):
                 run = self.bound_run(connections=(fakes.runner("win.example.com", **transport),))
@@ -90,8 +88,6 @@ class InventoryTests(DocumentTestCase):
                 self.assertEqual(host.get("ansible_shell_type"), shell)
 
     def bound_run(self, profile: str = "read", parameters: dict | None = None, connections: tuple = ()):
-        from hq_runner.claim import Procedure, Run
-
         self.write(*(connections or (fakes.runner("app.example.com", profile),)))
         found = self.targets()
         return Run(
@@ -106,27 +102,15 @@ class InventoryTests(DocumentTestCase):
             profile,
         )
 
-    def test_a_run_through_the_read_login_has_escalation_off_above_all_it_plays(self):
-        from hq_runner.ansible import arguments, extravars
-
-        run = self.bound_run(parameters={"service": "web", "ansible_become": True})
-        found = arguments(run, self.root / "run")
-
+    def test_only_a_run_through_a_privileges_login_leaves_escalation_to_its_playbook(self):
         # An extra var, which outranks every keyword and variable a playbook sets.
-        self.assertIs(extravars(run)["ansible_become"], False)
-        for host in found["inventory"]["all"]["hosts"].values():
-            self.assertNotIn("ansible_become", host)
-
-    def test_a_run_through_a_privilege_s_login_leaves_escalation_to_its_playbook(self):
-        from hq_runner.ansible import extravars
-
+        read = self.bound_run(parameters={"service": "web", "ansible_become": True})
+        self.assertIs(extravars(read)["ansible_become"], False)
         self.assertNotIn("ansible_become", extravars(self.bound_run("example.service_control", {"service": "web"})))
 
     def test_a_parameter_named_as_a_variable_the_worker_sets_never_reaches_ansible(self):
         # smoke:runner holds that every other parameter reaches the playbook
         # as sent, its texts untemplated.
-        from hq_runner.ansible import arguments, write_extravars
-
         asked = {"service": "web", "ansible_user": "requested-user", "hq_login": "elsewhere.example.com"}
         run = self.bound_run(parameters=asked)
         private = self.root / "run"
@@ -146,129 +130,79 @@ class InventoryTests(DocumentTestCase):
         self.assertNotIn("requested-user", text)
         self.assertNotIn("elsewhere", text)
 
-    def test_ansible_s_working_files_stay_inside_the_run_s_private_directory(self):
-        from hq_runner.ansible import arguments
+    def test_ansible_reads_and_writes_only_where_the_run_or_its_worker_keeps_things(self):
+        """Neither the project nor a home directory brings a configuration, a
+        plugin or a collection of its own, and only its roles are searched."""
 
         private = self.root / "run-example"
-
-        envvars = arguments(self.bound_run(), private)["envvars"]
-
-        for name in ("ANSIBLE_HOME", "ANSIBLE_LOCAL_TEMP", "ANSIBLE_SSH_CONTROL_PATH_DIR"):
-            self.assertTrue(Path(envvars[name]).is_relative_to(private), name)
-        self.assertEqual(envvars["ANSIBLE_HOST_KEY_CHECKING"], "True")
-
-    def test_ansible_reads_the_run_s_own_configuration_and_searches_no_project_path_but_its_roles(self):
-        from hq_runner.ansible import PLUGIN_PATHS, arguments
-
-        private = self.root / "run-example"
-
         found = arguments(self.bound_run(), private)
         envvars = found["envvars"]
 
-        config = Path(envvars["ANSIBLE_CONFIG"])
-        self.assertTrue(config.is_file())
-        self.assertTrue(config.is_relative_to(private))
-        for name in PLUGIN_PATHS:
+        self.assertTrue(Path(envvars["ANSIBLE_CONFIG"]).is_file())
+        kept = ("ANSIBLE_CONFIG", "ANSIBLE_HOME", "ANSIBLE_LOCAL_TEMP", "ANSIBLE_SSH_CONTROL_PATH_DIR", *PLUGIN_PATHS)
+        for name in kept:
             self.assertTrue(Path(envvars[name]).is_relative_to(private), name)
             self.assertNotIn(":", envvars[name], name)
-        self.assertEqual(envvars["ANSIBLE_ROLES_PATH"], str(self.root / "project" / "roles"))
-
-    def test_ansible_finds_collections_only_where_the_worker_s_environment_installs_them(self):
-        """Not beside a project, in a home directory or on Python's path: a
-        repository cannot bring a collection of its own that way."""
-
-        from hq_runner.ansible import arguments
-
-        envvars = arguments(self.bound_run(), self.root / "run-example")["envvars"]
-
-        self.assertEqual(
-            envvars.get("ANSIBLE_COLLECTIONS_PATH"), str(Path(sys.prefix, "share", "ansible", "collections"))
-        )
-        self.assertEqual(envvars.get("ANSIBLE_COLLECTIONS_SCAN_SYS_PATH"), "False")
-
-    def test_ansible_runner_ends_a_run_at_its_procedure_s_timeout(self):
-        from hq_runner.ansible import arguments
-
-        self.assertEqual(arguments(self.bound_run(), self.root / "run-example")["timeout"], 60)
+        shipped = str(Path(sys.prefix, "share", "ansible", "collections"))
+        for name, value in (
+            ("ANSIBLE_ROLES_PATH", str(self.root / "project" / "roles")),
+            ("ANSIBLE_COLLECTIONS_PATH", shipped),
+            ("ANSIBLE_COLLECTIONS_SCAN_SYS_PATH", "False"),
+            ("ANSIBLE_HOST_KEY_CHECKING", "True"),
+        ):
+            self.assertEqual(envvars[name], value, name)
+        self.assertEqual(found["timeout"], 60)
 
 
 class DocumentTests(DocumentTestCase):
-    def test_only_runner_role_connections_reach_a_machine(self):
-        self.write(
-            fakes.runner("app.example.com"),
-            fakes.connection("edge.example.com"),
-            fakes.connection("caddy.example.com", role="caddy"),
-            {
-                "ref": "dns",
-                "provider": "cloudflare",
-                "manages": False,
-                "store": {"vault": "Example", "item": "dns"},
-                "api_token": {"api_token": "example-token"},
-            },
-        )
-
-        self.assertEqual(set(self.targets()), {("app.example.com", "read")})
-
-    def test_a_machine_s_read_and_change_logins_are_two_connections(self):
+    def test_a_machine_is_reached_through_its_runner_connections_alone_one_a_profile(self):
+        dns = {"ref": "dns", "provider": "cloudflare", "manages": False}
         self.write(
             fakes.runner("app.example.com", user="example-read"),
             fakes.runner("app.example.com", "example.service_control", user="example-change"),
-        )
-        targets = self.targets()
-
-        self.assertEqual(targets["app.example.com", "read"].user, "example-read")
-        self.assertEqual(targets["app.example.com", "example.service_control"].user, "example-change")
-        self.assertNotEqual(
-            targets["app.example.com", "read"].identity, targets["app.example.com", "example.service_control"].identity
+            fakes.connection("edge.example.com"),
+            fakes.connection("caddy.example.com", role="caddy"),
+            {**dns, "store": {"vault": "Example", "item": "dns"}, "api_token": {"api_token": "example-token"}},
         )
 
-    def test_a_runner_connection_that_names_no_machine_or_profile_reaches_nothing(self):
-        self.write(
-            fakes.connection("app.example.com", role="runner"),
-            fakes.connection("db.example.com", role="runner", machine="db.example.com"),
-            fakes.connection("edge.example.com", role="runner", machine="edge.example.com", profile="Read Only"),
+        found = self.targets()
+
+        self.assertEqual(
+            {login: target.user for login, target in found.items()},
+            {
+                ("app.example.com", "read"): "example-read",
+                ("app.example.com", "example.service_control"): "example-change",
+            },
         )
+        self.assertEqual(len({target.identity for target in found.values()}), 2)
 
-        self.assertEqual(self.targets(), {})
+    def test_a_connection_that_names_no_one_usable_login_reaches_nothing(self):
+        app = {"role": "runner", "machine": "app.example.com", "profile": "read"}
+        for case, connections in (
+            ("no machine", [fakes.connection("a", role="runner")]),
+            ("no profile", [fakes.connection("a", role="runner", machine="app.example.com")]),
+            ("no profile's name", [fakes.connection("a", **{**app, "profile": "Read Only"})]),
+            ("a machine and profile two share", [fakes.connection("a", **app), fakes.connection("b", **app)]),
+            (
+                "a ref two share",
+                [fakes.connection("a", **app), fakes.connection("a", **{**app, "machine": "b.example.com"})],
+            ),
+            ("a host that is an option", [fakes.runner("app.example.com", host="-oProxyCommand=true")]),
+            ("no port", [fakes.runner("app.example.com", port="0")]),
+            ("a user that is a command", [fakes.runner("app.example.com", user="root;true")]),
+            ("a ref that leaves its directory", [fakes.connection("../escape", **app)]),
+        ):
+            with self.subTest(case):
+                self.write(*connections)
+                self.assertEqual(self.targets(), {})
 
-    def test_a_ref_or_a_machine_and_profile_two_connections_share_reaches_nothing(self):
-        shared_ref = fakes.runner("db.example.com")
-        self.write(
-            fakes.connection("app-a", role="runner", machine="app.example.com", profile="read", host="192.0.2.10"),
-            fakes.connection("app-b", role="runner", machine="app.example.com", profile="read", host="192.0.2.11"),
-            shared_ref,
-            {**shared_ref, "ssh_transport": {**shared_ref["ssh_transport"], "machine": "edge.example.com"}},
-        )
-
-        self.assertEqual(self.targets(), {})
-
-    def test_a_connection_that_is_not_a_usable_destination_reaches_nothing(self):
-        self.write(
-            fakes.runner("a.example.com", host="-oProxyCommand=true"),
-            fakes.runner("b.example.com", port="0"),
-            fakes.runner("c.example.com", user="root;true"),
-            fakes.connection("../escape", role="runner", machine="d.example.com", profile="read"),
-        )
-
-        self.assertEqual(self.targets(), {})
-
-    def test_a_document_another_account_can_read_or_of_another_version_is_refused(self):
-        from hq_runner.connections import ConnectionsError
-
+    def test_a_document_another_account_can_read_of_another_version_or_a_link_is_refused(self):
         for options in ({"mode": 0o644}, {"schema_version": 1}):
-            with self.subTest(**options):
+            with self.subTest(**options), self.assertRaises(ConnectionsError):
                 self.write(fakes.runner("app.example.com"), **options)
-                with self.assertRaises(ConnectionsError):
-                    self.targets()
-
-    def test_a_document_that_is_a_link_is_refused(self):
-        from hq_runner.connections import ConnectionsError
-
+                self.targets()
         real = self.write(fakes.runner("app.example.com"))
         linked = self.root / "linked.json"
         linked.symlink_to(real)
-
-        from hq_runner.connections import runner_targets
-
         with self.assertRaises(ConnectionsError):
             runner_targets(linked, self.ssh_dir)

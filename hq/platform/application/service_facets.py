@@ -1,12 +1,13 @@
 """One facet of a service: what each kind of declaration says about a name, and the zone that holds it."""
 
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any
 
 from hq.domains.control_plane.names import in_zone
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import NameContext
-from hq.domains.control_plane.providers import PROVIDERS
+from hq.domains.control_plane.providers import PROVIDERS, service_facets
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .absence import NOT_SET_UP, Absent
@@ -17,9 +18,11 @@ from .labels import dotted, lower_first
 from .moments import moment
 from .service_declarations import Claim
 from .tone import Phrase, Tone
-lazy from .connections.rows import connection_rows
+lazy from .action_links import Press
 lazy from .naming import public_zones_declared
+lazy from .page_reads import here, readers
 lazy from .pages import PageAction
+lazy from .paths import routing
 lazy from .resource_capabilities import CREATE_CAPABILITY
 
 
@@ -71,6 +74,15 @@ class ServiceFacet:
         return bool(self.claims)
 
     @property
+    def missing(self) -> bool:
+        """Whether nothing declares it, and what HQ sees supplying it is either
+        nothing or a container to take on: a reading or a record that routes the name does its job."""
+
+        if self.present or self.observed:
+            return not self.present
+        return self.here and not self.readings and not any(routing(self.context.hostname, self.id))
+
+    @property
     def absent(self) -> Absent | None:
         """Why the name has none of it, where nothing declares it."""
 
@@ -104,33 +116,21 @@ class ServiceFacet:
         return tuple(lines)
 
     @property
+    def here(self) -> bool:
+        """Whether the install has a tool that could show it."""
+
+        return here(supplying(self.id))
+
+    @property
     def not_visible(self) -> Phrase:
-        """Why nothing HQ reads could show this facet, or "" when something could.
+        """That no connection the install has reads what supplies this yet, or
+        "" when one does: then an empty facet means nothing is declared or found."""
 
-        "" when a connected kind supplies the facet: then an empty facet means
-        nothing is declared or found. Otherwise names the connections to add,
-        or the connected ones whose credential does not read it.
-        """
-
-        kinds: list[str] = []
-        providers: list[str] = []
-        for kind, provider in PROVIDERS.items():
-            if (provider.facet == self.id and provider.sweeps) or kind in SWEPT_INTO.get(self.id, ()):
-                kinds.append(kind)
-                providers.extend(provider.connection_providers)
-        for kind, spec in OBSERVATIONS.items():
-            if spec.facet == self.id:
-                kinds.append(kind)
-                if spec.provider:
-                    providers.append(spec.provider)
-        if not providers or connected_kinds() & set(kinds):
+        kinds = supplying(self.id)
+        if connected_kinds() & set(kinds):
             return Phrase("")
-        held = {row.provider for row in connection_rows()}
-        missing = [provider_label(p) for p in dict.fromkeys(providers) if p not in held]
-        if missing:
-            return Phrase(f"Connect {' or '.join(missing)} to see it.", Tone.NEUTRAL)
-        unread = [provider_label(p) for p in dict.fromkeys(providers)]
-        return Phrase(f"Not read through {' or '.join(unread)} yet.", Tone.NEUTRAL)
+        unread = [provider_label(each) for each in readers(kinds) if here((each,))]
+        return Phrase(f"Not read through {' or '.join(unread)} yet." if unread else "", Tone.NEUTRAL)
 
     @property
     def declarable(self) -> tuple[tuple[str, str], ...]:
@@ -153,7 +153,10 @@ class ServiceFacet:
                     lower_first(kind_label(kind)),
                 )
                 for kind, provider in PROVIDERS.items()
-                if provider.facet == self.id and provider.seed is not None and not self._refused(provider)
+                if provider.facet == self.id
+                and provider.seed is not None
+                and here((kind,))
+                and not self._refused(provider)
             )
         )
 
@@ -165,7 +168,9 @@ class ServiceFacet:
         return tuple(
             add
             for kind, _label in self.declarable
-            if (add := PageAction.command(CREATE_CAPABILITY, variant=kind, query={"kind": kind, "hostname": hostname}))
+            if (
+                add := PageAction.of(Press(CREATE_CAPABILITY, given={"kind": kind, "hostname": hostname}, variant=kind))
+            )
         )
 
     def _in_public_zone(self) -> bool:
@@ -192,7 +197,10 @@ class ServiceFacet:
             sorted(
                 (kind_label(kind), refused)
                 for kind, provider in PROVIDERS.items()
-                if provider.facet == self.id and provider.seed is not None and (refused := self._refused(provider))
+                if provider.facet == self.id
+                and provider.seed is not None
+                and here((kind,))
+                and (refused := self._refused(provider))
             )
         )
 
@@ -255,4 +263,21 @@ CERTIFICATE_FACET = "certificate"
 
 # The sweeps that fill a facet without declaring one: a container names a
 # machine and a container, not a hostname, and the origin ties it to a name.
-SWEPT_INTO = {RUNTIME_FACET: (CONTAINER_KIND,)}
+_SWEPT_INTO = {RUNTIME_FACET: (CONTAINER_KIND,)}
+
+
+@cache
+def supplying(facet_id: str) -> tuple[str, ...]:
+    """The kinds a connection reads that show one facet."""
+
+    return (
+        *(kind for kind, spec in PROVIDERS.items() if spec.facet == facet_id and spec.sweeps),
+        *_SWEPT_INTO.get(facet_id, ()),
+        *(kind for kind, spec in OBSERVATIONS.items() if spec.facet == facet_id),
+    )
+
+
+def facets_here() -> tuple[tuple[str, str], ...]:
+    """Each facet, with its label, that a tool of the install could show."""
+
+    return tuple((facet_id, label) for facet_id, label in service_facets() if here(supplying(facet_id)))

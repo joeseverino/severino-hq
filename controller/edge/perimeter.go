@@ -27,7 +27,7 @@ type perimeterReading struct {
 
 func (r Receiver) perimeter(ctx context.Context, stdout io.Writer) error {
 	var state bytes.Buffer
-	command := r.process(ctx, r.Systemctl, "is-active", "nftables")
+	command := r.Command(ctx, "systemctl", "is-active", "nftables")
 	command.Stdout = &state
 	// An inactive unit exits non-zero and still says so.
 	_ = command.Run()

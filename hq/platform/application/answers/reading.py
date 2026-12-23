@@ -115,6 +115,8 @@ def _compared(annotation: Any) -> Any:
     """The type a filter's value is held to for a field of ``annotation``, or
     None for a value no filter compares (an instant, an object)."""
 
+    if get_origin(annotation) is Annotated:
+        return _compared(get_args(annotation)[0])
     if isinstance(annotation, UnionType) or get_origin(annotation) is Union:
         kept = [arg for arg in get_args(annotation) if arg is not NoneType]
         return _compared(kept[0]) if len(kept) == 1 else None

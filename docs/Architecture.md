@@ -208,7 +208,7 @@ read and what makes that this urgent. The panel behind a card's
 urgency leads with it, then lists in view what raised it (the domain, a
 finding's rule, and the key), and closes on when its reading was taken and
 since when, in the modal's quiet foot line
-(`templates/partials/_urgency_pill.html`, from `decisions._origin`). A
+(`templates/partials/_origin_panel.html`, from `queue_table.raised_by`). A
 finding's is worded once, by `attention.finding_why`: its first readings, then
 the bar its rule declares for its severity (`FindingRule.bars`, worded from the
 detector's own constants and refused at import when the rule's own severity
@@ -221,11 +221,11 @@ extension's.
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
 or `Finding.clears` for one no host rule words), worded from the same constant as its
-bar; `decisions._origin` adds it after the why, "Clears once free space is
+bar; `queue_table.raised_by` adds it after the why, "Clears once free space is
 back above 2 GB or 10% of the disk." The ast-grep rule
 `threshold-says-what-clears-it` fails a why or a rule's bars that name a
-constant without one. The panel is drawn after the line its urgency sits in
-(`_urgency_pill.html#panel`), never inside that line's words.
+constant without one. A page draws one panel, and what it says is asked of the
+item's own address as it opens.
 
 A rule is declared beside the detector that decides it: each module that raises
 findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
@@ -434,10 +434,6 @@ answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
 [Design](Design.md), "A read is a fragment").
 
-`hq/platform/application/tests/test_fragments.py` holds the dashboard to
-composing only the part asked for, and the poll to answering 304 until
-something is written.
-
 ### Derived once per change
 
 The topology, the service catalog, the findings and the action queue are
@@ -632,8 +628,8 @@ settles its duties. What the pages ask is stored and remembered like any
 reader's, so the first visit a person makes finds it warm. The walk, the one
 `manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store
-by its cookie, and with single sign-on on, `oidc.HQSessionRefresh` sends a
-session without a live ID token to the identity provider. That session is
+by its cookie, and with single sign-on on, `oidc.HQSessionRenewal` ends a
+session that is due and holds nothing to renew with. That session is
 written without `login()`, which would record a sign-in in the audit log and
 move the operator's last sign-in on every start. It expires in five minutes
 and is deleted when the walk ends.
@@ -1202,7 +1198,7 @@ provider and with any of them. HQ derives, as it stores the reading
 (`observations.github.with_others_spent`), what everything else spent between
 two sweeps of the same hour: used at the second's start, less used at the
 first's and the first's own spend. A pair across a reset is not judged.
-`controller/providers/github_allowance_test.go` holds the controller's half to
+`controller/providers/github_spend_test.go` holds the controller's half to
 GitHub's own count, and the finding that reads it is
 [Security](Security.md#a-leaked-github-app-credential).
 

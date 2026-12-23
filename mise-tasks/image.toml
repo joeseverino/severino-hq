@@ -1,12 +1,11 @@
 # The build job's steps: image:build (mise-tasks/image/), then each
-# image:verify:* check, which `mise run build` runs at once under its own
-# heavy turn.
+# image:verify:* check, which `mise run build` runs at once.
 # IMAGE names the image under test; the pipeline passes the one it built.
 
 ["image:verify:healthy"]
 description = "It comes up healthy"
 hide = true
-extends = "heavy"
+timeout = "30m"
 depends = ["image:build"]
 depends_post = ["image:docker stop"]
 run = 'tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"'

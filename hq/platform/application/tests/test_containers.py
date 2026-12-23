@@ -5,20 +5,21 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.portainer import ContainerRecord, RuntimeRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.markup_testing import elements, text
-from hq.platform.core.testing import SignedInTestCase, declare
-from hq_sdk.testing import plain
+from hq.platform.application.inventory_testing import store
+from hq.platform.core.testing import SignedInTestCase, connection, declare
 
 from ..attention import INFRASTRUCTURE, raised
 from ..containers.findings import ADVISORY, UPDATE
-from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
+from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, containers
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
 from ..exposure import OPEN, Exposure, RouteExposure, front_door_names, listening_ports
 from ..findings.derived import finding_key, rule_of
 from ..findings.steps import ByHand, Do, Why
-from .test_github_estate import store
+from ..public_registry import wanted_images
+from .test_github_estate import store as github
 
 
 def exposed(level):
@@ -42,13 +43,6 @@ def named(item, label):
     """The words of each of ``item``'s facts under ``label``, a linked record's included."""
 
     return [str(value) for each, value in item.evidence if each == label]
-
-
-def inventory(kind, records):
-    ProviderInventory.objects.update_or_create(
-        kind=kind,
-        defaults={"records": records, "reachable": True, "connected": True, "observed_at": timezone.now()},
-    )
 
 
 def running(name, image, host="example-box"):
@@ -77,17 +71,17 @@ def container(name="web", **spec):
 
 def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0")):
     now = timezone.now().isoformat()
-    inventory(
+    store(
         "portainer.container",
-        [
+        *[
             running("app", "ghcr.io/example/app:v1.2.0@sha256:aaa"),
             running("web", "example/web:1.0.0"),
             running("kuma", "example/kuma@sha256:bbb"),
         ],
     )
-    inventory(
+    store(
         "portainer.image",
-        [
+        *[
             {
                 "connection_ref": "example-portainer",
                 "host": "example-box",
@@ -98,9 +92,9 @@ def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0")):
             },
         ],
     )
-    inventory(
+    store(
         "registry.image",
-        [
+        *[
             {
                 "image": "ghcr.io/example/app",
                 "tags": list(app_tags),
@@ -111,9 +105,9 @@ def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0")):
             {"image": "docker.io/example/kuma", "tags": ["1", "2"], "read_at": now},
         ],
     )
-    inventory(
+    store(
         "registry.upstream",
-        [
+        *[
             {
                 "repository": "example/app",
                 "url": "https://github.com/example/app",
@@ -139,33 +133,29 @@ class StandingTests(TestCase):
 
         found = self.standings()
 
-        self.assertEqual(found["app"].state, VULNERABLE)
-        self.assertEqual([item["id"] for item in found["app"].advisories], ["GHSA-high"])
-        self.assertEqual(found["app"].newer, ("v1.3.0",))
-        self.assertEqual(found["app"].release["url"], "https://github.com/example/app/releases/v1.3.0")
-        self.assertEqual(found["web"].state, CURRENT)
+        app, web, kuma = found["app"], found["web"], found["kuma"]
+        self.assertEqual((app.state, [item.id for item in app.advisories]), (VULNERABLE, ["GHSA-high"]))
+        self.assertEqual((app.newer, app.release.url), (("v1.3.0",), "https://github.com/example/app/releases/v1.3.0"))
+        self.assertEqual(web.state, CURRENT)
         # Digest-only: the tag it was pulled as comes from the machine's copy.
-        self.assertEqual((found["kuma"].tag, found["kuma"].state, found["kuma"].newer), ("1", BEHIND, ("2",)))
+        self.assertEqual((kuma.tag, kuma.state, kuma.newer, kuma.source), ("1", BEHIND, ("2",), ""))
         self.assertEqual(containers()[0].running.name, "app")  # worst first
 
-    def test_an_image_with_no_source_is_behind_but_never_called_safe_from_advisories(self):
-        estate()
+    def test_what_no_registry_answered_for_is_unknown_and_says_why(self):
+        store(
+            "portainer.container", running("web", "example/web:1.0.0"), running("orphan", "sha256:0123456789abcdef0123")
+        )
 
         found = self.standings()
 
-        self.assertEqual((found["kuma"].source, found["app"].source), ("", "https://github.com/example/app"))
-
-    def test_a_registry_that_was_not_read_leaves_the_standing_unknown(self):
-        estate()
-        ProviderInventory.objects.filter(kind="registry.image").delete()
-
-        self.assertEqual(self.standings()["web"].state, UNKNOWN)
+        self.assertEqual((found["web"].state, found["orphan"].state), (UNKNOWN, UNKNOWN))
+        self.assertIn("by id only", found["orphan"].unread)
 
     def test_an_update_names_the_command_when_its_compose_project_was_read(self):
         estate()
-        inventory(
+        store(
             "portainer.runtime",
-            [
+            *[
                 {
                     "connection_ref": "example-portainer",
                     "host": "example-box",
@@ -174,9 +164,9 @@ class StandingTests(TestCase):
                 },
             ],
         )
-        inventory(
+        store(
             "portainer.compose_project",
-            [
+            *[
                 {
                     "connection_ref": "example-portainer",
                     "host": "example-box",
@@ -214,15 +204,15 @@ def built(*, build=True, runs="example-thumb:local", **held):
     copy carries the repository digest Docker's containerd store gives a build."""
 
     reference = "example-thumb:local"
-    inventory("portainer.container", [running("thumb", runs)])
+    store("portainer.container", *[running("thumb", runs)])
     copy = {"connection_ref": "example-portainer", "host": "example-box", "id": "sha256:ccc", "tags": [reference]}
     users = [{"container": "thumb", "reference": runs, "service": "thumb"}]
     digests = ["example-thumb@sha256:ccc"]
-    inventory("portainer.image", [{**copy, "digests": digests, "containers": users}])
+    store("portainer.image", *[{**copy, "digests": digests, "containers": users}])
     project = {"connection_ref": "example-portainer", "host": "example-box", "name": "thumb"}
-    inventory("portainer.compose_project", [{**project, "config_files": ["/srv/apps/thumb/compose.yaml"]}])
+    store("portainer.compose_project", *[{**project, "config_files": ["/srv/apps/thumb/compose.yaml"]}])
     service = {"path": "compose/thumb/compose.yaml", "service": "thumb", "image": reference, "build": build}
-    store(compose=["compose/thumb/compose.yaml"], compose_images=[service], **held)
+    github(compose=["compose/thumb/compose.yaml"], compose_images=[service], **held)
 
 
 class BuiltHereTests(TestCase):
@@ -232,79 +222,44 @@ class BuiltHereTests(TestCase):
         (found,) = containers()
         return found
 
-    def test_it_reads_as_built_on_its_host_and_no_registry_is_asked(self):
-        from ..public_registry import wanted_images
-
-        built()
-
-        found = self.thumb()
-
-        self.assertTrue(found.standing.built_here)
-        self.assertEqual((found.standing.state, found.standing.summary), (CURRENT, "Built on its host"))
-        self.assertEqual(found.standing.label, "example-thumb:local")
-        self.assertEqual(wanted_images(), {})
-        # Counted neither unknown nor run by tag.
-        counted = tally([found])
-        self.assertEqual((counted.update_unknown, counted.pinned_said.tone), (0, "good"))
-
-    def test_the_checks_only_a_registry_image_can_meet_are_left_out(self):
-        built()
-
-        checked = {result.check.id for result in self.thumb().supply_chain.results}
-
-        self.assertFalse(checked & {"source-known", "tag-current"})
-        self.assertIn("no-urgent", checked)
-
-    def test_a_build_whose_name_moved_to_a_newer_build_still_reads_as_built_on_its_host(self):
-        built(runs="sha256:ccc")
-
-        found = self.thumb().standing
-
-        self.assertTrue(found.built_here)
-        self.assertEqual(found.unread, "")
-
-    def test_an_image_of_a_service_that_builds_nothing_is_pulled(self):
-        from ..public_registry import wanted_images
-
-        built(build=False)
-
-        self.assertFalse(self.thumb().standing.built_here)
-        self.assertEqual(list(wanted_images()), ["docker.io/library/example-thumb"])
+    def test_an_image_its_service_builds_is_judged_where_it_was_built_and_no_registry_is_asked(self):
+        for case, arranged, asked in (
+            ("built", {}, []),
+            ("its name moved to a newer build", {"runs": "sha256:ccc"}, []),
+            ("its service builds nothing", {"build": False}, ["docker.io/library/example-thumb"]),
+        ):
+            with self.subTest(case):
+                built(**arranged)
+                found = self.thumb()
+                self.assertEqual((found.standing.built_here, list(wanted_images())), (not asked, asked))
+                if not asked:
+                    self.assertEqual((found.standing.state, found.standing.unread), (CURRENT, ""))
+                    # Counted neither unknown nor run by tag, and never held to what only a registry's image can meet.
+                    counted = tally([found])
+                    self.assertEqual((counted.update_unknown, counted.pinned_said.tone), (0, "good"))
+                    checked = {result.check.id for result in found.supply_chain.results}
+                    self.assertFalse(checked & {"source-known", "tag-current"})
+                    self.assertIn("no-urgent", checked)
 
 
 class ToneTests(TestCase):
     """Each fact's tone, decided where the fact is built."""
 
-    def test_a_vulnerability_is_serious_when_high_attention_when_lower_and_a_clean_package_check_good(self):
-        estate(advisories=[HIGH])
-        app = next(item.standing for item in containers() if item.running.name == "app")
-        self.assertEqual(app.vulnerability_tone, "serious")
-
-        estate(advisories=[{**HIGH, "severity": "medium"}])
-        found = {item.running.name: item.standing for item in containers()}
-        self.assertEqual(found["app"].vulnerability_tone, "attention")
-
-        estate()
-        found = {item.running.name: item.standing for item in containers()}
-        # App's project's advisories alone were read, which miss what its
-        # image adds; Kuma names no source and no package list.
-        self.assertEqual((found["app"].vulnerability_tone, found["kuma"].vulnerability_tone), ("", ""))
-        self.assertIn("advisories", found["app"].vulnerabilities_said.said)
-
-        now = timezone.now().isoformat()
-        inventory(
-            "registry.vulnerabilities",
-            [{"digest": "ghcr.io/example/app@sha256:aaa", "checked": 3, "findings": [], "read_at": now}],
-        )
-        app = next(item.standing for item in containers() if item.running.name == "app")
-        self.assertEqual(app.vulnerability_tone, "good")
-
-    def test_a_newer_version_asks_for_attention_and_a_newest_one_is_good(self):
-        estate()
-
-        found = {item.running.name: item.standing for item in containers()}
-
-        self.assertEqual((found["kuma"].update_said.tone, found["web"].update_said.tone), ("attention", "good"))
+    def test_a_vulnerability_is_as_grave_as_its_severity_and_only_a_checked_package_list_is_good(self):
+        checked = {"digest": "ghcr.io/example/app@sha256:aaa", "checked": 3, "findings": []}
+        for case, advisories, tone in (
+            ("high", [HIGH], "serious"),
+            ("medium", [{**HIGH, "severity": "medium"}], "attention"),
+            # Its project's advisories alone were read, which miss what its image adds.
+            ("none known", [], ""),
+            ("packages checked", [], "good"),
+        ):
+            with self.subTest(case):
+                estate(advisories=advisories)
+                if tone == "good":
+                    store("registry.vulnerabilities", {**checked, "read_at": timezone.now().isoformat()})
+                app = next(item.standing for item in containers() if item.running.name == "app")
+                self.assertEqual(app.vulnerability_tone, tone)
 
     def test_a_health_check_is_its_verdict_at_the_end_of_dockers_status(self):
         from ..containers.state import HealthCheck
@@ -318,25 +273,10 @@ class ToneTests(TestCase):
 
         for status, (words, tone) in said.items():
             with self.subTest(status):
-                check = Running.of({**record, "status": status}, None).check
+                check = ContainerRecord.model_validate({**record, "status": status}).check
                 self.assertIsInstance(check, HealthCheck)
                 self.assertEqual((check.said, check.tone), (words, tone))
-        self.assertIsNone(Running.of({**record, "status": "Up 11 hours"}, None).check)
-
-    def test_a_tally_counts_each_container_and_says_its_tones(self):
-        estate(advisories=[HIGH])
-
-        found = tally(containers())
-
-        self.assertEqual(
-            (found.count.total, found.vulnerable, found.vulnerable_images, found.update_available, found.up_to_date),
-            (3, 1, 1, 2, 1),
-        )
-        self.assertEqual(
-            (found.vulnerable_said.tone, found.updates_said.tone, found.pinned_said.tone, found.said.tone),
-            ("serious", "attention", "", "serious"),
-        )
-        self.assertEqual(found.said.short, "1 vulnerable")
+        self.assertIsNone(ContainerRecord.model_validate({**record, "status": "Up 11 hours"}).check)
 
     def test_a_tally_counts_the_containers_its_update_findings_name(self):
         # One a release fixes, and one whose next release brings its own.
@@ -380,7 +320,7 @@ class RefreshTests(TestCase):
         from hq.platform.application.public_registry import refresh
         from hq.platform.application.security import cli_principal
 
-        inventory("portainer.container", [running("app", "example/app:1.0.0"), running("hub", "ghcr.io/example/hub:2")])
+        store("portainer.container", *[running("app", "example/app:1.0.0"), running("hub", "ghcr.io/example/hub:2")])
         read = {
             "docker.io/example/app": {
                 "image": "docker.io/example/app",
@@ -409,10 +349,11 @@ class RefreshTests(TestCase):
         self.assertEqual(sorted(record["image"] for record in stored), sorted(read))
 
 
-def _needs(response) -> list[str]:
-    """Each image the page lists to act on, section by section."""
+def _needs(response) -> dict[str, list[str]]:
+    """Each image the page lists to act on, by why."""
 
-    return [group["standing"].label for need in response.context["need_sections"] for group in need["groups"]]
+    needs = response.context["view"].needs(containers())
+    return {why: [group["standing"].label for group in groups] for why, groups in needs.items()}
 
 
 class PageTests(SignedInTestCase):
@@ -421,61 +362,44 @@ class PageTests(SignedInTestCase):
 
         response = self.client.get(reverse("control_plane:containers"))
 
-        self.assertEqual(sorted(_needs(response)), ["example/kuma:1", "ghcr.io/example/app:v1.2.0"])
+        listed = [label for held in _needs(response).values() for label in held]
+        self.assertEqual(sorted(listed), ["example/kuma:1", "ghcr.io/example/app:v1.2.0"])
         self.assertContains(response, "GHSA-high")
         counted = tally(containers())
         self.assertEqual((counted.pinned, counted.checkable), (2, 1))
 
-    def test_a_version_nothing_published_fixes_does_not_need_you(self):
+    def test_a_vulnerability_nothing_published_fixes_is_counted_apart_from_what_there_is_to_act_on(self):
         estate(advisories=[HIGH], app_tags=("v1.2.0",))
 
         with exposed(OPEN):
-            response = self.client.get(reverse("control_plane:containers"))
             counted = tally(containers())
 
-        self.assertNotIn("ghcr.io/example/app:v1.2.0", _needs(response))
-        # Said apart from what there is to act on.
         self.assertEqual((counted.vulnerable, counted.unfixed, counted.vulnerable_said.tone), (0, 1, "neutral"))
 
-    def test_each_reason_to_act_is_a_section_headed_by_it(self):
+    def test_a_release_that_brings_an_advisory_of_its_own_is_no_update_yet(self):
         # v1.3.0 fixes it, and brings one of its own.
         estate(advisories=[HIGH, {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}])
 
         with exposed(OPEN):
-            response = self.client.get(reverse("control_plane:containers"))
+            found = _needs(self.client.get(reverse("control_plane:containers")))
 
-        held = {}
-        for section in elements(response, "section"):
-            heading = next(h for h in elements(response, "h2") if h.attrs.get("id") == section.attrs["aria-labelledby"])
-            held[heading.words] = [code.words for code in elements(response, "code") if section in code.ancestors]
-        update = next(words for heading, words in held.items() if heading.startswith("Update now"))
-        no_update = next(words for heading, words in held.items() if heading.startswith("No update yet"))
-        self.assertTrue(any("example/kuma" in words for words in update))
-        self.assertTrue(any("example/app" in words for words in no_update))
-        self.assertFalse(any("example/app" in words for words in update))
+        self.assertEqual(found, {"Update now": ["example/kuma:1"], "No update yet": ["ghcr.io/example/app:v1.2.0"]})
 
-    def test_nothing_is_called_current_before_a_registry_answers(self):
-        inventory("portainer.container", [running("web", "example/web:1.0.0")])
+    def test_all_is_called_current_only_once_a_registry_answered_for_every_container(self):
+        page = reverse("control_plane:containers")
+        store("portainer.container", running("web", "example/web:1.0.0"))
+        self.assertNotContains(self.client.get(page), "All up to date")
 
-        response = self.client.get(reverse("control_plane:containers"))
-
-        self.assertNotContains(response, "All up to date")
-        self.assertContains(response, "Unknown")
-
-    def test_all_current_only_when_every_container_was_read(self):
         estate(app_tags=("v1.2.0",))
-        inventory("portainer.container", [running("web", "example/web:1.0.0")])
-
-        response = self.client.get(reverse("control_plane:containers"))
-
-        self.assertContains(response, "All up to date")
+        store("portainer.container", running("web", "example/web:1.0.0"))
+        self.assertContains(self.client.get(page), "All up to date")
 
     def test_a_compose_file_copied_to_start_it_is_not_where_it_is_defined(self):
         from ..containers.running import _compose_files
 
-        inventory(
+        store(
             "portainer.compose_project",
-            [
+            *[
                 {
                     "host": "example-box",
                     "name": "app",
@@ -486,14 +410,6 @@ class PageTests(SignedInTestCase):
         )
 
         self.assertEqual(_compose_files()[("example-box", "app")], ("/opt/apps/app/docker-compose.yml",))
-
-    def test_a_machine_shows_each_container_standing_as_the_containers_page_does(self):
-        estate(advisories=[HIGH])
-
-        response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
-
-        self.assertIn("2 available", text(response))
-        self.assertIn("1 known", plain(response.content))
 
     def test_a_machine_draws_each_problem_where_its_rule_declares(self):
         from types import SimpleNamespace
@@ -544,17 +460,9 @@ class PageTests(SignedInTestCase):
         with uncached():
             response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        drawn = {part: [item["key"] for item in items] for part, items in response.context["problems_in"].items()}
+        drawn = {part: [item["key"] for item in items] for part, items in response.context["view"].by_part.items()}
         (update,) = [key for keys in drawn.values() for key in keys if key.endswith(":kuma") and "update" in key]
         self.assertIn(update, drawn["containers"])
-
-    def test_a_container_running_an_image_by_id_stays_listed_and_says_why(self):
-        inventory("portainer.container", [running("orphan", "sha256:0123456789abcdef0123")])
-
-        (item,) = containers()
-
-        self.assertEqual(item.standing.state, UNKNOWN)
-        self.assertIn("by id only", item.standing.unread)
 
 
 class RetryTests(TestCase):
@@ -562,7 +470,7 @@ class RetryTests(TestCase):
         from hq.platform.application.public_registry import refresh
         from hq.platform.application.security import cli_principal
 
-        inventory("portainer.container", [running("app", "example/app:1.0.0")])
+        store("portainer.container", *[running("app", "example/app:1.0.0")])
         answers = iter(
             [
                 {
@@ -597,60 +505,45 @@ class FrontDoorTests(TestCase):
     """A proxy is on no route, since routes pass through it; it is as exposed
     as the worst route that enters its machine."""
 
-    def item(self, *, ports=(), network_mode="bridge", exposed_ports=(), machine="example-box"):
-        running = mock.Mock(ports=tuple(ports), network_mode=network_mode)
-        running.name = "proxy"
-        box = mock.Mock()
-        box.name = machine
-        return mock.Mock(running=running, machine=box, runtime={"exposed_ports": list(exposed_ports)})
-
-    def entering(self, names):
-        return mock.patch(
+    def test_only_what_listens_at_the_front_door_of_the_machine_routes_enter_takes_them_in(self):
+        entering = mock.patch(
             "hq.platform.application.exposure.routed_containers",
-            return_value={("example-box", ""): frozenset(names)},
+            return_value={("example-box", ""): frozenset({"app.example.com"})},
         )
-
-    def test_the_container_publishing_the_front_door_takes_in_its_routes(self):
-        with self.entering({"app.example.com"}):
-            self.assertEqual(front_door_names(self.item(ports=(80, 443))), {"app.example.com"})
-
-    def test_on_the_host_network_the_image_says_what_it_listens_on(self):
-        host = self.item(network_mode="host", exposed_ports=(80, 81, 443))
-
-        self.assertEqual(listening_ports(host), (80, 81, 443))
-        with self.entering({"app.example.com"}):
-            self.assertEqual(front_door_names(host), {"app.example.com"})
+        for case, machine, network, published, image, listens, takes in (
+            ("publishes it", "example-box", "bridge", (80, 443), (), (80, 443), True),
+            ("on the host network", "example-box", "host", (), (80, 81, 443), (80, 81, 443), True),
+            ("publishes another port", "example-box", "bridge", (9000,), (), (9000,), False),
+            ("listens on another port", "example-box", "host", (), (53,), (53,), False),
+            ("on another machine", "other-box", "bridge", (443,), (), (443,), False),
+        ):
+            with self.subTest(case), entering:
+                item = mock.Mock(running=mock.Mock(ports=published, network_mode=network), machine=mock.Mock())
+                item.running.name, item.machine.name = "proxy", machine
+                item.runtime = RuntimeRecord(connection_ref="", container="proxy", exposed_ports=image)
+                self.assertEqual(listening_ports(item), listens)
+                self.assertEqual(front_door_names(item), {"app.example.com"} if takes else frozenset())
 
     def test_a_port_docker_publishes_for_a_neighbor_is_not_the_host_networks(self):
-        inventory(
+        store(
             "portainer.container",
-            [
-                {**running("proxy", "example/proxy:1"), "ports": [80, 443]},
-                {**running("dns", "example/dns:1"), "network_mode": "host"},
-            ],
+            {**running("proxy", "example/proxy:1"), "ports": [80, 443]},
+            {**running("dns", "example/dns:1"), "network_mode": "host"},
         )
-        inventory(
+        store(
             "portainer.runtime",
-            [
-                {
-                    "connection_ref": "example-portainer",
-                    "host": "example-box",
-                    "container": "dns",
-                    "network_mode": "host",
-                    "exposed_ports": [53, 80, 443],
-                }
-            ],
+            {
+                "connection_ref": "example-portainer",
+                "host": "example-box",
+                "container": "dns",
+                "network_mode": "host",
+                "exposed_ports": [53, 80, 443],
+            },
         )
 
         found = {item.running.name: listening_ports(item) for item in containers()}
 
         self.assertEqual(found, {"proxy": (80, 443), "dns": (53,)})
-
-    def test_a_container_off_the_front_door_takes_in_nothing(self):
-        with self.entering({"app.example.com"}):
-            self.assertEqual(front_door_names(self.item(ports=(9000,))), frozenset())
-            self.assertEqual(front_door_names(self.item(network_mode="host", exposed_ports=(53,))), frozenset())
-            self.assertEqual(front_door_names(self.item(ports=(443,), machine="other-box")), frozenset())
 
 
 class VulnerabilityWordsTests(TestCase):
@@ -672,3 +565,15 @@ class VulnerabilityWordsTests(TestCase):
         read = self.standing(source=source, upstream_read_at=timezone.now())
         self.assertEqual(read.vulnerabilities, "none known")
         self.assertTrue(read.checkable)
+
+
+class LeadActionTests(SignedInTestCase):
+    def test_a_container_s_page_leads_with_restart_never_the_destructive_stop(self):
+        from hq.platform.core.templatetags.action_tags import head_actions
+
+        connection("portainer", "example-portainer", manages=True)
+        store("portainer.container", running("web", "example/web:1.0.0"))
+        response = self.client.get(reverse("control_plane:detail", args=[container().key]))
+
+        lead = head_actions(response.context["page"].actions)[0][0]
+        self.assertIn("/example-box-web/restart/", lead.url)

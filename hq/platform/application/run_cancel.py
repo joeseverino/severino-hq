@@ -110,7 +110,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
         CapabilitySpec(
             CANCEL,
             "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing "
-            "more. Send the run's `operation.id`. An agent may cancel only a run it asked for.",
+            "more. An agent may cancel only a run it asked for.",
             Effect.REMOTE_WRITE,
             # Held to the run's own authority by the handler, which reads the run.
             Capability.READ,

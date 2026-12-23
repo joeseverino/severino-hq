@@ -89,13 +89,8 @@ def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
     tables.Fact("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
     ui.Phrase("Behind", tone=3)  # type: ignore[arg-type]
-    ui.ListRow(ui.RowTitle("Group"), actions=("Up",))  # type: ignore[arg-type]
-    ui.ListRow(ui.RowTitle("Backup host"), snippet="nightly backup")  # type: ignore[arg-type]
-    ui.ListRow(ui.RowTitle("Backup host"), chips="Running")  # type: ignore[arg-type]
-    # A row names its record once, and its state is words with their tone, never a tone alone.
-    ui.ListRow("Backup host")  # type: ignore[arg-type]
-    ui.ListRow(ui.RowTitle("Backup host"), link=None)  # type: ignore[call-arg]
-    ui.ListRow(ui.RowTitle("Import"), state=ui.Tone.ATTENTION)  # type: ignore[arg-type]
+    # A list's row is what names it, then what ends it, never one string.
+    ui.short_list("Groups", ("Backup host",))  # type: ignore[arg-type]
 
 
 def the_demo(due: date, at: datetime) -> None:
@@ -120,7 +115,7 @@ def no_progress() -> dict[str, Any]:
 def work() -> None:
     jobs.reap()  # type: ignore[attr-defined]
 
-    jobs.start("example.import", "Import", no_progress)  # type: ignore[arg-type]
+    jobs.start("example.import", "Import", no_progress, principal=capabilities.cli_principal())  # type: ignore[arg-type]
     jobs.start("example.import", "Import")  # type: ignore[call-arg]
     # A job's state is one the host declares, never a word written by hand.
     jobs.latest("example.import", state="succeeded")  # type: ignore[arg-type]
@@ -180,6 +175,7 @@ def looking_up(progress: jobs.Progress, *, subject: str, principal: capabilities
 
 def declared_words(spec: capabilities.CapabilitySpec) -> None:
     outbound.OutboundWork("example.sweep", "Sweep", "", "", looking_up, offered="no")  # type: ignore[arg-type]
+    outbound.OutsideService("Example", RuntimeError).ask("https://example.com/", timeout=5)  # type: ignore[call-arg]
     capabilities.CapabilitySpec(
         "example.note.set",
         "Keep a note.",
@@ -246,13 +242,11 @@ def a_page() -> None:
     # A hand-built action is a link: only a command's control posts, sends or looks destructive.
     pages.PageAction("Mark read", "/example/1/", method="post")  # type: ignore[call-arg]
     pages.PageAction("Remove", "/example/1/", danger=True)  # type: ignore[call-arg]
-    pages.PageAction.command("example.review", label="Mark read")  # type: ignore[call-arg]
-    pages.PageAction.post("example.block", sends=["client_id"])  # type: ignore[arg-type]
-    # A press that posts opens no dialog, and a dialog posts nothing of its own.
-    pages.PageAction.post("example.import", modal="import")  # type: ignore[call-arg]
-    pages.PageAction.dialog("example.import", "import", sends={"key": "1"})  # type: ignore[call-arg]
-    pages.page_context("Example", actions=["Open"])  # type: ignore[list-item]
-    pages.page_context("Example", reads=1)  # type: ignore[arg-type]
+    # What is pressed is a press's, and how it is drawn the page's: neither says the other's.
+    pages.PageAction.of("example.review")  # type: ignore[call-overload]
+    review = workflows.Press("example.review", sends=["status"])  # type: ignore[arg-type]
+    pages.PageAction.of(review, label="Mark read")  # type: ignore[call-overload]
+    pages.PageAction.of(review, sends={"status": "read"})  # type: ignore[call-overload]
 
 
 def a_refused_action(link: workflows.ActionLink) -> None:
@@ -265,9 +259,10 @@ def a_read_link() -> None:
 
 
 def a_dialog() -> None:
-    pages.PageDialog("import", "Import records")  # type: ignore[call-arg]
+    pages.PageDialog("import")  # type: ignore[call-arg]
+    pages.PageDialog("import", "Import records", body=("Files",))  # type: ignore[arg-type]
     pages.PageAction("Import", "/example/import/", modal=3)  # type: ignore[arg-type]
-    pages.PageAction.dialog("example.import", 3)  # type: ignore[arg-type]
+    pages.PageAction.of(workflows.Press("example.import"), modal=3)  # type: ignore[call-overload]
 
 
 class WronglyTrailed(pages.PageMixin):
@@ -279,10 +274,6 @@ class WronglyTrailed(pages.PageMixin):
     @override
     def trail_label(self, record: Any) -> int:  # type: ignore[override]
         return 1
-
-
-def a_trail() -> None:
-    pages.page_context("Example", trail=(("Things", 1),))  # type: ignore[arg-type]
 
 
 class WronglyDeclared(tables.ListPageMixin):
@@ -395,8 +386,8 @@ def a_subscribed_calendars_events(note: Note) -> None:
 
 def a_finding_press() -> None:
     # A press names a command HQ has and the record it runs on by its identity; its words are its command's.
-    findings.Press("example.grade.record", target=3)  # type: ignore[arg-type]
-    findings.Press("example.grade.record", label="Record it")  # type: ignore[call-arg]
+    workflows.Press("example.grade.record", target=3)  # type: ignore[arg-type]
+    workflows.Press("example.grade.record", label="Record it")  # type: ignore[call-arg]
 
 
 def an_allocation(cash: Decimal, owed: Decimal) -> None:

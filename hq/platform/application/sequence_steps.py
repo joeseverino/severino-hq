@@ -72,14 +72,14 @@ class Step:
     def said(self) -> str:
         """Its title and its word, as a card's line and a finding's claim say them: ``Checks running``."""
 
-        return f"{self.title} {lower_first(self._word)}".rstrip()
+        return prose(self.title, lower_first(self._word))
 
     @property
     def _word(self) -> str:
         """Its word as said beside its title, which it never says again:
         "Merge refused" of Merge is "Refused"."""
 
-        label = str(self.standing.label)
+        label = self.standing.label
         if not restates(label, self.title, opening=True):
             return label
         return capfirst(" ".join(label.split()[len(self.title.split()) :]))
@@ -90,7 +90,7 @@ class Step:
         that only names its state."""
 
         own = replace(self.standing, word="").label
-        return "" if self.done or str(self.standing.label) == str(own) else self._word
+        return "" if self.done or self.standing.label == own else self._word
 
     @property
     def line(self) -> str:
@@ -126,9 +126,10 @@ class Step:
 
     @property
     def words_link(self) -> EntityLink | None:
-        """Its words as a link to what holds it back (a run in its way), while it waits and says so."""
+        """Its words as a link to what holds it back (a run in its way), while
+        it waits and says so; a request it waits on is its own page, its title's link."""
 
-        held = self.standing.url if self.standing.state == IDLE else ""
+        held = self.standing.url if self.standing.state == IDLE and not self.held else ""
         return declared_link(self.words, held) if held and self.words else None
 
     @property
@@ -152,6 +153,8 @@ class Sequence:
     steps: tuple[Step, ...]
     follows: str = ""
     ended: bool = False
+    # Whether a reading it stands on is out of date, so HQ's next read moves it, never a person.
+    unread: bool = False
 
     @property
     def anchor(self) -> str:
@@ -266,7 +269,8 @@ class Lines:
         """How the work moving it stands while that is under way, a step HQ has yet to
         start and stalls on among it, which its card asks again on until it ends."""
 
-        awaited = self.stalls_after is not None and self.step.standing.state == IDLE and self.step.until is None
+        idle = self.step.standing.state == IDLE and self.step.until is None and not self.sequence.unread
+        awaited = self.stalls_after is not None and idle
         return self.step.standing if (self.step.live or awaited) and self.sequence.at_work else None
 
     @property

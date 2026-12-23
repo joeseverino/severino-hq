@@ -38,28 +38,15 @@ class DevSessionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.user.get_username(), "operator")
 
-    @override_settings(DEBUG=True)
-    def test_an_unknown_account_is_refused_and_none_is_made(self):
-        with self.assertRaisesMessage(CommandError, "nobody"):
-            run("dev_session", "nobody")
+    def test_it_signs_in_no_unknown_account_and_none_without_debug(self):
+        for debug, username, said in ((True, "nobody", "nobody"), (False, "operator", "DEBUG")):
+            with (
+                self.subTest(debug=debug),
+                override_settings(DEBUG=debug),
+                self.assertRaisesMessage(CommandError, said),
+            ):
+                run("dev_session", username)
         self.assertFalse(get_user_model().objects.filter(username="nobody").exists())
-
-    def test_it_refuses_without_debug(self):
-        with self.assertRaisesMessage(CommandError, "DEBUG"):
-            run("dev_session", "operator")
-
-
-class RoutesTests(SimpleTestCase):
-    def test_each_named_route_is_listed_with_its_path(self):
-        lines = run("routes").splitlines()
-
-        self.assertIn(["dashboard", reverse("dashboard")], [line.split() for line in lines])
-
-    def test_a_filter_keeps_the_routes_that_match_it(self):
-        listed = [line.split()[0] for line in run("routes", "health").splitlines()]
-
-        self.assertIn("health_live", listed)
-        self.assertNotIn("dashboard", listed)
 
 
 def _remount() -> None:
@@ -83,3 +70,4 @@ class ExtensionRoutesTests(SimpleTestCase):
         listed = [line.split() for line in run("routes", "example_plugin").splitlines()]
 
         self.assertEqual(listed, [["example_plugin:index", "/examples/notes/"]])
+        self.assertIn(["dashboard", reverse("dashboard")], [line.split() for line in run("routes").splitlines()])

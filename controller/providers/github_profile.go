@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -267,12 +267,12 @@ func fetchPicture(ctx context.Context, address string, limit int) (string, []byt
 	if response.StatusCode != http.StatusOK {
 		return "", nil, runtime.HTTPRefusal(response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
+	data, err := bounded.Read(response.Body, limit, &ProviderError{Message: "the picture is larger than HQ keeps"})
+	if larger, ok := errors.AsType[*ProviderError](err); ok {
+		return "", nil, larger
+	}
 	if err != nil {
 		return "", nil, &ProviderError{Message: "the picture could not be read", Failure: runtime.FailureClassNetwork, Err: err}
-	}
-	if len(data) > limit {
-		return "", nil, &ProviderError{Message: "the picture is larger than HQ keeps"}
 	}
 	kind := http.DetectContentType(data)
 	if !strings.HasPrefix(kind, "image/") {

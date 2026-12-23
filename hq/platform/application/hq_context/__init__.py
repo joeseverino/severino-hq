@@ -8,7 +8,7 @@ part, and a reading that could not be taken is said, never filled in.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from hq.platform.application.labels import dotted
 
@@ -32,11 +32,15 @@ lazy from ..entity_links import entity_link
 lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import finding_key
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
+lazy from ..page_reads import here
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..records import commands as records
 lazy from ..request import context as request_context
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
+
+if TYPE_CHECKING:
+    from ..dashboard import QueueItem
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,16 +52,33 @@ class HQContext:
     container: Any = None
     work: Work = field(default_factory=Work)
     sight: HqSight = field(default_factory=HqSight)
-    problems: tuple[Mapping[str, Any], ...] = ()
+    problems: tuple[QueueItem, ...] = ()
     # The part of the page each problem is about, beside it in ``problems``.
     parts: tuple[str, ...] = ()
     request_path: Any = None
 
     @property
-    def problems_in(self) -> dict[str, tuple[Mapping[str, Any], ...]]:
+    def problems_in(self) -> dict[str, tuple[QueueItem, ...]]:
         """The problems about each part of the page, by part."""
 
         return grouped(zip(self.parts, self.problems, strict=True))
+
+    @property
+    def framed(self) -> tuple[QueueItem, ...]:
+        """The problems its page frames above its parts: the urgent ones, and those about what it sees, which has no part there."""
+
+        return tuple(
+            item for part, item in zip(self.parts, self.problems, strict=True) if part == SIGHT or _urgent(item)
+        )
+
+    @property
+    def filed(self) -> dict[str, tuple[QueueItem, ...]]:
+        """The rest, by the part of its page each is drawn under."""
+
+        return {
+            part: tuple(item for item in self.problems_in.get(part, ()) if not _urgent(item))
+            for part in (RELEASE, WHERE, REACH, WORK)
+        }
 
     @property
     def route(self) -> Any:
@@ -77,10 +98,11 @@ class HQContext:
         """Its container: how it is doing and how it is run."""
 
         if (container := self.container) is None:
-            return (Fact("Container", Cell("Not found among the containers HQ reads.", muted=True)),)
-        running, runtime, posture = container.running, container.runtime or {}, container.posture
-        health = runtime.get("health") or (running.check and running.check.said) or running.status
-        restarts = counted(runtime.get("restart_count") or 0, "restart") if runtime else None
+            missing = Fact("Container", Cell("Not found among the containers HQ reads.", muted=True))
+            return (missing,) if here(("portainer",)) else ()
+        running, runtime, posture = container.running, container.runtime, container.posture
+        health = (runtime and runtime.health) or (running.check and running.check.said) or running.status
+        restarts = counted(runtime.restart_count, "restart") if runtime else None
         unmet = (Cell(str(result.check.unmet), muted=True) for result in posture.unmet)
         return (
             Fact("Container", running.name, url=container.url),
@@ -157,7 +179,7 @@ RELEASE, WHERE, REACH, SIGHT, WORK = "release", "where", "reach", "sight", "work
 
 def _problems(
     machine: Any, container: Any, principal: Principal, *, reached: bool
-) -> tuple[tuple[str, Mapping[str, Any]], ...]:
+) -> tuple[tuple[str, QueueItem], ...]:
     """The queue's open items about HQ that ``principal`` may read, each with the part of the page it
     belongs under: the repository under the release, the machine and
     container under where it runs, its hostnames under how it was reached (or
@@ -195,6 +217,12 @@ def _parts(container: Any) -> tuple[str, ...]:
     """What an item about HQ's own container may be about: the container."""
 
     return (container.running.name,) if container is not None else ()
+
+
+def _urgent(item: QueueItem) -> bool:
+    """Whether it is urgent, a notice never so."""
+
+    return item["status"] == Tone.SERIOUS and not item["notice"]
 
 
 def status(problems: Iterable[Mapping[str, Any]]) -> tuple[Tone, str]:
@@ -248,14 +276,14 @@ def _where_json(found: HQContext) -> dict[str, Any]:
     container = found.container
     if container is None:
         return {"machine": found.machine.name if found.machine is not None else None, "container": None}
-    runtime = container.runtime or {}
+    runtime = container.runtime
     posture = container.posture
     return {
         "machine": container.machine.name,
         "container": container.address,
         "uptime": container.uptime,
-        "health": runtime.get("health") or (check.said if (check := container.running.check) else ""),
-        "restarts": runtime.get("restart_count"),
+        "health": (runtime and runtime.health) or (check.said if (check := container.running.check) else ""),
+        "restarts": runtime.restart_count if runtime else None,
         "posture": {"met": posture.met, "measured": posture.measured},
     }
 

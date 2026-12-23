@@ -19,7 +19,7 @@ const hqRoundTrip = (() => {
   };
 
   // The readout the panel draws beside the figure it fills
-  // (_connection_panel.html). Its bars are the samples the figure is taken
+  // (connection.html). Its bars are the samples the figure is taken
   // over: the recent path, not the whole visit.
   const render = (slot, runs, frame) => {
     const best = Math.min(...runs);
@@ -133,7 +133,7 @@ const hqShowResponseHeaders = (root) => {
 
 // The panel on its own page, the one a dialog fetched when it opened, and
 // any drawn again in place, each measured and read once it is there.
-hqFragment.each("[data-connection-panel]", (panel) => {
+hqFragment.each("[data-panel]", (panel) => {
   hqWatchRoundTrip(panel);
   hqShowResponseHeaders(panel);
 });
@@ -141,6 +141,6 @@ hqFragment.each("[data-connection-panel]", (panel) => {
 document.addEventListener("toggle", (event) => {
   const disclosure = event.target;
   if (!disclosure.matches?.("[data-connection-protocol]") || !disclosure.open) return;
-  const panel = disclosure.closest("[data-connection-panel]");
+  const panel = disclosure.closest("[data-panel]");
   if (panel) hqShowResponseHeaders(panel);
 }, true);

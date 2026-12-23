@@ -1,6 +1,5 @@
-"""setup:extensions names the set Compose would build from the same checkouts."""
+"""A host tree composes the extension trees CI would compose for it, and never one its plugin API refuses."""
 
-import json
 import os
 import subprocess
 import tempfile
@@ -9,82 +8,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from tools.dev.extension_set import extension_set
-from tools.task import trusted_mise
-
-MANIFEST = (
-    'plugin = PluginManifest(id="example.{name}", distribution="example-{name}", django_apps=("example_{name}",))\n'
-)
-
-
-class ExtensionSetTests(SimpleTestCase):
-    def checkout(self) -> Path:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        return Path(directory.name)
-
-    def package(self, root: Path, name: str) -> Path:
-        (root / "src" / f"example_{name}").mkdir(parents=True)
-        (root / "pyproject.toml").write_text(f'[project]\nname = "example-{name}"\n')
-        (root / "src" / f"example_{name}" / "plugin.py").write_text(MANIFEST.format(name=name))
-        return root
-
-    def test_every_package_of_a_repository_of_them_is_named(self):
-        repository = self.checkout()
-        (repository / "pyproject.toml").write_text("[tool.uv.workspace]\n")
-        beta = self.package(repository / "packages" / "beta", "beta")
-        alpha = self.package(repository / "packages" / "alpha", "alpha")
-        single = self.package(self.checkout(), "gamma")
-        named = extension_set([repository, single])
-        self.assertEqual(
-            named["HQ_LOCAL_PLUGINS"],
-            "example_alpha.plugin:plugin,example_beta.plugin:plugin,example_gamma.plugin:plugin",
-        )
-        for root in (alpha, beta, single):
-            self.assertIn(str(root.resolve() / "src"), named["HQ_LOCAL_PYTHONPATH"])
-
-    def test_a_checkout_with_no_package_is_refused(self):
-        with self.assertRaises(SystemExit):
-            extension_set([self.checkout()])
-
-    def test_a_package_whose_manifest_disagrees_with_it_is_refused(self):
-        root = self.package(self.checkout(), "alpha")
-        (root / "pyproject.toml").write_text('[project]\nname = "example-other"\n')
-        with self.assertRaises(SystemExit):
-            extension_set([root])
-
-    def test_a_value_the_environment_holds_wins_over_the_file_and_the_file_names_the_rest(self):
-        from tools.dev.extension_set import write
-
-        project = self.checkout()
-        empty = project / "global.toml"
-        empty.write_text("")
-        written = {"HQ_LOCAL_PYTHONPATH": "/srv/example/src", "HQ_LOCAL_PLUGINS": "example_alpha.plugin:plugin"}
-        isolated = {
-            **os.environ,
-            **trusted_mise(project, project / "state"),
-            "MISE_CEILING_PATHS": str(project.parent),
-            "MISE_GLOBAL_CONFIG_FILE": str(empty),
-            "MISE_SYSTEM_CONFIG_FILE": str(empty),
-        }
-        isolated.pop("HQ_LOCAL_PYTHONPATH", None)
-        isolated.pop("HQ_LOCAL_PLUGINS", None)
-        with mock.patch.dict(os.environ, isolated, clear=True):
-            write(project / "mise.local.toml", written)
-
-        def resolved(**given: str) -> dict[str, str]:
-            done = subprocess.run(
-                ["mise", "-C", str(project), "env", "--json"],
-                env={**isolated, **given},
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            return {name: json.loads(done.stdout)[name] for name in written}
-
-        self.assertEqual(resolved(), written)
-        chosen = "example_beta.plugin:plugin"
-        self.assertEqual(resolved(HQ_LOCAL_PLUGINS=chosen), {**written, "HQ_LOCAL_PLUGINS": chosen})
+from tools.dev.extension_set import for_tree
 
 
 class CoordinatedBranchTests(SimpleTestCase):
@@ -126,7 +50,7 @@ class CoordinatedBranchTests(SimpleTestCase):
         }
 
     @staticmethod
-    def git(root: Path, *args: str) -> str:
+    def git(root: Path, *args: str, at: int | None = None) -> str:
         isolated = {
             **os.environ,
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -135,6 +59,7 @@ class CoordinatedBranchTests(SimpleTestCase):
             "GIT_AUTHOR_EMAIL": "test@example.com",
             "GIT_COMMITTER_NAME": "test",
             "GIT_COMMITTER_EMAIL": "test@example.com",
+            **({} if at is None else {"GIT_COMMITTER_DATE": f"@{at} +0000"}),
         }
         done = subprocess.run(["git", "-C", str(root), *args], env=isolated, capture_output=True, text=True, check=True)
         return done.stdout.strip()
@@ -145,22 +70,21 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.git(self.host, "update-ref", f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
         self.git(self.host, "branch", "-q", f"--set-upstream-to=origin/{branch}", branch)
 
-    def commit(self, root: Path, path: str, text: str) -> None:
+    def commit(self, root: Path, path: str, text: str, at: int | None = None) -> None:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
         self.git(root, "add", "-A")
-        self.git(root, "commit", "-q", "--no-verify", "-m", path)
+        self.git(root, "commit", "-q", "--no-verify", "-m", path, at=at)
 
-    def declare(self, root: Path, api: int, word: str) -> None:
+    def declare(self, root: Path, api: int, word: str, at: int | None = None) -> None:
         self.commit(
             root,
             "packages/alpha/src/example_alpha/plugin.py",
             f'# {word}\nplugin = PluginManifest(id="example.alpha", api_version={api})\n',
+            at,
         )
 
     def picked(self):
-        from tools.dev.extension_set import for_tree
-
         return for_tree(self.host, environ=self.environ)
 
     def imported(self, source: str) -> str:
@@ -193,15 +117,6 @@ class CoordinatedBranchTests(SimpleTestCase):
         picked = self.picked()
         self.assertEqual(picked.sources, (str(chosen / "packages/alpha/src"),))
         self.assertNotIn("pass/x", picked.said)
-
-    def test_the_tree_a_gate_was_sent_composes_the_set_it_was_sent_with_as_it_stands(self):
-        # The second machine's copy: detached, beside the extension tree the sender picked, at another API.
-        self.git(self.host, "switch", "-q", "--detach", "pass/x")
-        self.environ["HQ_GATE_SENT"] = self.git(self.host, "rev-parse", "HEAD^{tree}")
-        picked = self.picked()
-        self.assertEqual(picked.sources, (str(self.extensions / "packages/alpha/src"),))
-        self.assertEqual(picked.plugins, ("example_alpha.plugin:plugin",))
-        self.assertEqual(picked.commits, (f"extensions at {self.git(self.extensions, 'rev-parse', 'HEAD')[:12]}",))
 
     def test_a_pushed_branch_composes_the_branch_of_its_own_name_or_the_default(self):
         # A pull request's head made from pass/x, so pass/x is the host branch it is nearest.
@@ -254,24 +169,25 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.declare(sibling, 2, "sibling")
         self.assertEqual(self.picked().sources, (str(self.coordinated / "packages/alpha/src"),))
 
-    def test_a_checkout_behind_its_upstream_is_said_with_the_command_that_brings_it_up(self):
-        from tools.dev.extension_set import behind
+    def test_a_package_at_another_api_is_composed_at_its_newest_commit_the_host_was_made_beside(self):
+        self.git(self.host, "switch", "-q", "main")
+        # Nothing of the host's stands past the tree asked yet.
+        self.git(self.host, "update-ref", "-d", "refs/remotes/origin/pass/x")
+        self.git(self.host, "branch", "-q", "-D", "pass/x", "worker")
+        later = 4_000_000_000
+        for api, word, at in ((2, "first", later), (2, "later", later + 200), (3, "bumped", later + 300)):
+            self.declare(self.extensions, api, word, at)
 
-        remote = self.work / "extensions.git"
-        self.git(self.work, "init", "-q", "--bare", str(remote))
-        self.git(self.extensions, "remote", "add", "origin", str(remote))
-        self.git(self.extensions, "push", "-q", "-u", "origin", "main")
-        self.assertIsNone(behind(self.extensions))
-        # Merged upstream after this checkout last fetched, as a pull request merged on GitHub is.
-        self.declare(self.extensions, 2, "merged")
-        self.git(self.extensions, "push", "-q", "origin", "main")
-        self.git(self.extensions, "reset", "-q", "--hard", "HEAD~1")
-        self.git(self.extensions, "update-ref", "refs/remotes/origin/main", "HEAD")
-        head = self.git(self.extensions, "rev-parse", "HEAD")
-        said = behind(self.extensions)
-        self.assertIn("1 behind origin/main", said)
-        self.assertNotIn("last fetched", said)
-        self.assertIn(f"git -C '{self.extensions}' pull --ff-only", said)
-        self.assertEqual(self.git(self.extensions, "rev-parse", "HEAD"), head)
-        self.git(self.extensions, "remote", "set-url", "origin", str(self.work / "unreachable.git"))
-        self.assertIn("1 behind origin/main, as last fetched", behind(self.extensions))
+        def host_speaks(api: int) -> None:
+            (self.host / "hq/platform/application/plugins.py").write_text(f"PLUGIN_API_VERSION = {api}\n")
+
+        host_speaks(3)
+        self.assertEqual(self.picked().sources, (str(self.extensions / "packages/alpha/src"),))
+        host_speaks(9)
+        self.assertEqual(self.picked().sources, ())
+        host_speaks(2)
+        self.assertIn("# later", self.imported(self.picked().sources[0]))
+        # The host moved on between the two commits at its API, so only the first was made against it.
+        moved = self.git(self.host, "commit-tree", "-m", "on", "-p", "HEAD", "HEAD^{tree}", at=later + 100)
+        self.git(self.host, "update-ref", "refs/heads/moved-on", moved)
+        self.assertIn("# first", self.imported(self.picked().sources[0]))

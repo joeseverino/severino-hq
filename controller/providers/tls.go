@@ -188,7 +188,7 @@ func (r *Registry) deployTransaction(ctx context.Context, spec runtime.TLSCertif
 	deployment, err := r.deployCertificate(ctx, spec, fullchain, privateKey, plan, known)
 	var status *runtime.TLSCertificateStatus
 	if err == nil {
-		_, status, err = r.verifyTLSDeployment(ctx, spec, expected)
+		status, err = r.verifyTLSDeployment(ctx, spec, expected)
 	}
 	if err != nil {
 		var failure *ProviderError
@@ -225,7 +225,8 @@ func (r *Registry) caddySnapshot(ctx context.Context, caddy runtime.TLSConsumer)
 	return readBundle(payload)
 }
 
-func (r *Registry) applyTLSReconcile(ctx context.Context, spec runtime.TLSCertificateSpec, known map[string]int) (Result, error) {
+// reconcileTLS installs the saved certificate again wherever it is not served.
+func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificateSpec, known map[string]int, apply bool) (Result, error) {
 	fullchain, privateKey, err := r.lineage(spec)
 	if err != nil {
 		return Result{}, err
@@ -234,7 +235,7 @@ func (r *Registry) applyTLSReconcile(ctx context.Context, spec runtime.TLSCertif
 	if err != nil {
 		return Result{}, err
 	}
-	_, observed, err := r.reconcileTLS(ctx, spec)
+	observed, err := r.servedTLS(ctx, spec)
 	if err != nil {
 		return Result{}, err
 	}
@@ -250,6 +251,9 @@ func (r *Registry) applyTLSReconcile(ctx context.Context, spec runtime.TLSCertif
 	plan, err := r.planDeployment(ctx, spec)
 	if err != nil {
 		return Result{}, err
+	}
+	if !apply {
+		return Result{Changed: true, Status: observed, Message: "Would install the certificate again everywhere."}, nil
 	}
 	previousFullchain, previousKey, err := r.caddySnapshot(ctx, caddy)
 	if err != nil {
@@ -326,15 +330,7 @@ func (r *Registry) publishTLSFacts(ctx context.Context, spec runtime.TLSCertific
 
 func (r *Registry) tlsReconcile(ctx context.Context, spec runtime.TLSCertificateSpec, observed runtime.TLSCertificateStatus, apply bool) (Result, error) {
 	known := npmCertificateIDsOf(spec, observed)
-	var (
-		result Result
-		err    error
-	)
-	if apply {
-		result, err = r.applyTLSReconcile(ctx, spec, known)
-	} else {
-		result, _, err = r.reconcileTLS(ctx, spec)
-	}
+	result, err := r.reconcileTLS(ctx, spec, known, apply)
 	if err != nil {
 		return Result{}, err
 	}
@@ -371,9 +367,6 @@ func (r *Registry) uploadedReconcile(ctx context.Context, spec uploadedCertifica
 		return Result{}, &ProviderError{Message: "HQ did not supply the stored certificate; upload it again"}
 	}
 	domains := append([]string{}, material.Domains...)
-	if !apply {
-		return Result{Changed: true, Status: runtime.TLSUploadedCertificateStatus{CertificateName: spec.CertificateName, Domains: domains}, Conditions: []Condition{condition(runtime.ConditionReady, "Planned", "Would install the certificate.")}, Message: "Would install the stored certificate."}, nil
-	}
 	target := runtime.TLSCertificateSpec{CertificateName: spec.CertificateName, Domains: domains, Consumers: spec.Consumers}
 	known := installedByHQ(target, observed)
 	// HQ asks again to check what it installed, so a target already serving
@@ -382,13 +375,16 @@ func (r *Registry) uploadedReconcile(ctx context.Context, spec uploadedCertifica
 	if err != nil {
 		return Result{}, err
 	}
-	if _, served, err := r.reconcileTLS(ctx, target); err == nil && consumersServe(target, served, expected) {
+	if served, err := r.servedTLS(ctx, target); err == nil && consumersServe(target, served, expected) {
 		status := runtime.TLSUploadedCertificateStatus{CertificateName: spec.CertificateName, Domains: domains, NpmCertificateIds: known}
 		return Result{Changed: false, Status: status, Conditions: []Condition{condition(runtime.ConditionReady, "Verified", "Every site is serving this certificate.")}, Message: "Every site already serves this certificate."}, nil
 	}
 	plan, err := r.planDeployment(ctx, target)
 	if err != nil {
 		return Result{}, err
+	}
+	if !apply {
+		return Result{Changed: true, Message: "Would install the stored certificate."}, nil
 	}
 	deployment, err := r.deployCertificate(ctx, target, []byte(material.Fullchain), []byte(privateKey), plan, known)
 	if err != nil {
@@ -442,18 +438,18 @@ func (r *Registry) uploadedDelete(ctx context.Context, spec uploadedCertificate,
 		}
 		return Result{Changed: false, Status: runtime.TLSUploadedCertificateDeleteStatus{Removed: true}, Conditions: []Condition{condition(runtime.ConditionReady, "Absent", "No such certificate in NPM.")}, Message: "Certificate was already absent from NPM."}, nil
 	}
-	hosts, err := npmProxyHostList(ctx, client)
-	if err != nil {
+	// One switched off counts too: it answers with the certificate once on.
+	uses, refused := npmUses(ctx, client)
+	for _, err := range refused {
 		return Result{}, err
 	}
-	identifiers := map[int]bool{}
-	for _, id := range matches {
-		identifiers[id] = true
-	}
 	stillBound := []string{}
-	for _, host := range hosts {
-		if identifiers[int(host.CertificateId)] {
-			stillBound = append(stillBound, host.DomainNames...)
+	for _, use := range uses {
+		if slices.Contains(matches, use.certificate) {
+			stillBound = append(stillBound, use.names...)
+			if use.port > 0 {
+				stillBound = append(stillBound, fmt.Sprintf("the stream on port %d", use.port))
+			}
 		}
 	}
 	slices.Sort(stillBound)

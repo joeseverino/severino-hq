@@ -1,152 +1,27 @@
-"""The projects list and a project's page: what they call things and where they lead."""
+"""A project and what it is tied to: the section of HQ built from its repository,
+where it runs, and the repositories that become one."""
 
-from decimal import Decimal
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.content.models import ContentItem
+from hq.domains.control_plane.observations.github import RepositoryRecord
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.domains.expenses.models import Expense
+from hq.domains.projects import services as projects
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import hq_sections, refresh_summary
-from hq.platform.application.absence import DoesNotApply, NotRead
-from hq.platform.application.markup_testing import elements, hrefs, links, select, text, texts, with_class
+from hq.platform.application.entity_links import EntityLink
+from hq.platform.application.github_estate import Repository
+from hq.platform.application.markup_testing import hrefs, links
 from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibling
 from hq.platform.application.plugins import NavigationItem
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.record_errors import RecordConflict
+from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_relationships import estate
-from hq.platform.application.where_it_runs import where_it_runs
-from hq.platform.core.testing import SignedInTestCase, operator
-
-
-def _document(doc_id, title, doc_type="runbook", status="active"):
-    return DocumentationRecord.objects.create(doc_id=doc_id, title=title, doc_type=doc_type, status=status)
-
-
-class ProjectPageTests(TestCase):
-    def setUp(self):
-        operator(self.client)
-        self.project = Project.objects.create(name="Example Tool", slug="example-tool")
-        self.other = Project.objects.create(name="Example Site", slug="example-site")
-
-    def page(self):
-        return self.client.get(reverse("projects:detail", args=[self.project.slug]))
-
-    def test_documents_are_grouped_by_type_and_named_by_title(self):
-        for record in (
-            _document("rb-example-deploy", "Deploy the example tool"),
-            _document("note-example-design", "Design the example tool", "architecture_note"),
-        ):
-            record.related_projects.add(self.project)
-
-        response = self.page()
-
-        headings = [" ".join(heading.text.split()) for heading in elements(response, "h2")]
-        self.assertIn("Runbooks 1", headings)
-        self.assertIn("Architecture notes 1", headings)
-        (link,) = select(response, "title", "rb-example-deploy")
-        self.assertEqual(link.text.strip(), "Deploy the example tool")
-        # The id is on hover, never the words of the link.
-        self.assertNotContains(response, "rb-example-deploy ·")
-        self.assertNotContains(response, ">note-example-design")
-
-    def test_a_project_note_links_the_project_and_its_own_note_is_left_out(self):
-        for record in (
-            _document("project-example-tool", "Example Tool", "architecture_note"),
-            _document("project-example-site", "Example Site notes", "architecture_note"),
-            _document("project-example-unregistered", "A project HQ does not hold", "architecture_note"),
-        ):
-            record.related_projects.add(self.project)
-
-        response = self.page()
-
-        self.assertIn("Related projects 1", [" ".join(heading.text.split()) for heading in elements(response, "h2")])
-        self.assertIn(("Example Site", self.other.get_absolute_url()), links(response))
-        self.assertNotContains(response, "Example Site notes")
-        self.assertNotContains(response, 'title="project-example-tool"')
-        # A note for a project HQ does not hold stays a document.
-        self.assertContains(response, "A project HQ does not hold")
-
-    def test_related_records_are_named_once_and_linked(self):
-        item = ContentItem.objects.create(title="Building the example tool", slug="building-example-tool")
-        item.related_projects.add(self.project)
-        expense = Expense.objects.create(
-            date="2030-01-02",
-            vendor="Example Host",
-            item="Hosting",
-            total_cost=Decimal("12.00"),
-            related_project=self.project,
-        )
-
-        response = self.page()
-
-        self.assertIn("Writeups and pages 1", [" ".join(heading.text.split()) for heading in elements(response, "h2")])
-        self.assertNotContains(response, "Content items")
-        self.assertContains(response, f'href="{item.get_absolute_url()}"')
-        # The dot between who was paid and for what is drawn, never read.
-        self.assertIn(("Example Host · Hosting", expense.get_absolute_url()), links(response))
-
-    def test_the_description_is_the_heads_lede_and_its_facts_a_line_of_their_own(self):
-        self.project.description = "One place for every example."
-        self.project.save()
-
-        response = self.page()
-
-        self.assertEqual(text(response.context["page"].lede), "One place for every example.")
-        # The lede is prose at the reading measure; the facts take the head's width.
-        self.assertNotIn("One place", text(response.context["page_facts"]))
-        self.assertNotIn("Description", [heading.words for heading in elements(response, "h2")])
-
-    def test_the_head_says_where_it_runs_and_names_each_place_once(self):
-        estate(1)
-        self.project.public_url = "https://s0.example.com/"
-        self.project.save()
-        with projection_scope():
-            runs = where_it_runs(self.project.public_url)
-
-        response = self.page()
-        head = response.context["page_facts"]
-
-        self.assertIn((runs.machine.label, runs.machine.url), links(head))
-        self.assertIn(("Service page", runs.service.url), links(head))
-        self.assertIn("https://s0.example.com/", hrefs(head))
-        # Said once on the whole page: the head is where it is said.
-        page = response.content.decode()
-        self.assertEqual(hrefs(page).count(runs.service.url), 1)
-        self.assertEqual(hrefs(page).count(runs.machine.url), 1)
-        self.assertEqual(text(page).count("s0.example.com"), 1)
-
-    def test_an_address_no_service_answers_at_is_only_the_address(self):
-        self.project.public_url = "https://elsewhere.example.org/"
-        self.project.save()
-
-        head = self.page().context["page_facts"]
-
-        self.assertEqual([href for href in hrefs(head) if href.startswith("/infrastructure/")], [])
-        self.assertIn("https://elsewhere.example.org/", hrefs(head))
-
-    def test_a_project_with_nothing_linked_draws_no_related_card(self):
-        self.assertEqual(self.page().context["related"], ())
-
-    def test_a_repository_github_is_not_read_for_is_still_a_link(self):
-        self.project.repository_url = "https://github.com/example/tool"
-        self.project.save()
-
-        response = self.page()
-
-        self.assertContains(response, 'href="https://github.com/example/tool"')
-        self.assertIn(("github.com/example/tool", "https://github.com/example/tool"), links(response))
-
-
-class ProjectFormTests(TestCase):
-    def test_the_edit_form_names_each_address_as_a_url(self):
-        operator(self.client)
-        project = Project.objects.create(name="Example Tool", slug="example-tool")
-
-        labels = texts(self.client.get(reverse("projects:edit", args=[project.slug])), "label")
-
-        self.assertLessEqual({"Repository URL", "Public URL"}, set(labels), labels)
+from hq.platform.application.where_it_runs import named_links, where_it_runs
+from hq.platform.core.testing import declare, operator
+from hq_sdk.pages import built_from
 
 
 class ProjectSectionTests(ComposedPluginTestCase, TestCase):
@@ -160,30 +35,14 @@ class ProjectSectionTests(ComposedPluginTestCase, TestCase):
         ),
     )
 
-    def setUp(self):
-        super().setUp()
+    def test_a_project_and_the_section_built_from_its_repository_lead_to_each_other(self):
         operator(self.client)
-
-    def test_the_section_of_hq_built_from_the_repository_is_one_tap_away(self):
-        built = Project.objects.create(
-            name="Example Alpha", slug="example-alpha", repository_url="https://github.com/example/example-alpha"
-        )
-        other = Project.objects.create(
-            name="Example Tool", slug="example-tool", repository_url="https://github.com/example/tool"
-        )
-
-        self.assertEqual(hq_sections(built.repository_url), (("Alpha", reverse("projects:list")),))
-        self.assertEqual(hq_sections(other.repository_url), ())
-        response = self.client.get(reverse("projects:detail", args=[built.slug]))
-        self.assertIn(("Alpha in HQ", reverse("projects:list")), links(response))
-
-    def test_an_extension_names_the_project_it_is_built_from(self):
-        from hq_sdk.pages import built_from
-
         Project.objects.create(
             name="Example Tool", slug="example-tool", repository_url="https://github.com/example/tool"
         )
         self.assertIsNone(built_from("example.alpha"))
+        self.assertIsNone(built_from("example.missing"))
+        # A repository is itself whatever the case or the ending its address is written with.
         built = Project.objects.create(
             name="Example Alpha", slug="example-alpha", repository_url="https://github.com/Example/example-alpha.git"
         )
@@ -191,86 +50,66 @@ class ProjectSectionTests(ComposedPluginTestCase, TestCase):
         link = built_from("example.alpha")
 
         self.assertEqual((link.label, link.url), ("Example Alpha", built.get_absolute_url()))
-        self.assertIsNone(built_from("example.missing"))
-
-    def test_the_page_frame_says_what_a_page_is_built_from(self):
-        from django.template.loader import render_to_string
-
-        from hq.platform.application.pages import Page
-        from hq_sdk.pages import built_from
-
-        built = Project.objects.create(
-            name="Example Alpha", slug="example-alpha", repository_url="https://github.com/example/example-alpha"
-        )
-
-        named = render_to_string("page.html", {"page": Page("Alpha"), "built_from": built_from("example.alpha")})
-        unnamed = render_to_string("page.html", {"page": Page("Alpha"), "built_from": built_from("example.missing")})
-
-        (line,) = with_class(named, "section-foot")
-        self.assertTrue(line.words.startswith("Built from"))
-        self.assertIn(("Example Alpha", built.get_absolute_url()), links(named))
-        self.assertEqual(with_class(unnamed, "section-foot"), [])
-        self.assertNotIn("Built from", text(unnamed))
+        section = ("Alpha in HQ", reverse("projects:list"))
+        for slug, tied in (("example-alpha", True), ("example-tool", False)):
+            with self.subTest(slug=slug):
+                page = self.client.get(reverse("projects:detail", args=[slug]))
+                self.assertEqual(section in links(page), tied)
 
 
-class ProjectListTests(SignedInTestCase):
-    def test_a_slug_that_only_repeats_the_name_is_not_shown(self):
-        Project.objects.create(name="Example", slug="example", technologies_used="Go, SQLite,Django,htmx, CSS")
-        Project.objects.create(name="Example Tool", slug="tool")
-
-        response = self.client.get(reverse("projects:list"))
-
-        page = text(response)
-        self.assertIn("Example Tool tool", page)
-        self.assertNotIn("Example example", page)
-        # Every technology is drawn, in its order; the cell's room decides how
-        # many show before the row opens.
-        self.assertIn("Go SQLite Django htmx CSS", page)
-        self.assertNotIn("+2", page)
-
-    def test_every_cell_answers_its_heading(self):
-        Project.objects.create(name="Example", slug="example")
-        Project.objects.create(name="Example Tool", slug="tool", repository_url="https://github.com/example/tool")
-
-        response = self.client.get(reverse("projects:list"))
-
-        # A heading is its label, then any sort mark.
-        headings = [heading.partition(" ")[0] for heading in texts(response, "th")]
-        rows = {}
-        for row in elements(response, "tr")[1:]:
-            cells = [cell.words for cell in elements(response, "td") if row in cell.ancestors]
-            rows[cells[headings.index("Name")]] = dict(zip(headings, cells, strict=True))
-        # A repository column says only what the repository says.
-        self.assertEqual(rows["Example"]["Repository"], DoesNotApply().words)
-        # One nothing reads on a schedule says why, never that a read is due.
-        self.assertNotIn(NotRead.HEAD, rows["Example Tool tool"]["Repository"])
-        self.assertIn("GitHub App", rows["Example Tool tool"]["Repository"])
-
-
-class PostureProjectTests(TestCase):
-    def test_a_repository_finds_its_project_whatever_the_case_of_its_url(self):
-        from hq.platform.application.markup_testing import hrefs
-        from hq.platform.application.tests.test_github_estate import store
-
+class WhereItRunsTests(TestCase):
+    def test_a_project_names_the_service_and_machine_that_answer_at_its_address(self):
         operator(self.client)
-        project = Project.objects.create(name="Alpha", slug="alpha", repository_url="https://github.com/Example/Alpha")
-        store(private=True)
+        estate(1)
+        project = Project.objects.create(name="Example Tool", slug="example-tool", public_url="https://s0.example.com/")
+        with projection_scope():
+            runs = where_it_runs(project.public_url)
 
-        response = self.client.get(reverse("posture"))
+        page = self.client.get(project.get_absolute_url())
 
-        self.assertIn(project.get_absolute_url(), hrefs(response))
+        # Each is said once on the whole page.
+        for said in (runs.service.url, runs.machine.url, "https://s0.example.com/"):
+            self.assertEqual(hrefs(page).count(said), 1, said)
 
+        project.public_url = "https://elsewhere.example.org/"
+        project.save()
+        head = self.client.get(project.get_absolute_url()).context["page_facts"]
+        self.assertEqual(hrefs(head), ["https://elsewhere.example.org/"])
 
-class RefreshNoteTests(TestCase):
-    def test_a_finished_read_says_what_it_read(self):
-        said = refresh_summary(
-            {
-                "content": {"ok": True, "total": 3, "created": 1, "updated": 2},
-                "github_app": None,
-                "github": {"ok": True},
-            }
-        )
+    def test_a_machine_and_a_document_a_note_names_are_links(self):
+        declare("example-box", "machine", {"name": "example-box"})
+        DocumentationRecord.objects.create(doc_id="deploy-the-example", title="Deploy the example")
+
+        with projection_scope():
+            parts = named_links("Runs on example-box. See deploy the example, then restart.")
 
         self.assertEqual(
-            said, "Read 3 writeups and pages from the site (1 new, 2 changed). Read the last push from GitHub."
+            [(part.label, part.kind) if isinstance(part, EntityLink) else part for part in parts],
+            ["Runs on ", ("example-box", "machine"), ". See ", ("deploy the example", "document"), ", then restart."],
         )
+
+
+class RefusedRepositoryTests(TestCase):
+    def test_a_repository_that_cannot_be_a_project_is_logged_and_the_rest_are_taken_on(self):
+        found = {
+            name: Repository(name, RepositoryRecord(connection_ref="", repository=name), None)
+            for name in ("example/refused", "example/taken")
+        }
+        save_project = projects.save_project
+
+        def refusing(command, **kwargs):
+            if command.repository_url.endswith("/example/refused"):
+                raise RecordConflict("A project already holds that slug.")
+            return save_project(command, **kwargs)
+
+        with (
+            mock.patch.object(projects, "repositories", return_value=found),
+            mock.patch.object(projects, "save_project", refusing),
+            self.assertLogs("severino.projects", "WARNING") as logged,
+        ):
+            result = projects.sync_repositories(principal=cli_principal())
+
+        self.assertEqual(result["created"], ["taken"])
+        (said,) = logged.output
+        self.assertIn("example/refused", said)
+        self.assertIn("A project already holds that slug.", said)

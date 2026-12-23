@@ -3,13 +3,23 @@
 The readings are ``ImageFacts``, and ``ImageStandingWords`` says these in words.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..display_words import Code
 from ..images import ImageRef, affected, version
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.public_registry import (
+        AdvisoryRecord,
+        DigestRecord,
+        ReleaseRecord,
+        VulnerabilitiesRecord,
+        Vulnerability,
+        VulnerabilityFinding,
+    )
 
 # Worst first; a level not named sorts after these.
 SEVERITIES = ("critical", "high", "medium", "moderate", "low")
@@ -24,32 +34,32 @@ class Aim:
 
     tag: str
     digest: str = ""
-    release: Mapping[str, Any] | None = None
-    advisories: tuple[Mapping[str, Any], ...] = ()
-    checked: Mapping[str, Any] | None = None
-    attested: Mapping[str, Any] | None = None
+    release: ReleaseRecord | None = None
+    advisories: tuple[AdvisoryRecord, ...] = ()
+    checked: VulnerabilitiesRecord | None = None
+    attested: DigestRecord | None = None
 
 
-def ranked(findings) -> tuple[Mapping[str, Any], ...]:
+def ranked[V: Vulnerability](findings: Iterable[V]) -> tuple[V, ...]:
     """Worst first; unrated last."""
 
     rank = {level: index for index, level in enumerate(SEVERITIES)}
-    return tuple(sorted(findings, key=lambda item: rank.get(str(item.get("severity", "")), len(SEVERITIES))))
+    return tuple(sorted(findings, key=lambda item: rank.get(item.severity, len(SEVERITIES))))
 
 
-def fixed(standing: Any, target: str, checked: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:
+def fixed(standing: Any, target: str, checked: VulnerabilitiesRecord | None) -> tuple[Vulnerability, ...]:
     """Which of what is known against the running version (``standing``) the
     version ``target`` is clear of: an advisory its range leaves the target out
     of, a serious package finding the target's checked packages (``checked``,
     None where not scanned) no longer hold. The one judge of what a move fixes."""
 
-    pairs = {str(item.get("id", "")): item.get("vulnerabilities") for item in standing.advisories}
-    serious = {str(item.get("id", "")) for item in standing.serious_findings}
-    after = None if checked is None else {str(item.get("id", "")) for item in (checked.get("findings") or ())}
+    pairs = {item.id: item.vulnerabilities for item in standing.advisories}
+    serious = {item.id for item in standing.serious_findings}
+    after = None if checked is None else {item.id for item in checked.findings}
 
-    def clear(item: Mapping[str, Any]) -> bool:
-        key = str(item.get("id", ""))
-        if key in pairs and affected(target, [tuple(pair) for pair in pairs[key] or ()]) is False:
+    def clear(item: Vulnerability) -> bool:
+        key = item.id
+        if key in pairs and affected(target, pairs[key]) is False:
             return True
         return after is not None and key in serious and key not in after
 
@@ -76,7 +86,7 @@ class ImageFacts:
     # was rebuilt or moved since this was pulled.
     moved_to: str = ""
     # Advisories that apply to this version, worst first.
-    advisories: tuple[Mapping[str, Any], ...] = ()
+    advisories: tuple[AdvisoryRecord, ...] = ()
     # Advisories whose ranges could not be read against this version.
     unmatched: int = 0
     # The GitHub repository it is built from, as a URL, and how that is known.
@@ -85,8 +95,8 @@ class ImageFacts:
     # What its publisher attached to the digest that runs (``registry.digest``)
     # and its packages checked against OSV (``registry.vulnerabilities``).
     # None where not read.
-    attested: Mapping[str, Any] | None = None
-    checked: Mapping[str, Any] | None = None
+    attested: DigestRecord | None = None
+    checked: VulnerabilitiesRecord | None = None
     # Why the registry could not be read, when it could not.
     unread: str = ""
     read_at: datetime | None = None
@@ -117,7 +127,7 @@ class ImageFacts:
 
     @property
     def packages(self) -> int:
-        return len((self.attested or {}).get("packages") or ())
+        return len(self.attested.packages) if self.attested is not None else 0
 
     @property
     def compared(self) -> bool:
@@ -131,14 +141,14 @@ class ImageFindings(ImageFacts):
     """The judgment of a standing's package findings."""
 
     @property
-    def findings(self) -> tuple[Mapping[str, Any], ...]:
+    def findings(self) -> tuple[VulnerabilityFinding, ...]:
         """What OSV knows against its packages, worst first."""
 
-        return ranked((self.checked or {}).get("findings") or ())
+        return ranked(self.checked.findings) if self.checked is not None else ()
 
     @property
-    def serious_findings(self) -> tuple[Mapping[str, Any], ...]:
-        return tuple(item for item in self.findings if item.get("severity") in SERIOUS)
+    def serious_findings(self) -> tuple[VulnerabilityFinding, ...]:
+        return tuple(item for item in self.findings if item.severity in SERIOUS)
 
     @property
     def latest(self) -> str:
@@ -147,13 +157,13 @@ class ImageFindings(ImageFacts):
         return Code(aim.tag) if (aim := self.aim) is not None else ""
 
     @property
-    def release(self) -> Mapping[str, Any] | None:
+    def release(self) -> ReleaseRecord | None:
         """Its source's release of that tag, None where none is read."""
 
         return aim.release if (aim := self.aim) is not None else None
 
     @property
-    def fixable(self) -> tuple[Mapping[str, Any], ...]:
+    def fixable(self) -> tuple[Vulnerability, ...]:
         """What is known against it that its update's release is clear of,
         whether its project's advisories or OSV told HQ of it: what to act on.
         The rest is shown, never raised, since nothing can be done about it yet."""
@@ -161,11 +171,11 @@ class ImageFindings(ImageFacts):
         return fixed(self, aim.tag, aim.checked) if (aim := self.aim) is not None else ()
 
     @property
-    def urgent(self) -> tuple[Mapping[str, Any], ...]:
+    def urgent(self) -> tuple[VulnerabilityFinding, ...]:
         """Its critical or high package findings its update's release fixes."""
 
-        ids = {str(item.get("id", "")) for item in self.fixable}
-        return tuple(item for item in self.serious_findings if str(item.get("id", "")) in ids)
+        ids = {item.id for item in self.fixable}
+        return tuple(item for item in self.serious_findings if item.id in ids)
 
     @property
     def fix_unread(self) -> bool:
@@ -175,22 +185,22 @@ class ImageFindings(ImageFacts):
         return (aim := self.aim) is not None and aim.checked is None
 
     @property
-    def unfixed(self) -> tuple[Mapping[str, Any], ...]:
+    def unfixed(self) -> tuple[VulnerabilityFinding, ...]:
         """Critical or high, each once by its id, that no release is known to fix."""
 
-        urgent = {str(item.get("id", "")) for item in self.urgent}
-        found: dict[str, Mapping[str, Any]] = {}
+        urgent = {item.id for item in self.urgent}
+        found: dict[str, VulnerabilityFinding] = {}
         for item in self.serious_findings:
-            if str(item.get("id", "")) not in urgent:
-                found.setdefault(str(item.get("id", "")), item)
+            if item.id not in urgent:
+                found.setdefault(item.id, item)
         return tuple(found.values())
 
     @property
-    def packaged_fix(self) -> tuple[Mapping[str, Any], ...]:
+    def packaged_fix(self) -> tuple[VulnerabilityFinding, ...]:
         """Of ``unfixed``, those whose package names a version that fixes it:
         fixed where the package is made, in no release of the image yet."""
 
-        return tuple(item for item in self.unfixed if item.get("fixed"))
+        return tuple(item for item in self.unfixed if item.fixed)
 
     @property
     def actionable(self) -> bool:
@@ -200,14 +210,15 @@ class ImageFindings(ImageFacts):
         return bool(self.fixable)
 
     @property
-    def known_vulnerabilities(self) -> tuple[Mapping[str, Any], ...]:
+    def known_vulnerabilities(self) -> tuple[Vulnerability, ...]:
         """Everything serious known against it, each once by its id: its
         advisories, then every critical or high package finding, whether or
         not a release fixes it. Every count of its vulnerabilities (a row, a
         title, a band's tally, what an upgrade fixes of them) is this one's,
         so no two can disagree. Worst first."""
 
-        found: dict[str, Mapping[str, Any]] = {}
-        for item in (*self.advisories, *self.serious_findings):
-            found.setdefault(str(item.get("id", "")), item)
+        found: dict[str, Vulnerability] = {}
+        both: tuple[Vulnerability, ...] = (*self.advisories, *self.serious_findings)
+        for item in both:
+            found.setdefault(item.id, item)
         return ranked(found.values())

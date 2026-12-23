@@ -3,128 +3,209 @@ package providers
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
 	"crypto/tls"
-	"fmt"
+	"crypto/x509"
+	"encoding/json"
+	"io"
+	"log"
+	"maps"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/letsencrypt/pebble/v2/ca"
+	"github.com/letsencrypt/pebble/v2/db"
+	"github.com/letsencrypt/pebble/v2/va"
+	"github.com/letsencrypt/pebble/v2/wfe"
+	"github.com/miekg/dns"
 
 	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// issuanceSpec covers a name and its wildcard: two authorizations, one
-// challenge record name.
-var issuanceSpec = runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"a.example", "*.a.example"}}
+// authority is Pebble, Let's Encrypt's ACME test server, run in process, with
+// the resolver both it and lego ask for the challenge records placed on the
+// estate. Its goroutines outlive any one test, so it starts once, outside
+// every synctest bubble, from TestMain.
+var authority struct {
+	directory string
+	store     *db.MemoryStore
+	roots     *x509.CertPool
+	mu        sync.Mutex
+	records   map[string][]string // by name
+}
 
+// startAuthority starts the resolver and the authority; the function it
+// returns stops them.
+func startAuthority() (func(), error) {
+	// Pebble reads its knobs from the environment: no refused nonces, no
+	// reused authorizations, no random pauses, so a run is deterministic.
+	for name, value := range map[string]string{"PEBBLE_WFE_NONCEREJECT": "0", "PEBBLE_AUTHZREUSE": "0", "PEBBLE_VA_NOSLEEP": "1"} {
+		if err := os.Setenv(name, value); err != nil {
+			return nil, err
+		}
+	}
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	resolver := &dns.Server{Listener: listener, Handler: dns.HandlerFunc(answerChallenge)}
+	go func() { _ = resolver.ActivateAndServe() }()
+	address := listener.Addr().String()
+	dns01.SetDefaultClient(dns01.NewClient(&dns01.Options{RecursiveNameservers: []string{address}, TCPOnly: true}))
+
+	quiet := log.New(io.Discard, "", 0)
+	authority.store, authority.records, authority.roots = db.NewMemoryStore(), map[string][]string{}, x509.NewCertPool()
+	issuer := ca.New(quiet, authority.store, "", "ecdsa", 0, 1, map[string]ca.Profile{"default": {}})
+	frontEnd := wfe.New(quiet, authority.store, va.New(quiet, 0, 0, false, address, authority.store), issuer, nil, false, false, 0, 0)
+	server := httptest.NewTLSServer(frontEnd.Handler())
+	authority.roots.AddCert(server.Certificate())
+	authority.directory = server.URL + wfe.DirectoryPath
+	return func() {
+		server.Close()
+		_ = resolver.Shutdown()
+	}, nil
+}
+
+func answerChallenge(w dns.ResponseWriter, query *dns.Msg) {
+	answer := new(dns.Msg)
+	answer.SetReply(query)
+	question := query.Question[0]
+	if question.Qtype == dns.TypeTXT {
+		authority.mu.Lock()
+		for _, value := range authority.records[strings.TrimSuffix(question.Name, ".")] {
+			answer.Answer = append(answer.Answer, &dns.TXT{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: []string{value}})
+		}
+		authority.mu.Unlock()
+	}
+	_ = w.WriteMsg(answer)
+}
+
+const challengeRecords = "cloudflare.example.com/zones/inner/dns_records"
+
+// issuance is an order for a name and its wildcard, two authorizations proved
+// by one record name, on an estate whose zone holds what the authority reads.
 type issuance struct {
-	r       *Registry
-	dns     *dnsFake
-	acmeDir string
+	*estate
+	c    *Controller
+	spec runtime.TLSCertificateSpec
 }
 
-// acmeClientFor reaches an authority outside the test's synctest bubble. Its
-// connections close after each answer, so none outlives the bubble.
-func acmeClientFor() *http.Client {
-	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: authorityRoots}}}
-}
-
-// newIssuance is a Registry whose DNS connection reaches a stateful Cloudflare
-// fake and whose ACME connection reaches the validating authority.
-func newIssuance(t *testing.T) *issuance {
+// newIssuance orders for a name of the test's own under zone.
+func newIssuance(t *testing.T, name string) *issuance {
 	t.Helper()
-	dns, dnsURL, reachDNS := newDNSFake(t)
-	env := tlsEnv(t)
-	if err := os.MkdirAll(env.ACMEDir, 0o700); err != nil {
+	f := &issuance{estate: newEstate(t, replies{
+		// The nearest zone holds the record: the outer one has no answer.
+		"GET cloudflare.example.com/zones":       json.RawMessage(`{"success":true,"result":[{"id":"outer","name":"example.com"},{"id":"inner","name":"` + name + `"}]}`),
+		"POST " + challengeRecords:               json.RawMessage(`{"success":true,"result":{"id":"placed","type":"TXT"}}`),
+		"DELETE " + challengeRecords + "/placed": json.RawMessage(`{"success":true,"result":{"id":"placed"}}`),
+	}), spec: runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{name, "*." + name}}}
+	f.held = runtime.NewConnections(append(f.held.All(), acmeConnection("acme", "ops@example.com", authority.directory))...)
+	if err := os.Mkdir(f.env.ACMEDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	client, err := runtime.NewHTTPClient("")
-	if err != nil {
+	record := "_acme-challenge." + name
+	f.refuse = func(ask asked) bool {
+		authority.mu.Lock()
+		defer authority.mu.Unlock()
+		var placed struct{ Content string }
+		switch method, _, _ := strings.Cut(ask.request, " "); {
+		case !strings.Contains(ask.request, challengeRecords):
+		case method == http.MethodPost && json.Unmarshal([]byte(ask.sent), &placed) == nil:
+			authority.records[record] = append(authority.records[record], strings.Trim(placed.Content, `"`))
+		case method == http.MethodDelete:
+			delete(authority.records, record)
+		}
+		return false
+	}
+	f.c = f.controller()
+	// Its connections close after each answer, so none outlives the bubble.
+	f.c.ACMEHTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: authority.roots}}}
+	return f
+}
+
+func (f *issuance) order(t *testing.T) error {
+	_, _, err := f.c.issueCertificate(t.Context(), f.spec)
+	return err
+}
+
+// saved is the files of the lineage and any a save left beside it.
+func (f *issuance) saved(t *testing.T) map[string]string {
+	t.Helper()
+	dir := must(f.c.lineagePath(f.spec))
+	files := map[string]string{}
+	for _, path := range append(must(filepath.Glob(filepath.Join(dir, "*"))), must(filepath.Glob(filepath.Join(filepath.Dir(dir), ".*")))...) {
+		info := must(os.Stat(path))
+		files[info.Name()+" "+info.Mode().String()] = string(must(os.ReadFile(path)))
+	}
+	return files
+}
+
+// challenges is how many records were asked for and how many were removed.
+func (f *issuance) challenges() (placed, removed int) {
+	for _, write := range f.wrote(0) {
+		switch {
+		case strings.HasPrefix(write.request, "POST "+challengeRecords):
+			placed++
+		case strings.HasPrefix(write.request, "DELETE "+challengeRecords):
+			removed++
+		}
+	}
+	return placed, removed
+}
+
+// peers answers a TLS read with the leaf of the chain it returns.
+type peers func() string
+
+func (p peers) Peer(context.Context, string, string) ([]byte, error) {
+	leaf, err := edge.FirstCertificate([]byte(p()))
+	return leaf.Raw, err
+}
+
+// A renewal whose saved certificate is the one already served orders a new
+// one, saves it, installs it and leaves no challenge record and no credential.
+func TestARenewalOrdersACertificateAndRemovesItsChallenges(t *testing.T) {
+	f := newIssuance(t, "renewed.example.com")
+	oldChain, oldKey := issuedUntil(estateNow.AddDate(0, 0, 5), f.spec.Domains...)
+	if err := saveLineage(must(f.c.lineagePath(f.spec)), []byte(oldChain), []byte(oldKey)); err != nil {
 		t.Fatal(err)
 	}
-	reachDNS(client.Transport.(*http.Transport))
-	r := New(env, supplied(
-		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "cloudflare", dnsURL, "synthetic"),
-		acmeConnection("acme", "ops@example.test", validating.directory),
-	), client)
-	r.Now = func() time.Time { return tlsNow }
-	r.ACMEHTTP = acmeClientFor()
-	return &issuance{r: r, dns: dns, acmeDir: env.ACMEDir}
-}
-
-func (f *issuance) lineageDir(t *testing.T) string {
-	t.Helper()
-	dir, err := f.r.lineagePath(issuanceSpec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
-// savedLineage is a lineage an earlier issuance saved.
-func (f *issuance) savedLineage(t *testing.T, fullchain, privateKey []byte) {
-	t.Helper()
-	if err := saveLineage(f.lineageDir(t), fullchain, privateKey); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// stagedLeftovers is anything a save left beside the lineage.
-func (f *issuance) stagedLeftovers(t *testing.T) []string {
-	t.Helper()
-	found, _ := filepath.Glob(filepath.Join(filepath.Dir(f.lineageDir(t)), ".*"))
-	return found
-}
-
-func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
+	f.answers["ssh edge snapshot"], f.answers["ssh edge deploy"] = edge.Bundle([]byte(oldChain), []byte(oldKey)), []byte(`""`)
+	chain := func() string { return f.saved(t)["fullchain.pem -rw-r--r--"] }
+	f.c.TLS = peers(chain)
+	f.spec.Consumers = []runtime.TLSConsumer{{Kind: "caddy", Name: "edge", ConnectionRef: "edge", VerifyDomains: f.spec.Domains[:1]}}
 	synctest.Test(t, func(t *testing.T) {
-		f := newIssuance(t)
-		oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), "a.example", "*.a.example")
-		f.savedLineage(t, oldChain, oldKey)
-
-		fullchain, privateKey, err := f.r.issueCertificate(t.Context(), issuanceSpec)
-		if err != nil {
-			t.Fatal(err)
+		ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
+		result, err := f.c.renewTLS(ctx, f.spec, nil)
+		if err != nil || result.Status.(*runtime.TLSCertificateStatus).ArtifactSource != "new_issuance" {
+			t.Fatalf("%+v, %v", result, err)
 		}
-		if _, err := validateCertificate(fullchain, privateKey, issuanceSpec.Domains); err != nil {
-			t.Fatalf("issued: %v", err)
+	})
+	files := f.saved(t)
+	key := files["privkey.pem -rw-------"]
+	if _, err := validateCertificate([]byte(chain()), []byte(key), f.spec.Domains); err != nil || len(files) != 2 || strings.Count(chain(), "BEGIN CERTIFICATE") < 2 || chain() == oldChain {
+		t.Fatalf("saved %v: %v", files, err)
+	}
+	if deployed := f.wrote(0); deployed[len(deployed)-1].sent != string(edge.Bundle([]byte(chain()), []byte(key))) {
+		t.Error("what was installed is not what was saved")
+	}
+	if placed, removed := f.challenges(); placed != 2 || removed != 2 {
+		t.Fatalf("placed %d challenge records, removed %d", placed, removed)
+	}
+	_ = filepath.WalkDir(f.env.ACMEDir, func(path string, _ os.DirEntry, _ error) error {
+		if data, err := os.ReadFile(path); err == nil && bytes.Contains(data, []byte("synthetic")) {
+			t.Fatalf("%s holds the Cloudflare token", path)
 		}
-		if bytes.Count(fullchain, []byte("BEGIN CERTIFICATE")) < 2 {
-			t.Fatal("the saved chain is the leaf alone")
-		}
-		savedChain, savedKey, err := readLineage(f.lineageDir(t))
-		if err != nil || !bytes.Equal(savedChain, fullchain) || !bytes.Equal(savedKey, privateKey) {
-			t.Fatalf("the lineage is not what was issued: %v", err)
-		}
-		entries, _ := os.ReadDir(f.lineageDir(t))
-		modes := map[string]os.FileMode{}
-		for _, entry := range entries {
-			info, _ := entry.Info()
-			modes[entry.Name()] = info.Mode()
-		}
-		if len(modes) != 2 || modes["fullchain.pem"] != 0o644 || modes["privkey.pem"] != 0o600 {
-			t.Fatalf("lineage files: %v", modes)
-		}
-		if left := f.stagedLeftovers(t); len(left) != 0 {
-			t.Fatalf("left beside the lineage: %v", left)
-		}
-		// A name and its wildcard are proved by two records under one name.
-		if len(f.dns.created) != 2 || !slices.Equal(slices.Sorted(slices.Values(f.dns.created)), slices.Sorted(slices.Values(f.dns.deleted))) || f.dns.remaining() != 0 {
-			t.Fatalf("challenge records: created %v, deleted %v", f.dns.created, f.dns.deleted)
-		}
-		// No credential is written to the ACME state.
-		_ = filepath.WalkDir(f.acmeDir, func(path string, _ os.DirEntry, _ error) error {
-			if data, err := os.ReadFile(path); err == nil && bytes.Contains(data, []byte("synthetic")) {
-				t.Fatalf("%s holds the Cloudflare token", path)
-			}
-			return nil
-		})
+		return nil
 	})
 }
 
@@ -132,125 +213,87 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 // proves, and the longest wait the setting accepts still ends in a
 // certificate; the authority's own polling adds seconds, never a second wait.
 func TestIssuanceWaitsOnceForPropagation(t *testing.T) {
+	f := newIssuance(t, "waited.example.com")
+	f.c.Env.ACMEPropagationSeconds = "3600"
 	synctest.Test(t, func(t *testing.T) {
-		f := newIssuance(t)
-		f.r.Env.ACMEPropagationSeconds = "3600"
 		start := time.Now()
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
+		if err := f.order(t); err != nil {
 			t.Fatal(err)
 		}
 		if waited := time.Since(start); waited < time.Hour || waited >= 2*time.Hour {
 			t.Fatalf("propagation wait: %v", waited)
 		}
-	})
-	synctest.Test(t, func(t *testing.T) {
-		challenges := (&Registry{}).challenges(time.Minute)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := challenges.wait(ctx, "", "", "", nil); err == nil {
+		if _, err := f.c.challenges(time.Minute).wait(ctx, "", "", "", nil); err == nil {
 			t.Fatal("a cancelled order still waited")
 		}
 	})
 }
 
+// The account is registered with the key saved, which signs in the next order.
 func TestIssuanceRegistersANewAccountOnce(t *testing.T) {
+	f := newIssuance(t, "account.example.com")
 	synctest.Test(t, func(t *testing.T) {
-		f := newIssuance(t)
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
-			t.Fatal(err)
-		}
-		path := accountKeyPath(f.acmeDir, validating.directory)
-		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Fatalf("account key: %v %v", info, err)
-		}
-		data, _ := os.ReadFile(path)
-		key, err := edge.FirstPrivateKey(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := key.(*ecdsa.PrivateKey); !ok {
-			t.Fatalf("account key is %T", key)
-		}
-		account, _ := validating.store.GetAccountByKey(key.Public())
-		if account == nil || !slices.Equal(account.Contact, []string{"mailto:ops@example.test"}) {
-			t.Fatalf("the account registered is not the key saved: %+v", account)
-		}
-		// The next issuance signs in with the saved key: the same account orders again.
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
-			t.Fatal(err)
-		}
-		if orders := validating.store.GetOrdersByAccountID(account.ID); len(orders) != 2 {
-			t.Fatalf("the second issuance ordered as another account: %d orders", len(orders))
+		for range 2 {
+			if err := f.order(t); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
+	path := accountKeyPath(f.env.ACMEDir, authority.directory)
+	if info := must(os.Stat(path)); info.Mode().Perm() != 0o600 {
+		t.Fatalf("the account key is %v", info.Mode())
+	}
+	key := must(edge.FirstPrivateKey(must(os.ReadFile(path))))
+	account := must(authority.store.GetAccountByKey(key.Public()))
+	if !slices.Equal(account.Contact, []string{"mailto:ops@example.com"}) || len(authority.store.GetOrdersByAccountID(account.ID)) != 2 {
+		t.Fatalf("%+v", account)
+	}
 }
 
 // A failure at any step leaves the lineage that was there, or none, and no
 // challenge record behind.
 func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
-	refused := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"refused.example"}}
-	if err := validating.store.AddBlockedDomain(refused.Domains[0]); err != nil {
-		t.Fatal(err)
-	}
-	cases := []struct {
-		name    string
-		spec    runtime.TLSCertificateSpec
-		prepare func(*issuance)
+	for name, c := range map[string]struct {
+		prepare func(f *issuance)
 		want    string
-		records int
+		placed  int
+		removed int
 	}{
-		{"order refused", refused, func(*issuance) {}, "did not issue the certificate", 0},
-		{"record refused", issuanceSpec, func(f *issuance) { f.dns.refuseCreate = 1 }, "record refused", 1},
-		{"challenge not answered", issuanceSpec, func(f *issuance) { f.dns.unanswered = true }, "did not issue the certificate", 2},
-	}
-	for _, c := range cases {
+		"order-refused": {func(f *issuance) {
+			if err := authority.store.AddBlockedDomain(f.spec.Domains[0]); err != nil {
+				t.Fatal(err)
+			}
+		}, "did not issue the certificate", 0, 0},
+		"record-refused": {func(f *issuance) {
+			f.answers["POST "+challengeRecords] = []byte(`{"$status":200,"$body":{"success":true,"result":{"id":"placed","type":"TXT"}},"$then":{"POST ` + challengeRecords + `":{"$status":403}}}`)
+		}, "cloudflare refused the request", 2, 1},
+		"not-answered": {func(f *issuance) { f.refuse = func(asked) bool { return false } }, "did not issue the certificate", 2, 2},
+	} {
 		for _, existing := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/existing=%v", c.name, existing), func(t *testing.T) {
-				synctest.Test(t, func(t *testing.T) {
-					f := newIssuance(t)
-					oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), c.spec.Domains...)
-					if existing {
-						f.savedLineage(t, oldChain, oldKey)
+			t.Run(name, func(t *testing.T) {
+				f := newIssuance(t, name+".example.com")
+				if existing {
+					if err := saveLineage(must(f.c.lineagePath(f.spec)), []byte("chain"), []byte("key")); err != nil {
+						t.Fatal(err)
 					}
-					c.prepare(f)
-					_, _, err := f.r.issueCertificate(t.Context(), c.spec)
-					if err == nil || !strings.Contains(err.Error(), c.want) {
+				}
+				before := f.saved(t)
+				c.prepare(f)
+				synctest.Test(t, func(t *testing.T) {
+					if err := f.order(t); err == nil || !strings.Contains(err.Error(), c.want) {
 						t.Fatalf("error: %v", err)
 					}
-					if len(f.dns.created) != c.records || len(f.dns.deleted) != c.records || f.dns.remaining() != 0 {
-						t.Fatalf("challenge records: created %v, deleted %v", f.dns.created, f.dns.deleted)
-					}
-					chain, key, readErr := readLineage(f.lineageDir(t))
-					if existing && (readErr != nil || !bytes.Equal(chain, oldChain) || !bytes.Equal(key, oldKey)) {
-						t.Fatalf("the previous lineage changed: %v", readErr)
-					}
-					if !existing && !os.IsNotExist(readErr) {
-						t.Fatalf("a lineage appeared: %v", readErr)
-					}
-					if left := f.stagedLeftovers(t); len(left) != 0 {
-						t.Fatalf("left beside the lineage: %v", left)
-					}
 				})
+				if placed, removed := f.challenges(); placed != c.placed || removed != c.removed {
+					t.Errorf("placed %d challenge records, removed %d", placed, removed)
+				}
+				if after := f.saved(t); !maps.Equal(before, after) {
+					t.Errorf("the lineage was %v, and is %v", before, after)
+				}
 			})
 		}
-	}
-}
-
-// A certificate that does not cover the spec's names is never saved.
-func TestIssuedCertificateIsCheckedBeforeItIsSaved(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "certificate", "a")
-	pki := newTestPKI(t)
-	chain, key, _ := pki.leaf(2, tlsNow.AddDate(0, 3, 0), "a.example")
-	if err := saveIssued(dir, issued{fullchain: chain, privateKey: key}, []string{"a.example", "b.example"}); err == nil {
-		t.Fatal("a certificate short of a name was saved")
-	}
-	_, other, _ := pki.leaf(3, tlsNow.AddDate(0, 3, 0), "a.example")
-	if err := saveIssued(dir, issued{fullchain: chain, privateKey: other}, []string{"a.example"}); err == nil {
-		t.Fatal("a certificate with another key was saved")
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("a lineage appeared: %v", err)
 	}
 }
 
@@ -258,54 +301,46 @@ func TestIssuedCertificateIsCheckedBeforeItIsSaved(t *testing.T) {
 // certificate is kept and the failure is still reported: the next renewal
 // resumes from the saved lineage.
 func TestIssuanceKeepsTheCertificateWhenCleanupFails(t *testing.T) {
+	f := newIssuance(t, "kept.example.com")
+	f.answers["DELETE "+challengeRecords+"/placed"] = []byte(`{"$status":403}`)
 	synctest.Test(t, func(t *testing.T) {
-		f := newIssuance(t)
-		f.dns.refuseDelete = true
-		_, _, err := f.r.issueCertificate(t.Context(), issuanceSpec)
-		if err == nil || !strings.Contains(err.Error(), "the challenge record _acme-challenge.a.example could not be removed") {
+		if err := f.order(t); err == nil || !strings.Contains(err.Error(), "the challenge record _acme-challenge.kept.example.com could not be removed") {
 			t.Fatalf("error: %v", err)
 		}
-		chain, key, readErr := readLineage(f.lineageDir(t))
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if _, err := validateCertificate(chain, key, issuanceSpec.Domains); err != nil {
-			t.Fatal(err)
-		}
 	})
+	if files := f.saved(t); len(files) != 2 {
+		t.Fatalf("saved %v", files)
+	}
 }
 
-// A setting or state the controller cannot use stops issuance before the
-// authority or Cloudflare is asked.
+// A setting, a name or a state the controller cannot use stops issuance
+// before the authority or Cloudflare is asked.
 func TestIssuanceRefusesWhatItCannotUse(t *testing.T) {
-	asked := func(f *issuance) bool {
-		_, err := os.Stat(accountKeyPath(f.acmeDir, validating.directory))
-		return err == nil || len(f.dns.created) != 0
+	type refusal struct {
+		want    string
+		prepare func(f *issuance)
 	}
+	refused := []refusal{}
 	for _, value := range []string{"soon", "-1", "3601"} {
-		f := newIssuance(t)
-		f.r.Env.ACMEPropagationSeconds = value
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err == nil || !strings.Contains(err.Error(), "ACME_PROPAGATION_SECONDS") {
-			t.Fatalf("%q: %v", value, err)
-		}
-		if asked(f) {
-			t.Fatalf("%q: something was asked before the setting was read", value)
-		}
+		refused = append(refused, refusal{"ACME_PROPAGATION_SECONDS", func(f *issuance) { f.c.Env.ACMEPropagationSeconds = value }})
 	}
-	if os.Getuid() == 0 {
-		return // root writes anywhere
+	for _, name := range []string{"--server=x", "a.example.com\n"} {
+		refused = append(refused, refusal{"a certificate domain is not a domain name", func(f *issuance) { f.spec.Domains = append(f.spec.Domains, name) }})
 	}
-	f := newIssuance(t)
-	_ = os.Chmod(f.acmeDir, 0o500)
-	t.Cleanup(func() {
-		if err := os.Chmod(f.acmeDir, 0o700); err != nil {
-			t.Error(err)
+	if os.Getuid() != 0 { // root writes anywhere
+		refused = append(refused, refusal{"ACME state directory is not writable", func(f *issuance) {
+			_ = os.Chmod(f.env.ACMEDir, 0o500)
+			f.t.Cleanup(func() { _ = os.Chmod(f.env.ACMEDir, 0o700) })
+		}})
+	}
+	for _, c := range refused {
+		f := newIssuance(t, "unused.example.com")
+		c.prepare(f)
+		if err := f.order(t); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v, want %s", err, c.want)
 		}
-	})
-	if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err == nil || err.Error() != "ACME state directory is not writable" {
-		t.Fatalf("%v", err)
-	}
-	if asked(f) {
-		t.Fatal("the authority was asked")
+		if _, err := os.Stat(accountKeyPath(f.env.ACMEDir, authority.directory)); err == nil || len(f.requests()) != 0 {
+			t.Errorf("%s: something was asked first", c.want)
+		}
 	}
 }

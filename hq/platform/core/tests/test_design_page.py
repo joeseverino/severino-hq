@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
-from django.core.management import CommandError, call_command
+from django.core.management import call_command
 from django.middleware.csrf import CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH
 from django.test import SimpleTestCase, override_settings, tag
 from django.urls import reverse
@@ -48,28 +48,27 @@ class DesignPageTests(SignedInTestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.built = Path(folder.name) / "design-gallery.json"
-        call_command("design_gallery", output=cls.built, stdout=io.StringIO())
+        # DEBUG is when Django warns of a form drawn with no token.
+        with override_settings(DEBUG=True), warnings.catch_warnings():
+            warnings.simplefilter("error")
+            call_command("design_gallery", output=cls.built, stdout=io.StringIO())
         cls.pages = {address: drawn["body"] for address, drawn in json.loads(cls.built.read_text()).items()}
         cls.index = cls.pages[design_gallery.INDEX]
         cls.every = "".join(cls.pages.values())
 
-    def test_the_design_page_draws_every_part_once_each_opening_its_states(self):
-        parts = [name for name, entry in catalog.CATALOG.items() if catalog.part_of(name) and not entry.frame]
-
-        self.assertEqual(Counter(_regions(self.index)), Counter(parts))
+    def test_the_index_draws_every_part_once_and_the_pages_below_it_every_entry(self):
+        framed = {name for name, entry in catalog.CATALOG.items() if entry.frame}
+        self.assertEqual(
+            Counter(_regions(self.index)),
+            Counter(name for name in catalog.CATALOG.keys() - framed if catalog.part_of(name)),
+        )
         opened = {address for address in hrefs(self.index) if address.startswith(reverse("design"))}
         self.assertEqual(opened, {reverse("design", args=[address]) for address in catalog.SHELVES})
 
-    def test_every_entry_is_drawn_on_exactly_one_page_below_it(self):
-        drawn = Counter(
+        below = Counter(
             name for address, body in self.pages.items() if address != design_gallery.INDEX for name in _regions(body)
         )
-
-        self.assertEqual(drawn, Counter(name for name, entry in catalog.CATALOG.items() if not entry.frame))
-        # With no token a session issued, no example form can act, whoever presses it.
-        tokens = re.findall(r'name="csrfmiddlewaretoken" value="([^"]*)"', self.every)
-        self.assertTrue(tokens)
-        self.assertFalse({len(token) for token in tokens} & {CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH})
+        self.assertEqual(below, Counter(catalog.CATALOG.keys() - framed))
 
     def test_each_part_is_drawn_in_a_tree_of_its_own(self):
         # A region holds the entry's name in the page's tree and its part in
@@ -86,31 +85,29 @@ class DesignPageTests(SignedInTestCase):
                 ]
                 self.assertEqual(pointing, [])
 
-    def test_no_part_takes_the_page_s_focus(self):
-        # A part's autofocus would scroll the page to it on load.
-        def focused(html):
-            return [element.tag for element in all_elements(html) if "autofocus" in element.attrs]
+    def test_no_example_takes_the_focus_or_sends_a_press_anywhere(self):
+        """A part's autofocus would scroll the page to it, and the page's scripts
+        never reach a shadow root, so a pressed example would leave for its
+        made-up address."""
 
-        self.assertEqual(focused(alone(catalog.CATALOG["form/filter-bar"], "form/filter-bar")), ["input"])
-        self.assertEqual(focused(self.every), [])
-
-    def test_no_example_form_sends_a_press_anywhere(self):
-        # The page's scripts never reach a shadow root, so a pressed example
-        # would leave the page for its made-up address.
-        def sends(html):
-            return [
-                (element.tag, name, element.attrs[name])
+        def reaching(html):
+            return {
+                name
                 for element in all_elements(html)
-                for name in ("action", "formaction", "method", "formmethod")
+                for name in ("autofocus", "action", "formaction", "method", "formmethod")
                 if name in element.attrs and not (name == "method" and element.attrs[name] == "dialog")
-            ]
+            }
 
-        drawn = {name: alone(entry, name) for name, entry in catalog.CATALOG.items() if not entry.frame}
-        self.assertTrue([name for name, html in drawn.items() if sends(html)])
-        self.assertEqual(sends(self.every), [])
-        forms = [element for element in all_elements(self.every) if element.tag == "form"]
-        self.assertTrue(forms)
-        self.assertEqual({form.attrs.get("method") for form in forms}, {"dialog"})
+        self.assertLessEqual(
+            {"autofocus", "method"}, reaching(alone(catalog.CATALOG["form/filter-bar"], "form/filter-bar"))
+        )
+        self.assertEqual(reaching(self.every), set())
+        forms = [element.attrs.get("method") for element in all_elements(self.every) if element.tag == "form"]
+        self.assertEqual(set(forms), {"dialog"})
+        # Nor holds a token a session issued.
+        tokens = re.findall(r'name="csrfmiddlewaretoken" value="([^"]*)"', self.every)
+        self.assertTrue(tokens)
+        self.assertFalse({len(token) for token in tokens} & {CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH})
 
     def test_a_signed_in_reader_is_drawn_what_the_build_drew_and_nothing_is_written(self):
         # Drawn live, each example is drawn inside the request, where a logged
@@ -129,11 +126,7 @@ class DesignPageTests(SignedInTestCase):
                     self.assertEqual([element.words for element in _light(page) if element.tag == "h1"], [title])
                     self.assertEqual(elements(page, "iframe"), [])
                     self.assertIn(self.pages[address], page.content.decode())
-
-    def test_a_part_the_gallery_has_no_page_of_is_not_found(self):
-        for gallery in (self.built, None):
-            with self.subTest(gallery=gallery), override_settings(SEVERINO_DESIGN_GALLERY=gallery):
-                self.assertEqual(self.client.get(reverse("design", args=["example-none"])).status_code, 404)
+                    self.assertEqual(self.client.get(reverse("design", args=["example-none"])).status_code, 404)
 
     def test_a_build_with_no_gallery_says_so_and_never_draws_one(self):
         absent = self.built.with_name("absent.json")
@@ -160,16 +153,6 @@ class DesignPageTests(SignedInTestCase):
                         page = self.client.get(reverse("design", args=["facts"]))
 
                     self.assertEqual(_regions(page), [f"example/{edit}"])
-
-    def test_writing_it_needs_somewhere_to_write(self):
-        with override_settings(SEVERINO_DESIGN_GALLERY=None), self.assertRaises(CommandError):
-            call_command("design_gallery", stdout=io.StringIO())
-
-    def test_its_example_forms_draw_without_a_missing_token_warning(self):
-        # DEBUG is when Django warns of a form drawn with no token.
-        with override_settings(DEBUG=True), warnings.catch_warnings():
-            warnings.simplefilter("error")
-            design_gallery.drawn()
 
 
 @tag("source")

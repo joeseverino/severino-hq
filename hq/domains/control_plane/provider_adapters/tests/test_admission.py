@@ -14,6 +14,7 @@ from hq.domains.control_plane import provider_adapters as admission, providers
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
 from hq.domains.control_plane.inbound_spec import InboundSpec
+from hq.domains.control_plane.observations import admitted
 from hq.domains.control_plane.provider_adapters import (
     ADMITTED,
     CONNECTIONS,
@@ -101,15 +102,18 @@ class InboundAdmissionTests(SimpleTestCase):
         with self.assertRaisesRegex(ValueError, "example_api"):
             admission.admitted((first, second), "INBOUND")
 
-    def test_every_event_makes_due_a_reading_hq_stores_or_reads_itself(self):
+    def test_every_event_makes_due_a_reading_hq_names_and_stores_or_reads_itself(self):
+        from hq.platform.application.entity_links import kind_label
         from hq.platform.application.outbound_work import reader_of
 
+        unnamed = kind_label("example.undeclared")
         for provider, spec in admission.INBOUND.items():
             for event, kinds in spec.events.items():
                 with self.subTest(provider=provider, event=event):
                     self.assertTrue(
                         all(kind in OBSERVATIONS or kind in PROVIDERS or reader_of(kind) for kind in kinds), kinds
                     )
+                    self.assertNotIn(unnamed, [kind_label(kind) for kind in kinds])
 
 
 class ObservedTests(SimpleTestCase):
@@ -243,5 +247,6 @@ class FromLastTests(SimpleTestCase):
                     self.assertEqual(
                         [{key: record.get(key) for key in kept} for record in derived], [kept] if kept else []
                     )
-        (counted,) = with_others_spent([_hour(used=100)], [_hour(minute=5, used=165, spent=12)])
+        derived = with_others_spent([_hour(used=100)], [_hour(minute=5, used=165, spent=12)])
+        (counted,) = admitted("github.allowance", derived)[0]
         self.assertIn("others 25", OBSERVATIONS["github.allowance"].describe(counted))

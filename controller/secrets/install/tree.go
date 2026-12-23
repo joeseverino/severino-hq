@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 )
 
 // Names inside the layout. The application environment keeps the name and
@@ -340,11 +341,8 @@ func Read(root *os.Root, name string, uid int, mode fs.FileMode) ([]byte, bool) 
 	if info.Mode().Perm() != mode {
 		return nil, false
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
-	if err != nil || len(data) > maxFileBytes {
-		return nil, false
-	}
-	return data, true
+	data, err := bounded.Read(file, maxFileBytes, errUntrusted)
+	return data, err == nil
 }
 
 // InPlace installs data at name beneath root, keeping the inode when the file

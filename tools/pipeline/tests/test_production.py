@@ -52,54 +52,33 @@ STATUSES = {
 }
 
 
-# Each reads the outcomes the Deploy workflow writes, deploy/outcomes.json.
+# Read from the outcomes the Deploy workflow writes, deploy/outcomes.json.
 @tag("source")
-class PreviousReleaseTests(SimpleTestCase):
-    def test_a_live_release_is_compared_with_the_one_live_before_it(self):
-        found = production.releases(RELEASE, DEPLOYMENTS, STATUSES.__getitem__)
-        self.assertEqual((found.previous, found.deployed, found.running), (BEFORE, True, RELEASE))
+class ReleasesTests(SimpleTestCase):
+    def test_a_release_is_compared_with_the_one_live_before_it(self):
+        for case, deployments, expected in (
+            ("live", DEPLOYMENTS, (BEFORE, True, RELEASE)),
+            ("never live", DEPLOYMENTS[1:], (BEFORE, False, BEFORE)),
+            ("the first", DEPLOYMENTS[:2], (None, True, RELEASE)),
+        ):
+            with self.subTest(case):
+                found = production.releases(RELEASE, deployments, STATUSES.__getitem__)
+                self.assertEqual((found.previous, found.deployed, found.running), expected)
 
-    def test_a_release_never_live_is_compared_with_what_production_runs(self):
-        found = production.releases(RELEASE, DEPLOYMENTS[1:], STATUSES.__getitem__)
-        self.assertEqual((found.previous, found.deployed, found.running), (BEFORE, False, BEFORE))
+    def test_a_deploy_that_ended_neither_live_nor_not_says_which(self):
+        """A release live with a check failed never reads as one that passed,
+        nor one that left production unknown (a rollback that failed, a deploy
+        interrupted after hq-host began) as what production runs."""
 
-    def test_no_earlier_live_release_leaves_nothing_to_compare(self):
-        found = production.releases(RELEASE, DEPLOYMENTS[:2], STATUSES.__getitem__)
-        self.assertIsNone(found.previous)
-
-
-@tag("source")
-class OutcomeTests(SimpleTestCase):
-    """A release whose deployment says more than live or not."""
-
-    def setUp(self):
-        self.outcomes = json.loads(production.OUTCOMES.read_text())["outcomes"]
-
-    def reported(self, name):
-        outcome = self.outcomes[name]
-        return status(outcome["state"], outcome["description"])
-
-    def found(self, release, deployments, statuses):
-        return production.releases(release, deployments, {**STATUSES, **statuses}.__getitem__)
-
-    def test_a_release_live_with_a_check_failed_does_not_read_as_one_that_passed(self):
-        clean = self.found(RELEASE, DEPLOYMENTS, {5: [self.reported("live"), status("in_progress")]})
-        checked = self.found(RELEASE, DEPLOYMENTS, {5: [self.reported("live-check-failed"), status("in_progress")]})
-
-        self.assertEqual((checked.deployed, checked.running), (True, RELEASE))
-        self.assertFalse(clean.check_failed)
-        self.assertTrue(checked.check_failed)
-
-    def test_a_deploy_that_leaves_production_unknown_says_so(self):
-        # A rollback that failed, and a deploy interrupted after hq-host began.
-        unknown = [name for name, outcome in self.outcomes.items() if outcome["production"] == "unknown"]
-        self.assertIn("rollback-failed", unknown)
+        outcomes = json.loads(production.OUTCOMES.read_text())["outcomes"]
+        self.assertEqual(outcomes["rollback-failed"]["production"], "unknown")
         newer = [deployment(6, NEWER, "2026-10-31T09:00:00Z"), *DEPLOYMENTS]
-        for name in unknown:
+        for name, outcome in outcomes.items():
+            reported = [status(outcome["state"], outcome["description"]), status("in_progress")]
+            found = production.releases(NEWER, newer, {**STATUSES, 6: reported}.__getitem__)
+            unknown = outcome["production"] == "unknown"
             with self.subTest(outcome=name):
-                found = self.found(NEWER, newer, {6: [self.reported(name), status("in_progress")]})
-
-                self.assertIsNone(found.running)
-                self.assertEqual(found.unknown_since, NEWER)
-                # The release live before it is still the one to compare with.
+                self.assertEqual(found.check_failed, name == "live-check-failed")
+                self.assertEqual(found.unknown_since, NEWER if unknown else None)
+                self.assertEqual(found.running is None, unknown)
                 self.assertEqual(found.previous, RELEASE)

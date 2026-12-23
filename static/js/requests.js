@@ -5,14 +5,10 @@
 // timer. fragment.js builds reads on them; no other script fetches or keeps
 // a timer of its own (`lint:js`).
 
-// Every enhanced request crosses the session boundary the same way. When an
-// OIDC session needs renewal, the server answers with the page to open, which
-// renews it (`HQSessionRefresh`). `renewSession` decides whether a request is
-// allowed to take the page away. A request the operator made can: they asked
-// for something, and renewing is the way to get it. A background one must
-// not: a poll cannot take the page out from under its reader. The page is
-// opened once, however many requests are told to: each opening would start a
-// renewal of its own, racing the others' for the session.
+// Every enhanced request crosses the session boundary the same way: HQ answers
+// one whose session has ended with a 401 (`LoginRequiredMiddleware`), and the
+// page is opened again, which signs in and comes back, so none is left standing
+// with nobody signed in. It is opened once, however many requests are told to.
 // A write form's retry key (`{% write_token %}`) names one sending of it, so a
 // resend acts once. Once HQ has answered, the form a post came from, if it is
 // still on the page, takes a new key and asks afresh next time. An answer
@@ -29,23 +25,18 @@ const spendKey = (body, response) => {
   });
 };
 
-let renewing = false;
+let leaving = false;
 const hqFetch = async (input, options = {}) => {
-  const { renewSession = true, ...rest } = options;
-  const headers = new Headers(rest.headers);
+  const headers = new Headers(options.headers);
   headers.set("X-Requested-With", "XMLHttpRequest");
   // eslint-disable-next-line no-restricted-properties -- HQ's one request, which every enhanced request crosses
-  const send = () => window.fetch(input, { ...rest, headers });
-  const response = await send().catch((error) => resent(error, rest, send));
-  spendKey(rest.body, response);
-  const refreshUrl =
-    response.status === 403 ? response.headers.get("refresh_url") : "";
-  if (refreshUrl && renewSession) {
-    if (!renewing) window.location.assign(refreshUrl);
-    renewing = true;
-    return new Promise(() => {});
-  }
-  return response;
+  const send = () => window.fetch(input, { ...options, headers });
+  const response = await send().catch((error) => resent(error, options, send));
+  spendKey(options.body, response);
+  if (response.status !== 401) return response;
+  if (!leaving) window.location.reload();
+  leaving = true;
+  return new Promise(() => {});
 };
 window.hqFetch = hqFetch;
 

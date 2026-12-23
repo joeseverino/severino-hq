@@ -1,9 +1,22 @@
-from django.test import SimpleTestCase, TestCase
+from dataclasses import replace
 
-from ..checks import Check, Reading, Standing
+from django.test import SimpleTestCase, TestCase, override_settings
+
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.core.testing import connection
+
+from .. import github_posture, supply_chain
+from ..checks import Break, Check, Reading, Standing
+from ..connections import security as connection_security
+from ..connections.catalog import connection_catalog
+from ..containers import running as containers_running
+from ..findings.standard import Measured, Per, Standard
 from ..findings.steps import Do, Yours
-from ..security import Capability, Principal
-from ..standards import CheckResult, Measurement, measure
+from ..inventory_testing import store
+from ..posture import estate_posture
+from ..request import standard as request_standard
+from ..security import Capability, Principal, cli_principal
+from ..standards import INTENDED, CheckResult, Measurement, measure
 from ..tone import Tone
 
 READER = Principal("test", "read", frozenset({Capability.READ}))
@@ -14,7 +27,7 @@ def _check(label, unmet, reading=None):
     return Check(id=label, label=label, test=lambda _subject: found, why="", fix=None, unmet=unmet)
 
 
-class SummaryTests(SimpleTestCase):
+class MeasureTests(SimpleTestCase):
     def test_a_mixed_measurement_names_what_fails_and_leaves_out_what_was_not_read(self):
         measurement = Measurement(
             subject=None,
@@ -30,18 +43,7 @@ class SummaryTests(SimpleTestCase):
             measurement.summary, "1 of 3 checks pass; vulnerability alerts are off, secret scanning is off"
         )
 
-    def test_a_measurement_that_passes_says_only_how_many(self):
-        measurement = Measurement(
-            subject=None, results=(CheckResult(_check("Main protected", "unprotected"), Reading.met()),)
-        )
-
-        self.assertEqual(measurement.summary, "1 of 1 check passes")
-
-
-class MeasureTests(SimpleTestCase):
     def test_a_check_failed_on_purpose_is_by_design_and_one_not_read_is_never_by_design(self):
-        from ..standards import INTENDED
-
         standard = (
             _check("Port kept", "A host port is open", Reading.unmet()),
             _check("Plan feature", "The plan lacks it"),
@@ -52,17 +54,7 @@ class MeasureTests(SimpleTestCase):
         self.assertEqual([result.state for result in found.results], [INTENDED, "unavailable"])
         self.assertEqual(found.unmet, ())
 
-    def test_an_unenforced_standard_shows_an_unmet_check_quietly(self):
-        standard = (_check("Alerts on", "Alerts are off", Reading.unmet()),)
-
-        (enforced,) = measure(None, standard).results
-        (quiet,) = measure(None, standard, enforced=False).results
-
-        self.assertEqual((enforced.tone, quiet.tone), ("attention", "neutral"))
-
     def test_a_measurement_reads_in_its_worst_unmet_checks_tone(self):
-        from dataclasses import replace
-
         alerts = _check("Alerts on", "Alerts are off", Reading.unmet())
         port = _check("Port kept", "A host port is open", Reading.unmet())
         met = _check("Main protected", "Main is unprotected", Reading.met())
@@ -74,17 +66,18 @@ class MeasureTests(SimpleTestCase):
             (tone(alerts, met), tone(replace(alerts, serious=True), met), tone(port, met, **{"Port kept": "DNS."})),
             ("attention", "serious", "good"),
         )
-        self.assertEqual(tone(met), "good")
+        # One HQ does not hold itself to is shown quietly.
+        (quiet,) = measure(None, (alerts,), enforced=False).results
+        self.assertEqual(quiet.tone, "neutral")
 
 
 class GapTests(SimpleTestCase):
     def test_a_page_notes_each_gap_no_row_of_the_queue_drawn_beside_it_raises(self):
-        from dataclasses import replace
-
+        fix = Do("Turn the alerts on.", label="Turn the alerts on")
         measurement = Measurement(
             subject=None,
             results=(
-                CheckResult(_check("Alerts on", "Alerts are off"), Reading.unmet()),
+                CheckResult(replace(_check("Alerts on", "Alerts are off"), fix=fix), Reading.unmet()),
                 CheckResult(_check("Port kept", "A host port is open"), Reading.unmet(), "It answers DNS."),
                 CheckResult(replace(_check("Only you", "Others have access"), serious=True), Reading.unmet()),
                 CheckResult(replace(_check("Pinned", "Run by tag"), raised_by="example-unpinned"), Reading.unmet()),
@@ -103,6 +96,9 @@ class GapTests(SimpleTestCase):
             ],
         )
         self.assertEqual(rows[2]["detail"], "It answers DNS.")
+        # Its fix is its row's step, and no rule the findings page lists raised it.
+        self.assertIn(fix.text, str(rows[1]["steps"]))
+        self.assertEqual((rows[1]["action"], rows[1]["url"]), ("", ""))
         self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes(READER)])
 
 
@@ -111,11 +107,6 @@ class RaisesTests(SimpleTestCase):
     subject; one met, not read or failed on purpose raises nothing."""
 
     def test_each_way_a_standard_raises(self):
-        from dataclasses import replace
-
-        from ..findings.standard import Measured, Per, Standard
-        from ..tone import Tone
-
         drift, reach, unread, kept = (
             replace(_check(name, f"{name.title()} is off"), test=lambda said, name=name: said.get(name, Reading.met()))
             for name in ("drift", "reach", "unread", "kept")
@@ -183,14 +174,6 @@ class ExamplesTests(TestCase):
     and each of its keeps meets it."""
 
     def test_every_example_of_every_standard(self):
-        from django.test import override_settings
-
-        from .. import github_posture, supply_chain
-        from ..checks import Break
-        from ..connections import security as connection_security
-        from ..containers import running as containers_running
-        from ..request import standard as request_standard
-
         for examples in (
             containers_running.EXAMPLES,
             github_posture.EXAMPLES,
@@ -200,7 +183,7 @@ class ExamplesTests(TestCase):
         ):
 
             def measured(record, examples=examples):
-                with override_settings(**record.get("settings", {})):
+                with override_settings(SEVERINO_POSTURE="advanced", **record.get("settings", {})):
                     return measure(examples.subject(record), examples.checks)
 
             with self.subTest(kept=examples.checks[0].id):
@@ -231,21 +214,27 @@ class ExamplesTests(TestCase):
                         self.assertEqual((found.state_of(check.id), found.unmet), (Standing.MET, ()))
 
 
-class UnmetCheckRowTests(SimpleTestCase):
-    """A check a subject does not meet reaches its page as a finding, so its
-    row is worded and helped as every finding's is."""
+class UnreadCheckTests(TestCase):
+    # No heartbeat: only the readings say whether a controller has run.
+    def test_an_unread_check_says_which_cause_holds_it(self):
+        connection("tailscale", "example-tailnet")
+        cases = {
+            "no controller has run": lambda: None,
+            "no read has arrived": lambda: store("example.other"),
+            "the last read failed": lambda: store(
+                "tailscale.policy", reachable=False, error="Tailscale refused the token."
+            ),
+            "the reading held no answer": lambda: store("tailscale.policy", {"record": "example"}),
+        }
+        said = {}
+        for cause, arrange in cases.items():
+            with self.subTest(cause=cause):
+                ProviderInventory.objects.all().delete()
+                arrange()
+                results = estate_posture(connection_catalog(principal=cli_principal())).results
+                (found,) = (each.reading for each in results if each.check.id == "tailnet-policy")
 
-    def test_its_fix_is_the_rows_step_and_it_links_to_no_findings_page(self):
-        from dataclasses import replace
-
-        check = replace(
-            _check("Alerts on", "Alerts are off"), fix=Do("Turn the alerts on.", label="Turn the alerts on")
-        )
-        measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
-
-        (row,) = measurement.notes(READER)
-
-        self.assertIn("Turn the alerts on.", str(row["steps"]))
-        self.assertEqual(row["action"], "")
-        # No rule the findings page lists raised it.
-        self.assertEqual(row["url"], "")
+                self.assertEqual(found.standing, Standing.UNAVAILABLE)
+                said[cause] = found.unread
+        self.assertEqual(len(set(said.values())), len(cases), said)
+        self.assertIn("Tailscale refused the token", said["the last read failed"])

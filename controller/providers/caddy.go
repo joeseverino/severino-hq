@@ -343,7 +343,7 @@ func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSp
 	}
 	status := runtime.CaddyRouteStatus{Routes: len(spec.Routes)}
 	if !apply {
-		return Result{Status: status, Conditions: []Condition{}, Message: "Would write the routes this edge serves."}, nil
+		return Result{Changed: true, Status: status, Conditions: []Condition{}, Message: "Would write the routes this edge serves."}, nil
 	}
 	if _, err := r.Commands.SSH(ctx, spec.ConnectionRef, edge.OperationRoutesWrite, []byte(rendered)); err != nil {
 		return Result{}, err

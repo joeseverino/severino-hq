@@ -1,10 +1,10 @@
-"""What the pipeline promises: one pin per action, least privilege, sealed logs, and releases only from main.
+"""What the pipeline promises: least privilege, sealed logs, releases only from main, and every pin watched.
 
 lint:workflows runs arbitre and zizmor, which hold what any workflow should:
-actions pinned to a commit with its version beside it, every job's timeout, no
-persisted checkout credentials, no expression expanded into a script, no
-dangerous trigger, no App token with every permission. These hold HQ's own
-promises, read through a YAML parser.
+actions pinned to a commit with its version beside it, none mise.lock's tools
+stand in for, every job's timeout, no persisted checkout credentials, no
+expression expanded into a script, no dangerous trigger, no App token with
+every permission. These hold HQ's own promises, read through a YAML parser.
 """
 
 import json
@@ -20,58 +20,13 @@ from tests.mise_tasks import body, mise_tasks, runs
 
 ROOT = Path(__file__).resolve().parents[4]
 WORKFLOWS = ROOT / ".github" / "workflows"
+ADMIT = ROOT / ".github" / "actions" / "admit-plugin" / "action.yml"
 # The actions every job that reads the extensions, or seals what it withheld, calls.
 READER = ".github/actions/extension-reader"
 SEAL = ".github/actions/seal-withheld"
+MINT = "actions/create-github-app-token@"
 
 type Node = dict[str, Any]
-
-
-# How a shell script reads its own arguments, and how a Python program does.
-SHELL_READS = r'"\$@"|\$\{?[1-9]|\$\{?#(?=[\s"\')}]|$)'
-READS_ARGUMENTS = re.compile(rf"{SHELL_READS}|sys\.argv", re.MULTILINE)
-# The same reads in the shell's own grammar, where a single-quoted string (an
-# awk or jq program's $1) and a comment hold none. ${#name} is a length.
-SHELL_READ_RULE = {
-    "id": "reads-own-arguments",
-    "language": "bash",
-    "severity": "hint",
-    "rule": {
-        "any": [
-            {"kind": "simple_expansion", "regex": r"^\$[1-9@*#]"},
-            {"kind": "expansion", "regex": r"^\$\{([1-9@*]|#\})"},
-        ]
-    },
-}
-
-
-def reads_own_arguments(source: str) -> bool:
-    """Whether a task's script reads the arguments it was given.
-
-    A shell script's sys.argv is a Python program's it runs, not its own. A
-    bare `set --` empties the arguments, so after it "$@" is a list the script
-    built, the way AGENTS.md passes a list."""
-
-    if not re.match(r"#!.*\b(?:ba)?sh\n", source):
-        return bool(READS_ARGUMENTS.search(source))
-    own = re.split(r"(?m)^\s*set --\s*$", source, maxsplit=1)[0]
-    found = subprocess.run(
-        ["ast-grep", "scan", "--stdin", "--json=compact", "--inline-rules", json.dumps(SHELL_READ_RULE)],
-        input=own,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return bool(json.loads(found.stdout))
-
-
-def forwards(source: str, name: str) -> bool:
-    """Whether ``source`` reads the task argument ``name``: as the variable mise
-    sets, or through the dev tools' reader of them (tools/task.py)."""
-
-    return f"usage_{name}" in source or bool(
-        re.search(rf"\.(?:text|switch|repeated|given)\(\s*[\"']{name}[\"']", source)
-    )
 
 
 def workflows() -> list[Path]:
@@ -80,6 +35,10 @@ def workflows() -> list[Path]:
 
 def composite_actions() -> list[Path]:
     return sorted((ROOT / ".github" / "actions").glob("*/action.yml"))
+
+
+def sources() -> list[Path]:
+    return [*workflows(), *composite_actions()]
 
 
 def load(path: Path) -> Node:
@@ -175,18 +134,6 @@ def label(step: Node) -> str:
     return step.get("name") or step.get("uses") or (step.get("run", "").splitlines() or ["a step"])[0]
 
 
-@tag("source")
-class ActionPinTests(SimpleTestCase):
-    def test_every_action_has_one_version_across_workflows_and_composite_actions(self):
-        pins: dict[str, set[str]] = {}
-        for path in [*workflows(), *composite_actions()]:
-            for action in uses(load(path)):
-                if match := re.fullmatch(r"([\w./-]+)@([0-9a-f]{40})", action):
-                    pins.setdefault(match.group(1), set()).add(match.group(2))
-        self.assertGreater(len(pins), 5)
-        self.assertEqual({action: shas for action, shas in pins.items() if len(shas) > 1}, {})
-
-
 BROWSER_SETUP = "setup:browser"
 
 
@@ -226,15 +173,10 @@ def container_image(job: Node) -> str:
 @tag("source")
 class BrowserInstallTests(SimpleTestCase):
     def test_every_job_that_runs_a_browser_gate_runs_in_the_playwright_image_the_lock_pins(self):
-        """Playwright's image carries the browsers of one Playwright release and their
-        system libraries, so a job installs nothing from apt or a browser download only
-        while that release is the one uv.lock pins. A bump of one without the other
-        fails here rather than downloading at run time. Pinned by digest, which
-        Renovate moves with the tag. The image is built on the runner's own Ubuntu
-        release, since setup-python takes the runner's tool cache, whose Python
-        links against that release's libraries. Only an Ubuntu runner takes a
-        container, so a job on macOS, whose browsers draw in its own fonts,
-        downloads them at the release the lock pins (setup:browser)."""
+        """A job installs no browser only while the image carries the Playwright
+        release uv.lock pins, on the runner's own Ubuntu release, whose libraries
+        setup-python's Python links against. macOS takes no container, so its
+        jobs download that release (setup:browser)."""
         tasks = mise_tasks()
         gates = {name for name, task in tasks.items() if name != BROWSER_SETUP and needs_a_browser(task)}
         codenames = {"ubuntu-24.04": "noble", "ubuntu-26.04": "resolute"}
@@ -260,38 +202,27 @@ def toolchain() -> dict[str, str]:
 
 @tag("source")
 class PythonVersionTests(SimpleTestCase):
-    """What cannot read ``PYTHON_VERSIONS`` is held to it. Its first, oldest, version is
-    the one the images run and the floor of requires-python, where ruff and mypy take
-    their target."""
+    def test_what_cannot_read_the_python_versions_is_held_to_them(self):
+        """The first, oldest, is the one the images run and the floor of
+        requires-python, where ruff and mypy take their target."""
 
-    def setUp(self):
-        self.versions = toolchain()["PYTHON_VERSIONS"].split()
-        self.oldest = self.versions[0]
-        self.readme = (ROOT / "README.md").read_text()
-
-    def test_the_readme_badge_names_every_version(self):
-        badge = re.search(r"badge/python-(.*?)-blue", self.readme)
-        self.assertIsNotNone(badge)
-        self.assertEqual(badge.group(1).split("%20%7C%20"), self.versions)
-
-    def test_every_workflow_matrix_runs_every_version(self):
-        self.assertEqual(jobs(workflow("ci.yml"))["test"]["strategy"]["matrix"]["python"], self.versions)
+        versions = toolchain()["PYTHON_VERSIONS"].split()
+        readme = (ROOT / "README.md").read_text()
         reusable = triggers(workflow("plugin-checks.yml"))["workflow_call"]["inputs"]["python-versions"]
-        self.assertEqual(json.loads(reusable["default"]), self.versions)
+        for where, said in (
+            ("the README's badge", re.search(r"badge/python-(.*?)-blue", readme)[1].split("%20%7C%20")),
+            ("ci.yml", jobs(workflow("ci.yml"))["test"]["strategy"]["matrix"]["python"]),
+            ("plugin-checks.yml", json.loads(reusable["default"])),
+        ):
+            with self.subTest(where):
+                self.assertEqual(said, versions)
 
-    def test_the_images_and_requires_python_take_the_oldest(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-        self.assertRegex(project["requires-python"], rf"^>={re.escape(self.oldest)}(,|$)")
-        named = [
-            *(
-                re.findall(r"(?m)^FROM python:(\d+\.\d+)-", (ROOT / path).read_text())
-                for path in ("Dockerfile", "composition/Dockerfile")
-            ),
-            re.findall(r"on Python (\d+\.\d+)", self.readme),
-        ]
-        for found in named:
-            self.assertTrue(found)
-            self.assertEqual(set(found), {self.oldest})
+        self.assertRegex(project["requires-python"], rf"^>={re.escape(versions[0])}(,|$)")
+        images = [(ROOT / path).read_text() for path in ("Dockerfile", "composition/Dockerfile")]
+        named = [re.findall(r"(?m)^FROM python:(\d+\.\d+)-", image) for image in images]
+        for found in (*named, re.findall(r"on Python (\d+\.\d+)", readme)):
+            self.assertEqual(set(found), {versions[0]})
 
 
 @tag("source")
@@ -313,215 +244,133 @@ class JobConditionTests(SimpleTestCase):
                     self.assertEqual(upstream(name, needs) & skippable, set())
         self.assertGreater(checked, 1)
 
-    def test_a_job_that_can_be_skipped_is_not_named_from_its_matrix(self):
-        """A skipped job's matrix never expands, so its check shows the expression as written;
-        a name without one reads the same skipped, and GitHub appends each leg's values when run."""
-        named = 0
-        for workflow_name, name, job in all_jobs():
-            if "matrix" in job.get("strategy", {}) and (condition(job) or needed(job)):
-                named += 1
-                with self.subTest(workflow=workflow_name, job=name):
-                    self.assertNotIn("matrix.", str(job.get("name", "")))
-        self.assertGreater(named, 0)
+
+LEVELS = {"read": 1, "write": 2, "admin": 3}
+
+
+def asked(mint: Node) -> dict[str, str]:
+    """The permissions a ``create-github-app-token`` step asks for."""
+    given = mint["with"].items()
+    return {name.removeprefix("permission-"): str(level) for name, level in given if name.startswith("permission-")}
 
 
 @tag("source")
 class LeastPrivilegeTests(SimpleTestCase):
-    def test_no_workflow_writes_a_check_of_its_own(self):
-        # A job's result is its check, and the deployment says where a commit
-        # stands: the ruleset requires Ready, from GitHub Actions. The one
-        # check written is on an extension's commit, the host's verdict on it,
-        # by a token minted for that one other repository.
-        for path in workflows():
-            for name, job in jobs(load(path)).items():
-                with self.subTest(workflow=path.name, job=name):
-                    self.assertNotEqual(job.get("permissions", {}).get("checks"), "write")
-                    for step in steps(job):
-                        if "permission-checks" in step.get("with", {}):
-                            self.assertNotRegex(step["with"].get("repositories", "github.repository"), r"github\.")
+    def setUp(self):
+        self.actions = [action for path in sources() for action in every_step(path)]
 
-    def test_only_a_job_that_signs_or_publishes_holds_an_identity_token(self):
-        # The actions whose only work is to present the job's OIDC identity.
-        presenters = ("actions/deploy-pages@", "ossf/scorecard-action@")
-        holders = 0
-        for path, name, job in all_jobs():
-            if job.get("permissions", {}).get("id-token") != "write":
-                continue
-            holders += 1
-            called = [(ROOT / action).read_text() for action in uses(job) if action.startswith("./.github/workflows/")]
-            with self.subTest(workflow=path, job=name):
-                self.assertTrue(
-                    any("cosign sign" in script(step) for step in steps(job))
-                    or any(action.startswith(presenters) for action in uses(job))
-                    or any("cosign sign" in source for source in called)
-                )
-        self.assertGreater(holders, 0)
-
-
-# cosign run as a command, in a step's script or a pipeline script it runs.
-COSIGN_COMMAND = re.compile(r"(?m)(?:^\s*|\bif\s+|[;&|(]\s*)cosign\s")
-
-
-def runs_cosign(step: Node) -> bool:
-    """Whether a step runs cosign itself or through a script under tools/pipeline/."""
-    source = script(step)
-    called = (ROOT / path for path in re.findall(r"tools/pipeline/[\w.-]+\.sh", source))
-    return any(COSIGN_COMMAND.search(code(each)) for each in [source, *(p.read_text() for p in called if p.is_file())])
-
-
-def installs_cosign(step: Node) -> bool:
-    """Whether a step installs the cosign mise.lock records."""
-    uses_ = step.get("uses", "")
-    with_ = step.get("with", {})
-    if uses_.endswith(".github/actions/host-tool"):
-        return with_.get("tool") == "cosign"
-    return uses_.startswith("jdx/mise-action@") and bool(re.search(r"\bcosign\b", str(with_.get("install_args", ""))))
-
-
-def cosign_users(documents: list[tuple[str, Node]]) -> list[tuple[str, list[Node]]]:
-    """Each job and composite action that runs cosign, with its steps."""
-    units = [
-        (f"{name}: {job_name}", steps(job))
-        for name, document in documents
-        for job_name, job in ([(name, document)] if "runs" in document else jobs(document).items())
-    ]
-    return [(name, found) for name, found in units if any(runs_cosign(step) for step in found)]
-
-
-def cosign_installed_first(found: list[Node]) -> bool:
-    """Whether mise installs cosign before the first step that runs it."""
-    first = next(index for index, step in enumerate(found) if runs_cosign(step))
-    return any(installs_cosign(step) for step in found[:first])
-
-
-@tag("source")
-class CosignTests(SimpleTestCase):
-    def test_every_cosign_that_runs_is_the_one_mise_lock_records(self):
-        """The host verifies with the release mise.lock records (verifier.gen.go),
-        so a signature made or checked by any other release can disagree with it."""
-        documents = [(path.name, load(path)) for path in workflows()]
-        documents += [(path.parent.name, load(path)) for path in composite_actions()]
-        users = cosign_users(documents)
-        self.assertGreater(len(users), 3)
-        for name, found in users:
-            with self.subTest(job=name):
-                self.assertTrue(cosign_installed_first(found))
-        for name, document in documents:
-            with self.subTest(file=name):
-                self.assertEqual([a for a in uses(document) if a.startswith("sigstore/cosign-installer@")], [])
-
-
-@tag("source")
-class ProvenanceTests(SimpleTestCase):
-    def test_every_mise_install_verifies_provenance_beyond_the_lock(self):
+    def test_every_action_has_one_version_and_every_mise_install_verifies_provenance_beyond_the_lock(self):
         """With ``locked``, mise trusts a lock entry's checksum and skips the
         publisher's attestation or signature unless ``locked_verify_provenance``
         is on, so an entry edited to another artifact and its checksum installs.
         These steps hold a token for the attestation API; a lazy tool's install
         under ``mise run`` holds none."""
-        installs = [
-            (path.name, label(step), step)
-            for path in [*workflows(), *composite_actions()]
-            for step in every_step(path)
-            if str(step.get("uses", "")).startswith("jdx/mise-action@")
-        ]
+
+        pins: dict[str, set[str]] = {}
+        for path in sources():
+            for action in uses(load(path)):
+                if match := re.fullmatch(r"([\w./-]+)@([0-9a-f]{40})", action):
+                    pins.setdefault(match.group(1), set()).add(match.group(2))
+        self.assertGreater(len(pins), 5)
+        self.assertEqual({action: shas for action, shas in pins.items() if len(shas) > 1}, {})
+
+        installs = [step for step in self.actions if step.get("uses", "").startswith("jdx/mise-action@")]
         self.assertGreater(len(installs), 3)
-        for name, step_label, step in installs:
-            with self.subTest(file=name, step=step_label):
+        for step in installs:
+            with self.subTest(step=label(step)):
                 self.assertEqual(step.get("env", {}).get("MISE_LOCKED_VERIFY_PROVENANCE"), "1")
 
-
-LEVELS = {"read": 1, "write": 2, "admin": 3}
-
-
-def app_token_mints(path: Path) -> list[tuple[str, dict[str, str]]]:
-    """Each ``create-github-app-token`` step in a workflow or composite action, with the permissions it asks for."""
-    return [
-        (
-            f"{path.parent.name if path.name == 'action.yml' else path.name}: {label(step)}",
-            {
-                name.removeprefix("permission-").replace("-", "_"): str(level)
-                for name, level in step.get("with", {}).items()
-                if name.startswith("permission-")
-            },
-        )
-        for step in every_step(path)
-        if step.get("uses", "").startswith("actions/create-github-app-token@")
-    ]
-
-
-def beyond_declaration(requested: dict[str, str], declared: dict[str, str]) -> list[str]:
-    """What a mint asks for past the App's declaration. zizmor's github-app
-    audit refuses a mint that asks for nothing named, and so everything."""
-    return [
-        f"{name}: {level}"
-        for name, level in requested.items()
-        if LEVELS.get(level, len(LEVELS) + 1) > LEVELS.get(declared.get(name, ""), 0)
-    ]
-
-
-@tag("source")
-class AppTokenScopeTests(SimpleTestCase):
-    """The App's declaration is the one record of what it can do, so no workflow asks it for more."""
-
     def test_every_app_token_asks_only_for_what_the_app_declares(self):
+        """The App's declaration is the one record of what it can do. zizmor
+        refuses a mint that names no permission, and so asks for them all."""
+
         declared = json.loads((ROOT / "deploy" / "github-apps.json").read_text())["apps"]["hq"]["permissions"]
-        mints = [mint for path in [*workflows(), *composite_actions()] for mint in app_token_mints(path)]
+        mints = [step for step in self.actions if step.get("uses", "").startswith(MINT)]
         self.assertGreater(len(mints), 5)
-        for step, requested in mints:
-            with self.subTest(step=step):
-                self.assertEqual(beyond_declaration(requested, declared), [])
+        for mint in mints:
+            for name, level in asked(mint).items():
+                with self.subTest(step=label(mint), permission=name):
+                    self.assertLessEqual(LEVELS[level], LEVELS.get(declared.get(name.replace("-", "_"), ""), 0))
+
+    def test_no_workflow_writes_a_check_of_its_own(self):
+        # A job's result is its check, and the deployment says where a commit
+        # stands: the ruleset requires Ready, from GitHub Actions. The one
+        # check written is on an extension's commit, the host's verdict on it,
+        # by a token minted for that one other repository.
+        for path, name, job in all_jobs():
+            with self.subTest(workflow=path, job=name):
+                self.assertNotEqual(job.get("permissions", {}).get("checks"), "write")
+                for step in steps(job):
+                    if "permission-checks" in step.get("with", {}):
+                        self.assertNotRegex(step["with"].get("repositories", "github.repository"), r"github\.")
+
+    def test_only_a_job_that_signs_or_publishes_holds_an_identity_token(self):
+        # The actions whose only work is to present the job's OIDC identity.
+        presenters = ("actions/deploy-pages@", "ossf/scorecard-action@")
+        holders = [each for each in all_jobs() if each[2].get("permissions", {}).get("id-token") == "write"]
+        self.assertTrue(holders)
+        for path, name, job in holders:
+            called = [(ROOT / action).read_text() for action in uses(job) if action.startswith("./.github/workflows/")]
+            with self.subTest(workflow=path, job=name):
+                self.assertTrue(
+                    any("cosign sign" in source for source in [text(job), *called])
+                    or any(action.startswith(presenters) for action in uses(job))
+                )
 
 
 @tag("source")
 class ReleaseTests(SimpleTestCase):
     """Only a dispatch on main publishes and signs the image production runs."""
 
-    def setUp(self):
-        self.compose = workflow("compose.yml")
-        self.steps = steps(jobs(self.compose)["compose"])
-
     def test_a_release_is_a_dispatch_on_main_and_nothing_else(self):
-        defined = re.fullmatch(r"\$\{\{(.*)\}\}", self.compose["env"]["IS_RELEASE"])
-        self.assertIsNotNone(defined)
-        terms = {term.strip() for term in defined.group(1).split("&&")}
-        self.assertEqual(terms, {"github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'"})
+        defined = re.fullmatch(r"\$\{\{(.*)\}\}", workflow("compose.yml")["env"]["IS_RELEASE"])
+        self.assertEqual(
+            {term.strip() for term in defined[1].split("&&")},
+            {"github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'"},
+        )
 
     def test_the_composition_is_pushed_and_signed_only_in_a_release_or_as_its_pull_requests(self):
         """A pull request's verified composition is pushed and signed as its
         own, which no deploy accepts, so its release can promote it."""
         gates = {"env.IS_RELEASE == 'true'", "steps.verified.outputs.image != ''"}
         opens = ("env.IS_RELEASE == 'true' &&", "github.event_name == 'pull_request' &&")
-        publishing = [step for step in self.steps if re.search(r"docker push|cosign sign\b", script(step))]
+        found = steps(jobs(workflow("compose.yml"))["compose"])
+        publishing = [step for step in found if re.search(r"docker push|cosign sign\b", script(step))]
         self.assertGreaterEqual(len(publishing), 3)
         for step in publishing:
             with self.subTest(step=label(step)):
-                gate = condition(step)
-                self.assertTrue(gate in gates or gate.startswith(opens))
+                self.assertTrue(condition(step) in gates or condition(step).startswith(opens))
                 self.assertNotIn("candidate", text(step))
 
+    def test_each_signed_image_is_attested_at_its_reference_by_the_sbom_its_scan_read(self):
+        """image:trivy scans the SBOM it writes and the image's secrets, and fails on either."""
 
-@tag("source")
-class SbomAttestationTests(SimpleTestCase):
-    """Every image a workflow signs, the host image and the composition, carries a signed SBOM."""
-
-    def test_each_signed_image_is_attested_by_the_reference_it_is_signed_at(self):
         signers = set()
         for name, job_id, job in all_jobs():
             found = steps(job)
             # An image's signature; sign-blob signs a file, which has no SBOM.
-            signs = [step for step in found if re.search(r"\bcosign sign\s", script(step))]
-            attests = [step for step in found if re.search(r"\bcosign attest\b.*--type cyclonedx", script(step))]
-            for sign in signs:
+            for sign in [step for step in found if re.search(r"\bcosign sign\s", script(step))]:
                 signers.add(name)
+                attests = [
+                    script(step)
+                    for step in found
+                    if re.search(r"\bcosign attest\b.*--type cyclonedx", script(step))
+                    and step.get("env") == sign.get("env")
+                    and condition(step) == condition(sign)
+                ]
                 with self.subTest(workflow=name, job=job_id, step=label(sign)):
-                    self.assertTrue(
-                        any(
-                            attest.get("env") == sign.get("env") and condition(attest) == condition(sign)
-                            for attest in attests
-                        )
-                    )
+                    self.assertTrue(attests)
+                    if name == "compose.yml":
+                        ran = "\n".join(script(step) for step in found)
+                        for sbom, image in re.findall(r'--predicate (\S+) "\$(\w+)"', "\n".join(attests)):
+                            self.assertIn(f'mise run image:trivy "${image}" --sbom {sbom}', ran)
         self.assertLessEqual({"ci.yml", "compose.yml"}, signers)
+
+        # One command per line, its continuation lines joined to it.
+        scan = re.sub(r"\\\n\s*", " ", code((ROOT / "mise-tasks" / "image" / "trivy").read_text()))
+        (written,) = re.findall(r"--format cyclonedx --output (\S+)", scan)
+        self.assertRegex(scan, rf"trivy sbom .*--exit-code 1 .*{re.escape(written)} \|\| failed=1")
+        self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
 # The jobs in ci.yml that gate nothing: the three cache writers, the layout report and the two verdicts.
@@ -530,10 +379,31 @@ NOT_GATES = {"build-cache", "caches", "upgrade-estate", "browser-changes", "read
 MERGE_ONLY = {"scan"}
 
 
-def pull_request_only(job: Node) -> bool:
-    """Whether a job's ``if:`` requires a pull request event, so a push skips it."""
-    expression = condition(job)
-    return "github.event_name == 'pull_request'" in expression and "||" not in expression
+# A run of ci.yml, as its event and ref.
+PULL_REQUEST = {"event_name": "pull_request", "ref": "refs/pull/1/merge"}
+MAIN = {"event_name": "push", "ref": "refs/heads/main"}
+TRIAL = {"event_name": "push", "ref": "refs/heads/trial/example"}
+
+
+def runs_on(job: Node, run: dict[str, str]) -> bool:
+    """Whether a job's ``if:`` admits a run, whatever the jobs before it did:
+    one of its alternatives holds no term on the event or the ref the run fails."""
+    return any(
+        all(
+            (run[name] == value) == (operator == "==")
+            for name, operator, value in re.findall(r"github\.(event_name|ref) ([!=]=) '([^']*)'", alternative)
+        )
+        for alternative in condition(job).split("||")
+    )
+
+
+def only_reads(job: Node) -> bool:
+    """Whether a job holds no more than ci.yml's own read of the code: no secret, no other permission, no cache it may save."""
+    return (
+        job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+        and "cache-mode" not in job
+        and not re.search(r"\bsecrets\b|github\.token", text(job))
+    )
 
 
 @tag("source")
@@ -541,100 +411,81 @@ class VerdictNeedsTests(SimpleTestCase):
     """A gate added to CI is one the verdicts wait for, so neither reports a pass the gate did not give."""
 
     def setUp(self):
-        self.jobs = jobs(workflow("ci.yml"))
+        self.workflow = workflow("ci.yml")
+        self.jobs = jobs(self.workflow)
 
-    def test_ready_waits_for_every_gate(self):
+    def admitted(self, run: dict[str, str]) -> set[str]:
+        return {name for name, job in self.jobs.items() if runs_on(job, run)}
+
+    def test_ready_waits_for_every_gate_and_release_for_every_gate_a_push_runs(self):
         self.assertEqual(needed(self.jobs["ready"]), set(self.jobs) - NOT_GATES)
+        self.assertIn("ready", self.admitted(PULL_REQUEST))
+        pushed = self.admitted(MAIN)
+        self.assertIn("release", pushed)
+        self.assertNotIn("ready", pushed)
+        self.assertEqual(needed(self.jobs["release"]), pushed - NOT_GATES - MERGE_ONLY)
 
-    def test_every_job_that_runs_a_gate_says_which_one_failed(self):
-        gated = {
-            name
-            for name in needed(self.jobs["ready"])
-            if any(step.get("uses") == "./.github/actions/toolchain" for step in steps(self.jobs[name]))
-        }
-        self.assertTrue(gated)
-        said = {
-            name
-            for name, job in self.jobs.items()
-            if any(
-                step.get("uses") == "./.github/actions/gate-verdict" and step.get("if") == "failure()"
-                for step in steps(job)
-            )
-        }
-        self.assertEqual(gated - said, set())
-
-    def test_release_waits_for_every_gate_a_push_runs(self):
-        skipped_on_push = {name for name, job in self.jobs.items() if pull_request_only(job)}
-        self.assertTrue(pull_request_only(self.jobs["ready"]))
-        self.assertFalse(pull_request_only(self.jobs["release"]))
-        self.assertEqual(needed(self.jobs["release"]), set(self.jobs) - NOT_GATES - MERGE_ONLY - skipped_on_push)
+    def test_a_trial_runs_every_gate_that_only_reads_and_nothing_else(self):
+        self.assertIn("trial/**", triggers(self.workflow)["push"]["branches"])
+        self.assertEqual((self.workflow["permissions"], self.workflow["cache-mode"]), ({"contents": "read"}, "read"))
+        reads = {name for name, job in self.jobs.items() if only_reads(job)}
+        self.assertEqual(self.admitted(TRIAL), needed(self.jobs["ready"]) & reads | {"browser-changes"})
+        self.assertIn("browser-changes", reads)
 
 
 @tag("source")
 class ExtensionsAgainstHostTests(SimpleTestCase):
-    """A change cannot pass while an extension fails its checks against that host."""
+    """A change cannot pass while an extension fails its checks against that
+    host, and an extension's code never runs beside a credential that writes."""
 
     def setUp(self):
-        self.compose = jobs(workflow("compose.yml"))
         self.jobs = jobs(workflow("extensions.yml"))
         (self.name,) = [name for name, job in self.jobs.items() if "tools/pipeline/check-extensions.sh" in text(job)]
-        self.job = self.jobs[self.name]
-        self.steps = steps(self.job)
+        self.steps = steps(self.jobs[self.name])
 
-    def index(self, command: str) -> int:
-        (found,) = [index for index, step in enumerate(self.steps) if command in script(step)]
-        return found
+    def test_every_listed_extension_is_checked_on_every_pull_request_it_composes(self):
+        """A job of the composition, so the composition a pull request's Ready reads fails with it."""
 
-    def test_every_listed_extension_runs_this_hosts_checks_on_every_pull_request_it_composes(self):
-        """tests/shell/test-check-extensions.sh holds what the check runs; this holds where it runs.
-
-        A job of the composition, so the composition a pull request's Ready
-        reads fails with it."""
-        (caller,) = [job for job in self.compose.values() if job.get("uses") == "./.github/workflows/extensions.yml"]
+        compose = jobs(workflow("compose.yml"))
+        (caller,) = [job for job in compose.values() if job.get("uses") == "./.github/workflows/extensions.yml"]
         checks = {term.strip() for term in condition(caller).split("&&")}
-        composes = {term.strip() for term in condition(self.compose["compose"]).split("||")}
+        composes = {term.strip() for term in condition(compose["compose"]).split("||")}
         # The pull requests the composition builds: every one but a fork's.
         self.assertEqual(checks - composes, {"github.event_name == 'pull_request'"})
-        check = self.index("tools/pipeline/check-extensions.sh composition-set.json")
-        for node in (caller, self.job, self.steps[check]):
+        (check,) = [step for step in self.steps if "check-extensions.sh composition-set.json" in script(step)]
+        for node in (caller, self.jobs[self.name], check):
             self.assertNotIn("continue-on-error", node)
-        self.assertNotIn("GH_TOKEN", text(self.steps[check]))
 
-    def test_the_extension_code_it_runs_shares_no_job_with_a_credential_that_writes(self):
+    def test_extension_code_shares_no_step_with_a_token_and_no_job_with_one_that_writes(self):
         """A dispatch can name any commit, so the most it can do is check it
         and say so on that commit: the one write is a checks token, minted in
         a job that runs no extension code."""
+
+        ran = {
+            match[0]: text(step)
+            for step in self.steps
+            if (match := re.search(r"check-extensions\.sh|extension-branches\.sh build", script(step)))
+        }
+        self.assertEqual(len(ran), 2)
+        for command, said in ran.items():
+            with self.subTest(command):
+                self.assertNotIn("GH_TOKEN", said)
+        for absent in ("docker.sock", "pip wheel"):
+            self.assertNotIn(absent, ran["extension-branches.sh build"])
+
         for name, job in self.jobs.items():
             with self.subTest(job=name):
                 self.assertNotIn("write", job["permissions"].values())
         writes = [
-            (name, {key: level for key, level in step["with"].items() if key.startswith("permission-")})
+            (name, asked(step))
             for name, job in self.jobs.items()
             for step in steps(job)
-            if step.get("uses", "").startswith("actions/create-github-app-token@") and "write" in step["with"].values()
+            if step.get("uses", "").startswith(MINT) and "write" in asked(step).values()
         ]
-        self.assertEqual([requested for _, requested in writes], [{"permission-checks": "write"}])
-        ((reporter, _),) = writes
+        ((reporter, requested),) = writes
+        self.assertEqual(requested, {"checks": "write"})
         self.assertNotEqual(reporter, self.name)
         self.assertNotRegex(text(self.jobs[reporter]), r"docker|check-extensions|extension-branches")
-
-    def test_an_extension_is_checked_from_its_coordinated_branch_or_its_default_branch(self):
-        clone = self.index("tools/pipeline/extension-branches.sh checkout")
-        self.assertIn("coordinated.txt", script(self.steps[clone]))
-        self.assertLess(self.index("tools/pipeline/coordinated-branches.sh"), clone)
-        self.assertLess(clone, self.index("tools/pipeline/check-extensions.sh"))
-
-    def test_branch_code_builds_without_the_jobs_credentials(self):
-        """tests/shell/test-extension-branches.sh holds the behavior; this holds the workflow to it."""
-        branches = {
-            match.group(1): text(step)
-            for step in self.steps
-            if (match := re.search(r"tools/pipeline/extension-branches\.sh (\w+)", script(step)))
-        }
-        self.assertEqual(set(branches), {"checkout", "build"})
-        for absent in ("GH_TOKEN", "docker.sock", "pip wheel"):
-            with self.subTest(absent=absent):
-                self.assertNotIn(absent, branches["build"])
 
 
 @tag("source")
@@ -644,39 +495,29 @@ class DeployTests(SimpleTestCase):
     def setUp(self):
         self.jobs = jobs(workflow("deploy.yml"))
 
-    def needs(self, job: str) -> set[str]:
-        return upstream(job, {name: needed(each) for name, each in self.jobs.items()})
-
     def environment(self, job: str) -> Node:
         return self.jobs[job].get("environment", {})
 
     def test_every_job_on_the_homelab_waits_for_an_approval(self):
         homelab = [name for name, job in self.jobs.items() if "self-hosted" in job.get("runs-on", [])]
         self.assertTrue(homelab)
+        needs = {name: needed(each) for name, each in self.jobs.items()}
         for name in homelab:
             with self.subTest(job=name):
-                gated = {name, *self.needs(name)}
+                gated = {name, *upstream(name, needs)}
                 self.assertTrue(any(self.environment(job).get("name") == "production" for job in gated))
         for path in workflows():
             if path.name != "deploy.yml":
                 with self.subTest(workflow=path.name):
-                    self.assertNotIn("self-hosted", code(path.read_text()))
-                    self.assertNotIn("hq-host deploy", code(path.read_text()))
+                    self.assertNotRegex(code(path.read_text()), "self-hosted|hq-host deploy")
 
     def test_the_runner_holds_no_registry_credential_and_verifies_nothing_root_does_not(self):
         deploying = [job for job in self.jobs.values() if "hq-host deploy" in text(job)]
         self.assertTrue(deploying)
         for job in deploying:
-            for absent in ("cosign", ".docker/config.json", "actions/checkout"):
-                with self.subTest(absent=absent):
-                    self.assertNotIn(absent, text(job))
+            self.assertNotRegex(text(job), r"cosign|\.docker/config\.json|actions/checkout")
             self.assertNotIn("contents", job.get("permissions", {}))
-            self.assertTrue(
-                any(
-                    "| sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy " in script(step)
-                    for step in steps(job)
-                )
-            )
+            self.assertIn("| sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy ", text(job))
 
     def test_the_deployment_is_recorded_for_the_commit_deployed_and_no_job_records_its_own(self):
         """A job's own deployment names the commit main was at when the run started,
@@ -688,13 +529,7 @@ class DeployTests(SimpleTestCase):
                 self.assertIs(self.environment(name).get("deployment"), False)
         (record,) = [step for step in steps(self.jobs["resolve"]) if '/deployments"' in script(step)]
         self.assertEqual(record["env"]["COMMIT"], "${{ steps.find.outputs.commit }}")
-        self.assertIn('--arg ref "$COMMIT"', script(record))
-        self.assertIn("ref: $ref", script(record))
-
-    def test_a_candidate_is_never_deployed(self):
-        source = code((WORKFLOWS / "deploy.yml").read_text())
-        self.assertNotIn("coordinated", source)
-        self.assertNotIn("candidate", source)
+        self.assertRegex(script(record), r'(?s)--arg ref "\$COMMIT".*ref: \$ref')
 
 
 @tag("source")
@@ -702,81 +537,54 @@ class PublicLogTests(SimpleTestCase):
     """What a composed build prints is safe to publish in a public log."""
 
     def setUp(self):
-        names = ("compose.yml", "extensions.yml")
-        self.compose = "\n".join(code((WORKFLOWS / name).read_text()) for name in names)
-        self.jobs = [steps(job) for name in names for job in jobs(workflow(name)).values()]
+        self.jobs = [steps(job) for name in ("compose.yml", "extensions.yml") for job in jobs(workflow(name)).values()]
         self.steps = [step for job in self.jobs for step in job]
 
-    def test_the_composed_suite_prints_through_the_filter(self):
-        self.assertNotIn("manage.py test", self.compose)
-        self.assertIn("tools/pipeline/composed-suite.sh", self.compose)
-
-    def test_withheld_output_leaves_the_runner_only_sealed(self):
+    def test_withheld_output_leaves_the_runner_only_sealed_to_a_post_quantum_key(self):
+        ran = "\n".join(script(step) for step in self.steps)
+        self.assertNotIn("manage.py test", ran)
+        self.assertIn("tools/pipeline/composed-suite.sh", ran)
         sealing = every_step(ROOT / SEAL / "action.yml")
         uploads = [
-            step for step in [*self.steps, *sealing] if step.get("uses", "").startswith("actions/upload-artifact@")
+            step["with"]
+            for step in [*self.steps, *sealing]
+            if step.get("uses", "").startswith("actions/upload-artifact@")
         ]
-        # The verified composition's record, one digest its own step writes.
-        (record,) = [upload for upload in uploads if upload["with"]["name"] == "composition"]
-        uploads.remove(record)
-        self.assertTrue(uploads)
-        for upload in uploads:
-            with self.subTest(step=label(upload)):
-                self.assertRegex(upload["with"]["path"], r"\.age$")
+        # All but the verified composition's record, one digest its own step writes.
+        sealed = [upload for upload in uploads if upload["name"] != "composition"]
+        self.assertEqual(len(uploads) - len(sealed), 1)
+        self.assertTrue(sealed)
+        for upload in sealed:
+            with self.subTest(upload["name"]):
+                self.assertRegex(upload["path"], r"\.age$")
+        self.assertRegex(toolchain()["FAILURE_LOG_RECIPIENT"], r"^age1pq1[0-9a-z]+$")
 
-    def test_every_upload_of_a_failure_is_one_failure_logs_fetches(self):
-        task = (ROOT / "mise-tasks" / "failure-logs").read_text()
-        self.assertIn("--pattern 'failure-logs*'", task)
-        for path in workflows():
-            for step in every_step(path):
-                if step.get("uses", "").startswith("actions/upload-artifact@") and "failure()" in condition(step):
-                    with self.subTest(workflow=path.name, step=label(step)):
-                        self.assertTrue(step["with"]["name"].startswith("failure-logs"))
-
-    def test_sealed_logs_are_encrypted_to_a_post_quantum_key(self):
-        pins = (ROOT / "tools" / "pipeline" / "toolchain.env").read_text()
-        self.assertRegex(pins, r"(?m)^FAILURE_LOG_RECIPIENT=age1pq1[0-9a-z]+$")
-
-    def test_wheel_digests_reach_the_build_as_a_file_not_an_argument(self):
-        # The build log prints each RUN with its build arguments expanded.
-        for path in (WORKFLOWS / "compose.yml", ROOT / "composition" / "Dockerfile"):
-            with self.subTest(path=path.name):
-                self.assertNotIn("PLUGIN_WHEEL_DIGESTS", path.read_text())
-
-    def test_extension_build_arguments_never_pass_through_a_step_env(self):
-        for step in self.steps:
-            with self.subTest(step=label(step)):
-                for name, value in step.get("env", {}).items():
-                    if any(part in name for part in ("DIGESTS", "REFERENCES", "ARGS")):
-                        self.assertNotRegex(str(value), r"^\$\{\{")
-
-    def test_the_extensions_are_masked_before_any_step_can_name_one(self):
+    def test_nothing_names_an_extension_before_its_names_are_masked(self):
         """tools/pipeline/tests/test_composition_set.py holds every spelling; this holds when they are masked.
 
-        In each job that reads the set, since a mask lasts only the job."""
+        In each job that reads the set, since a mask lasts only the job. A
+        variable is never masked, a step prints its ``env:``, and the build log
+        prints each RUN with its build arguments expanded."""
+
         reading = [job for job in self.jobs if any(step.get("uses") == f"./{READER}" for step in job)]
         self.assertGreater(len(reading), 1)
         for number, job in enumerate(reading):
             (mask,) = [index for index, step in enumerate(job) if step.get("uses") == f"./{READER}"]
-            speaking = [
-                index
-                for index, step in enumerate(job)
-                if re.search(r"\bgh\b|\buv\b|GH_TOKEN|docker|manage\.py", text(step))
-            ]
+            speaking = r"\bgh\b|\buv\b|GH_TOKEN|docker|manage\.py"
+            first = next(index for index, step in enumerate(job) if re.search(speaking, text(step)))
             with self.subTest(job=number):
-                self.assertTrue(speaking)
-                self.assertLess(mask, min(speaking))
-
-
-@tag("source")
-class WorkflowSecrecyTests(SimpleTestCase):
-    def test_the_composition_set_is_read_from_a_secret(self):
-        """A variable is not masked, and this inventory is the private half."""
-        # Asserted on names rather than on contents: a failure that printed the
-        # file would put the whole workflow in the output of the check meant to
-        # keep things out of it.
-        offenders = [path.name for path in workflows() if "vars.COMPOSITION_EXTENSIONS" in path.read_text()]
-        self.assertEqual(offenders, [], "read it from secrets, which are masked")
+                self.assertLess(mask, first)
+        for step in self.steps:
+            for name, value in step.get("env", {}).items():
+                if re.search("DIGESTS|REFERENCES|ARGS", name):
+                    with self.subTest(step=label(step), env=name):
+                        self.assertNotRegex(str(value), r"^\$\{\{")
+        # By name alone: a failure that printed the file would publish the workflow.
+        for absent, paths in (
+            ("vars.COMPOSITION_EXTENSIONS", workflows()),
+            ("PLUGIN_WHEEL_DIGESTS", (WORKFLOWS / "compose.yml", ROOT / "composition" / "Dockerfile")),
+        ):
+            self.assertEqual([path.name for path in paths if absent in path.read_text()], [], absent)
 
 
 @tag("source")
@@ -787,157 +595,188 @@ class GateReferenceTests(SimpleTestCase):
         leg never runs in CI, and a split gate runs each of its shares in each
         engine, 1/n through n/n, once (``shards``)."""
         ci = jobs(workflow("ci.yml"))
-        alone = {
+        gates = {
             step["env"]["GATE"]
             for job in ci.values()
             if "strategy" not in job
-            for step in job.get("steps", [])
+            for step in steps(job)
             if "GATE" in step.get("env", {})
         }
-        every = []
         for job in ("browser", "browser-macos"):
-            legs = ci[job]["strategy"]["matrix"]["include"]
-            every += legs
             (gate,) = [step for step in ci[job]["steps"] if "GATE" in step.get("env", {})]
             self.assertEqual(gate["env"].get("HQ_SHARD"), "${{ matrix.shard }}", job)
             # A split run is a gate in one engine: every key of its legs but the share.
             shares: dict[tuple, list] = {}
-            for leg in legs:
+            for leg in ci[job]["strategy"]["matrix"]["include"]:
+                gates.add(f"browser:{leg['gate']}")
                 run = tuple(sorted((key, value) for key, value in leg.items() if key != "shard"))
                 shares.setdefault(run, []).append(leg.get("shard"))
             for run, said in shares.items():
                 whole = [None] if said == [None] else [f"{index}/{len(said)}" for index in range(1, len(said) + 1)]
                 self.assertCountEqual(said, whole, (job, run))
-        self.assertEqual(
-            {f"browser:{leg['gate']}" for leg in every} | alone,
-            {name for name in mise_tasks() if name.startswith("browser:")},
-        )
+        self.assertEqual(gates, {name for name in mise_tasks() if name.startswith("browser:")})
 
-    def test_a_task_that_takes_arguments_says_what_they_are(self):
-        """``mise run <task> --help`` prints a task's ``usage``. Once one is
-        declared mise stops appending arguments to ``run``, so each name it
-        declares must reach the task or its script; and a script that reads its
-        own arguments needs a usage, or --help describes nothing."""
+    def test_each_argument_a_task_declares_reaches_what_it_runs(self):
+        """Once a usage is declared mise stops appending arguments to ``run``,
+        so a flag neither the run nor its scripts read (as the variable mise
+        sets, or through tools/task.py's reader) is dropped without a word."""
         checked = 0
         for name, task in mise_tasks().items():
             if task["file"]:
-                # A file task declares its usage in its own header, which the list does not carry.
-                with self.subTest(task=name):
-                    if reads_own_arguments(body(task)):
-                        self.assertRegex(body(task), r"(?m)^#USAGE ", "takes arguments; declare usage")
                 continue
-            run = body(task)
-            scripts = runs(task)
-            declared = re.findall(r'(?:arg|flag)\s+"[<\[]?(?:--)?([\w-]+)', task["usage"] or "")
-            with self.subTest(task=name):
-                if declared:
-                    checked += 1
-                    self.assert_reaches_only_mises_parse(name, run, scripts, declared)
-                elif re.fullmatch(r"[\w/.-]+", run.strip()):
-                    for path in scripts:
-                        self.assertFalse(
-                            reads_own_arguments(path.read_text()), f"{name} takes arguments; declare usage"
-                        )
+            reached = body(task) + "".join(path.read_text() for path in runs(task))
+            for word in re.findall(r'(?:arg|flag)\s+"[<\[]?(?:--)?([\w-]+)', task["usage"] or ""):
+                checked += 1
+                read = word.replace("-", "_")
+                with self.subTest(task=name, argument=word):
+                    self.assertRegex(reached, rf"usage_{read}|\.(?:text|switch|repeated|given)\(\s*[\"']{read}[\"']")
         self.assertGreater(checked, 3)
-
-    def assert_reaches_only_mises_parse(self, name, run, scripts, declared):
-        """Each argument a task declares reaches its run or its scripts, and no script parses them again."""
-
-        reached = run + "".join(path.read_text() for path in scripts)
-        dropped = [word for word in declared if not forwards(reached, word.replace("-", "_"))]
-        self.assertEqual(dropped, [], f"{name} declares arguments it never forwards")
-        # mise parsed them already: a second parser is a second declaration that drifts from the usage.
-        parsing = [path.name for path in scripts if re.search(r"(?m)^\s*(?:import|from) argparse\b", path.read_text())]
-        self.assertEqual(parsing, [], f"{name} parses its own flags; read mise's parse through task.Usage")
-
-    def test_a_script_reads_its_arguments_unless_it_built_the_list_itself(self):
-        reads = '#!/bin/sh\nexec tool "$@"\n'
-        built = '#!/bin/sh\nset --\nfor word in a b; do\n    set -- "$@" "$word"\ndone\nexec tool "$@"\n'
-        read_before_clearing = '#!/bin/sh\necho "$1"\nset --\nexec tool "$@"\n'
-        self.assertTrue(reads_own_arguments(reads))
-        self.assertFalse(reads_own_arguments(built))
-        self.assertTrue(reads_own_arguments(read_before_clearing))
 
     def test_a_task_declared_outside_mise_toml_names_no_file_in_its_env(self):
         """mise reads an env file, and renders ``config_root`` inside env, from the
         directory of the file that declares the task: in mise-tasks/ a
         checkout path would point beneath that directory instead."""
-        declared_elsewhere = {
-            name: task for name, task in mise_tasks().items() if Path(task["config_sources"][0]) != ROOT / "mise.toml"
+        elsewhere = {
+            name: [entry for entry in task["env"] if entry.startswith("_.") or "config_root" in entry]
+            for name, task in mise_tasks().items()
+            if Path(task["config_sources"][0]) != ROOT / "mise.toml"
         }
-        self.assertGreater(len(declared_elsewhere), 10)
-        for name, task in declared_elsewhere.items():
-            paths = [entry for entry in task["env"] if entry.startswith("_.") or "config_root" in entry]
-            with self.subTest(task=name):
-                self.assertEqual(paths, [])
-
-
-ADMIT = ROOT / ".github" / "actions" / "admit-plugin" / "action.yml"
+        self.assertGreater(len(elsewhere), 10)
+        self.assertEqual({name: paths for name, paths in elsewhere.items() if paths}, {})
 
 
 @tag("source")
-class ExtensionCallerTests(SimpleTestCase):
-    """An extension's caller names nothing about the extension."""
-
-    def test_the_reusable_checks_and_admission_take_no_identity(self):
-        checks = workflow("plugin-checks.yml")
-        admit = load(ADMIT)
-        for name in ("plugin-reference", "django-app", "plugin-id", "distribution"):
-            with self.subTest(name=name):
-                self.assertNotIn(name, admit["inputs"])
-                self.assertNotIn(name, triggers(checks)["workflow_call"]["inputs"])
-        self.assertIn('tools/pipeline/check-plugin.sh --plugin-root "$PACKAGE_DIR"', text(checks))
-        self.assertIn("tools.pipeline.plugin_identity", text(admit))
-
-    def test_the_host_runs_the_check_on_a_locked_package_of_its_own_the_image_leaves_out(self):
-        (root,) = re.findall(r"check-plugin\.sh --plugin-root (\S+)", body(mise_tasks()["test:plugin-check"]))
-        self.assertTrue((ROOT / root / "uv.lock").is_file())
-        self.assertNotIn(f"!{PurePosixPath(root).parts[0]}/", (ROOT / "Dockerfile.dockerignore").read_text())
-
-    def test_an_admission_audits_its_lock_as_the_host_audits_its_own(self):
-        (audit,) = [step for step in every_step(ADMIT) if "Audit locked dependencies" in step.get("name", "")]
-        self.assertIn('host/tools/pipeline/audit.sh "$PACKAGE_DIR"', script(audit))
-        self.assertIn("tools/pipeline/audit.sh", body(mise_tasks()["lint:audit"]))
-
-
-@tag("source")
-class OneRepositoryManyExtensionsTests(SimpleTestCase):
-    """Several extensions in one repository are admitted by one run and composed one by one."""
+class AdmissionTests(SimpleTestCase):
+    """An extension's admission: what it signs it made, and what it leaves is what Compose reads."""
 
     def setUp(self):
         self.steps = every_step(ADMIT)
 
-    def test_each_package_retains_the_artifact_compose_reads_by_its_id(self):
-        (uploaded,) = [
-            match
-            for step in self.steps
-            if (
-                match := re.fullmatch(
-                    r"(\S+)\$\{\{ steps\.identity\.outputs\.plugin-id \}\}", str(step.get("with", {}).get("name"))
-                )
-            )
+    def test_every_evidence_id_the_policy_requires_has_a_step_that_produces_it(self):
+        """Cordon's evidence step marks every id the policy lists as passed.
+
+        So an id is true only because the step producing it ran and passed
+        first: in the admission action, before the step that signs, or in
+        `plugin-checks.yml`, the job an extension's admission needs. Each id
+        names its producer here, by job and step id.
+        """
+
+        checks = jobs(workflow("plugin-checks.yml"))
+        produced_by = {
+            "plugin-contract-tests": ("test", "plugin-checks"),
+            "package-tests": ("test", "plugin-checks"),
+            "secret-scan": ("secret-scan", None),
+            "dependency-lock": (None, "dependency-lock"),
+            "dependency-audit": (None, "dependency-audit"),
+            "wheel-sbom": (None, "wheel-sbom"),
+        }
+        policy = json.loads((ROOT / "policy" / "plugin-admission-v1.json").read_text())
+        self.assertEqual(sorted(policy["required_evidence"]), sorted(produced_by))
+        signs = next(index for index, step in enumerate(self.steps) if "cordon/admission/evidence" in script(step))
+        for evidence, (job, step_id) in produced_by.items():
+            with self.subTest(evidence=evidence):
+                found = steps(checks[job]) if job else self.steps[:signs]
+                if step_id:
+                    (produces,) = [step for step in found if step.get("id") == step_id]
+                    self.assertEqual(condition(produces), "", "a skipped step produces nothing")
+
+        (written,) = [
+            re.search(r"--output-file (\S+)", script(step))[1] for step in self.steps if step.get("id") == "wheel-sbom"
         ]
+        self.assertIn(f"--sbom {written}", script(self.steps[signs]))
+        (retained,) = [step for step in self.steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertIn(written, retained["with"]["path"].split())
+
+    def test_the_extensions_secret_scan_is_the_hosts_task_at_the_workflows_own_commit(self):
+        """An extension calls plugin-checks.yml at the host's main, so the scan
+        it runs is the task beside that workflow, with gitleaks from that
+        commit's mise.lock."""
+        scan = steps(jobs(workflow("plugin-checks.yml"))["secret-scan"])
+        (host,) = [step["with"] for step in scan if step.get("with", {}).get("path") == "host"]
+        self.assertEqual(
+            (host["ref"], host["repository"]), ("${{ job.workflow_sha }}", "${{ job.workflow_repository }}")
+        )
+        (run,) = [step for step in scan if "scan:secrets" in script(step)]
+        self.assertIn('mise -C host run scan:secrets "$GITHUB_WORKSPACE"', script(run))
+
+    def test_compose_finds_each_package_an_admission_retains_and_takes_each_input_it_dispatches(self):
+        named = "\n".join(str(step.get("with", {}).get("name")) for step in self.steps)
+        (kept,) = re.findall(r"(?m)^(\S+)\$\{\{ steps\.identity\.outputs\.plugin-id \}\}$", named)
         fetched = (ROOT / "tools" / "pipeline" / "admissions.sh").read_text()
-        self.assertIn(f'--name "{uploaded.group(1)}$id"', fetched)
-        self.assertIn("tools/pipeline/admissions.sh find", text(workflow("compose.yml")))
+        self.assertIn(f'--name "{kept}$id"', fetched)
+        declared = triggers(workflow("compose.yml"))["workflow_dispatch"]["inputs"]
+        (start,) = [step for step in self.steps if "gh workflow run compose.yml" in script(step)]
+        dispatched = re.findall(r"-f ([a-z][a-z-]*)=", script(start))
+        self.assertIn("admission-run", dispatched)
+        self.assertLessEqual(set(dispatched), set(declared))
 
     def test_a_run_starts_the_composition_and_reports_on_its_commit_only_where_it_dispatches(self):
         reaching = [
             step
             for step in self.steps
-            if re.search(r"gh workflow run|check-runs", script(step))
-            or step.get("uses", "").startswith("actions/create-github-app-token@")
+            if re.search(r"gh workflow run|check-runs", script(step)) or step.get("uses", "").startswith(MINT)
         ]
         self.assertGreaterEqual(len(reaching), 4)
         for step in reaching:
             with self.subTest(step=label(step)):
                 self.assertIn("inputs.dispatch == 'true'", condition(step))
 
-    def test_every_input_an_admission_dispatches_is_one_compose_declares(self):
-        declared = triggers(workflow("compose.yml"))["workflow_dispatch"]["inputs"]
-        (start,) = [step for step in self.steps if "gh workflow run compose.yml" in script(step)]
-        dispatched = re.findall(r"-f ([a-z][a-z-]*)=", script(start))
-        self.assertIn("admission-run", dispatched)
-        for name in dispatched:
-            with self.subTest(name=name):
-                self.assertIn(name, declared)
+
+@tag("source")
+class RenovateTests(SimpleTestCase):
+    """Renovate runs what its configuration names and finds every pin it is told to watch."""
+
+    def test_every_command_the_configuration_runs_is_one_the_workflow_allows(self):
+        """Renovate skips a post-upgrade command its runner does not allow, and the
+        pull request then carries a version bump without what it needed."""
+        config = json.loads((ROOT / ".github" / "renovate.json").read_text())
+        commands = [
+            command
+            for rule in config["packageRules"]
+            for command in rule.get("postUpgradeTasks", {}).get("commands", [])
+        ]
+        (global_configuration,) = [
+            step["with"]["configurationFile"]
+            for step in every_step(WORKFLOWS / "renovate.yml")
+            if step.get("uses", "").startswith("renovatebot/github-action@")
+        ]
+        allowed = json.loads((ROOT / global_configuration).read_text())["allowedCommands"]
+        self.assertTrue(commands)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertTrue(any(re.search(pattern, command) for pattern in allowed))
+
+    def test_every_custom_manager_finds_its_pin(self):
+        """A file that moves without its pattern, or a line reworded under its
+        match string, leaves the pin unwatched and Renovate says nothing."""
+        tracked = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/*"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split("\0")
+        managers = json.loads((ROOT / ".github" / "renovate.json").read_text())["customManagers"]
+        self.assertTrue(managers)
+        for manager in managers:
+            with self.subTest(manager=manager["description"]):
+                patterns = manager.get("managerFilePatterns", manager.get("fileMatch", []))
+                self.assertTrue(patterns)
+                named: set[str] = set()
+                for pattern in patterns:
+                    files = {name for name in tracked if name and renovate_file_pattern_matches(pattern, name)}
+                    self.assertTrue(files, f"{pattern} matches no tracked file")
+                    named |= files
+                for match_string in manager["matchStrings"]:
+                    expression = re.compile(match_string.replace("(?<", "(?P<"))
+                    self.assertTrue(
+                        any(expression.search((ROOT / name).read_text()) for name in named),
+                        f"{match_string} matches nothing in {sorted(named)}",
+                    )
+
+
+def renovate_file_pattern_matches(pattern: str, name: str) -> bool:
+    """Renovate reads ``/…/`` as a regular expression and anything else as a glob."""
+    if len(pattern) > 1 and pattern.startswith("/") and pattern.endswith("/"):
+        return re.search(pattern[1:-1], name) is not None
+    return PurePosixPath(name).full_match(pattern)

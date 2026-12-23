@@ -6,6 +6,7 @@ reader of what the section declares.
 """
 
 from collections import defaultdict
+from functools import cache, partial
 
 from ..composed_providers import provided
 from ..derived_inputs import estate_variant
@@ -23,8 +24,9 @@ def gather_findings(estate: FindingEstate, *, principal: Principal, rule: str = 
     sections = {domain.id for domain in all_domains() if domain.integration.findings is not None}
     found: dict[str, tuple[Finding, ...]] = {}
     theirs: defaultdict[str, dict[str, FindingRule]] = defaultdict(dict)
+    reads = cache(partial(_reads_section, principal))
     for declared in finding_rules():
-        if not declared.gathered or (rule and declared.name != rule) or not _reads_section(principal, declared):
+        if not declared.gathered or (rule and declared.name != rule) or not reads(declared.domain):
             continue
         if declared.domain in sections:
             theirs[declared.domain][declared.name] = declared
@@ -52,8 +54,8 @@ def _section_found(
     return {declared.name: detected(declared, estate) for declared in finding_rules() if declared.name in names}
 
 
-def _reads_section(principal: Principal, rule: FindingRule) -> bool:
+def _reads_section(principal: Principal, domain: str) -> bool:
     resources = held_graph().resources
     return principal.permits(
-        *(gate for name in resources_of(rule.domain) for gate in required_capability_names(resources[name]))
+        *(gate for name in resources_of(domain) for gate in required_capability_names(resources[name]))
     )

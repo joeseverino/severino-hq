@@ -14,7 +14,9 @@ from itertools import batched
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote
 
-from .http_read import UNREACHABLE, fetch
+lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding
+
+from .outside_service import OutsideService
 
 API = "https://api.osv.dev/v1"
 TIMEOUT_SECONDS = 20
@@ -45,6 +47,9 @@ _ECOSYSTEMS = {
 
 class OSVReadError(Exception):
     """OSV could not be read, in words a person can act on."""
+
+
+OSV = OutsideService("OSV", OSVReadError)
 
 
 def _parsed(purl: str) -> tuple[str, str, str, str, dict[str, str]] | None:
@@ -110,20 +115,13 @@ def _read(method: str, path: str, content: bytes | None = None) -> Any:
     body."""
 
     headers = {} if content is None else {"Content-Type": "application/json"}
-    try:
-        response, body = fetch(
-            method, f"{API}{path}", headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, content=content
-        )
-    except UNREACHABLE as exc:
-        raise OSVReadError(f"Could not reach OSV: {exc}") from exc
-    if not response.is_success:
-        raise OSVReadError(f"OSV returned HTTP {response.status_code}.")
-    if len(body) > MAX_RESPONSE_BYTES:
-        raise OSVReadError("OSV's answer was too large.")
-    try:
-        return json.loads(body)
-    except ValueError as exc:
-        raise OSVReadError("OSV's answer was not JSON.") from exc
+    url = f"{API}{path}"
+    answer = OSV.ask(
+        url, method=method, headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, content=content
+    )
+    if not answer.response.is_success:
+        raise OSVReadError(f"OSV returned HTTP {answer.response.status_code}.")
+    return answer.json()
 
 
 def _unordered(purl: str) -> bool:
@@ -234,7 +232,7 @@ def finding(vulnerability: Mapping[str, Any], purl: str, modified: str = "") -> 
     }
 
 
-def grouped(findings: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
+def grouped(findings: Iterable[VulnerabilityFinding]) -> tuple[VulnerabilityFinding, ...]:
     """Each vulnerability once per package, in the order first found.
 
     OSV's aliases name the same vulnerability in other databases, symmetric
@@ -244,10 +242,10 @@ def grouped(findings: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], .
     """
 
     # (where, names, members), each the package and version it is found in.
-    groups: list[tuple[tuple[Any, Any], set[str], list[Mapping[str, Any]]]] = []
+    groups: list[tuple[tuple[str, str], set[str], list[VulnerabilityFinding]]] = []
     for item in findings:
-        where = (item.get("package"), item.get("installed"))
-        names = {str(item.get("id", "")), *(str(alias) for alias in item.get("aliases") or ())} - {""}
+        where = (item.package, item.installed)
+        names = {item.id, *item.aliases} - {""}
         joined = [group for group in groups if group[0] == where and group[1] & names]
         members = [member for group in joined for member in group[2]]
         if joined:
@@ -260,10 +258,11 @@ def grouped(findings: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], .
     return tuple(_merged(names, members) for _where, names, members in groups)
 
 
-def _merged(names: set[str], members: list[Mapping[str, Any]]) -> Mapping[str, Any]:
-    lead = min(members, key=lambda member: (not member.get("severity"), str(member.get("id", ""))))
-    return {
-        **lead,
-        "aliases": tuple(sorted(names - {str(lead.get("id", ""))})),
-        "fixed": tuple(dict.fromkeys(str(fixed) for member in members for fixed in member.get("fixed") or ())),
-    }
+def _merged(names: set[str], members: list[VulnerabilityFinding]) -> VulnerabilityFinding:
+    lead = min(members, key=lambda member: (not member.severity, member.id))
+    return lead.model_copy(
+        update={
+            "aliases": tuple(sorted(names - {lead.id})),
+            "fixed": tuple(dict.fromkeys(fixed for member in members for fixed in member.fixed)),
+        }
+    )

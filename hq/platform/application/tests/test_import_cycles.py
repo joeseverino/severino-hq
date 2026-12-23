@@ -13,7 +13,7 @@ from pathlib import Path
 from django.test import SimpleTestCase, tag
 
 from ..code_identity import HOST
-from .facts import ROOT, Import, imports, module_name, package_of
+from .facts import ROOT, Import, imports, module_name, package_of, scan
 
 # What keeps an import from running as its module does.
 WAITING = {"lazy", "called", "typed"}
@@ -60,9 +60,6 @@ class ImportCycleTests(SimpleTestCase):
         self.assertFalse(cycle, " -> ".join(cycle))
 
     def test_a_lazy_import_closes_no_loop_and_an_eager_one_does(self):
-        eager = {"example.a": {"example.b"}, "example.b": {"example.a"}}
-        self.assertTrue(cycle_in(eager))
-
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "example").mkdir()
@@ -86,3 +83,25 @@ class ImportCycleTests(SimpleTestCase):
             names = [each.names[0][0] for each in executed(imports(module.name))]
 
         self.assertEqual(names, ["example.otherwise", "example.tried", "example.fallback", "example.in_class"])
+
+
+@tag("source")
+class ScanTests(SimpleTestCase):
+    """The scan every source check reads the code by, refusing what it would read as nothing there."""
+
+    def test_a_scan_that_would_read_nothing_or_the_whole_module_is_refused(self):
+        with self.assertRaisesMessage(FileNotFoundError, "example/moved"):
+            scan({"module": {"kind": "module"}}, "example/moved")
+
+        # ast-grep reports each node a relational rule matched, so each match would carry its whole module.
+        here = "hq/platform/application/tests/facts.py"
+        blocks = {"any": [{"kind": "block"}, {"all": [{"kind": "module"}]}], "stopBy": "end"}
+        for rule in (
+            {"kind": "import_statement", "inside": {"kind": "module"}},
+            {"kind": "call", "has": {"not": {"inside": blocks}}},
+        ):
+            with self.subTest(rule=rule), self.assertRaisesMessage(ValueError, "facts.TOP"):
+                scan({"example": rule}, here)
+        self.assertTrue(
+            scan({"example": {"kind": "return_statement", "inside": {"kind": "block", "stopBy": "end"}}}, here)
+        )

@@ -14,7 +14,7 @@ from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link
 from hq.platform.application.labels import Listed, capfirst
-from hq.platform.application.moments import moment, when_day
+from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
@@ -200,9 +200,11 @@ def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
 def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     # An update no plan weighs (one its host builds) is its update's words.
     standing, plan, said, state = group["standing"], group["plan"], group.get("said"), group.get("state")
-    release = (plan.release if plan else None) or {}
+    release = plan.release if plan else None
     image = (
-        replace(change(standing.label, state.target, url=release.get("url", ""), code=True), lines=_later(state))
+        replace(
+            change(standing.label, state.target, url=release.url if release else "", code=True), lines=_later(state)
+        )
         if state is not None and state.target
         else Cell(standing.label, readout=True)
     )
@@ -243,7 +245,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         said = (
             "" if update else ended(capfirst(f"{standing.summary}, and {standing.held_back or 'no newer release yet'}"))
         )
-    if plan and plan.release and (published := moment(plan.release.get("published"))):
+    if plan and plan.release and (published := plan.release.published_at):
         said += f" Released {when_day(published)}."
     moved = (
         (Cell.toned(f"Its tag {standing.tag} now points to a newer image than the one running.", "attention"),)
@@ -252,11 +254,11 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     )
     advisories = tuple(
         replace(
-            Cell.state(Severity.of(advisory["severity"])),
-            role="prose" if advisory.get("summary") else "",
+            Cell.state(Severity.of(advisory.severity)),
+            role="prose" if advisory.summary else "",
             parts=Listed(
-                Cell.of(declared_link(advisory["id"], web_url(advisory.get("url", "")), kind="dependency")),
-                Cell(advisory["summary"]) if advisory.get("summary") else None,
+                Cell.of(declared_link(advisory.id, web_url(advisory.url), kind="dependency")),
+                Cell(advisory.summary) if advisory.summary else None,
                 join="spaced",
             ),
         )
@@ -264,11 +266,11 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     )
     urgent = tuple(
         replace(
-            Cell.toned(Severity.of(finding["severity"]), "serious"),
+            Cell.toned(Severity.of(finding.severity), "serious"),
             parts=Listed(
-                Cell.of(declared_link(finding["id"], web_url(finding.get("url", "")), kind="dependency")),
-                Cell(finding["package"], readout=True),
-                change(finding["installed"], get_text_list(list(finding["fixed"]), "or")),
+                Cell.of(declared_link(finding.id, web_url(finding.url), kind="dependency")),
+                Cell(finding.package, readout=True),
+                change(finding.installed, get_text_list(list(finding.fixed), "or")),
                 join="spaced",
             ),
         )

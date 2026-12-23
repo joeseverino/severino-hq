@@ -18,18 +18,26 @@ from hq.platform.application.integration_specs import BEFORE_FIELD, SINCE_FIELD
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
+from hq.platform.application.page_body import History, Notice, Part, Section, changed
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.references import Kind, resolve
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.security import Capability, Principal, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.playbook_models import SourceProposal
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
-lazy from hq.platform.application.automation_sources import adopted_revision, decisions, of_audit_entry, playbook_table
+lazy from hq.platform.application.automation_sources import (
+    Reviewed,
+    adopted_revision,
+    decisions,
+    of_audit_entry,
+    playbook_table,
+    scan_notices,
+)
 lazy from hq.platform.application.held_answer import awaiting_ids
 
 from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
@@ -48,7 +56,6 @@ class AuditLogListView(ListPageMixin, TemplateView):
     # A security log: read apart from the baseline READ a viewer holds.
     required_capability = Capability.READ_AUDIT_LOG
     resource = "audit"
-    template_name = "list_page.html"
     page_size = 50
     page_title = "Audit log"
     table_empty_remedy = False
@@ -212,8 +219,8 @@ _NAMES: Mapping[str, Kind] = {
 def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> tuple[Fact, ...]:
     """Each metadata fact the rows above leave unsaid: its value in words,
     linked to the page of the thing it names where it names one. An agent
-    the Who row names by the name it chose for itself is still said here as
-    the client id it was verified as."""
+    the Who row reads by its name is still said here as the client id it was
+    verified as."""
 
     stated = _STATED_ABOVE if said.words_as_stored(str(metadata.get("actor") or "")) else _STATED_ABOVE - {"actor"}
     rows = []
@@ -287,7 +294,6 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     required_capability = Capability.READ_AUDIT_LOG
     model = AuditLog
-    template_name = "core/auditlog_detail.html"
     context_object_name = "event"
 
     @override
@@ -322,19 +328,31 @@ class AuditLogDetailView(PageMixin, DetailView):
     page_trail = (("Audit log", reverse_lazy("core:audit_list")),)
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        event = self.object
+    def body(self):
+        """The entry, what it changed, the scan it records being read as it is
+        decided on, then the entries beside it."""
 
+        event, scan, reader = self.object, self.scan, web_principal(self.request.user)
         metadata = event.metadata or {}
         attributed = who(event)
-        context["changes"] = approval_review.ChangePreview(
+        changes = approval_review.ChangePreview(
             label="Changes", rows=change_rows(event.object_type, metadata.get("changes")), lines=(), made=True
         )
+        return (
+            Section("Event", (*self._facts(attributed), *(_scan_facts(scan) if scan else ()))),
+            # Everything else in the metadata, minus what those rows already say.
+            Section("Metadata", metadata_rows(metadata, attributed)),
+            changed(changes),
+            *(self._scanned(scan, reader) if scan else ()),
+            Section("Other entries", History(groups=self._other_entries(event))),
+        )
+
+    def _facts(self, attributed: Attribution) -> tuple[Fact, ...]:
+        event = self.object
         subject = _subject(event)
         # A row about the operation itself has its id as its object's, already said there.
         operation_id = Code(event.operation_id) if event.operation_id != event.object_id else None
-        known = [
+        return (
             Fact("When", event.created_at),
             Fact("Who", attributed.asker, Linked(attributed.approved, attributed.approval_url)),
             Fact(
@@ -352,32 +370,21 @@ class AuditLogDetailView(PageMixin, DetailView):
             ),
             Fact("Operation", Listed(operation_words(event), operation_id, join="spaced")),
             Fact("Message", Quoted(message_of(event))),
-        ]
-        # Everything else in the metadata, minus what those rows already say.
-        context["extra"] = metadata_rows(metadata, attributed)
+        )
 
-        if (scan := self.scan) is not None:
-            proposal = scan.proposal
-            (rejected,) = history.who_did_each(
-                history.asking(SourceProposal, (proposal,), changed="rejected_at"),
-            )
-            by = f" by {proposal.author}" if proposal.author else ""
-            known += [
-                Fact("Commit read", Quoted(f"{scan.revision} on {proposal.branch}{by}")),
-                Fact("Commit adopted", Code(adopted_revision())),
-                Fact("Rejected by", rejected.get(str(proposal.pk), NOBODY).words),
-                Fact("Rejected", proposal.rejected_at),
-            ]
-            context.update(
-                scan=scan,
-                # Each playbook it changes, with Adopt and Reject while it waits.
-                scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
-            )
-        context["facts"] = known
-        context["other_entries"] = self._other_entries(event)
-        return context
+    def _scanned(self, scan: Reviewed, reader: Principal) -> tuple[Part | None, ...]:
+        """Each playbook the scan changes, with Adopt and Reject while it
+        waits, under what stops HQ adopting it and what adopting it ends."""
 
-    def _other_entries(self, event: AuditLog) -> list[history.HistoryGroup]:
+        table = playbook_table(adopted_procedures(), scan, reader, every=False)
+        return (
+            *scan_notices(scan),
+            Notice("More access", tuple(scan.unmarked)) if scan.unmarked else None,
+            Section("Playbooks", table),
+            changed(scan.preview) if scan.preview else None,
+        )
+
+    def _other_entries(self, event: AuditLog) -> tuple[history.HistoryGroup, ...]:
         """The entries beside this one, one group each, as lines of the
         history: the rest of the chain it is part of, each of its operations a
         line with what it changed beneath it, then everything else to its
@@ -398,4 +405,20 @@ class AuditLogDetailView(PageMixin, DetailView):
                         "audit-object-history" if groups else "",
                     )
                 )
-        return groups
+        return tuple(groups)
+
+
+def _scan_facts(scan: Reviewed) -> tuple[Fact, ...]:
+    """The commit a scan read, the one adopted, and who rejected it."""
+
+    proposal = scan.proposal
+    (rejected,) = history.who_did_each(
+        history.asking(SourceProposal, (proposal,), changed="rejected_at"),
+    )
+    by = f" by {proposal.author}" if proposal.author else ""
+    return (
+        Fact("Commit read", Quoted(f"{scan.revision} on {proposal.branch}{by}")),
+        Fact("Commit adopted", Code(adopted_revision())),
+        Fact("Rejected by", rejected.get(str(proposal.pk), NOBODY).words),
+        Fact("Rejected", proposal.rejected_at),
+    )

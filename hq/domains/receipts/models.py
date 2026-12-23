@@ -5,6 +5,7 @@ from typing import override
 
 from django.db import models
 
+from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
 from hq.platform.application.references import Kind
 from hq.platform.core.timestamped import TimestampedModel
@@ -18,11 +19,11 @@ class Receipt(TimestampedModel):
     """A receipt file linked to an expense and/or an asset."""
 
     file = models.FileField(upload_to=receipt_upload_path, storage=PrivateReceiptStorage())
-    original_filename = models.CharField(max_length=255, blank=True)
+    original_filename = QuotedCharField(max_length=255, blank=True)
     content_type = models.CharField(max_length=100, blank=True)
     size_bytes = models.PositiveIntegerField(default=0)
 
-    vendor = models.CharField(max_length=160, blank=True)
+    vendor = QuotedCharField(max_length=160, blank=True)
     date = models.DateField(null=True, blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     notes = models.TextField(blank=True)

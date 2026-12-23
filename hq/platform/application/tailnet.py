@@ -9,20 +9,38 @@ sweep cannot answer says so rather than guessing.
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND, HostTailnetLockRecord
+from hq.domains.control_plane.observations.tailscale import (
+    PolicyAppConnector,
+    PolicyDns,
+    PolicyGrant,
+    PolicyGroup,
+    PolicyService,
+    PolicySettings,
+    PolicySSHRule,
+    PolicyTag,
+    PolicyTest,
+    TailnetDeviceRecord,
+    TailnetPolicyRecord,
+    TailnetReachRule,
+)
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
-lazy from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 
+from .arrivals import Arrival
 from .moments import span
 from .tone import Tone
 from .ui import ended
 lazy from . import machines
-lazy from .facts import inventory_records, stored_snapshots
+lazy from .arrivals import arrivals
+lazy from .facts import last_held, records_of, stored_snapshots
 lazy from .infrastructure import enabled_resources
+lazy from .locate import container_hosts
 lazy from .tailnet_ports import port_on, port_order
 
 # The settings row naming the tailnet's resolvers, by address.
@@ -37,63 +55,19 @@ TAILNET_LOCK = "Tailnet lock"
 SIGNING_DEVICES = "Signing devices"
 
 
-@dataclass(frozen=True, slots=True)
-class Device:
-    """One machine as the policy names it: an owner, some tags, some ports."""
+class Device(TailnetDeviceRecord):
+    """A tailnet device as it was read, with what HQ's other readings say of it.
 
-    name: str
-    # Tailscale's stable id for the device, which outlives the re-authentication
-    # that rotates ``public_key``: what an agent's call is attributed to.
-    node_id: str = ""
-    user: str = ""
-    tags: tuple[str, ...] = ()
-    reach: dict[int, tuple[str, ...]] = field(default_factory=dict)
-    rules: dict[int, tuple[dict, ...]] = field(default_factory=dict)
-    addresses: tuple[str, ...] = ()
-    # Names the policy gives this device's addresses. Not a property of the
-    # device at all (the policy decides it) so it is attached when the two
-    # readings are joined rather than read from the device.
+    ``name`` is unique among the devices read (``devices``)."""
+
+    # Names the policy gives this device's addresses, which is the policy's
+    # decision and no property of the device.
     aliases: tuple[str, ...] = ()
-    dns_name: str = ""
-    os: str = ""
-    online: bool = False
-    observer: bool = False
-    # The link itself (path, handshake, traffic) is ``machines.Presence``'s.
-    endpoints: tuple[str, ...] = ()
-    key_expires: str = ""
-    # The WireGuard public key. A peering is not a claim in an inventory, it is
-    # two keys that have completed a handshake, and this is the half of that
-    # pair a page can show.
-    public_key: str = ""
-    # What actually admits a node, as distinct from what lists one. A device in
-    # the inventory has been seen; a device the tailnet has authorized and lock
-    # has signed is one the tailnet will carry traffic for.
-    # None where Tailscale did not say.
-    authorized: bool | None = None
-    lock_error: str = ""
+    # When it last reached HQ, and how.
+    reached_hq: Arrival | None = None
     observed_at: datetime | None = None
-
-    @property
-    def key(self) -> str:
-        """What tells it apart from every other device: Tailscale's id, else
-        its name where a reading carries no id. A join keys on this, never on
-        a name two devices may share."""
-
-        return self.node_id or self.name
-
-    @property
-    def label(self) -> str:
-        """The name worth showing a person for this device.
-
-        A node registers under whatever its operating system calls itself, and
-        several of them call themselves the same unhelpful thing: a phone
-        reporting "localhost" is not a bug in the sweep, it is the hostname.
-        The MagicDNS label is the tailnet's own name for the node and is unique
-        within it by construction, so it wins wherever the two disagree.
-        """
-
-        magic = self.dns_name.partition(".")[0]
-        return magic or self.name
+    # The controller that took the reading.
+    controller_id: str = ""
 
     @property
     def principals(self) -> frozenset[str]:
@@ -104,7 +78,7 @@ class Device:
         and tags reports a device the policy plainly admits as refused.
         """
 
-        return frozenset({self.user, *self.tags, *self.aliases} - {""})
+        return frozenset({self.user or "", *(self.tags or ()), *self.aliases} - {""})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -117,7 +91,7 @@ class Verdict:
     via: tuple[str, ...] = ()
     # The rules that decided it, so the answer shows its own reasoning and an
     # operator can go and change the thing that produced it.
-    rules: tuple[dict, ...] = ()
+    rules: tuple[TailnetReachRule, ...] = ()
     # False where the port is allowed and bound only to loopback, so reaches nothing.
     reaches: bool = True
 
@@ -137,63 +111,52 @@ class Verdict:
 
 
 def devices() -> dict[str, Device]:
-    """Every device the last sweep described, by the name the tailnet uses."""
+    """Every device the last sweep described, by the name HQ tells it apart by:
+    the hostname it reports, or the tailnet's own label where several report one."""
 
-    # Both readings, from the one query that already fetches them together.
+    # Every reading, from the one query that already fetches them together.
     # The policy names addresses and the device reading names devices; only
-    # joined do they say which aliases admit which machine. Read through
-    # `policy()` instead, this would be a second identical query on every
-    # surface that is not inside a projection scope.
-    both = snapshots()
+    # joined do they say which aliases admit which machine.
     aliases_at: dict[str, list[str]] = {}
-    for snapshot in both[POLICY_KIND]:
-        for record in snapshot.records:
-            for alias, address in (record.get("hosts") or {}).items():
-                if alias and address:
-                    aliases_at.setdefault(str(address), []).append(str(alias))
-
+    for _snapshot, policy in last_held(TailnetPolicyRecord):
+        for alias, address in policy.hosts.items():
+            if alias and address:
+                aliases_at.setdefault(address, []).append(alias)
+    arrived = arrivals()
+    held = [(row, record) for row, record in last_held(TailnetDeviceRecord) if record.name]
+    sharing = Counter(record.name for _row, record in held)
     found: dict[str, Device] = {}
-    for snapshot in both[TAILNET_KIND]:
-        for record in snapshot.records:
-            name = str(record.get("name", ""))
-            if not name:
-                continue
-            found[name] = Device(
-                name=name,
-                node_id=str(record.get("node_id", "")),
-                user=str(record.get("user", "")),
-                tags=tuple(str(tag) for tag in record.get("tags") or ()),
-                reach={
-                    int(entry["port"]): tuple(entry.get("who") or ())
-                    for entry in record.get("reach") or ()
-                    if str(entry.get("port", "")).isdigit()
-                },
-                rules={
-                    int(entry["port"]): tuple(entry.get("rules") or ())
-                    for entry in record.get("reach") or ()
-                    if str(entry.get("port", "")).isdigit()
-                },
-                addresses=tuple(str(address) for address in record.get("addresses") or ()),
-                aliases=tuple(
-                    sorted(
-                        {
-                            alias
-                            for address in record.get("addresses") or ()
-                            for alias in aliases_at.get(str(address), ())
-                        }
-                    )
-                ),
-                dns_name=str(record.get("dns_name", "")),
-                os=str(record.get("os", "")),
-                online=bool(record.get("online")),
-                observer=bool(record.get("self")),
-                public_key=str(record.get("public_key", "")),
-                authorized=record.get("authorized"),
-                lock_error=str(record.get("lock_error", "")),
-                endpoints=tuple(str(endpoint) for endpoint in record.get("endpoints") or ()),
-                key_expires=str(record.get("key_expires", "")),
-                observed_at=snapshot.observed_at,
-            )
+    for row, record in held:
+        name = record.name if sharing[record.name] == 1 else record.label
+        # Where the tailnet gave no label of its own, the id still tells them apart.
+        name = name if name not in found else record.key
+        aliases = {alias for address in record.addresses for alias in aliases_at.get(address, ())}
+        found[name] = Device.model_construct(
+            **{
+                **vars(record),
+                "name": name,
+                "aliases": tuple(sorted(aliases)),
+                "reached_hq": arrived.get(name),
+                "observed_at": row.observed_at,
+                "controller_id": row.controller_id,
+            }
+        )
+    return found
+
+
+def observed_addresses() -> dict[str, str]:
+    """Every address HQ sees for itself, and what saw it.
+
+    Read from the two sweeps that report where a machine answers: the tailnet
+    names every address it hands out, and a container sweep names the host it
+    found containers on. Neither is a machine declaration, which is the point,
+    these are the addresses nobody needs to type.
+    """
+
+    found = {address: "seen on the tailnet" for device in devices().values() for address in device.addresses}
+    for address in container_hosts().values():
+        found.setdefault(address, "seen when containers were read")
+    found.pop("", None)
     return found
 
 
@@ -262,7 +225,7 @@ _PORT = re.compile(r"\*|[0-9]+(?:-[0-9]+)?")
 def ports() -> tuple[int, ...]:
     """Every port the sweep asked about, so the form offers exactly those."""
 
-    return tuple(sorted({port for device in devices().values() for port in device.reach}))
+    return tuple(sorted({asked.port for device in devices().values() for asked in device.reach or ()}))
 
 
 def may_reach(source: str, target: str, port: int, known: dict[str, Device] | None = None) -> Verdict:
@@ -285,8 +248,8 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
             known=False,
             detail=f"{source} has no user or tag, so no rule can match it.",
         )
-    admitted = who_answers.reach.get(port)
-    if admitted is None:
+    reach = who_answers.reaching(port)
+    if reach is None:
         return Verdict(
             allowed=False,
             known=False,
@@ -294,7 +257,7 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
         )
     # The sweep stored Tailscale's own answer for each device and port, with
     # groups already flattened to the users in them, so this is set membership.
-    matched = tuple(sorted(who_asks.principals & set(admitted)))
+    matched = tuple(sorted(who_asks.principals & set(reach.who)))
     owners = alias_owners(known)
     if matched:
         held = port_on(target, port)
@@ -306,7 +269,7 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
                 f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}" + where
             ),
             via=matched,
-            rules=who_answers.rules.get(port, ()),
+            rules=reach.rules,
             reaches=not where,
         )
     return Verdict(
@@ -314,8 +277,8 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
         known=True,
         detail=f"No rule allows {', '.join(as_devices(sorted(who_asks.principals), owners))} "
         f"to {owners.get(target, target)} on {port:d}. Allowed: "
-        f"{ended(', '.join(as_devices(admitted, owners)))}",
-        rules=who_answers.rules.get(port, ()),
+        f"{ended(', '.join(as_devices(reach.who, owners)))}",
+        rules=reach.rules,
     )
 
 
@@ -326,20 +289,21 @@ POLICY_KIND = TAILNET_POLICY_KIND
 class Policy:
     """The policy as HQ last read it, in the shape a page renders."""
 
-    groups: tuple[dict, ...] = ()
-    tags: tuple[dict, ...] = ()
-    grants: tuple[dict, ...] = ()
-    tests: tuple[dict, ...] = ()
-    settings: dict = field(default_factory=dict)
+    groups: tuple[PolicyGroup, ...] = ()
+    tags: tuple[PolicyTag, ...] = ()
+    grants: tuple[PolicyGrant, ...] = ()
+    tests: tuple[PolicyTest, ...] = ()
+    # Tailscale's settings and DNS; every value None where they were not read.
+    settings: PolicySettings = field(default_factory=PolicySettings)
     # Alias -> address, as the policy defines them.
     hosts: dict = field(default_factory=dict)
-    dns: dict = field(default_factory=dict)
+    dns: PolicyDns = field(default_factory=PolicyDns)
     # The controller's machine's own reading of tailnet lock, which the API
     # the rest is read from does not hold.
-    lock: dict = field(default_factory=dict)
-    services: tuple[dict, ...] = ()
-    app_connectors: tuple[dict, ...] = ()
-    ssh_rules: tuple[dict, ...] = ()
+    lock: HostTailnetLockRecord | None = None
+    services: tuple[PolicyService, ...] = ()
+    app_connectors: tuple[PolicyAppConnector, ...] = ()
+    ssh_rules: tuple[PolicySSHRule, ...] = ()
     # The grants as the document writes them, every key kept: what a fix
     # quotes back, where ``grants`` holds only what the reading extracted.
     written_grants: tuple[dict, ...] = ()
@@ -362,35 +326,33 @@ class Policy:
         """
 
         rows: list[tuple[str, str]] = []
-        nameservers = self.dns.get("dns") or []
-        if nameservers:
-            rows.append((RESOLVES_THROUGH, ", ".join(nameservers)))
-        rows.append(("MagicDNS", "On" if self.dns.get("magicDNS") else "Off"))
-        days = self.settings.get("devicesKeyDurationDays")
-        if days:
-            rows.append(("Device keys expire after", span(int(days))))
+        if self.dns.dns:
+            rows.append((RESOLVES_THROUGH, ", ".join(self.dns.dns)))
+        rows.append(("MagicDNS", "On" if self.dns.magicDNS else "Off"))
+        if days := self.settings.devicesKeyDurationDays:
+            rows.append(("Device keys expire after", span(days)))
         rows.append(
             (
                 NEW_DEVICES,
-                "Need approval" if self.settings.get("devicesApprovalOn") else "Join without approval",
+                "Need approval" if self.settings.devicesApprovalOn else "Join without approval",
             )
         )
         rows.append(
             (
                 "New users",
-                "Need approval" if self.settings.get("usersApprovalOn") else "Join without approval",
+                "Need approval" if self.settings.usersApprovalOn else "Join without approval",
             )
         )
         rows.append(
             (
                 "Client updates",
-                "Automatic" if self.settings.get("devicesAutoUpdatesOn") else "Manual",
+                "Automatic" if self.settings.devicesAutoUpdatesOn else "Manual",
             )
         )
         rows.append(
             (
                 "Policy edited in",
-                "Outside Tailscale" if self.settings.get("aclsExternallyManagedOn") else "Tailscale",
+                "Outside Tailscale" if self.settings.aclsExternallyManagedOn else "Tailscale",
             )
         )
         if self.funnel is not None:
@@ -404,14 +366,14 @@ class Policy:
         # should say nothing here rather than report lock as off, which is a
         # claim about the tailnet rather than about the reading.
         if self.lock:
-            rows.append((TAILNET_LOCK, "On" if self.lock.get("enabled") else "Off"))
+            rows.append((TAILNET_LOCK, "On" if self.lock.enabled else "Off"))
         return tuple(rows)
 
     @property
     def locked_out(self) -> tuple[str, ...]:
         """Machines tailnet lock is currently filtering out of the tailnet."""
 
-        return tuple(self.lock.get("locked_out") or ())
+        return self.lock.locked_out if self.lock else ()
 
     @property
     def known(self) -> bool:
@@ -445,8 +407,8 @@ def proposed_grant(source: str, target: str, port: int) -> dict:
     if who is None or what is None:
         return {}
     return {
-        "src": [who.tags[0] if who.tags else who.user],
-        "dst": [what.tags[0] if what.tags else what.user],
+        "src": [who.tags[0] if who.tags else who.user or ""],
+        "dst": [what.tags[0] if what.tags else what.user or ""],
         "ip": [f"tcp:{port}"],
     }
 
@@ -465,55 +427,42 @@ def policy() -> Policy:
     """What the tailnet's policy says, or an empty one if nothing swept it,
     with the last lock reading either way."""
 
-    found = snapshots()
-    lock = next((dict(record) for snapshot in found[TAILNET_LOCK_KIND] for record in snapshot.records), {})
-    for snapshot in found[POLICY_KIND]:
-        for record in snapshot.records:
-            document = _document(record)
-            return Policy(
-                groups=tuple(record.get("groups") or _named(document.get("groups"), "members")),
-                tags=tuple(record.get("tags") or _named(document.get("tagOwners"), "owners")),
-                grants=tuple(record.get("grants") or document.get("grants") or ()),
-                tests=tuple(record.get("tests") or document.get("tests") or ()),
-                acls=tuple(rule for rule in document.get("acls") or () if isinstance(rule, dict)),
-                settings=record.get("settings") or {},
-                hosts=record.get("hosts") or {},
-                dns=record.get("dns") or {},
-                lock=lock,
-                services=tuple(record.get("services") or ()),
-                app_connectors=tuple(record.get("app_connectors") or ()),
-                ssh_rules=tuple(record.get("ssh_rules") or ()),
-                written_grants=tuple(grant for grant in document.get("grants") or () if isinstance(grant, dict)),
-                funnel=tuple(str(target) for target in funnel)
-                if isinstance(funnel := record.get("funnel"), list)
-                else None,
-                observed_at=snapshot.observed_at,
-            )
+    lock = next((record for _snapshot, record in last_held(HostTailnetLockRecord)), None)
+    for snapshot, held in last_held(TailnetPolicyRecord):
+        document = _document(held.document)
+        return Policy(
+            groups=held.groups,
+            tags=held.tags,
+            grants=held.grants,
+            tests=held.tests,
+            acls=tuple(rule for rule in document.get("acls") or () if isinstance(rule, dict)),
+            settings=held.settings or PolicySettings(),
+            hosts=held.hosts,
+            dns=held.dns or PolicyDns(),
+            lock=lock,
+            services=held.services,
+            app_connectors=held.app_connectors,
+            ssh_rules=held.ssh_rules,
+            written_grants=tuple(grant for grant in document.get("grants") or () if isinstance(grant, dict)),
+            funnel=held.funnel,
+            observed_at=snapshot.observed_at,
+        )
     return Policy(lock=lock)
 
 
-def _document(record) -> dict:
+def _document(document: str) -> dict:
     """The policy document a reading carries, parsed, or {} when it cannot be.
 
     The parsed lists in a reading are what the controller chose to extract;
-    the document is the whole policy. A summary built from the lists alone
-    would read "0 grants" for a policy written as ``acls``, or for a reading
-    whose lists were never extracted.
+    the document is the whole policy, with its ``acls`` rules and every key
+    a grant carries.
     """
 
     try:
-        parsed = json.loads(str(record.get("document") or "{}"))
+        parsed = json.loads(document or "{}")
     except ValueError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
-
-
-def _named(mapping, field: str) -> tuple[dict, ...]:
-    """``{"group:a": [...]}`` as the reading's ``[{"name", field}]`` rows."""
-
-    if not isinstance(mapping, dict):
-        return ()
-    return tuple({"name": name, field: sorted(values or ())} for name, values in sorted(mapping.items()))
 
 
 def policy_allowing(document: str, *, source: str, target: str, port: int) -> str:
@@ -601,9 +550,7 @@ def _policy_admits_only_named() -> bool:
     if device is None or not device.reach:
         return False
     return not any(
-        principal == "*" or principal.startswith("autogroup:")
-        for admitted in device.reach.values()
-        for principal in admitted
+        principal == "*" or principal.startswith("autogroup:") for reach in device.reach for principal in reach.who
     )
 
 
@@ -623,15 +570,12 @@ def posture_facts() -> tuple[tuple[str, str], ...]:
     # until a signing key vouches for it, and the coordination server holds
     # none of those keys. Tailscale will not run device approval beside it, so
     # approval read as off under lock asks for something that cannot be on.
-    if found.settings.get("devicesApprovalOn") is False and not found.lock.get("enabled"):
+    if found.settings.devicesApprovalOn is False and not (found.lock and found.lock.enabled):
         entries.append(("devices-join-unapproved", "Off"))
-    named = {
-        name for rule in (*found.grants, *found.ssh_rules) for side in ("src", "dst") for name in rule.get(side) or ()
-    }
+    rules: tuple[PolicyGrant | PolicySSHRule, ...] = (*found.grants, *found.ssh_rules)
+    named = {name for rule in rules for name in (*rule.src, *rule.dst)}
     entries.extend(
-        ("empty-group-granted", str(group.get("name", "")))
-        for group in found.groups
-        if not group.get("members") and group.get("name") in named
+        ("empty-group-granted", group.name) for group in found.groups if not group.members and group.name in named
     )
     entries.extend(("tag-granted-to-nobody", tag) for tag in unworn_tags(named))
     return tuple(entries)
@@ -645,9 +589,9 @@ def unworn_tags(named) -> tuple[str, ...]:
     tags of one were not: a tag nobody was seen to wear would look unworn.
     """
 
-    records = [record for _snapshot, record in inventory_records(TAILNET_KIND)]
-    if not records or any(record.get("tags") is None for record in records):
+    records = records_of(TailnetDeviceRecord)
+    if not records or any(record.tags is None for record in records):
         return ()
-    worn = {str(tag) for record in records for tag in record.get("tags") or ()}
+    worn = {tag for record in records for tag in record.tags or ()}
     tags = {":".join(str(entry).split(":")[:2]) for entry in named if str(entry).startswith("tag:")}
     return tuple(sorted(tags - worn))

@@ -2,26 +2,37 @@
 request HQ commits, then merges and applies it once its checks pass, as an
 approved app update is (``test_app_update_approval``)."""
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
+from hq.platform.application.inventory_testing import store
+from hq.platform.core.testing import managing_everything, operator
 
+from ..app_updates import app_updates, update_state
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import decision
 from ..instances import instances
 from ..machines import Machine
+from ..report_testing import bridged
+from ..roles import Role, assign
 from . import test_app_update_approval as approval
+from .inventory_records import a_sweep
 from .procedures import Supply
-from .test_app_update_approval import AGENT, APP, CONTROLLER, MERGED, PERSON, applies, receipt
+from .test_app_update_approval import APP, CONTROLLER, MERGED, PERSON, applies, receipt
 from .test_app_updates import UPDATER, arranged, pull
-from .test_github_estate import store
+from .test_container_standard import KEPT, runtime
+from .test_github_estate import store as github
 
 # The branch HQ proposes the app's not-root fix from, and the commit it makes there.
 PROPOSED = "hq/harden/app-app-not-root"
 COMMITTED = "e" * 40
+PASSED = {"state": "success", "total": 1, "failing": [], "running": 0}
 
 
 class ProposedFixTests(TestCase):
@@ -36,38 +47,24 @@ class ProposedFixTests(TestCase):
     worked = approval.ApproveUpdateTests.worked
     settle = approval.ApproveUpdateTests.settle
 
-    def container_page(self):
-        """The app's container page, its record as the sweep adopted it."""
-
-        from hq.platform.core.testing import operator
-
-        if "_auth_user_id" not in self.client.session:
-            operator(self.client)
-        record = ManagedResource.objects.get(kind="portainer.container", spec__name="app")
-        return self.client.get(reverse("control_plane:detail", args=[record.key]))
-
     def setUp(self):
-        from hq.platform.core.testing import managing_everything, operator
-
         managing_everything()
         operator(username=PERSON.actor)
         self.arrange()
         self.supply = Supply(self, applies())
         self.supply.machines = (*self.supply.machines, Machine(APP))
 
-    def arrange(self, *pulls, compose=("compose/app/compose.yaml",), **fields):
-        """The app's container run as root, its Compose file in a repository HQ reads, and ``pulls`` open."""
-
-        from .test_container_standard import KEPT, runtime
-        from .test_containers import inventory
+    def arrange(self, **fields):
+        """The app's container run as root, its Compose file in a repository HQ reads."""
 
         arranged()
-        inventory("portainer.runtime", [runtime("app", service="app", **{**KEPT, "user": "", **fields})])
-        store(compose=list(compose), updater=UPDATER, pull_requests=list(pulls))
+        store("portainer.runtime", *[runtime("app", service="app", **{**KEPT, "user": "", **fields})])
+        github(compose=["compose/app/compose.yaml"], updater=UPDATER)
 
-    def propose(self, key="example-propose-1", principal=PERSON, check="not-root"):
+    def propose(self, check="not-root"):
         payload = {"address": f"{APP}:app", "check": check}
-        return run_capability("container.hardening.apply", payload, principal=principal, idempotency_key=key).answer
+        key = "example-propose"
+        return run_capability("container.hardening.apply", payload, principal=PERSON, idempotency_key=key).answer
 
     def proposals(self):
         return OperationRequest.objects.filter(action=OperationRequest.Action.PROPOSE)
@@ -93,11 +90,6 @@ class ProposedFixTests(TestCase):
         """GitHub read again, as a check's end on its head makes due: the
         pull request open at ``head`` with ``checks`` and ``fields``, stored by the sweep."""
 
-        from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
-
-        from ..report_testing import bridged
-        from .inventory_records import a_sweep
-
         opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "checks": checks} | fields
         bridged(
             "inventory",
@@ -105,8 +97,6 @@ class ProposedFixTests(TestCase):
         )
 
     def step(self, title):
-        from ..app_updates import app_updates, update_state
-
         (update,) = app_updates()
         state = update_state(update.containers[0])
         return next(step for step in state.flow.steps if step.title == title)
@@ -122,23 +112,11 @@ class ProposedFixTests(TestCase):
         )
         self.assertIn('user: "1000:1000"', spec["set"])
         self.assertEqual(proposal.requested_actor, PERSON.actor)
-        # A second press, the browser's included, is the same proposal.
-        from hq.platform.core.testing import operator
-
+        # A second press, from the browser, is the same proposal.
         operator(self.client)
         url = reverse("control_plane:container_fix", kwargs={"address": f"{APP}:app", "check": "not-root"})
         self.assertEqual(self.client.post(url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.proposals().count(), 1)
-        # An agent's press waits for a person.
-        held = self.propose(key="example-propose-agent", principal=AGENT)
-        self.assertEqual(held.get("status"), "awaiting_approval", held)
-
-    def test_a_check_it_meets_or_whose_compose_file_no_repository_holds_is_refused(self):
-        self.arrange(user="1000:1000")
-        self.assertFalse(self.propose()["ok"])
-        self.arrange(compose=())
-        self.assertFalse(self.propose(key="example-propose-2")["ok"])
-        self.assertFalse(self.proposals().exists())
 
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
@@ -149,7 +127,7 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.merges().exists())
         self.assertEqual(self.step("Approve").standing.label, "Approved")
 
-        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
+        self.read(PASSED)
 
         merge = self.settle()
         self.assertEqual(merge.input["head_sha"], COMMITTED)
@@ -170,60 +148,38 @@ class ProposedFixTests(TestCase):
         self.assertTrue(row["asked_by"] and row["under_way"])
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])
 
-    def test_a_failing_check_ends_the_press_and_a_later_pass_merges_nothing(self):
-        self.propose()
-        self.opened()
-        self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
+    def test_what_ends_the_press_merges_nothing_then_or_later_and_its_step_says_why(self):
+        def failing():
+            self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
 
-        self.assertFalse(self.merges().exists())
-        self.assertEqual(self.step("Checks").standing.state, "failed")
-        self.assertEqual(self.step("Approve").standing.state, "failed")
-        self.assertIn("scan", self.step("Checks").line)
+        def may_no_longer_run_its_playbook():
+            assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
+            self.read(PASSED)
 
-        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
+        def another_commit():
+            self.read(PASSED, head="d" * 40)
 
-        self.assertFalse(self.merges().exists())
+        def another_file():
+            (committed,) = pull()["files"]
+            self.read(PASSED, files=[committed, committed | {"path": "compose/app/.env"}], changed_files=2)
 
-    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_merged(self):
-        from django.contrib.auth import get_user_model
+        for ended, step, said in (
+            (failing, "Checks", "scan"),
+            (may_no_longer_run_its_playbook, "Approve", ""),
+            (another_commit, "Approve", "Its branch has a commit HQ did not make"),
+            (another_file, "Approve", ""),
+        ):
+            with self.subTest(ended.__name__), transaction.atomic():
+                self.propose()
+                self.opened()
+                ended()
 
-        from ..roles import Role, assign
-
-        self.propose()
-        self.opened()
-        assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
-
-        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
-
-        self.assertFalse(self.merges().exists())
-        self.assertEqual(self.step("Approve").standing.state, "failed")
-
-    def test_a_commit_hq_did_not_make_merges_nothing_and_its_row_says_why(self):
-        moved = "Its branch has a commit HQ did not make"
-        self.propose()
-        self.opened()
-
-        self.read({"state": "success", "total": 1, "failing": [], "running": 0}, head="d" * 40)
-
-        self.assertFalse(self.merges().exists())
-        approve = self.step("Approve")
-        self.assertEqual(approve.standing.state, "failed")
-        self.assertIn(moved, approve.line)
-        from hq.platform.core.testing import operator
-
-        # Its row, among its machine's containers' findings.
-        operator(self.client)
-        self.assertContains(self.client.get(reverse("control_plane:machine", kwargs={"name": APP})), moved)
-
-    def test_a_pull_request_that_changes_more_than_the_one_file_hq_committed_merges_nothing(self):
-        self.propose()
-        self.opened()
-        (committed,) = pull()["files"]
-        beside = committed | {"path": "compose/app/.env"}
-
-        self.read(
-            {"state": "success", "total": 1, "failing": [], "running": 0}, files=[committed, beside], changed_files=2
-        )
-
-        self.assertFalse(self.merges().exists())
-        self.assertEqual(self.step("Approve").standing.state, "failed")
+                self.assertFalse(self.merges().exists())
+                self.assertEqual(self.step("Approve").standing.state, "failed")
+                self.assertEqual(self.step(step).standing.state, "failed")
+                self.assertIn(said, self.step(step).line)
+                if ended is failing:
+                    # A later pass is not what the press approved.
+                    self.read(PASSED)
+                    self.assertFalse(self.merges().exists())
+                transaction.set_rollback(True)

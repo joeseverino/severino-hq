@@ -16,6 +16,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/edge"
+	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -251,30 +252,10 @@ func saveLineage(dir string, fullchain, privateKey []byte) error {
 	if err := atomicfile.SyncDir(staged); err != nil {
 		return err
 	}
-	if err := replaceDir(staged, dir); err != nil {
+	if err := atomicdir.Replace(staged, dir); err != nil {
 		return err
 	}
 	return atomicfile.SyncDir(parent)
-}
-
-// replaceDir puts staged at dir. An existing dir is exchanged with staged in
-// one step and left at staged's name for removal; a filesystem that cannot
-// exchange gets two renames, between which a reader finds no lineage and the
-// next renewal issues again.
-func replaceDir(staged, dir string) error {
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-		return os.Rename(staged, dir)
-	}
-	unsupported, err := exchangeDirs(staged, dir)
-	if !unsupported {
-		return err
-	}
-	previous := staged + ".previous"
-	if err := os.Rename(dir, previous); err != nil {
-		return err
-	}
-	defer os.RemoveAll(previous)
-	return os.Rename(staged, dir)
 }
 
 // writeNew writes a file that must not exist yet, readable by mode from its

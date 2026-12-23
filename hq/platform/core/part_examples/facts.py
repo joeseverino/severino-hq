@@ -12,7 +12,7 @@ lazy from django.utils.safestring import SafeString
 from hq.platform.application.labels import Commit
 from hq.platform.application.linked import Linked
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.tables import Cell, Fact, labeled
+from hq.platform.application.tables import Cell, Fact, codes, labeled
 from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application import machines as machine_states, service_health
@@ -832,6 +832,7 @@ FACTS_STATES = {
                         (
                             ("Required", dotted("lint", "test", "scan")),
                             ("Not required", dotted("example-one", "example-two")),
+                            ("May bypass", codes(("example-app", "example-team"))),
                             ("Force-push", "Blocked"),
                         )
                     ).lines,

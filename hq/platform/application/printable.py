@@ -4,7 +4,7 @@ Django prints a value with ``str()``, so a value its builder never put in words
 reaches the page as Python spells it. Markup, text, a number that is not a flag,
 a UUID and a path print; anything else is refused, and its builder says it in
 words (``moments.when``, an ``absence.Absent``, a count, a name). How a refusal is
-answered in each setting: docs/Plugins.md#what-a-template-prints.
+answered in each setting is ``refused``'s.
 """
 
 import re
@@ -74,14 +74,16 @@ def printed(value: Any) -> SafeString:
 # What ends one piece of a name (a hostname, an address, a path, a URL) with
 # another after it. No engine breaks a line there by itself. A dot ends one
 # only where another follows in its run, so a hostname keeps its last two
-# labels together and a file its extension.
-SEAM = re.compile(r"(?<=[^\s/.:])([/.:]*[/:]|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
+# labels together and a file its extension. A clock's colon ends nothing, nor
+# does what ends a name's first few letters (`tcp:`, `tag:`, `https://`),
+# which say nothing on a line of their own.
+SEAM = re.compile(r"(?<=\S{5}[^\s/.:])([/.:]*[/:](?!\d\d(?::\d\d)?\s[AP]M)|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
 
 
 def name_html(name: object) -> SafeString:
     """A name as a page prints it, with a place for a line to break
     (``<wbr>``) at each ``SEAM`` inside it. The shared
-    drawers of a name call it; no template does. Markup is left as it is."""
+    drawers of a name call it (a command's partial as ``|seamed``). Markup is left as it is."""
 
     said = printed(name)
     return said if hasattr(name, "__html__") else mark_safe(SEAM.sub(r"\1<wbr>", said))  # noqa: S308 - escaped above

@@ -49,7 +49,7 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, connection_standing, last_seen, probed
-from .setup import guide_url
+from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
@@ -63,7 +63,7 @@ lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, Crede
 lazy from .credential_mint import credential_fixes
 lazy from .credential_sight import fed_kinds, sight_by_connection
 lazy from .reach import machines_by_name
-lazy from .rows import connection_rows
+lazy from .rows import connection_rows, forget_capability, offered_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,7 +416,7 @@ def _controller_connection_spec() -> ConnectionSpec:
         # The one family fed by sweeps rather than by its own configuration,
         # so the one whose emptiness means a report has not arrived.
         empty_message="The controller has not reported yet.",
-        documentation_url=guide_url(),
+        documentation_url=GUIDE,
     )
 
 
@@ -511,7 +511,7 @@ def _connection(spec: ConnectionSpec, principal: Principal | None, *, whole: boo
         "web_route": spec.web_route or None,
         "management_route": spec.management_route or None,
         "setup_route": spec.setup_route or None,
-        "documentation_url": spec.documentation_url or None,
+        "documentation_url": documentation(spec) or None,
         "secret_store": spec.secret_store or None,
         "abilities": [_ability(ability, whole=whole) for ability in spec.abilities],
     }
@@ -543,11 +543,12 @@ def connections_for(provider: str) -> tuple[ProviderConnection, ...]:
     credential before a broken one, and never silently omits the broken one,
     an operator whose token expired needs to see the connection they already
     have, marked, rather than an empty list that reads as "you never set it up".
+    One no controller reports now is offered nowhere.
     """
 
     return tuple(
         sorted(
-            ProviderConnection.objects.filter(provider=provider),
+            (row for row in offered_rows() if row.provider == provider),
             key=lambda row: (connection_standing(row) not in WORKING, row.connection_ref),
         )
     )
@@ -586,6 +587,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             reached_from="control_plane:connections",
         ),
         CONTROLLER_REFRESH,
+        forget_capability(),
     )
 
 

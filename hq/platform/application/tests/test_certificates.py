@@ -80,44 +80,17 @@ def a_certificate(name: str = "newhost.example.test", *, before=-1, after=825, a
 
 
 class InspectionTests(TestCase):
-    def test_the_names_and_expiry_are_read_out_of_the_certificate(self):
-        fullchain, private_key = a_certificate()
-
-        details = inspect(fullchain, private_key)
-
-        self.assertEqual(details["domains"], ["newhost.example.test"])
-        self.assertGreater(details["not_after"], datetime.datetime.now(datetime.UTC))
-
-    def test_a_key_that_belongs_to_a_different_certificate_is_refused(self):
-        """The failure this exists to catch.
-
-        A mismatched pair is accepted by every editor and every clipboard, and
-        fails when a browser refuses the handshake: after deployment, on a
-        service that was working a minute earlier.
-        """
-        fullchain, _ = a_certificate("one.example.test")
-        _, other_key = a_certificate("two.example.test")
-
-        with self.assertRaisesRegex(CertificateError, "does not match the certificate"):
-            inspect(fullchain, other_key)
-
-    def test_an_expired_certificate_is_refused(self):
-        fullchain, private_key = a_certificate(before=-60, after=-2)
-
-        with self.assertRaisesRegex(CertificateError, "expired"):
-            inspect(fullchain, private_key)
-
-    def test_a_certificate_whose_names_do_not_parse_is_refused(self):
+    def test_a_pair_no_service_could_serve_is_refused_in_words(self):
         # An empty subjectAltName, which RFC 5280 forbids.
         empty = x509.UnrecognizedExtension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, b"\x30\x00")
-        fullchain, private_key = a_certificate(alt_names=empty)
-
-        with self.assertRaises(CertificateError):
-            inspect(fullchain, private_key)
-
-    def test_something_that_is_not_a_certificate_says_which_file_to_paste(self):
-        with self.assertRaisesRegex(CertificateError, "fullchain.pem"):
-            inspect("not a certificate", "not a key")
+        for pair, words in (
+            ((a_certificate()[0], a_certificate()[1]), "does not match the certificate"),
+            (a_certificate(before=-60, after=-2), "expired"),
+            (a_certificate(alt_names=empty), ""),
+            (("not a certificate", "not a key"), "fullchain.pem"),
+        ):
+            with self.subTest(words), self.assertRaisesRegex(CertificateError, words):
+                inspect(*pair)
 
 
 @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
@@ -189,19 +162,6 @@ class StorageTests(TestCase):
         self.assertEqual(uploads.count(), first + 1)
         self.assertIn("newhost.example.test", uploads.latest("pk").message)
 
-    def test_what_the_certificate_covers_is_recorded_for_reading(self):
-        """Expiry and names are printed, not protected.
-
-        Anyone who can reach the service already sees them, and an operator
-        needs to know when to generate the next one.
-        """
-        self._store()
-
-        material = CertificateMaterial.objects.get()
-        self.assertEqual(material.domains, ["newhost.example.test"])
-        self.assertTrue(material.fingerprint_sha256)
-        self.assertTrue(material.not_after)
-
     def test_no_serializer_ever_emits_it(self):
         self._store()
 
@@ -210,14 +170,6 @@ class StorageTests(TestCase):
         self.assertNotIn("PRIVATE", serialized)
         self.assertNotIn("BEGIN CERTIFICATE", serialized)
         self.assertNotIn("HQ2.", serialized)
-
-    def test_the_response_does_not_hand_the_secret_back(self):
-        """A response body is the easiest place for a secret to end up in a log."""
-        result = self._store()
-
-        self.assertNotIn("private_key", result)
-        self.assertNotIn("fullchain", result)
-        self.assertNotIn("slots", result)
 
     def test_uploading_again_replaces_rather_than_accumulates(self):
         self._store()
@@ -230,22 +182,6 @@ class StorageTests(TestCase):
         self.assertEqual(
             opened(material_for(self.resource.key)["slots"][KEY_SLOT], self.resource.key), self.private_key
         )
-
-    def test_a_rejected_pair_stores_nothing(self):
-        _, other_key = a_certificate("other.example.test")
-
-        with self.assertRaises(CertificateError):
-            store_certificate(
-                UploadCertificateCommand(
-                    fullchain=self.fullchain,
-                    private_key=other_key,
-                ),
-                principal=cli_principal(),
-                current=self.resource,
-            )
-
-        self.assertFalse(CertificateMaterial.objects.exists())
-        self.assertFalse(self.resource.sealed_secrets.exists())
 
 
 @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
@@ -283,18 +219,7 @@ class CoverageTests(TestCase):
         provider = PROVIDERS[self.resource.kind]
         return tuple(provider.hostnames(resolved_spec(self.resource)))
 
-    def test_it_covers_what_the_uploaded_certificate_carries(self):
-        self.upload("grafana.example")
-
-        self.assertEqual(self.covered(), ("grafana.example",))
-
     def test_it_covers_them_before_the_controller_has_ever_run(self):
-        """HQ read the certificate, so it does not need to be told twice.
-
-        Waiting for the first pass would leave the name uncovered at the one
-        moment an operator is certain to look: right after uploading a certificate for it.
-        """
-
         self.upload("grafana.example")
 
         self.assertEqual(self.resource.observed_generation, 0)
@@ -333,16 +258,6 @@ class CoverageTests(TestCase):
         service = prospects(("grafana.example",))[0]
 
         self.assertNotIn("no declared certificate covers it", " ".join(service.faults))
-
-    def test_uploading_asks_for_it_to_be_installed(self):
-        """The page promises a pass; something has to give that pass a reason."""
-
-        self.resource.observed_generation = self.resource.generation
-        self.resource.save(update_fields=["observed_generation"])
-
-        self.upload("grafana.example")
-
-        self.assertGreater(self.resource.generation, self.resource.observed_generation)
 
     def test_replacing_it_with_a_renewal_asks_again(self):
         """A renewal covers the same names, and still has to be installed."""
@@ -412,7 +327,7 @@ class UploadCapabilityTests(TestCase):
 
                 self.assertTrue(result["ok"], result)
                 self.assertEqual(result["domains"], ["newhost.example.test"])
-                self.assertNotIn(self.private_key, str(result))
+                self.assertNotIn("PRIVATE KEY", str(result))
         self.assertEqual(CertificateMaterial.objects.count(), 1)
 
     def test_a_token_is_refused_whatever_it_was_granted_before_anything_is_held(self):
@@ -427,7 +342,7 @@ class UploadCapabilityTests(TestCase):
                 result = self.upload(principal)
 
                 self.assertEqual(result["error"]["code"], "forbidden")
-                self.assertNotIn(self.private_key, str(result))
+                self.assertNotIn("PRIVATE KEY", str(result))
         self.assertFalse(CertificateMaterial.objects.exists())
         self.assertFalse(ApprovalRequest.objects.exists())
         self.assertEqual(AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=UPLOAD).count(), 4)

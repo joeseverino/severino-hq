@@ -329,8 +329,8 @@ func runWeb(ctx context.Context, c call) error {
 func hostChecker(out io.Writer) *host.Checker {
 	return &host.Checker{
 		Lib: host.Lib, RootUID: 0,
-		FreeBytes: host.DeployFreeBytes, Free: host.Free,
-		Command: hostcore.Command, Units: systemd.Units(), Out: out,
+		FreeBytes: host.DeployFreeBytes,
+		Command:   hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
 		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram,
@@ -387,6 +387,8 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		ACME:           host.ACMEDir,
 		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
+		TailscaledUnit: host.TailscaledEnabledUnit,
+		NftablesUnit:   host.NftablesEnabledUnit,
 		UnitSocket:     host.UnitSocket,
 		LocalEvents:    host.LocalEventsSocket,
 		LocalKeys:      host.LocalEventsKeys,
@@ -487,12 +489,10 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Machine:   machine(stdout),
 		Source:    host.Source(host.BuildSource),
 		Cosign:    cosign,
-		Exec:      syscall.Exec,
 		Drain:     3 * time.Minute,
 		Poll:      5 * time.Second,
 		FreeBytes: host.DeployFreeBytes,
 		FreeOn:    "/",
-		Free:      host.Free,
 		Rehearsal: host.Rehearsal{
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,

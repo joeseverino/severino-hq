@@ -26,17 +26,15 @@ class R2BackupRecord(ObservationRecord):
     copies: int = Field(ge=1, description="The backup archives the bucket holds.")
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         BACKUP_KIND,
         "r2",
         "Off-site backup",
         R2BackupRecord,
-        title=lambda record: str(record.get("key", "")),
-        describe=lambda record: (
-            f"{human_bytes(record.get('size_bytes', 0))} · {counted(record.get('copies', 0), 'copy', 'copies')} kept"
-        ),
+        title=lambda record: record.key,
+        describe=lambda record: f"{human_bytes(record.size_bytes)} · {counted(record.copies, 'copy', 'copies')} kept",
         relation="Off-site backup in",
-        at=lambda record: str(record.get("uploaded_at", "") or ""),
+        at=lambda record: record.uploaded_at,
     ),
 )

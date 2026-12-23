@@ -46,11 +46,12 @@ if [ -n "$given" ]; then
   exit 0
 fi
 
-# The Build job's conclusion, empty while it runs or before CI has started.
+# The Build job's conclusion, empty while it runs or before CI has started. A
+# trial run of the commit builds no image, so it is none of its answer.
 image_job() {
   local run
   run=$(gh api "repos/$repository/actions/runs?head_sha=$ref&per_page=30" \
-    --jq '[.workflow_runs[] | select(.name == "CI") | .id] | first // empty' 2>/dev/null || true)
+    --jq '[.workflow_runs[] | select(.name == "CI" and (.head_branch // "" | startswith("trial/") | not)) | .id] | first // empty' 2>/dev/null || true)
   [ -n "$run" ] || return 0
   gh api --paginate "repos/$repository/actions/runs/$run/jobs?per_page=100" \
     --jq '.jobs[] | select(.name == "Build") | (.conclusion // "-") + "\t" + ([.steps[] | select(.conclusion == "failure") | .name] | first // "")' \

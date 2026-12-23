@@ -8,7 +8,7 @@ from hq.platform.application.url_query import with_query
 
 from .capabilities import CapabilitySpec, capability_registry
 from .command_routes import command_url
-from .command_targets import page_named, starting_page
+from .command_targets import as_here, page_named, starting_page
 from .connections.catalog import connection_catalog
 from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
@@ -18,6 +18,7 @@ from .findings.checks import check_url
 from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
+from .page_reads import here, page_here
 from .resources import ResourceSpec
 from .security import Capability, Principal
 from .topology_lenses import topology_lenses
@@ -248,7 +249,7 @@ def _estate_items() -> tuple[DiscoveryItem, ...]:
                 for term in (
                     *machine.aliases,
                     machine.declaration,
-                    *((machine.presence.tailnet_name, machine.presence.dns_name) if machine.presence else ()),
+                    *((machine.presence.name, machine.presence.dns_name) if machine.presence else ()),
                     *machine.addresses,
                     *machine.public_addresses,
                 )
@@ -320,14 +321,15 @@ def estate_search(query: str, *, principal: Principal) -> tuple[DiscoveryItem, .
     return _matching_estate(_estate_items(), query)
 
 
-def command_center(query: str, *, principal: Principal, live: bool = False) -> dict:
-    """Return every permitted resource and capability matching ``query``."""
+def command_center(query: str, *, principal: Principal, live: bool = False, shown: bool = False) -> dict:
+    """Return every permitted resource and capability matching ``query``:
+    ``shown`` on a page, those of a tool the install lacks left out."""
 
     with projection_scope():
-        return _command_center(query, principal=principal, live=live)
+        return _command_center(query, principal=principal, live=live, shown=shown)
 
 
-def _command_center(query: str, *, principal: Principal, live: bool) -> dict:
+def _command_center(query: str, *, principal: Principal, live: bool, shown: bool) -> dict:
 
     graph = held_graph()
     permitted_connections = tuple(spec for spec in graph.connections.values() if spec.permitted_to(principal))
@@ -339,13 +341,17 @@ def _command_center(query: str, *, principal: Principal, live: bool) -> dict:
     # the search page ask for them.
     live_connections = _live_connection_items(principal) if live else ()
     estate = estate_search(query, principal=principal) if live else ()
-    views, checks = _questions(principal)
+    views, checks = _questions(principal, shown=shown)
+    pages, registered = tuple(graph.resources.values()), capability_registry()
+    if shown:
+        pages = tuple(spec for spec in pages if page_here(spec.web_route))
+        registered = tuple(as_here(spec) for spec in registered if all(map(here, spec.about_tools)))
     return {
         "estate": estate,
-        "resources": _matching(_resource_items(tuple(graph.resources.values()), principal), query),
+        "resources": _matching(_resource_items(pages, principal), query),
         "commands": tuple(
             each
-            for item in _matching(_command_items(capability_registry(), permitted_connections, principal), query)
+            for item in _matching(_command_items(registered, permitted_connections, principal), query)
             for each in (_offered(item, principal) if live else (item,))
         ),
         "connections": _matching((*live_connections, *_connection_items(permitted_connections, query)), query),
@@ -423,7 +429,7 @@ def _connection_items(permitted: tuple[ConnectionSpec, ...], query: str) -> tupl
     )
 
 
-def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[DiscoveryItem, ...]]:
+def _questions(principal: Principal, *, shown: bool) -> tuple[tuple[DiscoveryItem, ...], tuple[DiscoveryItem, ...]]:
     """The topology lenses and the finding rules a reader may open.
 
     Each is a question about the graph rather than a thing in it, so it costs
@@ -457,5 +463,6 @@ def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[D
             badges=(rule.severity.urgency,),
         )
         for rule in finding_rules()
+        if not shown or here(rule.tools)
     )
     return views, checks

@@ -2,18 +2,30 @@
 in the database, each row said in the words and tones a job is. Every
 procedure here is a synthetic ``example.*`` one."""
 
-from datetime import timedelta
+import json
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from django.test import TestCase
 from django.utils import timezone
+from pydantic import MISSING
 
-from hq.domains.control_plane.models import OperationRequest
-from hq.platform.core.testing import AGENT
+from hq.domains.control_plane.models import OperationRequest, ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.core.testing import AGENT, declare
 
-from ..controller import claim_next_operation
+from .. import cadence
+from ..action_links import Press, offer
+from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..controller_page import controller_page
+from ..inventory import keep_stated
+from ..inventory_testing import store
+from ..moments import moment
+from ..pages import PageAction
 from ..resources import list_resource
-from ..security import Principal, operator_capabilities
+from ..run_outcome import PREVIEW_BYTES, Ending, ended_as
+from ..run_reads import get_run
+from ..security import Principal, cli_principal, operator_capabilities
 from ..work_runs import (
     NEWEST,
     hydrated,
@@ -26,6 +38,19 @@ LOGS = "example.service_logs"
 WORKER = "example-worker"
 CLAIMS = (("automation.operation", "run"),)
 READER = Principal("example-reader", "test", operator_capabilities())
+
+FILESYSTEM = {"mount": "/", "free_bytes": 1024, "total_bytes": 4096, "read_at": "2026-11-13T12:00:00Z"}
+HEALTH = {
+    "journal_errors": 2,
+    "journal_errors_by_unit": {"example-agent.service": 2},
+    "units_failed": ["example-agent.service"],
+    "upgrades_waiting": 4,
+    "security_upgrades": 1,
+    "sources_disabled": ["example-agent.sources.disabled"],
+    "clock_synchronized": True,
+    "ntp_enabled": True,
+    "uptime_seconds": 86400,
+}
 
 
 class WorkRunsTestCase(TestCase):
@@ -95,3 +120,157 @@ class KindFilterTests(WorkRunsTestCase):
 
         self.assertEqual(kept, {str(files.pk), str(filed.pk)})
         self.assertNotIn(str(other.pk), kept)
+
+
+class StatedTests(WorkRunsTestCase):
+    """What a run's playbook stated beside its result (``RunStated``), and what
+    it wrote of each machine's changes (``RunPreview``), is kept on the run,
+    struck of secrets, only when it keeps to the bridge contract's bounds and
+    names only the run's own machines."""
+
+    def report(self, run: OperationRequest, stated=MISSING, **fields) -> None:
+        report_operation(
+            str(run.pk),
+            ControllerReport(
+                success=True,
+                observed_generation=run.input["generation"],
+                stated=stated,
+                outcome=ended_as(Ending.SUCCEEDED),
+                **fields,
+            ),
+            controller_id=WORKER,
+        )
+        run.refresh_from_db()
+
+    def test_a_report_past_a_bound_or_about_another_machine_is_refused_whole(self):
+        long = "x" * 501
+        filesystem = {
+            "more records of one kind than the bound": [FILESYSTEM] * 201,
+            "a value longer than a text": [{**FILESYSTEM, "mount": long}],
+            "a nested value longer than a text": [{"packages": [long]}],
+            "a member name longer than a text": [{long: 1}],
+            "a record that is not an object": ["/"],
+        }
+        parts = {f"host.part{index}": [{"text": "x" * 400} for _ in range(10)] for index in range(20)}
+        cases = {
+            **{case: {"stated": {"readings": {APP: {"host.filesystem": it}}}} for case, it in filesystem.items()},
+            "a kind longer than its bound": {"stated": {"readings": {APP: {"host." + "x" * 96: [FILESYSTEM]}}}},
+            "a stat the contract does not name": {"stated": {"readings": {}, "extra": {APP: "x"}}},
+            "more bytes in all than the bound": {"stated": {"readings": {APP: parts}}},
+            "a reading of another machine": {
+                "stated": {"readings": {"elsewhere.example.com": {"host.filesystem": [FILESYSTEM]}}}
+            },
+            "a preview of another machine": {"preview": {APP: "mine", "elsewhere.example.com": "theirs"}},
+            "a preview past its bytes": {"preview": {APP: "\u00e9" * (PREVIEW_BYTES // 2 + 1)}},
+        }
+        run = self.claimed(self.run_of(APP))
+        for case, fields in cases.items():
+            with self.subTest(case):
+                with self.assertRaises(ValueError):
+                    self.report(run, **fields)
+                run.refresh_from_db()
+                self.assertEqual((run.state, run.result), (OperationRequest.State.CLAIMED, {}))
+
+    def test_a_machine_s_preview_is_kept_whole_but_for_its_secrets(self):
+        lines = [f"TASK [Example {n}] ***" if n % 3 == 0 else f"  + line {n}" for n in range(600)]
+        lines += ["x" * 800, "token tskey-auth-exampleexample0123456789"]
+        run = self.claimed(self.run_of(APP))
+
+        self.report(run, preview={APP: "\n".join(lines) + "\n"})
+
+        (read,) = get_run(str(run.pk))["preview"]
+        self.assertEqual((read["host"], read["lines"][:-1]), (APP, lines[:-1]))
+        self.assertNotIn("tskey-auth", read["lines"][-1])
+
+    def test_a_reading_a_run_reads_is_kept_by_its_machine_and_any_other_stays_on_the_run(self):
+        # One short of a field is left out, never read as zero.
+        short = {name: value for name, value in HEALTH.items() if name != "security_upgrades"}
+        self.report(self.claimed(self.run_of(APP)), {"readings": {APP: {"host.health": [short]}}})
+        self.assertFalse(ProviderInventory.objects.filter(kind="host.health").exists())
+
+        run = self.claimed(self.run_of(APP))
+        self.report(run, {"readings": {APP: {"host.health": [HEALTH], "host.filesystem": [FILESYSTEM]}}})
+
+        (record,) = ProviderInventory.objects.get(kind="host.health").records
+        self.assertEqual((record["machine"], record["units_failed"]), (APP, HEALTH["units_failed"]))
+        self.assertFalse(ProviderInventory.objects.filter(kind="host.filesystem").exists())
+        # As JSON, so a whole number read back as a float is caught.
+        self.assertEqual(json.dumps(run.result["stated"]["readings"][APP]["host.filesystem"]), json.dumps([FILESYSTEM]))
+
+    def test_security_upgrades_are_dated_from_the_first_reading_still_stating_them(self):
+        def kept(upgrades: int, at: datetime) -> dict:
+            keep_stated({APP: {"host.health": [{**HEALTH, "security_upgrades": upgrades}]}}, read_at=at)
+            return ProviderInventory.objects.get(kind="host.health").records[0]
+
+        first = datetime(2026, 11, 12, 12, tzinfo=UTC)
+        kept(1, first)
+        self.assertEqual(moment(kept(2, first + timedelta(days=1))["security_since"]), first)
+        self.assertIsNone(kept(0, first + timedelta(days=2)).get("security_since"))
+
+
+class ControllerWaitingTests(TestCase):
+    def test_the_controllers_page_lists_the_work_and_reads_waiting_for_it_and_none_finished_or_the_workers(self):
+        resource = declare("example-dns", "adguard.rewrite")
+        asked = {
+            "resource": resource,
+            "action": "reconcile",
+            "requested_actor": "someone",
+            "requested_interface": "web",
+        }
+        OperationRequest.objects.create(**asked, idempotency_key="waiting")
+        # HQ's playbook worker takes a run, never the controller.
+        OperationRequest.objects.create(**{**asked, "action": "run"}, idempotency_key="worker")
+        OperationRequest.objects.create(
+            **asked,
+            idempotency_key="finished",
+            state=OperationRequest.State.SUCCEEDED,
+            completed_at=timezone.now(),
+        )
+        store("adguard.rewrite", {"domain": "a.example.com", "answer": "192.0.2.10"})
+        ReadRequest.objects.create(kind="adguard.rewrite")
+
+        page = controller_page()
+
+        self.assertEqual(
+            [(work.record.identity, work.word.label) for work in page.waiting],
+            [("example-dns", "Waiting"), ("", "Waiting")],
+        )
+        self.assertEqual(page.waiting[-1].record.kind, "adguard.rewrite")
+
+
+class PressStandingTests(TestCase):
+    def test_a_press_says_how_its_operation_ended_and_is_followed_until_the_reading_after_it_is_in(self):
+        key, kind = "example-app-container", "portainer.container"
+        spec = {"connection_ref": "example-portainer", "host": "example-01", "name": "app"}
+        resource = declare(key, kind, spec)
+        # A controller reports to this HQ, so a reading asked for is coming.
+        cadence.note_controller()
+
+        def standing():
+            link = offer(Press("infrastructure.resource.start", key, name="start"), cli_principal())
+            press = PageAction.of(link).asked
+            return press.standing.state, press.standing.note, press.following
+
+        self.assertEqual(standing(), ("idle", "", False))
+        now, state = timezone.now(), OperationRequest.State
+        for ended, said, stands in (
+            (state.FAILED, "Docker refused to start app: port 8080 is in use.", ("failed", False)),
+            (state.SUCCEEDED, "app is running.", ("done", True)),
+        ):
+            with self.subTest(ended):
+                OperationRequest.objects.create(
+                    resource=resource,
+                    action=OperationRequest.Action.START,
+                    state=ended,
+                    requested_actor="example-person",
+                    requested_interface="web",
+                    idempotency_key=f"example-{ended}",
+                    claimed_by="example-controller",
+                    claimed_at=now,
+                    completed_at=now,
+                    result={"message": said},
+                )
+                self.assertEqual(standing(), (stands[0], said, stands[1]))
+
+        store(kind)
+        self.assertEqual(standing(), ("idle", "", False))

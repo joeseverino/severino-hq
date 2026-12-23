@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import date
-from typing import override
+from typing import Any, override
 from uuid import UUID
 
 from django.shortcuts import get_object_or_404
@@ -14,16 +14,30 @@ from django.views.generic import CreateView, DeleteView, TemplateView, UpdateVie
 from hq.domains.calendars import feeds
 from hq.domains.calendars.services import calendar_choices, repeat_label, upcoming, when_label
 from hq.domains.control_plane.models import ManagedResource
-from hq.platform.application.calendar import CHOOSE_SOURCE, calendar_day, calendar_month, month_of, month_url
+from hq.domains.control_plane.observations.calendar import FEED_KIND
+from hq.platform.application.action_links import Press, read_now
+from hq.platform.application.calendar import (
+    CHOOSE_SOURCE,
+    CalendarDayView,
+    SourceView,
+    calendar_day,
+    calendar_month,
+    month_of,
+    month_url,
+)
 from hq.platform.application.capabilities import capability_title
-from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.forms import mark
+from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.page_body import Empty, Notice, Section, Split, Words
+from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pieces import Partial
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import reference_of
 from hq.platform.application.security import Capability, web_principal
-from hq.platform.application.tables import Fact
-from hq.platform.application.web_addresses import web_url
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell, DataTable, Piece
+from hq.platform.core.included_parts import MONTH_GRID
 from hq.platform.core.writes import (
     CapabilityDeleteMixin,
     CapabilityFormMixin,
@@ -31,6 +45,7 @@ from hq.platform.core.writes import (
     CommandPress,
     RecordWrite,
 )
+lazy from hq.platform.application.cadence import ControllerSweepCommand
 
 from .models import Entry
 
@@ -45,7 +60,6 @@ CALENDAR_TRAIL = (("Calendar", reverse_lazy("calendar:month")),)
 class CalendarView(PageMixin, TemplateView):
     # The calendar is personal, so reading it is a grant of its own, never READ.
     required_capability = Capability.READ_CALENDAR
-    template_name = "calendars/calendar.html"
     page_title = "Calendar"
 
     def _selected(self) -> date | None:
@@ -55,57 +69,127 @@ class CalendarView(PageMixin, TemplateView):
     def get_page_actions(self):
         day = self._selected() or timezone.localdate()
         return (
-            PageAction.command(CREATE, primary=True, query={"on": day.isoformat()}),
-            PageAction.command(feeds.ADD),
+            PageAction.of(Press(CREATE, given={"on": day.isoformat()}), primary=True),
+            PageAction.of(Press(feeds.ADD)),
         )
 
-    @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        today = timezone.localdate()
-        selected = self._selected()
+    def _month(self) -> Split:
+        """The month and what stands beside it, turned in place."""
+
+        today, opened = timezone.localdate(), self._selected()
         month = month_of(self.request.GET.get("month"), today)
-        if selected and "month" not in self.request.GET:
-            month = selected.replace(day=1)
+        if opened and "month" not in self.request.GET:
+            month = opened.replace(day=1)
         choices = calendar_choices(self.request.user)
         calendar = calendar_month(month, choices=choices, today=today)
-        day = calendar_day(selected, choices=choices, today=today) if selected else None
-        context.update(
-            calendar=calendar,
-            selected=selected,
-            day=day,
-            day_groups=_rows(day, opened=self.request.GET.get("entry", "")) if day else (),
-            upcoming=_upcoming(calendar),
-            entry=self._entry(selected),
-            previous_url=month_url(calendar.previous, selected),
-            next_url=month_url(calendar.next, selected),
-            today_url=month_url(today.replace(day=1), today),
-            here=self.request.get_full_path(),
+        nav = {
+            "unit": "month",
+            "previous": month_url(calendar.previous, opened),
+            "today": month_url(today.replace(day=1), today),
+            "current": calendar.is_current,
+            "next": month_url(calendar.next, opened),
+            "hotkeys": True,
+        }
+        return Split(
+            Section(
+                "",
+                Piece(Partial.MONTH_GRID, {"calendar": calendar, "selected": opened}, words=MONTH_GRID.about),
+                id="calendar",
+                turns=True,
+                moment=calendar.month,
+                when="month",
+                aside=_turning(nav),
+            ),
+            (
+                *((self._day(calendar_day(opened, choices=choices, today=today), calendar.url),) if opened else ()),
+                Section("Upcoming", _upcoming(calendar), counted=False),
+                Section(
+                    "Calendars",
+                    tuple(
+                        Section(group, _sources(sources)) if group else _sources(sources)
+                        for group, sources in calendar.groups
+                    ),
+                    id="calendar-sources",
+                ),
+            ),
         )
-        return context
 
-    def _entry(self, day: date | None) -> dict | None:
-        """The entry opened beside the month: what it is, and what can be done to it."""
+    regions = frozendict({"calendar": _month})
+
+    @override
+    def body(self):
+        return (self.region("calendar"),)
+
+    def _day(self, day: CalendarDayView, closes: str) -> Section:
+        """The open day: the entry opened there, then its events by source."""
+
+        nav = {
+            "unit": "day",
+            "previous": day.previous_url,
+            "next": day.next_url,
+            "close": closes,
+        }
+        parts = (
+            self._entry(day.day),
+            *(
+                Section(source.label, listed, counted=False, aside=_swatch(source))
+                for source, listed in _listed(day, opened=self.request.GET.get("entry", ""))
+            ),
+        )
+        held = tuple(part for part in parts if part is not None)
+        return Section(
+            day.name,
+            (
+                *(held or (Empty("Nothing on this day."),)),
+                Piece(Partial.CALENDAR_ADD, {"url": day.new_entry_url}, words=""),
+            ),
+            id="day-panel",
+            moment=day.day,
+            when="day",
+            aside=_turning(nav),
+        )
+
+    def _entry(self, day: date) -> Section | None:
+        """The entry opened on its day: what it is, and what can be done to it."""
 
         uid = self.request.GET.get("entry", "")
-        entry = Entry.objects.filter(uid=uid).first() if day and _is_uuid(uid) else None
+        entry = Entry.objects.filter(uid=uid).first() if _is_uuid(uid) else None
         if entry is None:
             return None
-        return {
-            "object": entry,
-            "about": reference_of(entry, "about", principal=web_principal(self.request.user)),
-            "when": when_label(entry),
-            "repeat": repeat_label(entry),
-            "next": [(when, month_url(when.replace(day=1), when)) for when in upcoming(entry, count=4) if when != day][
-                :3
-            ]
-            if entry.repeat
-            else (),
-            "actions": (
-                PageAction.command("calendar.entry.update", str(entry.uid)),
-                PageAction.command("calendar.entry.delete", str(entry.uid)),
+        about = reference_of(entry, "about", principal=web_principal(self.request.user))
+        ahead = [each for each in upcoming(entry, count=4) if each != day][:3] if entry.repeat else ()
+        return Section(
+            entry.title,
+            (
+                Cell(when_label(entry)),
+                Cell.saying(dotted(entry.location, repeat_label(entry))),
+                Cell(f"About {about.kind_label.lower()}", parts=Listed(Cell.of(about), join="spaced"))
+                if about
+                else Cell(),
+                Cell(
+                    "Next",
+                    muted=True,
+                    parts=dotted(*(Cell(when_day(each), month_url(each.replace(day=1), each)) for each in ahead)),
+                )
+                if ahead
+                else Cell(),
+                Words(entry.notes),
             ),
-        }
+            id="day-entry",
+            presses=(PageAction.of(Press(UPDATE, str(entry.uid))), PageAction.of(Press(DELETE, str(entry.uid)))),
+        )
+
+
+def _turning(nav: dict[str, Any]) -> Cell:
+    return Cell(piece=Piece(Partial.CALENDAR_NAV, nav, words=""))
+
+
+def _swatch(source: SourceView) -> Cell:
+    return Cell(piece=Piece(Partial.CALENDAR_SWATCH, {"source": source}, words=""))
+
+
+def _sources(sources: tuple[SourceView, ...]) -> Piece:
+    return Piece(Partial.CALENDAR_SOURCES, {"sources": sources}, words="Calendars")
 
 
 def _is_uuid(value: str) -> bool:
@@ -116,43 +200,40 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
-def _upcoming(calendar) -> tuple:
-    """What is ahead in the month shown, as the shared record rows: each
-    title in full beside its day, which a narrow grid cannot spell out."""
+def _upcoming(calendar) -> DataTable:
+    """What is ahead in the month shown: each title in full beside its day,
+    which a narrow grid cannot spell out."""
 
     rows = []
     for placed in calendar.upcoming:
         event = placed.event
         day = max(event.first_day, calendar.today)
-        rows.append(
-            ListRow(
-                RowTitle(
-                    event.title, event.url or month_url(day.replace(day=1), day), external=bool(web_url(event.url))
+        named = Cell(event.title).leading_to(event.url or month_url(day.replace(day=1), day))
+        rows.append((named, when(event.starts) if event.timed else when_day(day)))
+    return short_list("Upcoming", rows)
+
+
+def _listed(day: CalendarDayView, *, opened: str = "") -> tuple[tuple[SourceView, DataTable], ...]:
+    """The day's events by source; the one opened above them is not listed again."""
+
+    found = (
+        (
+            source,
+            short_list(
+                source.label,
+                (
+                    (
+                        Cell(event.title).leading_to(event.url).beside(event.detail),
+                        event.time_label or (when_range(event.first_day, event.last_day) if event.span else ""),
+                    )
+                    for event in events
+                    if not (opened and event.id.startswith(f"{opened}:"))
                 ),
-                meta=when(event.starts) if event.timed else when_day(day),
-            )
+            ),
         )
-    return tuple(rows)
-
-
-def _rows(day, *, opened: str = "") -> tuple:
-    """The day's events as the shared record rows, by source; the one opened
-    above them is not listed again."""
-
-    found = []
-    for source, events in day.groups:
-        rows = tuple(
-            ListRow(
-                RowTitle(event.title, event.url, external=bool(web_url(event.url))),
-                detail=event.detail,
-                meta=event.time_label or (when_range(event.first_day, event.last_day) if event.span else ""),
-            )
-            for event in events
-            if not (opened and event.id.startswith(f"{opened}:"))
-        )
-        if rows:
-            found.append((source, rows))
-    return tuple(found)
+        for source, events in day.groups
+    )
+    return tuple(each for each in found if each[1].rows)
 
 
 class CalendarSourceView(CommandPress):
@@ -172,7 +253,6 @@ class FeedView(PageMixin, TemplateView):
     failed, and its events ahead."""
 
     required_capability = Capability.READ_CALENDAR
-    template_name = "calendars/feed.html"
     page_trail = CALENDAR_TRAIL
 
     @property
@@ -191,30 +271,34 @@ class FeedView(PageMixin, TemplateView):
     def get_page_actions(self):
         key = self.subscription.key
         return (
-            PageAction.post(feeds.REFRESH, key, primary=True),
-            PageAction.command(feeds.RENAME, key),
-            PageAction.command(feeds.REMOVE, key),
+            PageAction.of(read_now(ControllerSweepCommand(kinds=(FEED_KIND,))), primary=True),
+            PageAction.of(Press(feeds.RENAME, key)),
+            PageAction.of(Press(feeds.REMOVE, key)),
         )
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        today = timezone.localdate()
+    def body(self):
         standing = feeds.standing_of(self.subscription)
-        events = feeds.held_events(self.subscription, today=today, limit=FEED_AHEAD)
-        context.update(
-            standing=standing,
-            failed=(Fact("Read failed", standing["failure"]),),
-            rows=tuple(
-                ListRow(
-                    RowTitle(event.title or event.uid, event.url, external=bool(event.url)),
-                    detail=event.location,
-                    meta=when(event.starts_at) if event.starts_at else when_range(event.starts_on, event.last_on),
-                )
-                for event in events
+        read_at = standing["reading"].observed_at
+        events = feeds.held_events(self.subscription, today=timezone.localdate(), limit=FEED_AHEAD)
+        return (
+            *((Notice("Read failed", standing["failure"]),) if standing["failure"] else ()),
+            Section(
+                "Ahead",
+                short_list(
+                    "",
+                    (
+                        (
+                            Cell(event.title or event.uid).leading_to(event.url).beside(event.location),
+                            when(event.starts_at) if event.starts_at else when_range(event.starts_on, event.last_on),
+                        )
+                        for event in events
+                    ),
+                    empty="No upcoming events." if read_at else "Not read yet.",
+                ),
+                aside=Cell.reading(at=read_at),
             ),
         )
-        return context
 
 
 class EntryPage(PageMixin):
@@ -233,17 +317,13 @@ class EntryWrite(RecordWrite):
     identity_attr = "uid"
 
 
-# The fields its form page draws beyond the form's own loop.
-FORM_PAGE = {"form_fields": "calendars/_entry_fields.html"}
-
-
 class EntryFormPage(EntryWrite, CommandFormPage, EntryPage, CapabilityFormMixin):
     """An event's form, said as its command's page says it: a day, then the rest if it applies."""
 
     creates = CREATE
     updates = UPDATE
     listed_route = "calendar:month"
-    extra_context = FORM_PAGE
+    form_fields = "calendars/_entry_fields.html"
     field_order = (
         "title",
         "starts_on",
@@ -277,8 +357,6 @@ class EntryDetailView(RecordPageMixin, View):
     page is: the composed month, which reads the entry beside the days."""
 
     resource = "calendar"
-    context_object_name = "entry"
-    required_capability = Capability.READ_CALENDAR
     # Only followed.
     http_method_names: Sequence[str] = ("get", "head")
 
@@ -301,6 +379,15 @@ class EntryUpdateView(EntryFormPage, UpdateView):
 class EntryDeleteView(EntryWrite, EntryPage, CapabilityDeleteMixin, DeleteView):
     deletes = DELETE
     page_title = "Delete event?"
-    template_name = "calendars/entry_confirm_delete.html"
     success_url = reverse_lazy("calendar:month")
-    context_object_name = "entry"
+
+    @override
+    def consequences(self):
+        return (
+            Cell(
+                self.object.title,
+                parts=dotted(
+                    Cell(moment=self.object.starts_on), Cell("every occurrence") if self.object.repeat else None
+                ),
+            ),
+        )

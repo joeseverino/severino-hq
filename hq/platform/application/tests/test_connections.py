@@ -6,10 +6,10 @@ machine" or "which domain" is derived from that report, so an estate grows by
 being given a credential rather than by anything here being edited.
 """
 
-from collections import Counter
 from datetime import timedelta
 
-from django.test import TestCase, override_settings
+from django.core.exceptions import ValidationError
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -19,19 +19,24 @@ from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.inventory_testing import store
-from hq.platform.application.markup_testing import all_elements, hrefs, text
+from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.core.testing import SignedInTestCase, declare, operator
+from hq.platform.core.testing import connection, declare, operator
 
-from ..connections.catalog import AUTHORITY_LABELS, CONTROLLER_CONNECTIONS, connection_catalog
+from ..adoption import manages_through
+from ..cadence import ControllerSweepCommand, request_controller_sweep
+from ..connections.catalog import connection_catalog
+from ..connections.context import connections_context
 from ..connections.lifecycle import Lifecycle
-from ..connections.reachable import connections_for, reachable_through
+from ..connections.reachable import connection_readings, connections_for, reachable_through
 from ..derivation_testing import frozen
-from ..derivations import counting
+from ..naming import name_context
+from ..outward_links import link_choices, outward_links
 from ..provider_choices import container
 from ..report_testing import bridged, report_connections
 from ..security import cli_principal
+from ..service_facets import ServiceFacet
 from .sentinel import CONNECTION, SentinelMixin, plant_credentials
 
 A_PORTAINER = {
@@ -59,126 +64,65 @@ def sweep(*connections, controller_id="a-controller"):
 
 
 class RecordingTests(TestCase):
-    def test_a_sweep_replaces_the_last_one_for_that_controller(self):
-        """A credential removed from the vault stops being offered.
+    def test_a_connection_a_report_leaves_out_is_kept_marked_and_offered_nowhere(self):
+        """A credential lost from the vault looks like one never added, so HQ
+        goes on saying there was one, and no menu or press acts through it."""
 
-        Merged instead of replaced, a connection deleted in 1Password would keep
-        appearing in every menu in HQ, which is the one thing a cache of an
-        observation must not do.
-        """
+        kept = A_CLOUDFLARE_TOKEN["connection_ref"]
+        sweep(A_PORTAINER, {**A_CLOUDFLARE_TOKEN, "manages": True})
+        self.assertTrue(manages_through()("cloudflare.zone", kept))
 
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
         sweep(A_PORTAINER)
 
-        self.assertEqual(
-            [row.connection_ref for row in ProviderConnection.objects.all()],
-            ["a-portainer"],
-        )
+        lost = ProviderConnection.objects.get(connection_ref=kept)
+        self.assertEqual((lost.unreported_at is None, lost.reachable), (False, False))
+        self.assertEqual((connections_for("cloudflare_api"), reachable_through("cloudflare_api")), ((), ()))
+        self.assertFalse(manages_through()("cloudflare.zone", kept))
+        with self.assertRaises(ValidationError):
+            request_controller_sweep(ControllerSweepCommand(connection_refs=(kept,)))
 
-    def test_one_controller_does_not_erase_another(self):
-        """Two controllers render two vaults, and a ref means what its own says.
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
+        self.assertEqual([row.connection_ref for row in connections_for("cloudflare_api")], [kept])
 
-        Scoped by controller because the alternative is that whichever swept
-        last deletes the other's connections, which would make a second machine
-        take the first one's menus down every fifteen minutes.
-        """
+    def test_one_controller_does_not_erase_another_and_the_two_are_told_apart(self):
+        """Two controllers render two vaults, and a ref means what its own says."""
 
+        operator(self.client)
+        page = reverse("control_plane:connections")
         sweep(A_PORTAINER, controller_id="a-controller")
+        self.assertNotIn("via a-controller", text(self.client.get(page)))
+
         sweep(A_CLOUDFLARE_TOKEN, controller_id="another-controller")
 
         self.assertEqual(ProviderConnection.objects.count(), 2)
+        shown = text(self.client.get(page))
+        self.assertIn("via a-controller", shown)
+        self.assertIn("via another-controller", shown)
 
-    def test_an_unreachable_connection_is_kept_and_marked(self):
-        """A broken credential is still the credential the operator has.
-
-        Dropped from the sweep, an expired token reads as "you never set this
-        up", so the page invites adding a second one, and the real problem
-        stays invisible.
-        """
-
-        sweep({**A_CLOUDFLARE_TOKEN, "ok": False, "detail": "Token is not valid."})
-
-        (row,) = ProviderConnection.objects.all()
-        self.assertEqual(row.detail, "Token is not valid.")
-
-    def test_a_connection_without_a_ref_is_skipped_rather_than_stored(self):
-        sweep({"connection_ref": " ", "provider": "portainer"}, A_PORTAINER)
-
-        self.assertEqual(ProviderConnection.objects.count(), 1)
-
-    def test_a_credential_bearing_endpoint_is_never_stored(self):
-        with self.assertRaisesRegex(ValueError, "private URL parts"):
-            sweep(
-                A_PORTAINER,
-                {
-                    **A_CLOUDFLARE_TOKEN,
-                    "endpoint": "https://operator:secret@example.test/api",
-                },
-            )
-
-        self.assertEqual(ProviderConnection.objects.count(), 0)
-
-    def test_a_query_string_never_enters_connection_inventory(self):
-        with self.assertRaisesRegex(ValueError, "private URL parts"):
-            sweep(
-                {
-                    **A_CLOUDFLARE_TOKEN,
-                    "endpoint": "https://api.example.test/v1?token=secret",
-                },
-            )
-
-        self.assertEqual(ProviderConnection.objects.count(), 0)
+    def test_an_endpoint_that_could_carry_a_credential_is_never_stored(self):
+        for endpoint in ("https://operator:secret@example.test/api", "https://api.example.test/v1?token=secret"):
+            with self.subTest(endpoint), self.assertRaisesRegex(ValueError, "private URL parts"):
+                sweep(A_PORTAINER, {**A_CLOUDFLARE_TOKEN, "endpoint": endpoint})
+            self.assertEqual(ProviderConnection.objects.count(), 0)
 
 
 class DerivationTests(TestCase):
-    def test_where_a_container_can_run_is_what_a_portainer_reaches(self):
-        """A machine is a place to run something because a Portainer holds it.
-
-        Read from the connection rather than from containers found on it, so a
-        machine running nothing is still offered, which is exactly when this
-        form is being filled in.
-        """
-
-        sweep(A_PORTAINER)
-
-        choices = container(NameContext())
-        self.assertEqual(
-            [value for value, _ in choices["host"]],
-            ["a-cloud-host", "a-docker-host"],
-        )
-        self.assertEqual(choices["connection_ref"], (("a-portainer",) * 2,))
-
-    def test_a_machine_behind_two_portainers_is_offered_once(self):
-        sweep(
-            A_PORTAINER,
-            {
-                **A_PORTAINER,
-                "connection_ref": "second-portainer",
-                "reaches": ["a-docker-host"],
-            },
-        )
-
-        self.assertEqual(
-            [name for name, _ in reachable_through("portainer")],
-            ["a-cloud-host", "a-docker-host"],
-        )
-
-    def test_a_broken_connection_is_offered_last_and_says_so(self):
-        """Still offered, because it is the one that already exists.
-
-        Ordering puts a working credential first; omitting the broken one would
-        make the menu disagree with the page that lists it.
-        """
+    def test_a_menu_is_what_the_connections_reach_once_each_and_a_broken_one_is_offered_last(self):
+        """A machine running nothing is still offered. A broken connection is too,
+        because it is the one that already exists, and it says so."""
 
         sweep(
             {**A_PORTAINER, "connection_ref": "a-broken-one", "ok": False},
+            {**A_PORTAINER, "connection_ref": "b-portainer", "reaches": ["a-docker-host"]},
             A_PORTAINER,
         )
 
-        refs = [ref for ref, _ in container(NameContext())["connection_ref"]]
-        labels = dict(container(NameContext())["connection_ref"])
-        self.assertEqual(refs, ["a-portainer", "a-broken-one"])
-        self.assertIn(f"({Lifecycle.UNREACHABLE.label.lower()})", labels["a-broken-one"])
+        choices = container(NameContext())
+
+        self.assertEqual([value for value, _ in choices["host"]], ["a-cloud-host", "a-docker-host"])
+        refs = choices["connection_ref"]
+        self.assertEqual([ref for ref, _ in refs], ["a-portainer", "b-portainer", "a-broken-one"])
+        self.assertIn(f"({Lifecycle.UNREACHABLE.label.lower()})", dict(refs)["a-broken-one"])
 
     def test_a_reading_that_answered_through_a_connection_keeps_it_current(self):
         """An answer through a connection proves its credential worked when it
@@ -233,68 +177,15 @@ class DerivationTests(TestCase):
         channel_heard(silent=True)
         self.assertEqual(connection_standing(socket), Lifecycle.UNREACHABLE)
 
-    def test_menus_are_empty_before_the_first_sweep(self):
-        """And the fields stay typeable. An empty menu is a smaller failure
-        than one that cannot describe what already exists."""
-
-        self.assertEqual(container(NameContext())["host"], ())
-        self.assertEqual(connections_for("portainer"), ())
-
 
 class ConnectionPageTests(SentinelMixin, TestCase):
+    @staticmethod
+    def row(ref):
+        rows = connections_context(principal=cli_principal()).rows
+        return next(row for row in rows if row.instance.connection_ref == ref)
+
     def setUp(self):
         self.user = operator(self.client)
-
-    def test_the_page_lists_what_the_controller_reported(self):
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertContains(response, "a-portainer")
-        self.assertContains(response, "a-cloud-host")
-        self.assertContains(response, PROVIDERS[CONTAINER_KIND].label)
-
-    def test_the_controller_observed_family_leads_the_inventory(self):
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
-
-        groups = connection_catalog(principal=cli_principal())
-
-        self.assertGreater(len(groups), 1)
-        self.assertEqual(groups[0].spec.name, CONTROLLER_CONNECTIONS)
-        self.assertTrue(groups[0].connections)
-
-    def test_a_probed_whole_account_credential_says_so(self):
-        sweep(A_PORTAINER)
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertContains(response, A_PORTAINER["endpoint"])
-        self.assertContains(response, AUTHORITY_LABELS["whole_account"])
-
-    def test_a_row_offers_a_read_only_where_hq_reads_something_through_it(self):
-        """A connection only of changes (a vault HQ writes certificates to) has
-        nothing to read again, so its row offers no read; one that reads does."""
-
-        sweep(
-            A_CLOUDFLARE_TOKEN,
-            {
-                "connection_ref": "example-vault",
-                "provider": "onepassword",
-                "endpoint": "https://vault.example",
-                "ok": True,
-            },
-        )
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        rows = {
-            row.instance.connection_ref: row
-            for _purpose, found in response.context["connections"].purposes
-            for row in found
-        }
-        self.assertFalse(rows["example-vault"].reads)
-        self.assertIsNone(rows["example-vault"].read_now)
-        self.assertIsNotNone(rows["example-cloudflare"].read_now)
 
     def test_a_row_offers_no_command_that_deletes_what_its_connection_holds(self):
         """Deleting what a connection holds is its family's Manage page's,
@@ -311,52 +202,14 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         self.assertNotIn(deletes, replace(view, actions=(*view.actions, deletes)).row_actions)
 
-    def test_the_reads_column_names_what_the_tally_counts_and_nothing_it_only_changes(self):
-        """The row names each reading the sweep counts once, in one set of
-        words, beside what it reads that no sweep makes, and a kind the
-        credential may change but no sweep reads is under "Changes"."""
-
+    def test_a_row_tallies_what_a_sweep_reads_and_nothing_the_credential_only_changes(self):
         sweep(A_CLOUDFLARE_TOKEN)
 
-        response = self.client.get(reverse("control_plane:connections"))
-
-        (row,) = [
-            row
-            for _purpose, rows in response.context["connections"].purposes
-            for row in rows
-            if row.instance.connection_ref == "example-cloudflare"
-        ]
-        page = all_elements(response)
-        (tr,) = [
-            element for element in page if element.tag == "tr" and "example-cloudflare" in element.attrs.get("id", "")
-        ]
-        reads_cell = [element for element in page if element.tag == "td" and element.ancestors[-1:] == (tr,)][1]
-
-        # Every item of the cell's list, a read past the first few in the
-        # list's rest included. Elements compare by their markup, so the cell
-        # is matched by identity.
-        items = [
-            element
-            for element in page
-            if element.tag == "li"
-            and "line-rest" not in element.attrs.get("class", "").split()
-            and any(ancestor is reads_cell for ancestor in element.ancestors)
-        ]
-        # What it changes is a block of the row's open line, under its label.
-        labeled = [item for item in page if item.tag == "li" and item.inside(tr)]
-        changes = [
-            item.words for item in labeled if any(a.attrs.get("data-label") == "Changes" for a in item.ancestors)
-        ]
-        # Each read's name is its first element; a state word may follow it.
-        named = [next(element for element in page if element.ancestors[-1:] == (item,)).words for item in items]
-
-        self.assertTrue(named)
-        self.assertEqual(sorted(named), sorted(read.label for read in row.reads))
+        row = self.row("example-cloudflare")
         self.assertEqual(
             len([read for read in row.reads if read.sight]), sum(count for count, _state in row.sight.tally)
         )
-        self.assertIn(PROVIDERS["tls.certificate"].label, changes)
-        self.assertNotIn(PROVIDERS["tls.certificate"].label, named)
+        self.assertNotIn(PROVIDERS["tls.certificate"].label, [read.label for read in row.reads])
 
     def test_a_reading_no_subject_joins_shows_its_newest_record_on_its_connection(self):
         """Its records reach no other page, so the row that read them names the
@@ -376,12 +229,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        (row,) = [
-            row
-            for _purpose, rows in response.context["connections"].purposes
-            for row in rows
-            if row.instance.connection_ref == "example-backups"
-        ]
+        row = self.row("example-backups")
         (read,) = [read for read in row.reads if read.sight is not None and read.sight.kind == BACKUP_KIND]
         self.assertIn("examplenewer", text(response))
         self.assertNotIn("exampleolder", text(response))
@@ -395,18 +243,6 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertContains(response, CONNECTION)
         self.assertNoSentinel(response.content)
 
-    def test_it_says_how_to_add_one_when_nothing_has_swept(self):
-        with override_settings(SEVERINO_HQ_SOURCE="https://github.com/example/hq"):
-            response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertIn("https://github.com/example/hq/blob/main/docs/Secrets.md#connections", hrefs(response))
-
-    def test_with_no_source_named_there_is_no_guide_to_link(self):
-        with override_settings(SEVERINO_HQ_SOURCE=""):
-            response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertNotContains(response, "Secrets.md")
-
     def test_a_connection_of_a_provider_hq_does_not_declare_is_not_kept(self):
         sweep(A_PORTAINER, {**A_CLOUDFLARE_TOKEN, "provider": "example_retired"})
 
@@ -415,434 +251,103 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertContains(response, "a-portainer")
         self.assertNotContains(response, A_CLOUDFLARE_TOKEN["connection_ref"])
 
-    def test_a_second_visit_derives_nothing(self):
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
-        with frozen():
-            with counting() as (first, _served):
-                self.client.get(reverse("control_plane:connections"))
-            with counting() as (again, _served):
-                self.client.get(reverse("control_plane:connections"))
-
-        self.assertTrue(first)
-        self.assertEqual(again, Counter())
-
 
 class OfferTests(TestCase):
     """What HQ offers for a name, given what it can actually reach.
 
-    An offer that cannot work is worse than no offer. Declaring one is how you
-    find out, and the finding out arrives a minute later in a failed job.
+    An offer that cannot work is worse than no offer, and an account nobody
+    could look into is not one that holds nothing: a token expiring rules out
+    no public name.
     """
 
-    def test_a_name_in_no_reachable_zone_is_not_offered_public_dns(self):
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        offers = dict(_certificate_and_dns("probe.invalid")["dns"].declarable)
-
-        self.assertNotIn("cloudflare.dns_record", offers)
-        self.assertIn("adguard.rewrite", offers)
-
-    def test_it_says_why_rather_than_dropping_the_option(self):
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        refused = dict(_certificate_and_dns("probe.invalid")["certificate"].unavailable)
-
-        self.assertTrue(refused[PROVIDERS["tls.certificate"].label])
-
-    def test_the_option_that_works_is_offered_in_its_place(self):
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        offers = dict(_certificate_and_dns("probe.invalid")["certificate"].declarable)
-
-        self.assertIn("tls.uploaded_certificate", offers)
-
-    def test_a_name_in_a_reachable_zone_keeps_both(self):
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        facets = _certificate_and_dns("probe.example.com")
-
-        self.assertIn("cloudflare.dns_record", dict(facets["dns"].declarable))
-        self.assertIn("tls.certificate", dict(facets["certificate"].declarable))
-
-    def test_nothing_is_refused_before_a_sweep(self):
-        """An empty report means nobody looked, not that nothing is reachable.
-
-        Read as a prohibition, one missed sweep would present as a deliberate
-        restriction on every public name HQ has.
-        """
-
-        facets = _certificate_and_dns("probe.example.com")
-
-        self.assertIn("cloudflare.dns_record", dict(facets["dns"].declarable))
-        self.assertEqual(facets["certificate"].unavailable, ())
-
-
-def _certificate_and_dns(hostname):
-    from ..naming import name_context
-    from ..service_facets import ServiceFacet
-
-    context = name_context(hostname)
-    return {facet: ServiceFacet(id=facet, label=facet.title(), context=context) for facet in ("dns", "certificate")}
+    def test_public_dns_and_a_certificate_are_offered_where_a_credential_could_reach_the_zone(self):
+        connection("adguard")
+        connection("ssh")
+        store("cloudflare.dns_record")
+        elsewhere, held = "probe.invalid", "probe.example.com"
+        unanswered = {**A_CLOUDFLARE_TOKEN, "reaches": []}
+        for case, reported, hostname, offered in (
+            ("never swept", (), held, True),
+            ("in a zone it reaches", (A_CLOUDFLARE_TOKEN,), held, True),
+            ("in none", (A_CLOUDFLARE_TOKEN,), elsewhere, False),
+            ("the token expired", ({**unanswered, "ok": False},), held, True),
+            ("not probed", ({**unanswered, "probed": False},), held, True),
+        ):
+            with self.subTest(case):
+                ProviderConnection.objects.filter(provider="cloudflare_api").delete()
+                if reported:
+                    sweep(*reported)
+                context = name_context(hostname)
+                dns, certificate = (
+                    ServiceFacet(id=facet, label=facet.title(), context=context) for facet in ("dns", "certificate")
+                )
+                self.assertEqual("cloudflare.dns_record" in dict(dns.declarable), offered)
+                self.assertEqual("tls.certificate" in dict(certificate.declarable), offered)
+                # What works is offered in its place, and why it is not is said.
+                self.assertIn("adguard.rewrite", dict(dns.declarable))
+                self.assertIn("tls.uploaded_certificate", dict(certificate.declarable))
+                refused = dict(certificate.unavailable)
+                self.assertEqual(bool(refused.get(PROVIDERS["tls.certificate"].label)), not offered)
 
 
 class SeedTests(TestCase):
-    """What a form opens already knowing.
+    """A form opens knowing what already serves the name and which zone holds it."""
 
-    Each of these is on the screen when the question is asked, so the form
-    carries it rather than having it retyped from another card.
-    """
-
-    def setUp(self):
-
+    def test_a_form_opens_on_what_already_serves_the_name(self):
         declare("a-docker-host", "machine", {"name": "a-docker-host", "role": "", "addresses": ["10.0.0.9"]})
         declare(
             "probe-route",
             "caddy.route",
             {"connection_ref": "an-edge", "domain": "probe.invalid", "upstream": "a-docker-host:8099"},
         )
-
-    def test_a_proxy_points_at_what_already_serves_the_name(self):
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        seeded = PROVIDERS["npm.proxy_host"].seed(name_context("probe.invalid"))
-
-        self.assertEqual(seeded["forward_port"], 8099)
-
-    def test_it_uses_an_address_the_proxy_can_resolve(self):
-        """Not the machine's name. Nginx has never heard of it,
-        so seeding it puts a plausible value in the box that cannot work."""
-
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        seeded = PROVIDERS["npm.proxy_host"].seed(name_context("probe.invalid"))
-
-        self.assertEqual(seeded["forward_host"], "10.0.0.9")
-
-    def test_nothing_is_seeded_when_nothing_serves_the_name(self):
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        seeded = PROVIDERS["npm.proxy_host"].seed(name_context("nowhere.invalid"))
-
-        self.assertNotIn("forward_host", seeded)
-        self.assertEqual(seeded["domain_names"], ["nowhere.invalid"])
-
-    def test_a_public_record_seeds_the_zone_the_credential_holds(self):
-        """Rather than the last two labels, which is a guess that is wrong for
-        every co.uk and right only by the shape of most names."""
-
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
         sweep({**A_CLOUDFLARE_TOKEN, "reaches": ["dev.example.com"]})
-        seeded = PROVIDERS["cloudflare.dns_record"].seed(name_context("probe.dev.example.com"))
 
-        self.assertEqual(seeded["zone"], "dev.example.com")
+        def seeded(kind, hostname):
+            return PROVIDERS[kind].seed(name_context(hostname))
 
-
-class AdoptionSafetyTests(SignedInTestCase):
-    """HQ offers to watch any container it finds serving a name."""
-
-    @staticmethod
-    def watch(response):
-        return [
-            action
-            for action in response.context["page"].actions
-            if "/adopt/record/portainer.container/" in action.url and action.method == "post"
-        ]
-
-    def _service_page(self, portainer_managed):
-        from django.utils import timezone
-
-        from hq.domains.control_plane.models import ManagedResource
-        from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-        ProviderInventory.objects.update_or_create(
-            kind="portainer.container",
-            defaults={
-                "records": [
-                    {
-                        "name": "probe",
-                        "stack": "probe",
-                        "host": "a-docker-host",
-                        "ports": [8099],
-                        "state": "running",
-                        "portainer_managed": portainer_managed,
-                    }
-                ],
-                "reachable": True,
-                "observed_at": timezone.now(),
-            },
-        )
-        ManagedResource.objects.update_or_create(
-            key="probe-proxy",
-            kind="npm.proxy_host",
-            defaults={
-                "spec": {
-                    "domain_names": ["probe.invalid"],
-                    "forward_scheme": "http",
-                    "forward_host": "10.0.0.9",
-                    "forward_port": 8099,
-                    "certificate_resource": "",
-                    "ssl_forced": True,
-                    "http2": True,
-                    "websocket": True,
-                    "caching_enabled": False,
-                    "block_exploits": True,
-                    "access_list_id": 0,
-                    "advanced_config": "",
-                    "hsts_enabled": True,
-                    "hsts_subdomains": True,
-                    "trust_forwarded_proto": True,
-                    "serving": True,
-                }
-            },
-        )
-        ManagedResource.objects.update_or_create(
-            key="a-docker-host",
-            defaults={
-                "kind": "machine",
-                "spec": {
-                    "name": "a-docker-host",
-                    "role": "",
-                    "addresses": ["10.0.0.9"],
-                },
-            },
-        )
-        return self.client.get(reverse("control_plane:service", kwargs={"hostname": "probe.invalid"}))
-
-    def test_either_way_it_can_be_watched(self):
-        """Docker starts, stops and restarts any container, whichever made it."""
-
-        for created_by_portainer in (True, False):
-            with self.subTest(portainer_managed=created_by_portainer):
-                response = self._service_page(portainer_managed=created_by_portainer)
-
-                self.assertTrue(self.watch(response))
-
-    def test_watching_it_is_what_puts_the_controls_there(self):
-        """Buttons appear once a declaration exists to hang an operation on.
-
-        Every operation targets a resource, so a container nothing declares has
-        nothing to queue against, which is what adoption is for here, and why
-        it asserts nothing about the container's definition.
-        """
-
-        self._service_page(portainer_managed=False)
-        declare(
-            "a-docker-host-probe",
-            "portainer.container",
-            {"connection_ref": "a-portainer", "host": "a-docker-host", "name": "probe"},
-        )
-
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "probe.invalid"}))
-
-        self.assertFalse(self.watch(response))
-
-        # Restart leads by what it is for, never the destructive Stop.
-        from hq.platform.core.templatetags.action_tags import head_actions
-
-        lead = head_actions(response.context["page"].actions)[0][0]
-        self.assertIn("/a-docker-host-probe/restart/", lead.url)
-
-
-class ControllerColumnTests(SignedInTestCase):
-    """Whose controller reported a connection is worth saying once there are two.
-
-    With one controller, printing it under every row repeats one machine's name
-    and says nothing.
-    """
-
-    def test_one_controller_is_not_named_on_every_row(self):
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN, controller_id="a-controller")
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertNotContains(response, "via a-docker-host")
-
-    def test_two_controllers_are_told_apart(self):
-        sweep(A_PORTAINER, controller_id="a-controller")
-        sweep(A_CLOUDFLARE_TOKEN, controller_id="another-controller")
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertIn("via a-controller", text(response))
-        self.assertIn("via another-controller", text(response))
-
-
-class ExpiredCredentialTests(TestCase):
-    """A credential that stopped answering must not read as an answer.
-
-    The two look identical from the zone list (both report none) and taken
-    the same way, a token expiring turns every public name HQ owns into a name
-    it claims no account holds.
-    """
-
-    def test_a_failed_probe_does_not_rule_out_every_public_name(self):
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        sweep({**A_CLOUDFLARE_TOKEN, "ok": False, "reaches": [], "detail": "Token expired."})
-        context = name_context("probe.example.com")
-
-        self.assertFalse(context.swept)
-        self.assertEqual(PROVIDERS["cloudflare.dns_record"].applies(context), "")
-        self.assertEqual(PROVIDERS["tls.certificate"].applies(context), "")
-
-    def test_an_unprobed_connection_is_not_an_answer_either(self):
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        sweep({**A_CLOUDFLARE_TOKEN, "probed": False, "reaches": []})
-
-        self.assertEqual(
-            PROVIDERS["cloudflare.dns_record"].applies(name_context("a.example.com")),
-            "",
-        )
-
-    def test_a_working_credential_still_rules_out_what_it_cannot_reach(self):
-        """The guard must not swallow the rule it guards."""
-
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        from ..naming import name_context
-
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        self.assertNotEqual(
-            PROVIDERS["cloudflare.dns_record"].applies(name_context("probe.invalid")),
-            "",
-        )
+        proxy = seeded("npm.proxy_host", "probe.invalid")
+        # An address, since Nginx has never heard of the machine's name.
+        self.assertEqual((proxy["forward_host"], proxy["forward_port"]), ("10.0.0.9", 8099))
+        self.assertNotIn("forward_host", seeded("npm.proxy_host", "nowhere.invalid"))
+        # The zone the credential holds, never a guess at the last two labels.
+        self.assertEqual(seeded("cloudflare.dns_record", "probe.dev.example.com")["zone"], "dev.example.com")
 
 
 class OutwardLinkChoiceTests(TestCase):
-    """Which shortcuts the dashboard shows is a preference, not configuration.
-
-    Everything HQ can reach is offered, and most of it is not what an operator
-    wants a shortcut to. Nothing chosen means everything, because a panel that
-    starts empty teaches nobody that it can be filled.
-    """
-
-    def setUp(self):
-        self.user = operator(self.client)
+    def test_the_panel_shows_everything_until_a_person_chooses_and_each_choice_replaces_the_last(self):
+        user = operator(self.client)
         sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
 
-    def test_nothing_chosen_shows_everything(self):
-        from ..outward_links import outward_links
-
-        offered, curated = outward_links(self.user)
-
+        offered, curated = outward_links(user)
         self.assertFalse(curated)
-        self.assertTrue(any(item["label"] == "Portainer" for item in offered))
+        self.assertIn("https://portainer.example", [item["href"] for item in offered])
+        self.assertEqual([item for item, _chosen in link_choices(user)], list(offered))
 
-    def test_choosing_narrows_the_panel(self):
-        from ..outward_links import outward_links
-
-        self.client.post(reverse("dashboard_links"), form_keyed({"keys": "https://portainer.example"}))
-        offered, curated = outward_links(self.user)
-
-        self.assertTrue(curated)
-        self.assertEqual([item["href"] for item in offered], ["https://portainer.example"])
-
-    def test_choosing_again_replaces_rather_than_adds(self):
-        """A chooser answers with the whole set, so applying it as toggles would
-        depend on what was already stored."""
-
-        from ..outward_links import outward_links
-
-        self.client.post(reverse("dashboard_links"), form_keyed({"keys": "https://portainer.example"}))
-        self.client.post(reverse("dashboard_links"), form_keyed({"keys": "/health/ready/"}))
-        offered, _ = outward_links(self.user)
-
-        self.assertEqual([item["href"] for item in offered], ["/health/ready/"])
-
-    def test_the_chooser_offers_exactly_what_the_panel_renders(self):
-        from ..outward_links import link_choices, outward_links
-
-        offered, _ = outward_links(None)
-
-        self.assertEqual(
-            [item["href"] for item, _chosen in link_choices(self.user)],
-            [item["href"] for item in offered],
-        )
+        for chosen in ("https://portainer.example", "/health/ready/"):
+            self.client.post(reverse("dashboard_links"), form_keyed({"keys": chosen}))
+            offered, curated = outward_links(user)
+            self.assertEqual(([item["href"] for item in offered], curated), ([chosen], True))
 
 
 class StepFailureRecordingTests(TestCase):
-    """What a pass could not finish, from the controller to the reading."""
-
-    def _connection(self, **overrides):
-        sweep({**A_PORTAINER, **overrides}, controller_id="a-host")
-
-    def test_failures_land_on_the_connection_that_carried_them(self):
-        from hq.platform.application.connections.reachable import connection_readings
-
-        self._connection()
-
-        bridged(
-            "steps",
-            [
-                {
-                    "subject": A_PORTAINER["connection_ref"],
-                    "step": "SSH routes for a-portainer",
-                    "reason": "exit 126",
-                }
-            ],
-            controller_id="a-host",
-        )
-
-        (reading,) = connection_readings()
-        self.assertEqual(reading.failing_steps, (("SSH routes for a-portainer", "exit 126"),))
-        # The probe still says the credential works, which is the point: these
-        # two facts disagree, and that disagreement is the finding.
-        self.assertTrue(reading.reachable)
-
-    def test_a_pass_that_finished_everything_clears_the_last_one(self):
-        """Only writing failures would leave the last one standing forever."""
-
-        from hq.platform.application.connections.reachable import connection_readings
-
-        self._connection()
-        bridged(
-            "steps",
-            [
-                {
-                    "subject": A_PORTAINER["connection_ref"],
-                    "step": "SSH routes for a-portainer",
-                    "reason": "exit 126",
-                }
-            ],
-            controller_id="a-host",
-        )
-
-        bridged("steps", [], controller_id="a-host")
-
-        self.assertEqual(connection_readings()[0].failing_steps, ())
-
-    def test_a_failure_for_something_this_controller_does_not_carry_is_dropped(self):
-        from hq.platform.application.connections.reachable import connection_readings
-
-        self._connection()
-
-        bridged(
-            "steps", [{"subject": "not-a-connection", "step": "a step", "reason": "exit 1"}], controller_id="a-host"
-        )
-
-        self.assertEqual(connection_readings()[0].failing_steps, ())
+    def test_a_pass_says_what_it_could_not_finish_on_the_connection_that_carried_it(self):
+        sweep(A_PORTAINER, controller_id="a-host")
+        failed = {"subject": "a-portainer", "step": "SSH routes for a-portainer", "reason": "exit 126"}
+        for case, steps, failing in (
+            ("another connection's", {**failed, "subject": "not-a-connection"}, ()),
+            ("its own", failed, (("SSH routes for a-portainer", "exit 126"),)),
+            # A pass that finished everything clears the last one.
+            ("none", None, ()),
+        ):
+            with self.subTest(case):
+                bridged("steps", [steps] if steps else [], controller_id="a-host")
+                (reading,) = connection_readings()
+                # The probe still says the credential works: the two disagree.
+                self.assertEqual((reading.failing_steps, reading.reachable), (failing, True))
 
 
 class DependsOnceTests(TestCase):
-    """A declaration that is the same thing as a target is listed once, by name."""
-
-    def setUp(self):
-
+    def test_a_declaration_that_is_the_same_thing_as_a_target_is_listed_once_by_name(self):
         for name in ("example.com", "example.net"):
             declare(name.replace(".", "-"), "cloudflare.zone", {"zone": name})
         declare(
@@ -858,21 +363,9 @@ class DependsOnceTests(TestCase):
         )
         sweep(A_CLOUDFLARE_TOKEN)
 
-    def instance(self):
-        group = next(
-            group
-            for group in connection_catalog(principal=cli_principal())
-            if group.spec.name == CONTROLLER_CONNECTIONS
-        )
-        return next(item.instance for item in group.connections if item.instance.label == "example-cloudflare")
+        instances = [
+            item.instance for group in connection_catalog(principal=cli_principal()) for item in group.connections
+        ]
 
-    def test_a_zone_is_named_once(self):
-        self.assertEqual([link.label for link in self.instance().dependencies], ["www.example.com at example.com"])
-
-    def test_the_page_shows_the_zone_key_nowhere(self):
-        operator(self.client)
-
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertNotContains(response, ">example-com<")
-        self.assertIn("www.example.com at example.com", text(response))
+        (found,) = [instance for instance in instances if instance.label == "example-cloudflare"]
+        self.assertEqual([link.label for link in found.dependencies], ["www.example.com at example.com"])

@@ -12,7 +12,6 @@ from django.forms.utils import ErrorList
 
 from hq.platform.application.interface_text import TEMPLATE_COMMENT
 from hq.platform.core.template_classes import class_words
-from hq.platform.core.template_contract import HOOKS, STYLED, public_classes
 from hq.platform.core.tests.css_blocks import scripted
 
 from .source import ROOT, template_files
@@ -27,10 +26,10 @@ _SAMPLES = {"hand_drawn.py", "file_rules.py"}
 
 def drawn_names() -> frozenset[str]:
     """Every class and data attribute a template, a script or a Python module
-    writes, or an extension may, as ``css_blocks.written`` reads them: a name
+    writes, as ``css_blocks.written`` reads them: a name
     built as the page renders is its prefix."""
 
-    names = {*scripted(), *public_classes(), *HOOKS, *STYLED, ErrorList().error_class}
+    names = {*scripted(), ErrorList().error_class}
     for path in (_CATALOG, *(path for _, path in template_files())):
         names.update(_markup(TEMPLATE_COMMENT.sub("", path.read_text(encoding="utf-8"))))
     for folder in ("hq", "hq_sdk"):

@@ -18,6 +18,7 @@ from django.urls import Resolver404, resolve, reverse
 lazy from django.db import transaction
 
 from hq.platform.application.markup_testing import Element, all_elements, select, within
+from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.tests.browser.answers import answered
 lazy from hq.platform.application import fragments
@@ -139,18 +140,20 @@ def landings[T](ask: Callable[[str], T], addresses: Sequence[str]) -> dict[str, 
 
 
 def ask_as_production(client, url, **headers):
-    """``url`` asked of HQ the way production asks it, its redirect answered rather than followed."""
+    """``url`` asked of HQ the way production asks it, its redirect answered
+    rather than followed: as ``client`` asks, or as the estate's reader does
+    where it says nothing of how."""
 
-    return client.get(url, secure=True, **REQUEST, **headers)
+    return client.get(url, secure=True, **(client.defaults or REQUEST), **headers)
 
 
 @contextmanager
 def owner_client(seed: str = "showcase") -> Iterator[Client]:
-    """A client signed in as the owner of ``seed`` built in this database, answered as production
-    answers, everything it built rolled back when the block ends."""
+    """A client signed in as the owner of ``seed`` built in this database, asking as that set's
+    reader does (``Seed.request``) and answered as production answers, everything it built rolled back when the block ends."""
 
     with transaction.atomic(), as_production(), seeds.built(seed) as owner:
-        client = Client()
+        client = Client(**seeds.get(seed).request())
         sign_in(client, owner)
         yield client
         transaction.set_rollback(True)
@@ -161,10 +164,10 @@ def records() -> list[str]:
     service with the longest name, its container (which has an upgrade to
     make), the zone, a message with the page that deletes it, HQ's project
     (the one every other kind is about), the server as an asset and its
-    expense and receipt, the switch nothing else is about, the receipt not
-    yet filed (a picture) and the expense its match page offers, a runbook
-    and a writeup; then each one an installed extension's demo names
-    (``seeds.demo_pages``)."""
+    expense and receipt, the switch nothing else is about (its name holds
+    markup) with the page that deletes it, the receipt not yet filed (a
+    picture) and the expense its match page offers, a runbook and a writeup;
+    then each one an installed extension's demo names (``seeds.demo_pages``)."""
 
     hostname, container, *_ = max(SERVICES, key=lambda service: len(service[0]))
     return [
@@ -179,6 +182,7 @@ def records() -> list[str]:
         reverse("expenses:detail", args=[1]),
         reverse("receipts:detail", args=[1]),
         reverse("assets:detail", kwargs={"slug": SWITCH_ASSET}),
+        with_query(reverse("command", args=["asset.delete"]), {"target": SWITCH_ASSET}),
         reverse("receipts:detail", args=[UNFILED_RECEIPT]),
         reverse("receipts:match", args=[UNFILED_RECEIPT]),
         reverse("docs_index:detail", kwargs={"doc_id": RUNBOOKS[0][0]}),
@@ -193,7 +197,7 @@ def opened() -> list[str]:
     it, the fold stays closed and its part is never drawn."""
 
     agents = reverse("agent_policy")
-    return [f"{agents}?endpoint=1", f"{agents}?all=1"]
+    return [f"{agents}?open=mcp_endpoint", f"{agents}?open=every_rule"]
 
 
 def estate_pages() -> list[str]:
@@ -211,7 +215,7 @@ def render_estate():
     ``(paths, {(address, part): body})``."""
 
     def ask(client, url, **headers):
-        return client.get(url, secure=True, follow=True, **REQUEST, **headers)
+        return client.get(url, secure=True, follow=True, **headers)
 
     answers = {}
     links: dict[str, list[str]] = {}

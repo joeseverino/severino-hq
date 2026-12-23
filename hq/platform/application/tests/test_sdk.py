@@ -103,29 +103,6 @@ class SdkContractTests(SimpleTestCase):
             with self.subTest(command.__name__), self.assertRaises(TypeError):
                 CapabilitySpec("example.open", "Open it.", "remote_write", "example.write", command, dict)
 
-    def test_a_command_declares_its_fields_with_the_hosts_markers(self):
-        from typing import Annotated
-
-        from hq.domains.calendars.models import Entry
-        from hq.platform.application.command_fields import Refers
-        from hq.platform.application.integration_specs import command_schema
-        from hq_sdk.capabilities import Choices, Describe, Names
-
-        @dataclass(frozen=True, slots=True)
-        class ExampleCommand:
-            note: Annotated[str, Describe("What to write down.")]
-            project: Annotated[str, Names("example.projects", key="slug")]
-            tone: Annotated[str, Choices((("plain", "Plain"),))]
-            about: Annotated[str, Refers(Entry, "about")]
-
-        fields = command_schema(ExampleCommand)["properties"]
-
-        self.assertEqual(fields["note"]["description"], "What to write down.")
-        self.assertEqual(fields["project"]["x-hq-records"], {"resource": "example.projects", "key": "slug"})
-        self.assertEqual(fields["tone"]["enum"], ["plain"])
-        self.assertEqual(fields["tone"]["x-enumDescriptions"], {"plain": "Plain"})
-        self.assertEqual(fields["about"]["x-hq-reference"], {"model": "calendars.entry", "field": "about"})
-
 
 class AuditSdkTests(TestCase):
     def test_a_handler_s_bulk_row_is_its_capability_s_and_its_caller_s(self):

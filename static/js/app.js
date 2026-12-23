@@ -558,16 +558,27 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// What raised a card: Cmd- or Ctrl-click on its urgency (partials/_urgency_pill.html),
-// or on a queue's row, opens the panel drawn beside it; a link or button in
-// the row keeps its own Cmd-click. A plain click is left alone.
-document.addEventListener("click", (event) => {
+// What raised a queue's row: a Cmd- or Ctrl-click on it opens the page's one
+// panel (partials/_origin_panel.html), drawn anew for the row, so an answer
+// still on its way to another row's lands nowhere. It is filled with what the
+// row carries, else what the row's address answers while its title says it is
+// asked, before it is shown, so nothing in it moves. A link or button in the
+// row keeps its own Cmd-click, and a plain click is left alone.
+document.addEventListener("click", async (event) => {
   if (!(event.metaKey || event.ctrlKey)) return;
   const pressed = event.target.closest("[data-origin], a, button, input, select, label, [popover]");
-  const panel = pressed?.dataset.origin && document.getElementById(pressed.dataset.origin);
-  if (!panel) return;
+  const address = pressed?.dataset.origin;
+  if (address === undefined) return;
   event.preventDefault();
-  panel.showPopover();
+  document.getElementById("modal-origin")?.remove();
+  document.body.append(document.getElementById("origin-panel").content.cloneNode(true));
+  const panel = document.getElementById("modal-origin");
+  const body = panel.querySelector("[data-fragment-failure]");
+  const title = pressed.querySelector("[data-attention-title]");
+  panel.querySelector("h2").textContent = title.textContent;
+  if (address) await hqFragment.swap(body, { url: address, inner: true, busy: title }).catch((error) => hqFragment.fail(body, error));
+  else body.append(pressed.querySelector("template").content.cloneNode(true));
+  if (panel.isConnected) panel.showPopover();
 });
 
   // While Cmd or Ctrl is held, mark what a Cmd-click would open; clear it on

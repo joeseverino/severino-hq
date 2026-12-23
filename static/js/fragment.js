@@ -70,8 +70,6 @@ const hqFragment = (() => {
       new DOMParser().parseFromString(policy.createHTML(html), "text/html");
   })();
 
-  // Where an expired session is sent: the page says, from the route itself.
-  const SIGN_IN = document.body.dataset.signIn;
   // The questions out, each with the parts it would place in, and each part
   // placed with when its question was asked. A part's answer is newer than
   // any asked before it, so an older answer never lands over it.
@@ -170,30 +168,23 @@ const hqFragment = (() => {
     return failure;
   };
 
-  // A region says why it is empty: the session ended, or its own failure
-  // line. One that declares neither keeps what it held.
+  // A region says why it is empty, in its own failure line. One that declares
+  // none keeps what it held.
   const fail = (region, error) => {
     region.removeAttribute("aria-busy");
     shown.delete(region);
-    if (error?.signIn) {
-      explain(region, "Your session has ended.", { href: error.signIn, label: "Sign in again" });
-    } else if (region.dataset.fragmentFailure) {
+    if (region.dataset.fragmentFailure) {
       const page = region.dataset.fragmentFallback;
       explain(region, region.dataset.fragmentFailure, error?.link || (page && { href: page, label: "Open the page" }));
     }
   };
 
-  const read = async (url, { name, method, body, background, signal, validator }) => {
+  const read = async (url, { name, method, body, signal, validator }) => {
     const headers = {};
     if (name) headers["X-Fragment"] = name;
     if (validator) headers["If-None-Match"] = validator;
-    const options = { method, body, headers, signal, credentials: "same-origin", renewSession: !background };
-    const response = await hqFetch(url, options);
+    const response = await hqFetch(url, { method, body, headers, signal, credentials: "same-origin" });
     if (response.status === 304) return { response, page: null };
-    // A session that ended under an open tab answers with the sign-in page.
-    if (response.redirected && new URL(response.url).pathname.startsWith(SIGN_IN)) {
-      throw Object.assign(new Error("signed out"), { signIn: response.url });
-    }
     if (!response.ok) throw await failed(response);
     return { response, page: parse(await response.text()) };
   };
@@ -436,7 +427,7 @@ const hqFragment = (() => {
   //   url, method, body  the question; the region's own address by default
   //   name               the part asked for; the region's own by default
   //   background         true for a question nobody pressed anything to ask,
-  //                      which never takes the page away to renew a session
+  //                      which waits for one somebody did
   //   inner              the answer becomes the region's content, not the region
   //   strict             false lets a selector's matches differ in number: what
   //                      the answer no longer has is removed
@@ -504,7 +495,6 @@ const hqFragment = (() => {
         name: options.name ?? (names.size === 1 ? [...names][0] : ""),
         method: options.method,
         body: options.body,
-        background: options.background,
         signal: question.controller.signal,
         validator: held && held.url === String(url) ? held.validator : "",
       }).catch((error) => {
@@ -637,9 +627,7 @@ const hqFragment = (() => {
               regions.map((region) => `#${CSS.escape(region.id)}`),
               { url: first.dataset.fragment || window.location.href, background: true, strict: false },
             );
-      asking.catch((error) => {
-        if (error.signIn) regions.forEach((region) => fail(region, error));
-      });
+      asking.catch(() => {});
     });
   };
 
@@ -909,9 +897,9 @@ const hqFragment = (() => {
       // A form that saved from inside a dialog has nothing more to say there.
       done?.close();
     } catch (error) {
-      const refused = posting && !error.signIn && error.said?.length ? error.said : null;
-      if (!refused && (!posting || error.signIn || error.landed)) {
-        window.location.assign(posting ? error.signIn || error.landed : url);
+      const refused = posting && error.said?.length ? error.said : null;
+      if (!refused && (!posting || error.landed)) {
+        window.location.assign(posting ? error.landed : url);
         return;
       }
       const said = refused || [

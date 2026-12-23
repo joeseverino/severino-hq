@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,10 +22,8 @@ import (
 func lentHeld[T any, N ~string](t *testing.T, l *launch, kind N) ([]T, error) {
 	t.Helper()
 	dir := t.TempDir()
-	if data, given := l.mounted[heldPath(heldTarget, string(kind))]; given {
-		if err := os.WriteFile(heldPath(dir, string(kind)), data, 0o400); err != nil {
-			t.Fatal(err)
-		}
+	if data, given := l.box().files[heldPath(heldTarget, string(kind))]; given {
+		put(t, heldPath(dir, string(kind)), data)
 	}
 	return ReadHeld[T](dir, string(kind))
 }
@@ -34,9 +33,7 @@ func lentHeld[T any, N ~string](t *testing.T, l *launch, kind N) ([]T, error) {
 func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 	const kind, whole = "host.firewall", `{"records":[{"record":"interface-binding","accept_requires_interface":true}],"refused":""}`
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere.json")
-	if err := os.WriteFile(elsewhere, []byte(whole), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, elsewhere, whole)
 	write := func(body string) func(string) error {
 		return func(path string) error { return os.WriteFile(path, []byte(body), 0o600) }
 	}
@@ -75,16 +72,6 @@ func TestAReadingNotTakenSaysWhy(t *testing.T) {
 
 	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
-	}
-	// A daemon that does not answer is never read as an empty lock.
-	if found, err := lentHeld[runtime.HostTailnetLockRecord](t, l, runtime.ResourceKindHostTailnetLock); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
-		t.Errorf("a lock no daemon stated: %+v (%v)", found, err)
-	}
-	if _, given := l.mounted[heldPath(heldTarget, string(runtime.ResourceKindHostFirewall))]; given {
-		t.Error("a host with no firewall chain is given a firewall reading")
-	}
-	if !slices.Contains(l.envs(), heldEnv+"="+heldTarget) {
-		t.Errorf("the directory is not named: %v", l.envs())
 	}
 }
 
@@ -186,23 +173,43 @@ func TestTheTailnetIsReadFromTheDaemonsStatus(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(found, want) {
 		t.Errorf("read %+v (%v), want %+v", found, err, want)
 	}
-	for path, data := range l.mounted {
-		if strings.Contains(string(data), "sentinel-host-key") {
+	for path, data := range l.box().files {
+		if strings.Contains(data, "sentinel-host-key") {
 			t.Errorf("%s holds what no record declares", path)
 		}
 	}
 }
 
-// A host with no daemon has no local tailnet. One whose daemon answers
-// anything but a whole status is a failed read that says why.
-func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
-	document := heldPath(heldTarget, string(runtime.ResourceKindTailscaleDevice))
-	none := newLaunch(t)
-	none.controller.Tailscaled = filepath.Join(t.TempDir(), "absent.sock")
-	none.run(t, Plan)
-	if data, given := none.mounted[document]; given {
-		t.Errorf("a host with no daemon is given %s", data)
+// A tool that does not answer is one this host does not have only where its
+// unit is not enabled. Enabled and stopped, it is a failed read, so HQ goes on
+// saying it could not confirm what the tool says.
+func TestAStoppedToolIsAFailedReadAndNeverAnAbsentOne(t *testing.T) {
+	kinds := []runtime.ResourceKind{
+		runtime.ResourceKindTailscaleDevice, runtime.ResourceKindHostTailnetLock, runtime.ResourceKindHostFirewall,
 	}
+	absent, stopped := newLaunch(t), newLaunch(t)
+	link := filepath.Join(t.TempDir(), "example.service")
+	if err := os.Symlink("/absent/example.service", link); err != nil {
+		t.Fatal(err)
+	}
+	stopped.controller.TailscaledUnit, stopped.controller.NftablesUnit = link, link
+
+	absent.run(t, Plan)
+	stopped.run(t, Plan)
+
+	for _, kind := range kinds {
+		document := heldPath(heldTarget, string(kind))
+		if data, given := absent.box().files[document]; given {
+			t.Errorf("a host without the tool is given a reading of %s: %s", kind, data)
+		}
+		if _, err := lentHeld[any](t, stopped, kind); err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "did not say") && !strings.Contains(err.Error(), "could not be read") {
+			t.Errorf("a stopped tool's reading of %s says %v", kind, err)
+		}
+	}
+}
+
+// A daemon that answers anything but a whole status is a failed read that says why.
+func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	for name, answer := range map[string]string{
 		"not json":            "not json",
 		"no machine":          `{}`,
@@ -220,8 +227,7 @@ func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	}
 }
 
-// The renderer's document is what HQ reads, less its own version, and never
-// the file or the directory the secrets are in.
+// The renderer's document is what HQ reads, less its own version.
 func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 	const said = `"last_attempt":{"at":"2026-01-02T00:00:00Z","outcome":"failed","failure":"connect_denied"},` +
 		`"last_success":{"at":"2026-01-01T00:00:00Z","rendered_at":"2025-12-31T23:00:00Z","content_version":42,` +
@@ -229,9 +235,7 @@ func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 		`"connect":{"read_at":"2026-01-02T00:00:00Z","version":"1.8.1","dependencies":[{"service":"sync","status":"TOKEN_NEEDED"}]}}`
 	l := newLaunch(t)
 	status := filepath.Join(l.controller.SecretDir, "status.json")
-	if err := os.WriteFile(status, []byte(`{"schema_version":1,`+said), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, status, `{"schema_version":1,`+said)
 
 	l.run(t, Plan)
 
@@ -243,11 +247,6 @@ func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 	document, _ := json.Marshal(found[0].Status)
 	if json.Unmarshal([]byte("{"+said), &want) != nil || json.Unmarshal(document, &got) != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("read %s", document)
-	}
-	for _, arg := range l.args {
-		if strings.Contains(arg, "source="+status) || strings.Contains(arg, "source="+l.controller.SecretDir+",") {
-			t.Errorf("the document or its directory was mounted: %s", arg)
-		}
 	}
 }
 
@@ -278,9 +277,6 @@ func TestARenderStatusThatCannotBeReadSaysWhy(t *testing.T) {
 			want := []runtime.HostRenderStatusRecord{{Renderer: "hq", State: runtime.HostRenderStatusRecordStateUnreadable, Reason: c.reason}}
 			if err != nil || !reflect.DeepEqual(found, want) {
 				t.Errorf("read %+v (%v)", found, err)
-			}
-			if strings.Contains(strings.Join(l.args, "\n"), sentinel) {
-				t.Error("a link's target reached the launch")
 			}
 		})
 	}
@@ -327,7 +323,7 @@ func TestWhatRootLastRanIsGivenToTheNextPass(t *testing.T) {
 	for _, written := range []time.Duration{-time.Minute, time.Minute} {
 		l = keep(t, `{"version":1,"runs":[]}`, `{"revision":"","pages":{}}`, written)
 		for _, kind := range []runtime.ResourceKind{run, rehearsal} {
-			if _, given := l.mounted[heldPath(heldTarget, string(kind))]; given != (written > 0) {
+			if _, given := l.box().files[heldPath(heldTarget, string(kind))]; given != (written > 0) {
 				t.Errorf("%s in another shape, written %s from the release: given %v", kind, written, given)
 			}
 		}

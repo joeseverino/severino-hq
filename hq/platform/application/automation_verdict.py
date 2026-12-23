@@ -40,6 +40,7 @@ lazy from .automation_runs import (
     run_title,
 )
 lazy from .cadence import automation_standing
+lazy from .controller import put_back
 lazy from .derivations import as_of
 lazy from .display_words import Code
 lazy from .labels import lower_first, say, short_run
@@ -78,7 +79,7 @@ def run_verdict(
 
     asked = resolved_hosts(manifest, tuple(hosts))
     reached(manifest, asked)
-    record = _stored(resource_key(manifest.id))
+    record = _records().get(resource_key(manifest.id))
     if record is None or not _pins(record, manifest):
         raise PolicyError(CHANGED)
     if untaken := automation_standing(claimant(manifest.privilege)).cannot("run"):
@@ -109,10 +110,10 @@ def adopted_record(manifest: OperationManifest) -> ManagedResource:
 
 
 @projected
-def _stored(key: str) -> ManagedResource | None:
-    """A procedure's record, read once for every press a page weighs."""
+def _records() -> dict[str, ManagedResource]:
+    """Every procedure's record by its key, read once for every press a page weighs."""
 
-    return ManagedResource.objects.filter(key=key).first()
+    return {each.key: each for each in ManagedResource.objects.filter(kind=OPERATION_KIND)}
 
 
 def _pins(resource: ManagedResource, manifest: OperationManifest) -> bool:
@@ -138,7 +139,7 @@ def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = (
 def _active() -> tuple[OperationRequest, ...]:
     """Every run waiting or working, oldest first, read once for every press a
     page weighs; one whose lease ran out holds nothing, since the next ask ends
-    it first (``controller.release_lapsed``)."""
+    it first (``controller.release_lapsed``), unless that puts it back to wait."""
 
     unended = tuple(
         OperationRequest.objects.select_related("resource")
@@ -150,7 +151,7 @@ def _active() -> tuple[OperationRequest, ...]:
         .order_by("created_at", "pk")
     )
     now = as_of(OPERATION_LAPSE, unended)
-    return tuple(run for run in unended if not OPERATION_LAPSE.holds(run, now))
+    return tuple(run for run in unended if not OPERATION_LAPSE.holds(run, now) or put_back(run))
 
 
 @projected

@@ -17,37 +17,42 @@ from typing import Any, override
 
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
-    IMAGE_KIND as PULLED_KIND,
-    RUNTIME_KIND,
-    STACK_KIND,
-    VOLUME_KIND,
+    ContainerRecord,
+    ImageRecord,
+    RuntimeMount,
+    RuntimeRecord,
+    StackRecord,
+    VolumeRecord,
 )
 from hq.domains.control_plane.observations.public_registry import (
-    DIGEST_KIND,
     IMAGE_KIND,
-    UPSTREAM_KIND,
-    VULNERABILITY_KIND,
+    AdvisoryRecord,
+    DigestRecord,
+    ProvenanceRecord,
+    PublishedImageRecord,
+    ReleaseRecord,
+    UpstreamReleasesRecord,
+    VulnerabilitiesRecord,
 )
 
 from .. import attestations
 from ..checks import Check, Examples
-from ..display_words import as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..labels import say
-from ..moments import Age, moment, when
+from ..moments import Age, when
 from ..projection import projected, projection_scope
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .image_findings import Aim, ranked
 from .standard import STANDARD, posture_of, runtime_path
-from .state import ContainerState, HealthCheck, uptime_of
+from .state import ContainerState, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
 lazy from ..app_updates import builds, update_aim
 lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link
-lazy from ..facts import inventory_records
+lazy from ..facts import records_of
 lazy from ..freshness import Freshness, freshness
 lazy from ..github_estate import build_of, repositories
 lazy from ..infrastructure import enabled_resources
@@ -84,7 +89,7 @@ _KNOWN_BY = {
 }
 
 
-def up_for(status: str, started_at: object, *, running: bool) -> str:
+def up_for(status: str, started: datetime | None, *, running: bool) -> str:
     """How long a container has been up, as HQ writes a length of time, when
     Docker's inspect gave its start time; Docker's own phrase otherwise.
 
@@ -93,39 +98,21 @@ def up_for(status: str, started_at: object, *, running: bool) -> str:
     time it would say the same fact twice, differently.
     """
 
-    started = moment(str(started_at or ""))
     if started is None or not running:
         return uptime_of(status)
     return Age("up", started)
 
 
-def started_at(machine: str, container: str) -> str:
-    """When Docker's inspect says a container on ``machine`` started, or ""."""
+class Running(ContainerRecord):
+    """A container as its machine's listing last held it, with what HQ
+    declares of it.
 
-    return str((_runtimes().get((machine, container)) or {}).get("started_at", "") or "")
-
-
-@dataclass(frozen=True, slots=True)
-class Running:
-    """A container a controller last saw, described as a person would read it.
-
-    Built from the sweep rather than from a declaration, so every field here is
-    something that was true at ``observed_at`` and may not be now. The page says
+    Every member was true at ``observed_at`` and may not be now. The page says
     when, because a container list with no timestamp invites being read as live.
     """
 
-    name: str
-    host: str
-    stack: str
-    image: str
-    state: ContainerState
-    status: str
-    ports: tuple[int, ...]
-    network_mode: str
-    host_address: str
-    portainer_managed: bool
-    connection_ref: str
-    observed_at: Any
+    state: ContainerState = ContainerState.UNKNOWN
+    observed_at: datetime | None = None
     # The declaration already watching this, when one is. A field rather than a
     # lookup, because a page renders a table of these and a property would be a
     # query per row, and every row asks the same question of the same table.
@@ -133,81 +120,37 @@ class Running:
     # Folded away on the machine's page. Still watched, still controllable,
     # this is about where it sits, not about whether HQ can act on it.
     hidden: bool = False
-    # Docker's short ID, which is also the hostname inside it.
-    id: str = ""
-    # The systemd unit its label names, which runs it: its stop, start and
-    # restart go through that unit, never Docker.
-    unit: str = ""
-    # The commit and repository its image's labels name (``Container.commit``
-    # says which commit a page names).
-    revision: str = ""
-    source: str = ""
 
     @classmethod
     def of(
-        cls,
-        record: dict[str, Any],
-        observed_at: Any,
-        watchers: dict[tuple[str, str], tuple[str, bool]] | None = None,
+        cls, record: ContainerRecord, observed_at: datetime | None, watchers: Mapping[tuple[str, str], tuple[str, bool]]
     ) -> Running:
-        host = str(record.get("host", ""))
-        name = str(record.get("name", ""))
-        return cls(
-            name=name,
-            host=host,
-            stack=str(record.get("stack", "")),
-            image=str(record.get("image", "")),
-            state=ContainerState.read(str(record.get("state", ""))),
-            status=str(record.get("status", "")),
-            ports=tuple(int(port) for port in record.get("ports") or () if str(port).isdigit()),
-            network_mode=str(record.get("network_mode", "")),
-            host_address=str(record.get("host_address", "")),
-            portainer_managed=bool(record.get("portainer_managed")),
-            connection_ref=str(record.get("connection_ref", "")),
-            observed_at=observed_at,
-            watcher=(watchers or {}).get((host, name), ("", False))[0],
-            hidden=(watchers or {}).get((host, name), ("", False))[1],
-            id=str(record.get("id", "")),
-            unit=str(record.get("unit", "")),
-            revision=str(record.get("revision", "") or ""),
-            source=str(record.get("source", "") or "").rstrip("/"),
+        watcher, hidden = watchers.get((record.host, record.name), ("", False))
+        return cls.model_construct(
+            **{
+                **vars(record),
+                "state": ContainerState.read(record.state),
+                "observed_at": observed_at,
+                "watcher": watcher,
+                "hidden": hidden,
+            }
         )
 
     @classmethod
     def unlisted(
-        cls, spec: dict[str, Any], observed_at: Any, watchers: dict[tuple[str, str], tuple[str, bool]]
+        cls,
+        spec: Mapping[str, Any],
+        observed_at: datetime | None,
+        watchers: Mapping[tuple[str, str], tuple[str, bool]],
     ) -> Running:
         """A declared container its machine's listing left out with every
         other: what HQ knows of it is its name and when it was last listed."""
 
-        found = cls.of(spec, observed_at, watchers)
-        return replace(found, state=ContainerState.UNLISTED, status=say(t"Last listed {when(observed_at)}"))
-
-    def __post_init__(self) -> None:
-        as_members(self)
-
-    @property
-    def uptime(self) -> str:
-        return uptime_of(self.status)
-
-    @property
-    def check(self) -> HealthCheck | None:
-        return HealthCheck.of(self.status)
-
-    @property
-    def published(self) -> str:
-        """The ports this publishes, or why that cannot be answered.
-
-        A host-network container binds the machine's ports directly and Docker
-        reports none for it, so an empty list means "not knowable from here"
-        rather than "publishes nothing".
-        """
-
-        if self.ports:
-            return ", ".join(str(port) for port in self.ports)
-        if self.network_mode == "host":
-            return "on the host network"
-        return ""
+        said = say(t"Last listed {when(observed_at)}")
+        record = ContainerRecord.model_validate(spec)
+        return cls.of(record, observed_at, watchers).model_copy(
+            update={"state": ContainerState.UNLISTED, "status": said}
+        )
 
     @property
     def token(self) -> str:
@@ -226,22 +169,6 @@ class Running:
         """
 
         return ("stop", "restart") if self.state.running else ("start",)
-
-    @property
-    def image_label(self) -> str:
-        """The image, short enough to read in a card.
-
-        A digest-pinned image is a seventy-character line whose last twelve
-        characters are the only part that distinguishes two of them, and printed
-        whole it pushed every other fact on the card out of view. The repository
-        and the head of the digest is what an operator compares.
-        """
-
-        repository, marker, digest = self.image.partition("@")
-        if not marker:
-            return self.image
-        _, _, hexadecimal = digest.partition(":")
-        return f"{repository}@{hexadecimal[:12]}"
 
 
 def container_watchers() -> dict[tuple[str, str], tuple[str, bool]]:
@@ -282,27 +209,27 @@ class ImageStanding(ImageStandingWords):
         return _KNOWN_BY.get(self.source_from, "")
 
     @property
-    def provenance(self) -> Mapping[str, Any] | None:
-        return (self.attested or {}).get("provenance") or None
+    def provenance(self) -> ProvenanceRecord | None:
+        return self.attested.provenance if self.attested else None
 
     @property
     def built_at(self) -> datetime | None:
-        return moment(str((self.provenance or {}).get("finished_at", "") or ""))
+        return self.provenance.finished_at if self.provenance else None
 
     @property
     def checked_at(self) -> datetime | None:
-        return moment(str((self.checked or {}).get("read_at", "") or ""))
+        return self.checked.read_at if self.checked else None
 
     @property
     def attestations_read(self) -> bool:
         """Whether HQ read what its publisher attached, so an absent package
         list or provenance is a fact rather than a gap in what HQ knows."""
 
-        return self.attested is not None and not self.attested.get("unread")
+        return self.attested is not None and not self.attested.unread
 
     @property
     def built_on(self) -> tuple[str, ...]:
-        return attestations.built_on((self.provenance or {}).get("materials") or ())
+        return attestations.built_on(self.provenance.materials if self.provenance else ())
 
     @property
     def shell_free(self) -> bool:
@@ -312,8 +239,8 @@ class ImageStanding(ImageStandingWords):
 
         if any("distroless" in base for base in self.built_on):
             return True
-        packages = (self.attested or {}).get("packages") or ()
-        named = {str(purl).partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
+        packages = self.attested.packages if self.attested else ()
+        named = {purl.partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
         return bool(packages) and not named & SHELLS
 
     @property
@@ -379,7 +306,7 @@ class Container:
     machine: Any
     standing: ImageStanding
     # How it is run, from Docker's inspect; None where that was not read.
-    runtime: Mapping[str, Any] | None = None
+    runtime: RuntimeRecord | None = None
     # The names it serves where its maker states them (``example``); None
     # reads them from where every name runs, only when asked.
     named: tuple[str, ...] | None = None
@@ -413,7 +340,9 @@ class Container:
 
     @property
     def uptime(self) -> str:
-        return up_for(self.running.status, (self.runtime or {}).get("started_at"), running=self.running.state.running)
+        return up_for(
+            self.running.status, self.runtime.started_at if self.runtime else None, running=self.running.state.running
+        )
 
     @property
     def commit(self) -> str:
@@ -421,7 +350,7 @@ class Container:
         repository HQ reads, else the one its image's label or provenance names."""
 
         standing = self.standing
-        built = self.running.revision or str((standing.provenance or {}).get("revision", "") or "")
+        built = self.running.revision or (standing.provenance.revision if standing.provenance else "")
         repository = standing.repository
         return repository.commit_of(standing.digest, built) if repository is not None else built
 
@@ -430,7 +359,11 @@ class Container:
         """That commit on its source, when both are known."""
 
         standing = self.standing
-        source = standing.source or self.running.source or (standing.repository.url if standing.repository else "")
+        source = (
+            standing.source
+            or self.running.source.rstrip("/")
+            or (standing.repository.url if standing.repository else "")
+        )
         commit = self.commit
         return web_url(f"{source}/commit/{commit}") if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
 
@@ -464,13 +397,19 @@ class Container:
         return supply_chain_of(self)
 
     @property
-    def mounts(self) -> tuple[Mapping[str, Any], ...] | None:
+    def service(self) -> str:
+        """The Compose service it runs, "" where its runtime names none."""
+
+        return self.runtime.service if self.runtime else ""
+
+    @property
+    def mounts(self) -> tuple[RuntimeMount, ...] | None:
         """What it mounts: from Docker's inspect when read, otherwise from the
         data-mount reading, which records the same mounts from the other side.
         None when neither was read, so "no mounts" is never a guess."""
 
         if self.runtime is not None:
-            return tuple(self.runtime.get("mounts") or ())
+            return self.runtime.mounts
         return _mounts_from_volumes().get((self.machine.name, self.running.name))
 
     @property
@@ -478,7 +417,7 @@ class Container:
         """The other containers on its machine that mount each of its sources."""
 
         mounts = self.mounts or ()
-        wanted = {str(mount.get("source", "")) for mount in mounts}
+        wanted = {mount.source for mount in mounts}
         users = {
             source: names for source, names in _mount_users().get(self.machine.name, {}).items() if source in wanted
         }
@@ -569,14 +508,14 @@ def standing_of(reference: str, host: str = "", container: str = "") -> ImageSta
 
 def _standing(reference: str, host: str, container: str) -> ImageStanding:
     image = ImageRef.parse(reference)
-    pulled = _pulled().get((host, container), {})
+    pulled = _pulled().get((host, container))
+    copy: dict[str, Any] = {"image_id": pulled.id, "built": pulled.created_at} if pulled else {}
     if _built_here(host, container, pulled):
         return ImageStanding(
             image=ImageRef("", image.short, image.tag) if image else ImageRef("", str(reference)[:19]),
             tag=image.tag if image else "",
             pinned=False,
-            image_id=str(pulled.get("id", "") or ""),
-            built=moment(str(pulled.get("created_at", "") or "")),
+            **copy,
             built_here=True,
         )
     if image is None:
@@ -588,9 +527,9 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
             pinned=False,
             unread="It runs an image by id only, so there is no name to look it up by.",
         )
-    tag = image.tag or _pulled_as(image, pulled, "tags", "tag")
+    tag = image.tag or _pulled_as(image, pulled.tags if pulled else (), "tag")
     published = _published().get(image.name)
-    digest = image.digest or _pulled_as(image, pulled, "digests", "digest")
+    digest = image.digest or _pulled_as(image, pulled.digests if pulled else (), "digest")
     attested = _digests().get(f"{image.name}@{digest}") if digest else None
     upstream_name, source_from = source_of(image, published, attested, _declared_sources().get((host, container), ""))
     upstream = _upstreams().get(upstream_name) if upstream_name else None
@@ -601,9 +540,8 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         tag=tag,
         pinned=bool(image.digest),
         digest=digest,
-        image_id=str(pulled.get("id", "") or ""),
-        built=moment(str(pulled.get("created_at", "") or "")),
-        newer=tuple(newer(tag, (published or {}).get("tags") or ())) if published else (),
+        **copy,
+        newer=tuple(newer(tag, published.tags)) if published else (),
         moved_to=_moved_to(tag, digest, published),
         advisories=matched,
         unmatched=unmatched,
@@ -611,74 +549,72 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         source_from=source_from,
         attested=attested,
         checked=_checked().get(f"{image.name}@{digest}") if digest else None,
-        unread=str((published or {}).get("unread", "") or ""),
-        read_at=moment(str((published or {}).get("read_at", "") or "")),
-        upstream_read_at=moment(str((upstream or {}).get("read_at", "") or "")),
+        unread=published.unread if published else "",
+        read_at=published.read_at if published else None,
+        upstream_read_at=upstream.read_at if upstream else None,
         build=build_of(reference),
         repository=repositories().get(image.github) if image.github else None,
     )
 
 
-def _built_here(host: str, container: str, pulled: Mapping[str, Any]) -> bool:
+def _built_here(host: str, container: str, pulled: ImageRecord | None) -> bool:
     """Whether ``container`` runs an image built on its machine: a service its
     Compose files build. A repository digest on the copy proves no pull, since
     Docker's containerd image store gives a local build one of its own."""
 
-    if not pulled:
+    if pulled is None:
         return False
-    services = (each.get("service") for each in pulled.get("containers") or () if each.get("container") == container)
+    services = (each.service for each in pulled.containers if each.container == container)
     stack = stacks().get((host, container), "")
-    return builds(_compose_files().get((host, stack), ()), str(next(services, "") or ""))
+    return builds(_compose_files().get((host, stack), ()), next(services, ""))
 
 
 @projected
 def stacks() -> dict[tuple[str, str], str]:
     """The Compose project each container belongs to, by ``(machine, container)``."""
 
-    def records():
-        for record in _on_machines(CONTAINER_KIND):
-            yield str(record.get("name", "")), record
-
-    return {key: str(record.get("stack", "")) for key, record in _by_container(records()).items()}
+    return {
+        (_machine_name(record.host), record.name): record.stack for record in records_of(ContainerRecord) if record.name
+    }
 
 
 def published_digest(image: ImageRef) -> str:
     """The digest ``image`` pins, else the one its registry says its tag names, else ""."""
 
-    return image.digest or str((((_published().get(image.name) or {}).get("digests")) or {}).get(image.tag, "") or "")
+    published = _published().get(image.name)
+    return image.digest or (published.digests.get(image.tag, "") if published else "")
 
 
-def _pulled_as(image: ImageRef, pulled: Mapping[str, Any], field: str, part: str) -> str:
-    """The tag (from ``tags``) or registry digest (from ``digests``) the
-    machine's copy names for ``image``: what a reference without one was
-    pulled as."""
+def _pulled_as(image: ImageRef, names: tuple[str, ...], part: str) -> str:
+    """The tag or registry digest (``part``) the machine's copy names for
+    ``image``: what a reference without one was pulled as."""
 
-    for named in pulled.get(field) or ():
-        found = ImageRef.parse(str(named))
+    for named in names:
+        found = ImageRef.parse(named)
         if found is not None and found.name == image.name and getattr(found, part):
             return str(getattr(found, part))
     return ""
 
 
-def _moved_to(tag: str, running: str, published: Mapping[str, Any] | None) -> str:
-    now = str(((published or {}).get("digests") or {}).get(tag, "") or "")
+def _moved_to(tag: str, running: str, published: PublishedImageRecord | None) -> str:
+    now = published.digests.get(tag, "") if published else ""
     return now if now and running and now != running else ""
 
 
 def source_of(
     image: ImageRef,
-    published: Mapping[str, Any] | None,
-    attested: Mapping[str, Any] | None,
+    published: PublishedImageRecord | None,
+    attested: DigestRecord | None,
     declared: str = "",
 ) -> tuple[str, str]:
     """``(owner/repository, how it is known)`` for what an image is built from."""
 
-    labeled = github_repository(str((published or {}).get("source", "") or ""))
+    labeled = github_repository(published.source) if published else None
     for named, how in (
         (declared, DECLARED),
         ("/".join(labeled) if labeled else "", LABEL),
-        (github_source(str(((attested or {}).get("provenance") or {}).get("source", "") or "")), PROVENANCE),
-        (module_repository((attested or {}).get("main") or ()), SBOM),
+        (github_source(attested.provenance.source) if attested and attested.provenance else "", PROVENANCE),
+        (module_repository(attested.main) if attested else "", SBOM),
         (image.github, REGISTRY),
     ):
         if named:
@@ -686,11 +622,11 @@ def source_of(
     return "", ""
 
 
-def _advisories(tag: str, upstream: Mapping[str, Any] | None) -> tuple[tuple[Mapping[str, Any], ...], int]:
+def _advisories(tag: str, upstream: UpstreamReleasesRecord | None) -> tuple[tuple[AdvisoryRecord, ...], int]:
     matched = []
     unmatched = 0
-    for item in (upstream or {}).get("advisories") or ():
-        verdict = affected(tag, [tuple(pair) for pair in item.get("vulnerabilities") or ()])
+    for item in upstream.advisories if upstream else ():
+        verdict = affected(tag, item.vulnerabilities)
         if verdict is True:
             matched.append(item)
         elif verdict is None:
@@ -718,55 +654,53 @@ def aim_of(standing: ImageStanding, reference: str) -> Aim | None:
     )
 
 
-def _release(tag: str, upstream: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+def _release(tag: str, upstream: UpstreamReleasesRecord | None) -> ReleaseRecord | None:
     wanted = version(tag)
-    for item in (upstream or {}).get("releases") or ():
-        if compare(version(str(item.get("tag", ""))), wanted) == 0:
-            return {**item, "published": moment(str(item.get("published_at", "") or ""))}
-    return None
+    held = (item for item in upstream.releases if compare(version(item.tag), wanted) == 0) if upstream else iter(())
+    return next(held, None)
 
 
 @projected
-def _pulled() -> dict[tuple[str, str], Mapping[str, Any]]:
+def _pulled() -> dict[tuple[str, str], ImageRecord]:
     """The machine's copy of the image each container runs, by ``(machine, container)``."""
 
-    def records():
-        for record in _on_machines(PULLED_KIND):
-            for user in record.get("containers") or ():
-                yield str(user.get("container", "")), record
-
-    return _by_container(records())
+    return {
+        (_machine_name(record.host), user.container): record
+        for record in records_of(ImageRecord)
+        for user in record.containers
+    }
 
 
 @projected
-def _runtimes() -> dict[tuple[str, str], Mapping[str, Any]]:
+def _runtimes() -> dict[tuple[str, str], RuntimeRecord]:
     """How each container is run, by ``(machine, container)``."""
 
-    def records():
-        for record in _on_machines(RUNTIME_KIND):
-            yield str(record.get("container", "")), record
-
-    return _by_container(records())
+    return {(_machine_name(record.host), record.container): record for record in records_of(RuntimeRecord)}
 
 
 @projected
-def _mounts_from_volumes() -> dict[tuple[str, str], tuple[Mapping[str, Any], ...]]:
+def _mounts_from_volumes() -> dict[tuple[str, str], tuple[RuntimeMount, ...]]:
     """Each container's mounts as the data-mount reading records them, keyed
     ``(machine, container)``: every volume and bind, and who uses it how."""
 
-    found: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for record in _on_machines(VOLUME_KIND):
-        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-        for user in record.get("used_by") or ():
-            found.setdefault((str(record.get("host", "")), str(user.get("container", ""))), []).append(
-                {
-                    "type": str(record.get("type", "")),
-                    "source": source,
-                    "destination": str(user.get("destination", "")),
-                    "read_only": bool(user.get("read_only")),
-                }
+    found: dict[tuple[str, str], list[RuntimeMount]] = {}
+    for record in records_of(VolumeRecord):
+        for user in record.used_by:
+            found.setdefault((_machine_name(record.host), user.container), []).append(
+                RuntimeMount(
+                    type=record.type,
+                    source=_mounted(record),
+                    destination=user.destination,
+                    read_only=user.read_only,
+                )
             )
     return {key: tuple(value) for key, value in found.items()}
+
+
+def _mounted(record: VolumeRecord) -> str:
+    """What a mount of it names: the volume, or the path a bind mounts."""
+
+    return record.name if record.type == "volume" else record.source
 
 
 @projected
@@ -774,10 +708,9 @@ def _mount_users() -> dict[str, dict[str, set[str]]]:
     """``{machine: {source: container names}}`` from the data-mount reading."""
 
     found: dict[str, dict[str, set[str]]] = {}
-    for record in _on_machines(VOLUME_KIND):
-        source = str(record.get("name") if record.get("type") == "volume" else record.get("source") or "")
-        names = {str(user.get("container", "")) for user in record.get("used_by") or ()} - {""}
-        found.setdefault(str(record.get("host", "")), {}).setdefault(source, set()).update(names)
+    for record in records_of(VolumeRecord):
+        users = found.setdefault(_machine_name(record.host), {}).setdefault(_mounted(record), set())
+        users.update(user.container for user in record.used_by)
     return found
 
 
@@ -787,46 +720,40 @@ def _compose_files() -> dict[tuple[str, str], tuple[str, ...]]:
         # A compose file under a runtime directory was a copy made to start
         # it (a deploy works from one), gone once it has: not where it is
         # defined, and not a path anyone can open.
-        (str(record.get("host", "")), str(record.get("name", ""))): tuple(
-            path for path in record.get("config_files") or () if not runtime_path(str(path))
+        (_machine_name(record.host), record.name): tuple(
+            path for path in record.config_files or () if not runtime_path(path)
         )
-        for record in _on_machines(STACK_KIND)
+        for record in records_of(StackRecord)
     }
 
 
-def _on_machines(kind: str):
-    """A Portainer reading's records, each with the machine it is on named as HQ names it."""
+def _machine_name(host: str) -> str:
+    """The machine a reading's ``host`` is, named as HQ names it."""
 
-    for _snapshot, record in inventory_records(kind):
-        host = str(record.get("host", ""))
-        named = machine_named(host)
-        yield {**record, "host": named.name if named else host}
-
-
-def _by_container(pairs) -> dict[tuple[str, str], Mapping[str, Any]]:
-    return {(str(record.get("host", "")), container): record for container, record in pairs if container}
+    named = machine_named(host)
+    return named.name if named else host
 
 
 @projected
-def _published() -> dict[str, Mapping[str, Any]]:
-    return _by(IMAGE_KIND, "image")
+def _published() -> dict[str, PublishedImageRecord]:
+    return {record.image: record for record in records_of(PublishedImageRecord)}
 
 
 @projected
-def _upstreams() -> dict[str, Mapping[str, Any]]:
-    return _by(UPSTREAM_KIND, "repository")
+def _upstreams() -> dict[str, UpstreamReleasesRecord]:
+    return {record.repository: record for record in records_of(UpstreamReleasesRecord)}
 
 
 @projected
-def _digests() -> dict[str, Mapping[str, Any]]:
-    return _by(DIGEST_KIND, "digest")
+def _digests() -> dict[str, DigestRecord]:
+    return {record.digest: record for record in records_of(DigestRecord)}
 
 
 @projected
-def _checked() -> dict[str, Mapping[str, Any]]:
+def _checked() -> dict[str, VulnerabilitiesRecord]:
     return {
-        key: {**record, "findings": grouped(record.get("findings") or ())}
-        for key, record in _by(VULNERABILITY_KIND, "digest").items()
+        record.digest: record.model_copy(update={"findings": grouped(record.findings)})
+        for record in records_of(VulnerabilitiesRecord)
     }
 
 
@@ -841,14 +768,12 @@ def _declared_sources() -> dict[tuple[str, str], str]:
             github_repository(str(resource.spec.get("source", "") or "")) if resource.kind == CONTAINER_KIND else None
         )
         if named:
-            host = str(resource.spec.get("host", ""))
-            on = machine_named(host)
-            found[(on.name if on else host, str(resource.spec.get("name", "")))] = "/".join(named)
+            on = _machine_name(str(resource.spec.get("host", "")))
+            found[(on, str(resource.spec.get("name", "")))] = "/".join(named)
     return found
 
 
-def _by(kind: str, key: str) -> dict[str, Mapping[str, Any]]:
-    return {str(record.get(key, "")): record for _snapshot, record in inventory_records(kind) if record.get(key)}
+_ON_EXAMPLE_BOX = {"connection_ref": "portainer", "host": "example-box", "container": "web"}
 
 
 def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
@@ -867,7 +792,7 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
         standing=ImageStanding(
             **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
         ),
-        runtime=record or None,
+        runtime=RuntimeRecord.model_validate({**_ON_EXAMPLE_BOX, **record}) if record else None,
         named=serves,
         called=calls,
     )

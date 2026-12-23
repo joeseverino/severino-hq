@@ -24,150 +24,46 @@ lazy from hq.platform.core.network import split_host_port
 from .absence import Unreadable
 from .entity_links import entity_link, kind_label
 from .labels import Listed, say
+from .linked import Linked
 from .moments import Span, when
+from .page_body import History, Section, listed
 from .published_sites import projects_by_hostname
-from .tables import Cell, DataTable, Fact, Field, Row
+from .quoted import Quoted
+from .tables import Cell, Fact, Row
 from .tone import Phrase, Tone
-from .ui import PAGE_SECTION_ID, counted, ended
+from .ui import counted, ended
 lazy from . import history, machines, worker_sections
 lazy from .automation_runs import PREVIEW
+lazy from .automation_workers import machines_cell
 lazy from .command_routes import command_url
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
-lazy from .history import HistoryGroup
 lazy from .infrastructure import ResourceState
 lazy from .npm_sections import access
 lazy from .pages import PageBadge, principal_opens
 lazy from .path_dependencies import consequence_of
-lazy from .path_model import Route
 lazy from .reach import network_of
-lazy from .records.timeline import record_timeline
+lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
 lazy from .work_runs import WorkRun, listed_with_actions
 
 if TYPE_CHECKING:
-    from django.db.models import QuerySet
+    from django.db.models import Model, QuerySet
 
     from hq.platform.core.models import AuditLog
 
-    from .history import HistoryLine
-    from .pages import PageAction
-    from .run_evidence import RunEvidence
 
-
-# The columns from which a section's table takes the whole row of a flow
-# (layout.css, `.section-flow`); test_service_context holds the two to one.
-ROW_COLUMNS = 4
-
-
-@dataclass(frozen=True, slots=True)
-class ServiceSection:
-    """One band under a service: a heading, columns, and rows of cells, or
-    the facts about one thing, each label beside its value.
-
-    A table where it lists things, since workflow runs, deploys and changes
-    are all a few named columns and a row each.
-    """
-
-    id: str
-    label: str
-    # Each column's heading, or the column whole where it says more (its kind, its hover).
-    columns: tuple[str | Field[Any], ...] = ()
-    records: tuple[tuple[Cell, ...], ...] = ()
-    # Drawn in place of ``records`` as a list of facts (``{% facts items= %}``).
-    facts: tuple[Fact, ...] = ()
-    # ``(label, text)`` shown read-only under a disclosure, for raw readouts.
-    readouts: tuple[tuple[str, str], ...] = ()
-    # The reading kinds whose records it lists, so a page leaves those out of
-    # its Relationships rather than saying them twice.
-    renders: tuple[str, ...] = ()
-    # Reference rather than a glance: shown folded, its size in the heading.
-    folded: bool = False
-    # The way to everything the rows are the latest of, as the heading's
-    # quiet link ("All runs").
-    more_label: str = ""
-    more_url: str = ""
-    # Its table's (``DataTable``).
-    below: tuple[RunEvidence | None, ...] = ()
-    actions: tuple[tuple[PageAction, ...], ...] = ()
-    # Audit events, drawn in place of ``records`` by the row the audit log
-    # draws (``{% history_table %}``), who did each left out where ``hide_who``.
-    history: tuple[HistoryLine, ...] = ()
-    hide_who: bool = False
-    # The read set (``derived_inputs``) it is drawn again from as a change to
-    # it commits, while what it shows has yet to end; "" for none.
-    follows: str = ""
-
-    def __post_init__(self) -> None:
-        if not PAGE_SECTION_ID.fullmatch(self.id):
-            raise ValueError("ServiceSection id must be a valid page section id.")
-        if not self.label.strip():
-            raise ValueError("ServiceSection label must not be empty.")
-        if self.below and len(self.below) != len(self.records):
-            raise ValueError("ServiceSection below holds one entry for each record.")
-        if self.actions and len(self.actions) != len(self.records):
-            raise ValueError("ServiceSection actions holds one entry for each record.")
-
-    @property
-    def things(self) -> tuple[Any, ...]:
-        """What its rows show, which its heading counts: of a history, each
-        event, never the steps it folds."""
-
-        if self.facts:
-            return self.facts
-        return self.history or self.records
-
-    @property
-    def counts(self) -> tuple[Any, ...] | None:
-        """What its heading counts: its rows; the facts about one thing count nothing."""
-
-        return None if self.facts else self.things
-
-    @property
-    def groups(self) -> tuple[HistoryGroup, ...]:
-        """Its audit events as the one group of their table."""
-
-        return (HistoryGroup(self.history),) if self.history else ()
-
-    @property
-    def spans_row(self) -> bool:
-        """Whether it takes the whole row of the flow it is drawn in: a fold,
-        or a table too wide to share one. A page writes these ahead of the
-        short ones, which then collect to share rows. A column no row says
-        anything in is not drawn, so it does not count."""
-
-        said = sum(
-            any(at < len(row) and not row[at].says_nothing for row in self.records) for at in range(len(self.columns))
-        )
-        return self.folded or bool(self.history) or said >= ROW_COLUMNS
-
-    @property
-    def table(self) -> DataTable:
-        """Its table, each record a row with its open line and actions."""
-
-        below = self.below or (None,) * len(self.records)
-        actions = self.actions or ((),) * len(self.records)
-        return DataTable(
-            self.label,
-            tuple(Field(column) if isinstance(column, str) else column for column in self.columns),
-            tuple(
-                Row(cells, actions=done, evidence=evidence)
-                for cells, evidence, done in zip(self.records, below, actions, strict=True)
-            ),
-        )
-
-
-def sections_for(service) -> tuple[ServiceSection, ...]:
+def sections_for(service) -> tuple[Section, ...]:
     """Every section that has something to say about this service."""
 
     project = projects_by_hostname().get(service.hostname)
     found = []
     for resolve in SECTIONS:
         section = resolve(service, project)
-        if section is not None and section.things:
+        if section is not None and section.bodies:
             found.append(section)
     return tuple(found)
 
@@ -179,7 +75,7 @@ def _repository_label(url: str) -> str:
     return path or url
 
 
-def _activity(service, _project) -> ServiceSection | None:
+def _activity(service, _project) -> Section | None:
     """What has recently happened to the things behind this name.
 
     Audit entries name the object they changed, and the objects behind a service
@@ -193,25 +89,25 @@ def _activity(service, _project) -> ServiceSection | None:
 
 def recent_changes(
     of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None, label: str = "Recent changes"
-) -> ServiceSection | None:
+) -> Section | None:
     """The latest audit entries ``of`` a record's story (``records.timeline``),
     as a section drawn as the audit log draws its rows; None when there are
     none. Every page that shows what changed on its thing asks it: a
     service's, a machine's of its declarations, and a record's
-    (``{% record_history %}``), its ``label`` saying what ``of`` covers. Who
+    (``RecordPageMixin.closing``), its ``label`` saying what ``of`` covers. Who
     did each is shown only to a ``principal`` who may read the audit log."""
 
     lines = history.recent(limit=limit, of=of)
     if not lines:
         return None
-    return ServiceSection(
-        id="activity",
-        label=label,
-        columns=tuple(heading for heading, _css in history.COLUMNS),
-        records=(),
-        history=tuple(lines),
-        hide_who=principal is None or not principal.permits(Capability.READ_AUDIT_LOG),
-    )
+    hide_who = principal is None or not principal.permits(Capability.READ_AUDIT_LOG)
+    return Section(label, History(tuple(lines), hide_who=hide_who))
+
+
+def record_changes(row: Model, principal: Principal | None) -> Section | None:
+    """The latest changes to the record ``row``, on its own page; the audit log holds the rest."""
+
+    return recent_changes(row_timeline(row), limit=8, principal=principal)
 
 
 # The id of the section of a page's latest runs (``recent_work``).
@@ -220,7 +116,7 @@ RUNS_SECTION = "runs"
 
 def recent_work(
     runs: Sequence[WorkRun], *, by_machine: bool, more_url: str, principal: Principal | None = None
-) -> ServiceSection | None:
+) -> Section | None:
     """The latest ``runs`` as a section, each state in its word and tone; None when there are none.
 
     Who asked and the evidence are Runs' to show, so only a ``principal`` who
@@ -235,45 +131,45 @@ def recent_work(
     )
     if principal is not None:
         runs = listed_with_actions(runs, principal)
-    records = tuple(_run_record(run, by_machine=by_machine, opens=opens, shows=shows) for run in runs)
-    if not records:
+    if not runs:
         return None
-    return ServiceSection(
+    columns = (
+        ("Playbook", "State", "Started", "Duration", "Result", "By")
+        if by_machine
+        else ("Started", "Machines", "State", "Duration", "Result", "By")
+    )
+    rows = (
+        Row(
+            _run_record(run, by_machine=by_machine, opens=opens, shows=shows),
+            actions=run.actions,
+            # The page or the Machines column names each run's machines.
+            evidence=(replace(run.evidence, machines_said=True) or None) if shows else None,
+            # What keeps it open as it is drawn again.
+            id=f"run-{run.id}",
+        )
+        for run in runs
+    )
+    return Section(
+        "Recent runs",
+        listed(columns, rows),
         id=RUNS_SECTION,
-        label="Recent runs",
-        columns=(
-            ("Playbook", "State", "Started", "Duration", "Result", "By")
-            if by_machine
-            else ("Started", "Machines", "State", "Duration", "Result", "By")
-        ),
-        records=records,
-        more_label="All runs",
-        more_url=more_url,
-        # The page or the Machines column names each run's machines.
-        below=tuple(replace(run.evidence, machines_said=True) or None for run in runs) if shows else (),
-        actions=tuple(run.actions for run in runs),
+        more=Linked("All runs", more_url) if more_url else None,
         follows=_following(runs),
     )
 
 
-# The id of the section of a record's history (``operation_history``).
-HISTORY_SECTION = "history"
-
-
-def operation_history(runs: Sequence[WorkRun]) -> ServiceSection | None:
+def operation_history(runs: Sequence[WorkRun]) -> Section | None:
     """The operations that changed a record, newest first, each in the row a
     machine's page draws its runs in, its evidence beneath; None when none did."""
 
     if not runs:
         return None
-    return ServiceSection(
-        id=HISTORY_SECTION,
-        label="History",
-        columns=("Action", "State", "Started", "Duration", "Result", "By"),
-        records=tuple((Cell(run.title), *_run_cells(run, shows=True)) for run in runs),
-        below=tuple(run.evidence or None for run in runs),
-        follows=_following(runs),
+    rows = (
+        Row((Cell(run.title), *_run_cells(run, shows=True)), evidence=run.evidence or None, id=f"run-{run.id}")
+        for run in runs
     )
+    table = listed(("Action", "State", "Started", "Duration", "Result", "By"), rows)
+    return Section("History", table, follows=_following(runs))
 
 
 def _following(runs: Sequence[WorkRun]) -> str:
@@ -307,14 +203,6 @@ def _run_record(run: WorkRun, *, by_machine: bool, opens: bool, shows: bool) -> 
     previewed = Cell(str(PREVIEW.title)) if run.preview else None
     asked = Cell(when(run.created_at), run.url if opens else "", parts=Listed(previewed))
     return (asked, machines_cell(run.evidence.hosts), state, *rest)
-
-
-def machines_cell(hosts: Sequence[str]) -> Cell:
-    """The machines a run acted on: the one by its link, several by name."""
-
-    if len(hosts) == 1:
-        return Cell.of(entity_link("machine", hosts[0]))
-    return Cell(", ".join(hosts))
 
 
 def _traffic(service) -> Fact | None:
@@ -455,7 +343,8 @@ def _certificate(path) -> Fact | None:
     )
     if certificate is None:
         return None
-    link = replace(certificate.link, label=certificate.name) if certificate.link else certificate.name
+    name = Quoted(certificate.name)
+    link = replace(certificate.link, label=name) if certificate.link else name
     return Fact("Certificate", link, lines(certificate.issuer, certificate.left), icon="lock")
 
 
@@ -688,37 +577,24 @@ def routes_for(service, request) -> tuple:
 # what HQ knows next is one function and one entry, and the page renders it
 # without learning anything. A section that has nothing to say returns nothing
 # and does not appear, so the page grows a band only when HQ has one.
-def _access(service, project) -> ServiceSection | None:
+def _access(service, project) -> Section | None:
     return access(service, project)
 
 
-def _worker(service, project) -> ServiceSection | None:
+def _worker(service, project) -> Section | None:
     return worker_sections.worker(service, project)
 
 
-def _deployments(service, project) -> ServiceSection | None:
+def _deployments(service, project) -> Section | None:
     return worker_sections.deployments(service, project)
 
 
-SECTIONS: tuple[Callable[[object, object], ServiceSection | None], ...] = (
-    _worker,
+SECTIONS: tuple[Callable[[object, object], Section | None], ...] = (
     _deployments,
     _access,
     _activity,
+    _worker,
 )
-
-
-def page_parts(service: Any, request: Any) -> dict[str, Any]:
-    """Each route with its parts, each part joined to its declaration and to
-    what changing it would do: one row per part. With no path to walk (its
-    records unread), what is declared is still the service: listed as parts on
-    no path rather than nowhere."""
-
-    routes = routes_for(service, request)
-    found: dict[str, Any] = {"routes": routes, "route_parts": [(route, part_rows(service, route)) for route in routes]}
-    if not routes:
-        found["declared_parts"] = part_rows(service, Route("", ()))
-    return found
 
 
 def missing_facets(service: Any) -> list[Any]:
@@ -732,9 +608,7 @@ def missing_facets(service: Any) -> list[Any]:
     return [
         facet
         for facet in service.facets
-        if not facet.present
-        and (facet.observed or not facet.readings)
-        and not (elsewhere and (facet.routes or facet.id == CERTIFICATE_FACET))
+        if facet.missing and not (elsewhere and (facet.routes or facet.id == CERTIFICATE_FACET))
     ]
 
 

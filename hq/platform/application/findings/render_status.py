@@ -17,14 +17,14 @@ from hq.domains.control_plane.observations.host import (
     RENDER_UNREADABLE,
     RENDERER_UNITS,
     UNKNOWN_FAILURE,
+    HostRenderStatusRecord,
 )
 
 from .. import unit_timers
 from ..absence import UNREPORTED
 from ..freshness import behind, missed
 from ..labels import say
-from ..moments import Span, moment, since_when, when
-from ..projection import iso
+from ..moments import Span, since_when, when
 from ..reading_facts import ReadingRow, stated, unjudged
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
@@ -81,18 +81,18 @@ class Rendering(ReadingRow):
     state: str = RENDER_UNREADABLE
     outcome: str = ""
     failure: str = ""
-    attempted_at: str = ""
-    confirmed_at: str = ""
-    rendered_at: str = ""
+    attempted_at: datetime | None = None
+    confirmed_at: datetime | None = None
+    rendered_at: datetime | None = None
     # Connect's sync dependency as it reported it, or "" when the last run
     # never reached Connect.
     sync: str = ""
-    sync_read_at: str = ""
+    sync_read_at: datetime | None = None
     # When the controller read the document.
-    read_at: str = ""
+    read_at: datetime | None = None
 
     @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> Rendering:
+    def record(cls, record: HostRenderStatusRecord, snapshot: Any) -> Rendering:
         return rendering(record, snapshot.observed_at)
 
     @property
@@ -115,45 +115,35 @@ class Rendering(ReadingRow):
 
         return self._behind(self.rendered_at, RENDERED_WITHIN)
 
-    def _behind(self, stamp: str, within: timedelta) -> bool:
-        """Whether ``stamp`` was more than ``within`` old when the document was
-        read. A stamp that names no instant is: a renderer that has never
-        succeeded has nothing current.
-        """
+    def _behind(self, then: datetime | None, within: timedelta) -> bool:
+        """Whether ``then`` was more than ``within`` before the document was
+        read; a renderer that has never succeeded has nothing current."""
 
-        then = moment(stamp)
-        return then is None or behind(then, moment(self.read_at), within)
+        return then is None or behind(then, self.read_at, within)
 
 
-def rendering(record: dict[str, Any], read_at: datetime | None = None) -> Rendering:
+def rendering(record: HostRenderStatusRecord, read_at: datetime | None = None) -> Rendering:
     """One `host.render_status` record as the rules read it."""
 
-    status = record.get("status") or {}
-    attempt = status.get("last_attempt") or {}
-    success = status.get("last_success") or {}
-    connect = status.get("connect")
+    status = record.status
+    attempt = status.last_attempt if status else None
+    success = status.last_success if status else None
+    connect = status.connect if status else None
     sync = ""
     if connect is not None:
-        sync = next(
-            (
-                str(item.get("status", ""))
-                for item in connect.get("dependencies") or ()
-                if item.get("service") == SYNC_SERVICE
-            ),
-            SYNC_UNREPORTED,
-        )
+        sync = next((item.status for item in connect.dependencies if item.service == SYNC_SERVICE), SYNC_UNREPORTED)
     return Rendering(
-        renderer=str(record.get("renderer", "")),
-        state=str(record.get("state", "")),
-        reason=str(record.get("reason", "")),
-        outcome=str(attempt.get("outcome", "")),
-        failure=str(attempt.get("failure", "")),
-        attempted_at=str(attempt.get("at", "")),
-        confirmed_at=str(success.get("at", "")),
-        rendered_at=str(success.get("rendered_at", "")),
+        renderer=record.renderer,
+        state=record.state,
+        reason=record.reason,
+        outcome=attempt.outcome if attempt else "",
+        failure=(attempt.failure or "") if attempt else "",
+        attempted_at=attempt.at if attempt else None,
+        confirmed_at=success.at if success else None,
+        rendered_at=success.rendered_at if success else None,
         sync=sync,
-        sync_read_at=str((connect or {}).get("read_at", "")),
-        read_at=iso(read_at) or "",
+        sync_read_at=connect.read_at if connect else None,
+        read_at=read_at,
     )
 
 
@@ -229,7 +219,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         stale = any(rendering.unconfirmed for rendering in failed)
         reasons = ", ".join(dict.fromkeys(_why(rendering) for rendering in failed))
-        last_good = moment(failed[0].confirmed_at) if len(failed) == 1 else None
+        last_good = failed[0].confirmed_at if len(failed) == 1 else None
         found.append(
             Finding(
                 rule="render-failing",
@@ -268,12 +258,11 @@ def _stale_claim(stale: tuple[Rendering, ...]) -> str:
     """What has not happened, and since when: the refresh, or only the full read."""
 
     first = stale[0]
-    stamp, did = (
+    since, did = (
         (first.confirmed_at, "refreshed its credentials")
         if first.unconfirmed
         else (first.rendered_at, "read its credentials in full")
     )
-    since = moment(stamp)
     if since is None:
         return f"Has never {did}"
     return say(t"Has not {Phrase(did)} {since_when(since)}")
@@ -440,6 +429,7 @@ RULES: tuple[FindingRule, ...] = (
             )
         },
         clears=f"a refresh confirms credentials current within {Span(CONFIRMED_WITHIN)}",
+        tools=("onepassword",),
     ),
     FindingRule(
         "connect-sync-stalled",
@@ -452,6 +442,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ reads that 1Password Connect stopped syncing, not why.",
         ),
         bars={Tone.ATTENTION: "1Password Connect no longer reports its sync as active"},
+        tools=("onepassword",),
     ),
     FindingRule(
         "render-status-unread",

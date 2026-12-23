@@ -38,13 +38,14 @@
   --tracks-3-1: clamp(calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, 100%);
   --tracks-4-2-1: clamp(clamp(calc((100% - 3 * var(--tracks-gutter)) / 4 - .1px), (4 * var(--tracks-floor) + 3 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
   --tracks-5-3-1: clamp(clamp(calc((100% - 4 * var(--tracks-gutter)) / 5 - .1px), (5 * var(--tracks-floor) + 4 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-5-3-2-1: clamp(clamp(clamp(calc((100% - 4 * var(--tracks-gutter)) / 5 - .1px), (5 * var(--tracks-floor) + 4 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
   --tracks-6-3-2-1: clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
   --tracks-6-4-3-2-1: clamp(clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 3 * var(--tracks-gutter)) / 4 - .1px)), (4 * var(--tracks-floor) + 3 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
 }
 /* A cell line's quiet second line (`{% cell_line %}`) is a line of its own under the first; either line that holds something to press is a target tall. */
 .cell-detail { display: block; }
 :is(.cell-line:has(+ .cell-detail), .cell-line + .cell-detail):is(a[href], :has(a[href], [tabindex])) { line-height: var(--target-min); }
-/* A list row's actions (`_record_list.html`) read as several: the span gets the flex box. A table row's are its cell's (tables.css). */
+/* Actions outside a table read as several: the span gets the flex box. A table row's are its cell's (tables.css). */
 span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 .chart-grid { stroke: var(--line-2); stroke-width: 1; }
 /* Axis labels are a layer over the plot with no viewBox, placed by percentage of the geometry's: text inside the drawing scales with it and shrinks to illegibility in a phone-width card. */
@@ -147,7 +148,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .meter-mark { display: inline-block; vertical-align: middle; inline-size: 0.875rem; block-size: 0.6rem; margin-inline-end: var(--space-1); border-radius: var(--radius-sm); background: var(--line); }
 .meter-mark:not(.tone-neutral) { background: var(--tone-mark); }
 .meter-break { display: inline-block; inline-size: var(--space-3); }
-/* The Design page (core/design.html): its groups, and the entries in each, stand a stack gap apart,
+/* The Design page (views.DesignView): its groups, and the entries in each, stand a stack gap apart,
    each part drawn in a tree of its own (catalog._specimen) in the column
    the page's content takes, which already holds its gutters. */
 .design-gallery > * + *, .design-gallery > div:not([role]) > * + * { margin-block-start: var(--stack-gap); }
@@ -171,12 +172,13 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
    or a category, one size wherever it stands, colored by its slot or what its
    part sets. A part that draws one writes the class; one drawn as generated
    content is named here. */
-.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before {
+.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before,
+[data-category] strong[data-cell="name"]::before {
   display: inline-block; flex: none;
   inline-size: var(--mark-size, 8px); block-size: var(--mark-size, 8px);
   border-radius: var(--radius-pill); background: var(--slot, currentColor);
 }
-.swatch-key, .brand::before { border-radius: var(--radius-sm); }
+.swatch-key, .brand::before, [data-category] strong[data-cell="name"]::before { border-radius: var(--radius-sm); }
 /* A mark keying a state takes the color its tone draws a mark in. */
 :is(.swatch, .swatch-key):is(.tone-good, .tone-attention, .tone-serious, .tone-neutral) { --slot: var(--tone-mark); }
 /* `.chart-scroll` has no rule on purpose: a chart has no floor, so there is nothing to scroll, and an end label hangs into the card's padding. */
@@ -237,7 +239,6 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* The axis's unit starts where the plot does, clear of the figures right-aligned in the gutter. */
 .chart-labels .chart-unit { text-anchor: start; }
 .control-label { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
-.relation-source { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm); }
 /* The edges from where one node stands (partials/_relation_list.html), under
    a kicker for each direction. The whole row is the link, so walking the
    graph is one click per hop. */
@@ -535,8 +536,8 @@ a:not(.btn) > .icon:first-child { vertical-align: -0.15em; }
 /* In a table's cell its items are the cell's own lines, read at the row's rhythm: one that opens the cell starts on the row's first line. A link on one is a target tall by its padding (cuts.css), so its words keep their line height wherever it wraps, and an item holding something to press stands from its neighbors by what a target stands past its line, so links one to a line are a target apart; the cell's padding holds it at the list's ends. */
 .data-table :is(td, th) .stack-list { gap: 0; margin: 0; }
 .data-table :is(td, th) .stack-list > li:has(a[href], [tabindex]) { margin-block: calc((var(--target-min) - 1lh) / 2); }
-.data-table :is(td, th) .stack-list > li:first-child { margin-block-start: 0; }
-.data-table :is(td, th) .stack-list > li:last-child { margin-block-end: 0; }
+.data-table :is(td, th) .stack-list:first-child > li:first-child { margin-block-start: 0; }
+.data-table :is(td, th) .stack-list:last-child > li:last-child { margin-block-end: 0; }
 /* A block moved to the open line whole (`row-below`) keeps the rhythm its parts are drawn at elsewhere: an item holding something to press is a target tall. */
 .data-table .row-below .stack-list > li:has(a[href], [tabindex]) { line-height: var(--target-min); }
 /* A raw answer kept for the open row scrolls inside it rather than lengthening it. */

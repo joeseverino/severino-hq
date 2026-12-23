@@ -4,10 +4,16 @@
 rules:
   # actions/cache saves on every run; a job that saves uses
   # actions/cache/save, and a pull request's CI only restores (cache-mode).
+  # cosign, Trivy and gitleaks are the releases mise.lock records, never
+  # their vendors' actions: the host verifies with that cosign, and a
+  # signature made by another can disagree with it.
   forbidden-uses:
     config:
       deny:
         - actions/cache
+        - sigstore/cosign-installer
+        - aquasecurity/*
+        - gitleaks/*
   # The uses of the host's host-tool action under ./host/ name the host checked
   # out at the commit the job resolved, which the running workflow's own commit
   # need not be. The rest name the tree their job checked out.

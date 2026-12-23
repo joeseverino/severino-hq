@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -42,7 +43,15 @@ func asLogged(id int, arrival string) []byte {
 // opened sends the Hub's opening, then each message, then holds the
 // connection until the listener leaves or drop closes.
 func opened(opening string, drop <-chan struct{}, messages ...[]byte) func(context.Context, *websocket.Conn) {
-	return sent(drop, append([][]byte{[]byte(opening)}, messages...)...)
+	return func(ctx context.Context, conn *websocket.Conn) {
+		for _, message := range append([][]byte{[]byte(opening)}, messages...) {
+			_ = conn.Write(ctx, websocket.MessageText, message)
+		}
+		select {
+		case <-ctx.Done():
+		case <-drop:
+		}
+	}
 }
 
 // hub is the Worker's socket as a listener meets it: the bearer checked
@@ -152,57 +161,47 @@ func next[T any](t *testing.T, from <-chan T, what string) T {
 	}
 }
 
-func TestAnEventIsOneEventsCallFromTheWorkerSource(t *testing.T) {
-	bridge, batches := hq(t)
-	w := newHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
-	run(t, listenerFor(t, w, bridge))
-
-	if first := next(t, batches, "batch on connecting"); !first.Reconnected || len(first.Events) != 0 {
-		t.Fatalf("the first batch is %+v, not a reconnect", first)
-	}
-	batch := next(t, batches, "batch of the event")
-	if batch.Source != InboundSourceWorker || batch.Reconnected || len(batch.Events) != 1 {
-		t.Fatalf("the event arrived as %+v", batch)
-	}
-	if event := batch.Events[0]; event.Provider != InboundProviderGitHubApp || event.Event != "push" ||
-		event.Subject != "octo-org/octo-repo" || event.DeliveryID != "72d3162e-cc78-11e3-81ab-4c9367dc0958" {
-		t.Errorf("the event was posted as %+v", event)
-	}
+// Events heard within the window the first one opens are one batch, told as it ends.
+func TestABurstOfEventsIsOneBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		burst, began := NewBurst(), time.Now()
+		for range 5 {
+			burst.Add(InboundArrival{})
+			time.Sleep(BurstWindow / 10)
+		}
+		<-burst.Due()
+		if waited, batch := time.Since(began), burst.Take(); waited != BurstWindow || len(batch) != 5 || burst.Held() {
+			t.Errorf("a burst of 5 was told as %d events after %s", len(batch), waited)
+		}
+	})
 }
 
-func TestABurstOfEventsIsOneBatch(t *testing.T) {
+// Each is posted from the Worker's channel under the names it came with.
+func TestOnlyEventsHQReadsArePosted(t *testing.T) {
 	bridge, batches := hq(t)
-	burst := make([][]byte, 0, 8)
-	for id := range 5 {
-		burst = append(burst, asLogged(id+1, pushEvent))
+	burst := [][]byte{
+		asLogged(1, pushEvent),
+		// Neither HQ's provider nor the contract's shape: dropped, never posted.
+		asLogged(2, strings.Replace(pushEvent, "github_app", "example", 1)),
+		asLogged(3, `{"body":{"commits":[]}}`),
+		asLogged(4, pushEvent),
 	}
-	// Neither HQ's provider nor the contract's shape: dropped, never posted.
-	burst = append(burst, asLogged(6, strings.Replace(pushEvent, "github_app", "example", 1)),
-		asLogged(7, `{"body":{"commits":[]}}`))
 	w := newHub(t, opened(unresumed, nil, burst...))
 	run(t, listenerFor(t, w, bridge))
 
 	next(t, batches, "batch on connecting")
-	if batch := next(t, batches, "batch of the burst"); len(batch.Events) != 5 {
-		t.Fatalf("a burst of 5 was posted as %d events", len(batch.Events))
+	var posted []InboundArrival
+	for len(posted) < 2 {
+		batch := next(t, batches, "batch of the events")
+		if batch.Source != InboundSourceWorker || batch.Reconnected {
+			t.Errorf("the events arrived as %+v", batch)
+		}
+		posted = append(posted, batch.Events...)
 	}
-	select {
-	case batch := <-batches:
-		t.Errorf("a second batch was posted: %+v", batch)
-	case <-time.After(10 * BurstWindow):
-	}
-}
-
-func TestADroppedSocketReconnectsAndHQReadsAgainEachTime(t *testing.T) {
-	bridge, batches := hq(t)
-	// Each connection is dropped as soon as the Hub has opened it.
-	w := newHub(t, opened(unresumed, dropped()))
-	run(t, listenerFor(t, w, bridge))
-
-	for range 3 {
-		next(t, w.dialed, "dial")
-		if batch := next(t, batches, "batch on connecting"); !batch.Reconnected {
-			t.Fatalf("a connection began with %+v, not a reconnect", batch)
+	for _, event := range posted {
+		if event.Provider != InboundProviderGitHubApp || event.Event != "push" ||
+			event.Subject != "octo-org/octo-repo" || event.DeliveryID != "72d3162e-cc78-11e3-81ab-4c9367dc0958" {
+			t.Errorf("posted %+v, want only each push", event)
 		}
 	}
 }
@@ -290,7 +289,8 @@ func TestAnEventIsHeldToTheContractsBounds(t *testing.T) {
 
 // A listener presents the id of the last event HQ took, and a Hub that sends
 // what followed it is not asked to make HQ read again; one whose log no
-// longer holds it is, and the listener then holds the newest id it named.
+// longer holds it is, and the listener then holds the newest id it named. A
+// first message that is no opening ends the connection, and nothing is taken.
 func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 	bridge, batches := hq(t)
 	// Each of the first three connections is dropped once HQ has its posts,
@@ -306,6 +306,8 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 			opened(`{"last_event_id":9,"resumed":true}`, drops[1], asLogged(8, pushEvent), asLogged(9, pushEvent))(ctx, conn)
 		case 3:
 			opened(`{"last_event_id":12,"resumed":false}`, drops[2])(ctx, conn)
+		case 4:
+			opened(pushEvent, nil)(ctx, conn)
 		default:
 			holding(ctx, conn)
 		}
@@ -346,6 +348,12 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 	if presented := next(t, w.presented, "fourth dial"); presented != "12" {
 		t.Fatalf("after reading again the reconnect presented %q, not the newest id the Hub named", presented)
 	}
+	if presented := next(t, w.presented, "dial after a first message that is no opening"); presented != "12" {
+		t.Fatalf("an event with no opening before it moved the id presented to %q", presented)
+	}
+	if batch := events(t, batches); len(batch.Events) != 0 {
+		t.Fatalf("an event with no opening before it was posted: %+v", batch)
+	}
 }
 
 // events is the next batch that holds events or asks HQ to read again, past
@@ -365,71 +373,6 @@ func heartbeat(t *testing.T, batches <-chan InboundBatch) {
 	if batch := next(t, batches, "heartbeat"); batch.Reconnected || len(batch.Events) != 0 {
 		t.Fatalf("a heartbeat was due, and %+v was posted", batch)
 	}
-}
-
-// A Worker of the release before the log, which deploys apart from HQ's,
-// sends each event as it is and no opening, before the listener holds an id
-// and after it does; each connection to it is heard, and HQ reads again.
-func TestAHubWithNoLogIsHeardAndHQReadsAgain(t *testing.T) {
-	bridge, batches := hq(t)
-	drops := []chan struct{}{make(chan struct{}), make(chan struct{})}
-	var dials atomic.Int32
-	w := newHub(t, nil)
-	w.serve = func(ctx context.Context, conn *websocket.Conn) {
-		switch dials.Add(1) {
-		case 1:
-			sent(drops[0], []byte(pushEvent))(ctx, conn)
-		case 2:
-			opened(unresumed, drops[1], asLogged(7, pushEvent))(ctx, conn)
-		default:
-			sent(nil, []byte(pushEvent))(ctx, conn)
-		}
-	}
-	listener := listenerFor(t, w, bridge)
-	listener.Burst.Heartbeat = 10 * time.Millisecond
-	run(t, listener)
-
-	for i, drop := range drops {
-		next(t, w.presented, "dial")
-		if batch := events(t, batches); !batch.Reconnected {
-			t.Fatalf("connection %d began with %+v, not a read", i+1, batch)
-		}
-		if batch := events(t, batches); len(batch.Events) != 1 {
-			t.Fatalf("connection %d posted the event as %+v", i+1, batch)
-		}
-		heartbeat(t, batches)
-		close(drop)
-	}
-	if presented := next(t, w.presented, "dial after the log"); presented != "7" {
-		t.Fatalf("the reconnect presented %q, not the event HQ took", presented)
-	}
-	if batch := events(t, batches); !batch.Reconnected {
-		t.Fatalf("a Hub with no log was not read again for: %+v", batch)
-	}
-	if batch := events(t, batches); len(batch.Events) != 1 {
-		t.Fatalf("the event was posted as %+v", batch)
-	}
-}
-
-// sent sends each message as a Hub with no log does, with no opening, then
-// holds the connection until the listener leaves or drop closes.
-func sent(drop <-chan struct{}, messages ...[]byte) func(context.Context, *websocket.Conn) {
-	return func(ctx context.Context, conn *websocket.Conn) {
-		for _, message := range messages {
-			_ = conn.Write(ctx, websocket.MessageText, message)
-		}
-		select {
-		case <-ctx.Done():
-		case <-drop:
-		}
-	}
-}
-
-// dropped drops a connection as soon as the Hub has opened it.
-func dropped() <-chan struct{} {
-	closed := make(chan struct{})
-	close(closed)
-	return closed
 }
 
 // localHub is the Worker on this host as the listener meets it: newHub's

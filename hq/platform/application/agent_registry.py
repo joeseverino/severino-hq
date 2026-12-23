@@ -18,14 +18,15 @@ from django.utils import timezone
 
 from hq.platform.core import bindings
 from hq.platform.core.attribution import bound
-from hq.platform.core.models import AgentIdentity, AgentSignIn
+from hq.platform.core.models import AgentIdentity, AgentSignIn, LinkedAccount
 lazy from hq.platform.core.audit import say_on_save
 
 from . import agent_devices, denials
 from .doors import Attribution
-from .linked_accounts import SIGN_IN, signed_in_as
+from .linked_accounts import signed_in_as
+from .projection import projected
 from .refusal_codes import Code
-from .security import AGENT_SURFACES, Principal, agent_subject, subject_parts
+from .security import AGENT_SURFACES, Principal, agent_subject, subject_of, subject_parts
 from .ui import counted
 lazy from . import roles
 lazy from .tailnet import Device
@@ -61,7 +62,9 @@ def tools_changed(aimed: Aimed) -> None:
 def persons_tools_changed(user) -> None:
     """Say that the tools listed to every agent a person signed in changed: their role did."""
 
-    keys = frozenset(user.linked_accounts.filter(provider=SIGN_IN).values_list("login", flat=True))
+    keys = frozenset(
+        user.linked_accounts.filter(provider=LinkedAccount.Provider.SIGN_IN).values_list("login", flat=True)
+    )
     if keys:
         tools_changed(lambda principal: principal.person_key in keys)
 
@@ -131,6 +134,16 @@ def identity_of(subject: str) -> QuerySet[AgentIdentity]:
     return AgentIdentity.objects.filter(
         Q(client_id=subject, person_key="") | Q(client_id=client_id, person_key=person_key)
     )
+
+
+@projected
+def identities() -> dict[str, AgentIdentity]:
+    """Every agent HQ has seen, by its subject (``security.agent_subject``),
+    its person, their role and who blocked it with it: what a page of them,
+    and each press on one, reads."""
+
+    seen = AgentIdentity.objects.select_related("person__person_role", "blocked_by")
+    return {subject_of(row.client_id, row.person_key): row for row in seen}
 
 
 def _observe(principal: Principal) -> tuple[AgentIdentity, object]:

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY, ROLE_CLAIMS
 from hq.platform.core.testing import connection, declare
 
@@ -21,6 +21,8 @@ REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine
 DEGRADED = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
 RECONCILE, UPDATE = "infrastructure.resource.reconcile", "infrastructure.resource.update"
 REFRESH = "infrastructure.controller.refresh"
+KEEP_LIVE = "infrastructure.resource.accept_observed"
+FORGET = "infrastructure.connection.remove"
 # HQ deploys: a declaration of what HQ watches, whose production is its own report.
 DELIVERY = "github.delivery"
 DELIVERED = {
@@ -30,6 +32,7 @@ DELIVERED = {
     "production": "Every extension's latest admission, confirmed on GitHub",
 }
 UNCONFIRMED = "example.alpha: aaaaaaa is live, not yet confirmed on GitHub"
+DRIFTED = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "It answers 10.0.0.99."}]
 REPORTS_ITSELF = [{"type": "Degraded", "status": True, "reason": "Reported", "message": f"{UNCONFIRMED}."}]
 # What a certificate's own read says: one its renewal explains, and one it does not.
 EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
@@ -216,13 +219,18 @@ EXAMPLES = (
         "connections-lost",
         fires=(
             Example(
-                given=lambda: connection(
+                given=lambda: ProviderConnection.objects.update(reachable=False, unreported_at=AT - timedelta(hours=1)),
+                raises=(Raised(on("example-controller", "The controller reports no connections"), presses=(FORGET,)),),
+            ),
+            estate(
+                lambda: connection("adguard", "example-adguard"),
+                lambda: connection(
                     "cloudflare_api", "example-dns", reachable=False, unreported_at=AT - timedelta(hours=1)
                 ),
-                raises=(Raised(on("example-controller", "The controller reports no connections")),),
+                raises=offering(on("Cloudflare API", "The controller no longer reports it"), FORGET),
             ),
         ),
-        quiet=(Example(),),
+        quiet=(Example(), Example(given=lambda: connection("adguard", "example-adguard"))),
     ),
     Examples(
         "work-that-keeps-failing",
@@ -245,7 +253,16 @@ EXAMPLES = (
                 raises=offering(on("example-controller", "The controller stopped reading"), REFRESH),
             ),
         ),
-        quiet=(estate(held("old", seen=STALE)),),
+        quiet=(
+            estate(held("old", seen=STALE)),
+            # Two controllers could each have read it, and which one stopped is not guessed.
+            estate(
+                lambda: connection("adguard", "example-adguard"),
+                lambda: connection("adguard", "example-other", controller_id="other-controller"),
+                held("old", seen=STALE),
+                held("also-old", seen=STALE),
+            ),
+        ),
     ),
     Examples(
         "environment-read-empty",
@@ -305,6 +322,8 @@ EXAMPLES = (
         ),
         quiet=(
             HEALTHY,
+            # Every record of the kind missed is the kind's to say.
+            estate(held("only", seen=STALE), held("also", seen=STALE)),
             # Nobody asked for one switched off to be true.
             estate(held("skipped", seen=ago(hours=6), enabled=False), held("swept")),
             machine(box("web", ago(hours=3), on_demand=True), box("db"), listed=("db",)),
@@ -313,13 +332,27 @@ EXAMPLES = (
     Examples(
         "kind-never-swept",
         fires=(
+            # Said once about the kind, however many of its records went unread.
             estate(
                 held("only", seen=STALE),
+                held("also", seen=STALE),
                 raises=offering("Internal DNS records have not been read for 3\xa0days", REFRESH),
             ),
             estate(
                 held("never", seen=None, observed_generation=1),
                 raises=offering("Internal DNS records have never been read", REFRESH),
+            ),
+            # Its first read failed, which holds no moment.
+            Example(
+                readings={REWRITE: stored(reachable=False, error="unreachable", observed_at=None)},
+                given=held("unreached", seen=None),
+                raises=(
+                    Raised(
+                        "Internal DNS records have never been read",
+                        presses=(REFRESH,),
+                        evidence=(("Last read", "never"), ("In HQ", "1"), ("Read every", "12\xa0hours")),
+                    ),
+                ),
             ),
         ),
         quiet=(
@@ -335,6 +368,16 @@ EXAMPLES = (
             estate(
                 held("broken", generation=2, conditions=DEGRADED),
                 raises=offering(on("broken.example.com at 10.0.0.10", "The provider refused it")),
+            ),
+            # Changed outside HQ, keeping the change is offered before writing over it.
+            estate(
+                held("moved", generation=2, conditions=DRIFTED),
+                raises=(
+                    Raised(
+                        on("moved.example.com at 10.0.0.10", "It answers 10.0.0.99"),
+                        presses=(KEEP_LIVE, RECONCILE),
+                    ),
+                ),
             ),
             # What it reports of itself, applied or not, which no config of HQ's differs from, once HQ's
             # own reconcile of it has ended.
@@ -369,6 +412,16 @@ EXAMPLES = (
             estate(
                 held("broken", conditions=DEGRADED),
                 raises=(on("broken.example.com at 10.0.0.10", "The provider refused it"),),
+            ),
+            # Applying again is known not to work, so the change is kept or the declaration edited.
+            estate(
+                held("moved", conditions=DRIFTED),
+                raises=(
+                    Raised(
+                        on("moved.example.com at 10.0.0.10", "It answers 10.0.0.99"),
+                        presses=(KEEP_LIVE, UPDATE),
+                    ),
+                ),
             ),
         ),
         # A reading out of date is one that could not be checked, never one that differs.

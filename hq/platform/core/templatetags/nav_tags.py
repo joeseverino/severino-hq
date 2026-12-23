@@ -31,23 +31,7 @@ slotted(
             "with `as` for the part that links it."
         ),
         function=query_added,
-        public=True,
         example='{% with_query "/example/" kind="host" as hosts_url %}{% button "Hosts" hosts_url %}',
     ),
     library=register,
 )
-
-
-@register.filter
-def dictkey(mapping: Any, key: object) -> object:
-    """One value out of a mapping, by a key the template holds in a variable.
-
-    Django deliberately has no syntax for this, and the alternative is building
-    a parallel list in the view whose order has to stay in step with the
-    declaration it mirrors.
-    """
-
-    try:
-        return mapping.get(key, "")
-    except AttributeError:
-        return ""

@@ -30,13 +30,26 @@ from hq.domains.control_plane.observations.public_registry import (
     IMAGE_KIND,
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
+    AddressHolderRecord,
+    DigestRecord,
+    DomainRegistrationRecord,
+    LookedUp,
+    LookedUpInParts,
+    PublishedImageRecord,
+    UpstreamReleasesRecord,
+    VulnerabilitiesRecord,
+    VulnerabilityFinding,
 )
+from hq.domains.control_plane.providers import KIND_OF_RECORD
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND as PULLED_KIND
+from hq.platform.core.network import host_of
+lazy from hq.domains.control_plane.observations.portainer import (
+    ContainerRecord,
+    ImageRecord,
+)
 
-from .facts import Subject, inventory_records, readings, record_read_at, stored_snapshot
+from .facts import Subject, kept_by, readings, records_of, stored_snapshot
 from .freshness import RETRY_AFTER, freshness
-from .locate import host_of
 from .lookup import allocation_of, entity_name
 from .moments import moment
 from .reach import is_public, public_label
@@ -52,7 +65,7 @@ lazy from .infrastructure import declared_machines
 lazy from .inventory import record_inventory
 lazy from .oci_registry import RegistryPrivate, RegistryReadError, attestations, digest_of, labels, tags
 lazy from .osv import OSVReadError, finding
-lazy from .tailnet_presence import tailnet_presence
+lazy from .tailnet import devices
 lazy from .web_addresses import https_url
 
 if TYPE_CHECKING:
@@ -93,8 +106,8 @@ def wanted_addresses() -> tuple[str, ...]:
     for machine in declared_machines():
         found.update(public_address(str(item)) for item in machine.get("addresses") or ())
     # Already filtered to public addresses by the reach ranges.
-    for presence in tailnet_presence().values():
-        found.update(presence.public_addresses)
+    for device in devices().values():
+        found.update(device.public_addresses)
     return tuple(sorted(address for address in found if address))
 
 
@@ -159,13 +172,12 @@ def wanted_images() -> dict[str, tuple[str, ...]]:
     # An image built on its host is in no registry, so none is asked for it.
     local = {(item.running.host, item.running.name) for item in containers() if item.standing.built_here}
     found: dict[str, set[str]] = {}
-    for _snapshot, record in inventory_records(CONTAINER_KIND):
-        reference = str(record.get("image", "") or "")
-        image = ImageRef.parse(reference)
-        if image is None or (str(record.get("host", "")), str(record.get("name", ""))) in local:
+    for record in records_of(ContainerRecord):
+        image = ImageRef.parse(record.image)
+        if image is None or (record.host, record.name) in local:
             continue
-        pulled = pulled_as.get((str(record.get("host", "")), str(record.get("name", ""))), ())
-        found.setdefault(image.name, set()).update((reference, *_tags_of_untagged(image, pulled)))
+        pulled = pulled_as.get((record.host, record.name), ())
+        found.setdefault(image.name, set()).update((record.image, *_tags_of_untagged(image, pulled)))
     return {name: tuple(sorted(references)) for name, references in sorted(found.items())}
 
 
@@ -173,11 +185,9 @@ def _tags_pulled_as() -> dict[tuple[str, str], list[str]]:
     """The tags each container's image was pulled as, by ``(machine, container)``."""
 
     pulled_as: dict[tuple[str, str], list[str]] = {}
-    for _snapshot, pulled in inventory_records(PULLED_KIND):
-        for user in pulled.get("containers") or ():
-            pulled_as.setdefault((str(pulled.get("host", "")), str(user.get("container", ""))), []).extend(
-                str(tag) for tag in pulled.get("tags") or ()
-            )
+    for pulled in records_of(ImageRecord):
+        for user in pulled.containers:
+            pulled_as.setdefault((pulled.host, user.container), []).extend(pulled.tags)
     return pulled_as
 
 
@@ -224,13 +234,7 @@ def wanted_vulnerabilities() -> tuple[str, ...]:
     """The digests whose publisher attached a package list to check."""
 
     wanted = set(wanted_digests())
-    return tuple(
-        sorted(
-            str(record.get("digest"))
-            for _snapshot, record in inventory_records(DIGEST_KIND)
-            if record.get("digest") in wanted and record.get("packages")
-        )
-    )
+    return tuple(sorted(each.digest for each in records_of(DigestRecord) if each.digest in wanted and each.packages))
 
 
 def read_image(name: str, references: tuple[str, ...]) -> dict[str, Any]:
@@ -297,7 +301,7 @@ def read_digest(key: str) -> dict[str, Any]:
 
 
 def vulnerability_reader(
-    kept: dict[tuple[str, str, str], Mapping[str, Any]], budget: int = DETAILS_PER_REFRESH
+    kept: Mapping[tuple[str, str, str], VulnerabilityFinding], budget: int = DETAILS_PER_REFRESH
 ) -> Callable[[str], dict[str, Any]]:
     """A reader for ``registry.vulnerabilities`` that reads each detail once.
 
@@ -306,17 +310,14 @@ def vulnerability_reader(
     every digest one refresh reads, and what it leaves is read on the next.
     """
 
-    packages = {
-        str(record.get("digest")): (tuple(record.get("packages") or ()), tuple(record.get("main") or ()))
-        for _snapshot, record in inventory_records(DIGEST_KIND)
-    }
+    packages = {each.digest: (each.packages, each.main) for each in records_of(DigestRecord)}
     remaining = [budget]
 
     def one(identifier: str, modified: str, purl: str) -> tuple[Mapping[str, Any], bool]:
         bare = finding({"id": identifier}, purl, modified)
         held = kept.get((identifier, bare["package"], bare["installed"]))
-        if held is not None and moment(held.get("modified")) == moment(modified):
-            return held, True
+        if held is not None and held.modified == moment(modified):
+            return held.stored(), True
         if remaining[0] <= 0:
             return {**bare, "modified": ""}, False
         remaining[0] -= 1
@@ -409,9 +410,7 @@ def _advisory(item: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _due(
-    record: Mapping[str, Any] | None, kind: str, now: datetime | None, *, force: bool, moved: bool = False
-) -> bool:
+def _due(record: LookedUp | None, kind: str, now: datetime | None, *, force: bool, moved: bool = False) -> bool:
     """Whether one subject's record of ``kind`` is due to be read again:
     ``moved`` when what it was read for is no longer what runs. With no
     ``now``, only what cannot wait for the refresh's own clock is due: a
@@ -423,10 +422,10 @@ def _due(
         return True
     if now is None:
         return moved
-    if record.get("unresolved"):
+    if isinstance(record, LookedUpInParts) and record.unresolved:
         return True
-    read_at = record_read_at(record) or datetime.min.replace(tzinfo=now.tzinfo)
-    if record.get("unread"):
+    read_at = record.read_at or datetime.min.replace(tzinfo=now.tzinfo)
+    if record.unread:
         return read_at < now - RETRY_AFTER
     if moved:
         return True
@@ -435,38 +434,38 @@ def _due(
     return force or freshness(kind, read_at).due
 
 
-def _pending(
-    kind: str,
+def _pending[R: LookedUp](
+    shape: type[R],
     key: str,
     subjects: Iterable[str],
     now: datetime | None,
     *,
     force: bool = False,
     runs_as: Mapping[str, tuple[str, ...]] | None = None,
-) -> tuple[ProviderInventory | None, dict[str, Mapping[str, Any]], tuple[str, ...], list[str]]:
-    """What HQ holds of ``kind``: the stored reading, its records by
+) -> tuple[ProviderInventory | None, dict[str, R], tuple[str, ...], list[str]]:
+    """What HQ holds of ``shape``: the stored reading, its records by
     ``key``, the subjects wanted, and those of them due to be read now.
 
     ``runs_as`` names the references each subject runs as; a record read for
     others has moved. One that does not say what it was read for ages out on
     its cadence."""
 
-    stored = stored_snapshot(kind)
-    kept = {str(record.get(key, "")): record for record in (stored.records if stored is not None else ())}
+    kind = KIND_OF_RECORD[shape]
+    kept = kept_by(shape, key)
     wanted = tuple(dict.fromkeys(subjects))
 
     def moved(subject: str) -> bool:
-        if runs_as is None or subject not in kept:
+        held = kept.get(subject)
+        if runs_as is None or not isinstance(held, PublishedImageRecord):
             return False
-        read_for = kept[subject].get("references")
-        return read_for is not None and tuple(read_for) != runs_as[subject]
+        return bool(held.references) and held.references != runs_as[subject]
 
     due = [subject for subject in wanted if _due(kept.get(subject), kind, now, force=force, moved=moved(subject))]
-    return stored, kept, wanted, due
+    return stored_snapshot(kind), kept, wanted, due
 
 
 def _report(
-    kind: str,
+    shape: type[LookedUp],
     key: str,
     subjects: Iterable[str],
     read: Callable[[str], dict[str, Any]],
@@ -482,7 +481,9 @@ def _report(
     nothing was read, so its age says when HQ last checked it held all of it.
     """
 
-    stored, kept, wanted, due = _pending(kind, key, subjects, now, force=force, runs_as=runs_as)
+    kind = KIND_OF_RECORD[shape]
+    stored, held, wanted, due = _pending(shape, key, subjects, now, force=force, runs_as=runs_as)
+    kept = {subject: record.stored() for subject, record in held.items()}
     dropped = set(kept) - set(wanted)
     current = stored is not None and (
         kind not in _UNCHANGING or (stored.observed_at is not None and not freshness(kind, stored.observed_at).due)
@@ -519,7 +520,7 @@ def _registries(addresses, domains, allocations, registrations, now, force) -> d
             (
                 ADDRESS_KIND,
                 _report(
-                    ADDRESS_KIND,
+                    AddressHolderRecord,
                     "address",
                     wanted_addresses() if addresses is None else addresses,
                     lambda address: read_address(address, allocations),
@@ -530,7 +531,7 @@ def _registries(addresses, domains, allocations, registrations, now, force) -> d
             (
                 DOMAIN_KIND,
                 _report(
-                    DOMAIN_KIND,
+                    DomainRegistrationRecord,
                     "domain",
                     wanted_domains() if domains is None else domains,
                     lambda domain: read_domain(domain, registrations),
@@ -543,11 +544,11 @@ def _registries(addresses, domains, allocations, registrations, now, force) -> d
     }
 
 
-def _held_findings() -> dict[tuple[str, str, str], Mapping[str, Any]]:
+def _held_findings() -> dict[tuple[str, str, str], VulnerabilityFinding]:
     return {
-        (str(item.get("id", "")), str(item.get("package", "")), str(item.get("installed", ""))): item
-        for _snapshot, record in inventory_records(VULNERABILITY_KIND)
-        for item in record.get("findings") or ()
+        (item.id, item.package, item.installed): item
+        for record in records_of(VulnerabilitiesRecord)
+        for item in record.findings
     }
 
 
@@ -560,7 +561,7 @@ def _images(now: datetime, *, force: bool) -> list[Any]:
     images = wanted_images()
     stages = (
         lambda: _report(
-            IMAGE_KIND,
+            PublishedImageRecord,
             "image",
             images,
             lambda name: read_image(name, images[name]),
@@ -568,12 +569,18 @@ def _images(now: datetime, *, force: bool) -> list[Any]:
             force=force,
             runs_as=images,
         ),
-        lambda: _report(DIGEST_KIND, "digest", wanted_digests(), read_digest, now),
+        lambda: _report(DigestRecord, "digest", wanted_digests(), read_digest, now),
         lambda: _report(
-            UPSTREAM_KIND, "repository", wanted_upstreams(), read_upstream, now, UPSTREAMS_PER_REFRESH, force=force
+            UpstreamReleasesRecord,
+            "repository",
+            wanted_upstreams(),
+            read_upstream,
+            now,
+            UPSTREAMS_PER_REFRESH,
+            force=force,
         ),
         lambda: _report(
-            VULNERABILITY_KIND,
+            VulnerabilitiesRecord,
             "digest",
             wanted_vulnerabilities(),
             vulnerability_reader(_held_findings()),
@@ -596,11 +603,7 @@ def _images(now: datetime, *, force: bool) -> list[Any]:
 def listed_tags() -> dict[str, frozenset[str]]:
     """Each image's version tags, as the stored registry reading lists them."""
 
-    return {
-        str(record["image"]): frozenset(record.get("tags") or ())
-        for _snapshot, record in inventory_records(IMAGE_KIND)
-        if record.get("image")
-    }
+    return {record.image: frozenset(record.tags) for record in records_of(PublishedImageRecord)}
 
 
 def refresh(
@@ -641,10 +644,10 @@ def registry_due() -> bool:
     registry refused HQ is refused as its image was."""
 
     images = wanted_images()
-    _, read_images, _, due = _pending(IMAGE_KIND, "image", images, None, runs_as=images)
-    refused = {name for name, record in read_images.items() if record.get("unread")}
+    _, read_images, _, due = _pending(PublishedImageRecord, "image", images, None, runs_as=images)
+    refused = {name for name, record in read_images.items() if record.unread}
     digests = (digest for digest in wanted_digests() if digest.partition("@")[0] not in refused)
-    return bool(due or _pending(DIGEST_KIND, "digest", digests, None)[3])
+    return bool(due or _pending(DigestRecord, "digest", digests, None)[3])
 
 
 # The host job that reads what is due of every reading HQ takes itself.

@@ -395,6 +395,7 @@ func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]runtime.Cloud
 }
 
 func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]runtime.CloudflareDNSRecordRecord, error) {
+	connectionRef, _, _ := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, "")
 	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return nil, err
@@ -412,7 +413,9 @@ func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]runtime.Clo
 			if records[i].Type == "" || records[i].Name == "" {
 				continue
 			}
-			found = append(found, recordStatus(zone.Name, &records[i]))
+			record := recordStatus(zone.Name, &records[i])
+			record.ConnectionRef = connectionRef
+			found = append(found, record)
 		}
 	}
 	return found, nil

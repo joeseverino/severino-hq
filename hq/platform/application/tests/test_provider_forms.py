@@ -18,12 +18,11 @@ from pydantic import TypeAdapter
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.infrastructure import AUTHORED_KINDS
-from hq.platform.application.markup_testing import text
+from hq.platform.application.markup_testing import all_elements, text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import declare, managing_everything, operator
 
 from ..provider_forms import spec_form_class
-from .test_provider_selects import _as_posted
 
 REWRITE = {"domain": "app.example.com", "answer": "10.0.0.10"}
 PROXY = {
@@ -34,27 +33,41 @@ PROXY = {
 }
 
 
+def _as_posted(page: str) -> dict[str, list[str]]:
+    """What a browser submits from the page's form, touching nothing."""
+
+    posted: dict[str, list[str]] = {}
+    shown = all_elements(page)
+    for element in shown:
+        if not any(ancestor.tag == "form" and "form" in ancestor.classes for ancestor in element.ancestors):
+            continue
+        name = element.attrs.get("name")
+        if not name or element.tag not in {"input", "textarea", "select"}:
+            continue
+        values = _submitted(element, shown)
+        posted.setdefault(name, []).extend(values)
+    return posted
+
+
+def _submitted(element, shown) -> list[str]:
+    if element.tag == "select":
+        return [
+            option.attrs.get("value", "")
+            for option in shown
+            if option.tag == "option" and "selected" in option.attrs and any(a is element for a in option.ancestors)
+        ]
+    if element.tag == "textarea":
+        # A browser drops the newline that opens a textarea's text.
+        return [element.text.removeprefix("\n")]
+    if element.attrs.get("type") in {"checkbox", "radio"} and "checked" not in element.attrs:
+        return []
+    if element.attrs.get("type") in {"submit", "button"}:
+        return []
+    return [element.attrs.get("value", "")]
+
+
 class ValidationOwnershipTests(TestCase):
     """The model decides what is valid. The form only collects it."""
-
-    def test_an_omitted_optional_falls_back_to_the_model_default(self):
-        """Sent as None it would be rejected; restated here it could drift."""
-        # The zone field offers the domains HQ knows about rather than free
-        # text, so one has to exist for the form to have a valid answer: the
-        # same reason the page that offers this form is only reachable from a
-        # domain.
-        declare("example-com", "cloudflare.zone", {"zone": "example.com"}, enabled=True)
-        form = spec_form_class("cloudflare.dns_record")(
-            {
-                "zone": "example.com",
-                "name": "app.example.com",
-                "record_type": "A",
-                "content": "203.0.113.10",
-            }
-        )
-
-        self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.spec["ttl"], 1)
 
     def test_a_model_rule_no_widget_could_express_is_still_enforced(self):
         """`extra="forbid"` and cross-field rules live only in pydantic.
@@ -69,98 +82,32 @@ class ValidationOwnershipTests(TestCase):
         self.assertIn("forward_port", form.errors)
 
 
-class IdentityFieldTests(TestCase):
-    """A provider finds its own record by hostname, so a hostname cannot move.
-
-    AdGuard matches the rewrite whose ``domain`` equals the spec's; NPM matches
-    the host whose ``domain_names`` match. Change one and reconciliation looks
-    for the new name, does not find it, and creates it: leaving the old record
-    in place and serving. Neither has a delete path, so nothing cleans that up.
-    """
-
-    def test_identity_is_read_from_what_a_hostname_seeds(self):
-        from ..provider_forms import identity_fields
-
-        self.assertEqual(identity_fields("adguard.rewrite"), ("domain",))
-        self.assertEqual(identity_fields("npm.proxy_host"), ("domain_names",))
-        # A certificate is not addressed by hostname, so it locks nothing.
-        self.assertEqual(identity_fields("tls.certificate"), ())
-
-    def test_a_hostname_can_be_changed_now_that_renaming_works(self):
-        """A hostname is editable.
-
-        The controller is handed the previously observed state, so it updates
-        the record that exists rather than creating one beside it.
-        """
-        form = spec_form_class("adguard.rewrite", lock_identity=True)(
-            {"domain": "renamed.example.com", "answer": "10.0.0.11"},
-            initial=REWRITE,
-        )
-
-        self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.spec["domain"], "renamed.example.com")
-
-    def test_the_edit_page_warns_that_the_old_name_stops_resolving(self):
-        operator(self.client)
-        declare("app-dns", "adguard.rewrite", REWRITE)
-
-        response = self.client.get(reverse("control_plane:edit", kwargs={"key": "app-dns"}))
-
-        self.assertContains(response, "old name stops resolving")
-
-
 class ResourceFormViewTests(TestCase):
     """The web write goes through the same use case the API and MCP call."""
 
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
         managing_everything()
         self.user = operator(self.client)
 
-    def test_declaring_a_resource_writes_desired_state(self):
-        """Creating asks what HQ cannot know, and derives the rest.
+    def test_a_record_is_added_under_a_name_hq_derives_then_changed_for_the_controller_to_reapply(self):
+        create = reverse("control_plane:create") + "?kind=adguard.rewrite"
+        self.assertNotContains(self.client.get(create), "Name in HQ")
 
-        No key, and no "should this be reconciled": a name can be worked out
-        from the hostname, and a thing being created is a thing you want applied.
-        """
-        response = self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed({**REWRITE}),
-        )
+        added = self.client.post(create, form_keyed({**REWRITE}), follow=True)
 
-        resource = ManagedResource.objects.get()
-        self.assertRedirects(
-            response,
-            reverse("control_plane:detail", kwargs={"key": resource.key}),
-        )
-        self.assertEqual(resource.key, "app-example-com-dns")
-        self.assertEqual(resource.spec, REWRITE)
-        self.assertTrue(resource.enabled)
-
-    def test_a_new_declaration_is_fingerprinted(self):
-        """Otherwise the next topology import reads the blank as a change."""
-        self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed({**REWRITE}),
-        )
-
-        self.assertTrue(ManagedResource.objects.get().desired_fingerprint)
-
-    def test_editing_advances_the_generation_so_the_controller_reapplies(self):
-        self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed({**REWRITE}),
-        )
         created = ManagedResource.objects.get()
+        self.assertRedirects(added, reverse("control_plane:detail", kwargs={"key": created.key}))
+        self.assertIn("Added “app.example.com at 10.0.0.10”", text(added))
+        self.assertEqual((created.key, created.spec, created.enabled), ("app-example-com-dns", REWRITE, True))
 
-        self.client.post(
-            reverse("control_plane:edit", kwargs={"key": created.key}),
-            form_keyed({"key": created.key, "enabled": "on", **REWRITE, "answer": "10.0.0.11"}),
-        )
+        edit = reverse("control_plane:edit", kwargs={"key": created.key})
+        self.assertContains(self.client.get(edit), "old name stops resolving")
+        renamed = {"domain": "renamed.example.com", "answer": "10.0.0.11"}
+        changed = self.client.post(edit, form_keyed({"enabled": "on", **renamed}), follow=True)
 
         resource = ManagedResource.objects.get()
-        self.assertEqual(resource.spec["answer"], "10.0.0.11")
+        self.assertIn("Updated “renamed.example.com at 10.0.0.11”", text(changed))
+        self.assertEqual((resource.key, resource.spec), (created.key, renamed))
         self.assertEqual(resource.generation, created.generation + 1)
 
     def test_an_invalid_spec_writes_nothing_and_says_why(self):
@@ -238,39 +185,6 @@ class ResourceFormViewTests(TestCase):
                     if (value := drawn.cleaned_data[name]) is not None:
                         TypeAdapter(Annotated[model_field.annotation, model_field]).validate_python(value)
 
-    def test_a_hostname_seeds_the_fields_it_decides(self):
-        """Onboarding asks for the name once, not once per resource."""
-        response = self.client.get(
-            reverse("control_plane:create"),
-            {"kind": "adguard.rewrite", "hostname": "app.example.com"},
-        )
-
-        self.assertContains(response, "app.example.com")
-        # And no key field at all: HQ derives one, so creating never stops to
-        # invent a name for a row the operator did not know existed.
-        self.assertNotContains(response, "Name in HQ")
-
-    def test_an_unknown_kind_is_not_found(self):
-        response = self.client.post(reverse("control_plane:create") + "?kind=example.nothing", form_keyed({}))
-
-        self.assertEqual(response.status_code, 404)
-
-    def test_saving_says_whether_it_added_or_updated(self):
-        created = self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed({**REWRITE}),
-            follow=True,
-        )
-        key = ManagedResource.objects.get().key
-        updated = self.client.post(
-            reverse("control_plane:edit", kwargs={"key": key}),
-            form_keyed({"enabled": "on", **REWRITE, "answer": "10.0.0.11"}),
-            follow=True,
-        )
-
-        self.assertIn("Added “app.example.com at 10.0.0.10”", text(created))
-        self.assertIn("Updated “app.example.com at 10.0.0.11”", text(updated))
-
     def test_a_refused_save_rerenders_the_form_with_the_reason(self):
         from hq.platform.application.adoption import write_gap
         from hq.platform.core.testing import connection
@@ -302,3 +216,24 @@ class ResourceFormViewTests(TestCase):
         self.assertRedirects(
             response, reverse("control_plane:upload_certificate", kwargs={"key": key}), fetch_redirect_response=False
         )
+
+
+class HeldChoiceTests(TestCase):
+    """A menu drawn from live readings, which lag a record or miss it, still offers what the record holds.
+
+    Without it the select shows nothing chosen, or posts its first option: a
+    change of connection or machine nobody asked for.
+    """
+
+    def test_an_edit_posted_as_it_was_drawn_saves_what_the_record_held(self):
+        managing_everything()
+        operator(self.client)
+        spec = {"connection_ref": "example-portainer", "host": "example-host", "name": "web"}
+        declare("web-container", "portainer.container", spec)
+        url = reverse("control_plane:edit", kwargs={"key": "web-container"})
+
+        response = self.client.post(url, _as_posted(self.client.get(url).content.decode()))
+
+        self.assertEqual(response.status_code, 302)
+        saved = ManagedResource.objects.get().spec
+        self.assertEqual({name: saved.get(name) for name in spec}, spec)

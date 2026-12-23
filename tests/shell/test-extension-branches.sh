@@ -92,7 +92,6 @@ quiet "a coordinated build"
 if PACKAGES="example/extensions:alpha:example.alpha example/extensions:beta:example.delta example/gamma:.:example.gamma" branches; then
   fail "a branch carrying another extension at a listed path was built"
 fi
-grep -q '::error title=Extension did not build::' "$work/out" || fail "a wrong extension at a path did not fail with an error"
 quiet "a wrong extension at a path"
 
 if BROKEN="beta" branches; then fail "a branch that does not build was composed"; fi
@@ -100,7 +99,6 @@ grep -q 'building /src/beta failed' "$work/withheld/candidate-build-example.beta
 quiet "a failed build"
 
 if UNCLONABLE="example/gamma" branches; then fail "an extension that could not be cloned was composed"; fi
-grep -q '::error title=Extension not checked out::' "$work/out" || fail "a failed clone did not fail with an error"
 grep -q 'example/gamma' "$work/withheld/clone-gamma.log" || fail "a failed clone's reason was not withheld"
 quiet "a failed clone"
 

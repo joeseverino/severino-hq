@@ -210,7 +210,7 @@ def stored_status(resource: Any) -> BaseModel | dict[str, Any] | None:
     return last_reported(resource) or observed_spec(resource)
 
 
-def read_record[T](kind: str, record: Mapping[str, Any], read: Callable[[dict[str, Any]], T]) -> T | None:
+def read_record[T](kind: str, record: ObservationRecord, read: Callable[[dict[str, Any]], T]) -> T | None:
     """What ``read`` makes of the spec a swept record reproduces (``read_spec``),
     or None when its provider cannot read the record."""
 
@@ -228,7 +228,7 @@ def reported_asks(kind: str) -> dict[str, Any]:
     return {name: fields[name].default for name in provider.reported_fields}
 
 
-def record_spec(kind: str, record: Mapping[str, Any]) -> dict[str, Any] | None:
+def record_spec(kind: str, record: ObservationRecord) -> dict[str, Any] | None:
     """The spec a swept record reproduces (``ProviderSpec.record_spec``), or None."""
 
     provider = PROVIDERS.get(kind)
@@ -334,6 +334,19 @@ def record_type(kind: str) -> type[ObservationRecord] | None:
 
     spec = OBSERVATIONS.get(kind) or PROVIDERS.get(kind)
     return spec.record if spec is not None else None
+
+
+def _kinds_by_record() -> dict[type[ObservationRecord], str]:
+    """Each record class's one kind, so a reader names the class alone."""
+
+    found: dict[type[ObservationRecord], str] = {}
+    for kind in sorted(STORED_KINDS):
+        if (record := record_type(kind)) is not None and found.setdefault(record, kind) != kind:
+            raise ValueError(f"{record.__name__} is the record of {found[record]!r} and of {kind!r}.")
+    return found
+
+
+KIND_OF_RECORD: Mapping[type[ObservationRecord], str] = frozendict(_kinds_by_record())
 
 
 def record_fingerprint(kind: str, declared: Collection[str]) -> str:

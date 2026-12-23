@@ -25,6 +25,7 @@ from hq.domains.control_plane.observations.host import (
     HEALTH_KIND,
     REBOOT_KIND,
     UNIT_KIND,
+    HostHealthRecord,
 )
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
@@ -43,6 +44,7 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
+from hq.platform.application.facts import records_of
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.github_estate import SERIOUS_ALERTS
@@ -67,7 +69,7 @@ from hq.platform.core.example_estate import (
     update_steps,
     work,
 )
-from hq.platform.core.example_estate.agents import ASSISTANT
+from hq.platform.core.example_estate.agents import ASSISTANT, DEPLOYER
 from hq.platform.core.example_estate.names import EDGE, HQ, MACHINE, SERVICES, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
 from hq.platform.core.models import AgentDevice
@@ -115,18 +117,19 @@ def _decide_held(person) -> None:
 
 
 def _approve_server(person) -> None:
-    """The server, a tagged device, approved for the owner's assistant that calls from it."""
+    """The server, a tagged device, approved for each agent that waits on it."""
 
-    device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=MACHINE)
-    with doors.page("agent_device_approval"):
-        answer = run_capability(
-            APPROVE_AGENT_DEVICE,
-            {"approved": True},
-            principal=person,
-            target=str(device.pk),
-            idempotency_key="demo-approve-server",
-        ).answer
-    _refused(answer)
+    for client in (ASSISTANT, DEPLOYER):
+        device = AgentDevice.objects.get(identity__client_id=client, name=MACHINE)
+        with doors.page("agent_device_approval"):
+            answer = run_capability(
+                APPROVE_AGENT_DEVICE,
+                {"approved": True},
+                principal=person,
+                target=str(device.pk),
+                idempotency_key=f"demo-approve-server-{device.pk}",
+            ).answer
+        _refused(answer)
 
 
 def _refused(answer: dict) -> None:
@@ -242,7 +245,7 @@ def _swept_since() -> None:
     }
     payload = {}
     for kind, settled in healthy.items():
-        records = ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first() or []
+        records = [record.stored() for held in ProviderInventory.objects.filter(kind=kind) for record in held.loaded]
         kept = (settled(record) for record in records)
         payload[kind] = {"ok": True, "records": [{**record, "read_at": now} for record in kept if record]}
     bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
@@ -251,10 +254,8 @@ def _swept_since() -> None:
     docker.recreated(container, rehearsals.APPROVED.image)
     # The host health playbook's next run on the edge, after its agent's
     # update job was started again and ran.
-    (edge,) = (
-        record for record in ProviderInventory.objects.get(kind=HEALTH_KIND).records if record["machine"] == EDGE
-    )
-    ran = {**edge, "units_failed": [], "journal_errors": 0, "journal_errors_by_unit": {}}
+    (edge,) = (record for record in records_of(HostHealthRecord) if record.machine == EDGE)
+    ran = {**edge.stored(), "units_failed": [], "journal_errors": 0, "journal_errors_by_unit": {}}
     keep_stated({EDGE: {HEALTH_KIND: [ran]}}, read_at=timezone.now())
     # The host's event reader, running again, says it is listening.
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {})
@@ -269,8 +270,8 @@ def _read_what_was_asked() -> None:
     forced = {kind for read in forced_reads() for kind in read.kinds or ()}
     now = stamp()
     payload = {
-        kind: {"ok": True, "records": [{**record, "read_at": now} for record in records]}
-        for kind, records in ProviderInventory.objects.filter(kind__in=forced).values_list("kind", "records")
+        held.kind: {"ok": True, "records": [{**record.stored(), "read_at": now} for record in held.loaded]}
+        for held in ProviderInventory.objects.filter(kind__in=forced)
     }
     if payload:
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)

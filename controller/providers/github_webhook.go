@@ -20,19 +20,19 @@ func (r *Registry) githubWebhook(ctx context.Context) ([]runtime.GitHubWebhookRe
 	if err != nil {
 		return nil, err
 	}
-	api := r.githubAsApp(ctx, c)
-	app, err := json200(api.AppsGetAuthenticatedWithResponse(ctx))
+	app, err := r.githubItself(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	deliveries, err := json200(api.AppsListWebhookDeliveriesWithResponse(ctx, &githubapi.AppsListWebhookDeliveriesParams{PerPage: new(githubListPage)}))
+	deliveries, err := json200(r.githubAsApp(ctx, c).AppsListWebhookDeliveriesWithResponse(ctx, &githubapi.AppsListWebhookDeliveriesParams{PerPage: new(githubListPage)}))
 	if err != nil {
 		return nil, err
 	}
-	record := runtime.GitHubWebhookRecord{ConnectionRef: c.ref, App: app.Slug, Events: app.Events}
-	if owner, err := app.Owner.AsSimpleUser(); err == nil {
-		record.Owner, record.Organization = owner.Login, owner.Type == "Organization"
+	owner, err := githubNamed(app.Owner)
+	if err != nil {
+		return nil, err
 	}
+	record := runtime.GitHubWebhookRecord{ConnectionRef: c.ref, App: app.Slug, Events: app.Events, Owner: owner.Login, Organization: owner.Type == "Organization"}
 	for _, item := range deliveries {
 		record.Deliveries = append(record.Deliveries, runtime.Delivery{GUID: item.GUID, Event: item.Event, Action: item.Action, Status: item.Status, StatusCode: item.StatusCode, DeliveredAt: item.DeliveredAt})
 	}

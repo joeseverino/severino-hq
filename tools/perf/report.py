@@ -29,7 +29,6 @@ from hq.platform.core.attribution import from_the_shell
 from tools import task
 from tools.browser.in_flight import SETTLED
 from tools.dev import extension_set
-from tools.gate import turn
 from tools.perf import measure, runs, table
 from tools.perf.targets import (
     COLD_STARTS,
@@ -189,33 +188,6 @@ def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hq.config.settings")
     django.setup()
     return alone, base_set, base_at
-
-
-def tokens(*, base: bool, image: bool) -> int:
-    """The share of the machine's tokens a run takes (tools/gate/turn.py): this tree's server with the
-    Chromium that draws its pages, a base's server running beside it, and every token for an image, whose
-    Docker VM holds memory of its own. Its page bytes and query counts do not move with load, and its times
-    are reported and fail nothing, so it needs no more of the machine than it draws."""
-
-    return turn.CAPACITY if image else turn.BROWSER + (turn.ONE if base else 0)
-
-
-def refuse_early() -> None:
-    """Check the data set and the pages asked before the task waits for its share of the heavy turn,
-    exiting 2 with the refusal ``plan`` would make once it holds it, and print the tokens it takes on
-    the last line. Neither check needs a database: a page is found among the navigation's addresses,
-    and only where it lands is asked of the seed."""
-
-    set_up()
-    asked = usage()
-    try:
-        seed = seed_of(asked.text("seed"))
-        with override_settings(**seeds.get(seed).settings):
-            served(asked.repeated("pages"), navigation())
-    except Unservable as error:
-        print(f"perf: {error}", file=sys.stderr)
-        sys.exit(2)
-    print(tokens(base=bool(asked.text("base")), image=asked.switch("image")), flush=True)
 
 
 def plan(base: str | None = None) -> Plan:

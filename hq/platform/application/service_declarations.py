@@ -210,7 +210,7 @@ def declarations() -> Declarations:
             resource.kind,
             resource_health(resource),
             _readings(resource),
-            fronted=_fronted(provider, resource),
+            fronted=provider.in_front(resource.spec or {}),
             slot=_slot(provider, resource),
             offered=offered[resource.key],
         )
@@ -287,7 +287,7 @@ def runtime_claim(origin: Origin | None, containers: dict[tuple[str, str], Any])
         resource.kind,
         resource_health(resource),
         _readings(resource),
-        fronted=_fronted(provider, resource),
+        fronted=provider.in_front(resource.spec or {}),
         # A switched-off container is not among the enabled ones read together.
         offered=_offered().get(resource.key) or offered_changes([resource])[resource.key],
     )
@@ -304,14 +304,6 @@ def _slot(provider: Any, resource: ManagedResource) -> str:
     if provider.slot is None:
         return ""
     return read_spec(resource.kind, resource.spec, provider.slot) or ""
-
-
-def _fronted(provider: Any, resource: ManagedResource) -> bool:
-    """Whether the provider puts itself in front of this declaration's names."""
-
-    if provider.fronts is None:
-        return False
-    return bool(read_spec(resource.kind, resource.spec, provider.fronts))
 
 
 def _readings(resource: ManagedResource) -> tuple[ResourceFact, ...]:

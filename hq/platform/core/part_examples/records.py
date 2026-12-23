@@ -9,14 +9,16 @@ lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.linked import Linked
+from hq.platform.application.outward_links import HQ_OWN, OUTSIDE
 from hq.platform.application.tables import Fact
-from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import NARROW, NUMBERED, Framed, hosts, runs, table
 from hq.platform.core.template_parts import Example
+lazy from hq.domains.control_plane.models import ApprovalState
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import APPROVE, DECISIONS, _decision_link
-lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Held, Standing
+lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
     CalendarEvent,
@@ -25,7 +27,7 @@ lazy from hq.platform.application.calendar import (
     SourceView,
     calendar_month,
 )
-lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
+lazy from hq.platform.application.card_items import Insight
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
 lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows, offered_rows
@@ -36,19 +38,16 @@ lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.fold import finding_key
 lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
-lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
+lazy from hq.platform.application.freshness import missed
 lazy from hq.platform.application.instances import Stands
 lazy from hq.platform.application.integration_specs import ListSort, Refused
-lazy from hq.platform.application.inventory import sweep_facts
 lazy from hq.platform.application.labels import Listed
-lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
-lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.application.short_lists import short_list
 lazy from hq.platform.application.tables import Cell, DataTable, Field, Piece
-lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core.models import ServerError
 lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 
@@ -189,45 +188,6 @@ def _toolbar() -> dict[str, Any]:
 
 # Each provider's last sweep, as ``inventory.inventory_state`` hands it over:
 # one current, one out of date, one unreachable.
-def _inventory() -> tuple[dict[str, Any], ...]:
-    hourly = ReadCadence(timedelta(hours=1), timedelta(hours=1))
-    return (
-        {
-            "kind": "example.records",
-            "label": "Example records",
-            "count": 12,
-            "read": True,
-            "error": "",
-            "age": Freshness(CURRENT, DRAWN_AT - timedelta(minutes=5), hourly),
-            "state": "readable",
-            "state_label": Phrase("Readable"),
-            "tip": "",
-        },
-        {
-            "kind": "example.hosts",
-            "label": "Example hosts",
-            "count": 4,
-            "read": True,
-            "error": "",
-            "age": Freshness(STALE, DRAWN_AT - timedelta(days=2), hourly),
-            "state": "stale",
-            "state_label": Phrase("Out of date", Tone.ATTENTION),
-            "tip": "Example addresses not read",
-        },
-        {
-            "kind": "example.zones",
-            "label": "An example provider with a long name",
-            "count": 0,
-            "read": False,
-            "error": "The example provider refused the credential.",
-            "age": Freshness(NEVER, None, hourly),
-            "state": "refused",
-            "state_label": Phrase("Refused", Tone.SERIOUS),
-            "tip": "The example provider refused the credential.",
-        },
-    )
-
-
 # The open problems about the thing a page shows: an urgent one in its
 # box above, and the rest in a card of their own, each said without the
 # thing's name but one about another thing, which its name leads.
@@ -240,12 +200,6 @@ PROBLEMS = Example(
         ]
     },
     address=HOST_PAGE,
-)
-
-
-# Drawn for no page, so nothing is found open and it draws what it was given otherwise.
-OPEN_PROBLEMS = Example(
-    "{% open_problems otherwise=problems %}", lambda: {"problems": _problems("Out of disk", status=Tone.SERIOUS)}
 )
 
 
@@ -262,138 +216,6 @@ PROBLEMS_STATES = {
             )
         },
         address=HOST_PAGE,
-    ),
-}
-
-
-# A list whose rows carry their own padding fills the frame as a table does.
-RECORD_LIST = Example(
-    context=lambda: {
-        "rows": [
-            ListRow(RowTitle("example-one", "/example/one/"), detail="Example access, read only"),
-            ListRow(RowTitle("example-two", "/example/two/"), detail="Example access, read only"),
-        ]
-    },
-)
-
-
-RECORD_LIST_STATES = {
-    # A list of records, each row's actions ending its line: a glyph named
-    # by its title, and a word; a row with a
-    # state, a line of meta and a day, and one leaving HQ.
-    "actions": Example(
-        '{% section "Example groups" %}{% include "partials/_record_list.html" %}{% endsection %}',
-        lambda: {
-            "rows": [
-                ListRow(
-                    RowTitle("Example savings"),
-                    detail="3 example accounts",
-                    actions=(
-                        PageAction._built(
-                            label="↓", url="/example/group/", method="post", sends={"action": "down"}, title="Move down"
-                        ),
-                        PageAction._built(
-                            label="Remove",
-                            url="/example/group/",
-                            method="post",
-                            sends={"action": "delete"},
-                            danger=True,
-                        ),
-                    ),
-                ),
-                ListRow(
-                    RowTitle("Example checking", "/example/checking/"),
-                    meta="2 example accounts",
-                    at=date(2026, 11, 2),
-                    state=Badge("Needs review", Tone.ATTENTION),
-                ),
-                ListRow(RowTitle("Example docs", "https://example.com/", external=True)),
-            ]
-        },
-    ),
-    # Rows named by the things they link, as a record's related lists and
-    # the dashboard's projects draw them: a note, a day, a long name, and a
-    # project's category as its color.
-    "links": Example(
-        '{% section "Example related" %}{% include "partials/_record_list.html" %}{% endsection %}',
-        lambda: {
-            "rows": [
-                ListRow(
-                    EntityLink("example-host-one", "/example/host/", kind="machine", kind_label="machine"),
-                    meta="An example note",
-                ),
-                ListRow(
-                    EntityLink(
-                        "An example document with a title long enough to wrap",
-                        "/example/document/",
-                        kind="document",
-                        kind_label="document",
-                    ),
-                    detail="Example category",
-                    at=date(2026, 11, 2),
-                ),
-                ListRow(
-                    EntityLink("Example project", "/example/project/", kind="project", kind_label="project"),
-                    detail="Homelab",
-                    category="homelab",
-                    at=date(2026, 11, 3),
-                ),
-            ]
-        },
-    ),
-    # Places to go, as search draws what it found, each row its link: a
-    # place with its chips, one with a line long enough to wrap and more
-    # chips than fit beside it, and one with no page of its own.
-    "places": Example(
-        '{% section "Example places" counts=rows %}'
-        '{% include "partials/_record_list.html" with whole_rows=True %}{% endsection %}',
-        lambda: {
-            "rows": [
-                ListRow(RowTitle("Example host one", "/example/host/"), detail="Example machine", chips=("Running",)),
-                ListRow(
-                    RowTitle("Example connection", "/example/connection/"),
-                    detail="Reads the example store's accounts, balances and the transactions under them",
-                    chips=("Reads accounts", "Reads balances", "Reads transactions"),
-                ),
-                ListRow(RowTitle("Example check"), detail="An example check with no page"),
-            ]
-        },
-    ),
-    # Search hits, each with where the record matched under its line: a
-    # match inside a word, a snippet long enough to be cut at its second
-    # line, and record text that is not HQ's words.
-    "snippets": Example(
-        '{% section "Example results" counts=rows %}{% include "partials/_record_list.html" %}{% endsection %}',
-        lambda: {
-            "rows": [
-                ListRow(
-                    RowTitle("Example backup host", "/example/host/"),
-                    detail="Machine",
-                    at=date(2026, 11, 2),
-                    snippet=(("Runs the nightly ", False), ("backup", True), ("s for example-host-one.", False)),
-                ),
-                ListRow(
-                    RowTitle("An example note with a long title that wraps on a phone", "/example/note/"),
-                    detail="Note",
-                    snippet=(
-                        ("The example ", False),
-                        ("backup", True),
-                        (
-                            (
-                                " runs at 02:00 and copies every example volume to the example store, then checks"
-                                " each copy against its source and writes what it found to the example log, which"
-                                " the morning report reads before anyone is awake to read it."
-                            ),
-                            False,
-                        ),
-                    ),
-                ),
-                ListRow(
-                    RowTitle("Example audit entry", "/example/audit/"),
-                    snippet=(("enabled: False to True at 2026-11-02 09:30, ", False), ("backup", True)),
-                ),
-            ]
-        },
     ),
 }
 
@@ -500,6 +322,15 @@ CALENDAR_SOURCES = Example(
 
 # A month with days gone by, each kind of entry on them: their words are
 # still links a reader follows, so they read as text in play does.
+LINK_CHIPS = Example(
+    '{% section "Example links" %}{% include "partials/_link_chips.html" %}{% endsection %}',
+    lambda: {
+        "links": (
+            {"label": "Example page", "sub": "an example of HQ's own", "href": "/example/", "where": HQ_OWN},
+            {"label": "Example site", "sub": "", "href": "https://example.com/", "where": OUTSIDE},
+        )
+    },
+)
 MONTH_GRID = Example(
     '{% section "Example month" %}{% include "partials/_month_grid.html" %}{% endsection %}',
     context=lambda: {"calendar": _month_gone_by()},
@@ -512,17 +343,19 @@ MONTH_GRID_STATES = {
     "compact": Example(
         '{% layout %}{% section "Example month 2" %}'
         '{% include "partials/_month_grid.html" with compact=True %}{% endsection %}'
-        '{% section "Example projects" %}{% include "partials/_record_list.html" %}{% endsection %}{% endlayout %}',
+        '{% section "Example projects" %}{% data_table projects %}{% endsection %}{% endlayout %}',
         lambda: {
             "calendar": _month_gone_by(),
-            "rows": [
-                ListRow(
-                    RowTitle(f"Example project {number}", f"/example/project-{number}/"),
-                    detail="Software",
-                    at=date(2026, 1, 20 - number),
-                )
-                for number in range(1, 7)
-            ],
+            "projects": short_list(
+                "Example projects",
+                (
+                    (
+                        Cell(f"Example project {number}", f"/example/project-{number}/").beside("Software"),
+                        date(2026, 1, 20 - number),
+                    )
+                    for number in range(1, 7)
+                ),
+            ),
         },
     ),
     # A month as the calendar page draws it, the main of a `.split` beside a
@@ -717,112 +550,6 @@ TABLE_TOOLBAR_STATES = {
 }
 
 
-# How old each provider's last reading is: folded as a grid, one of them
-# out of date and one unreachable; one provider's as a sentence; and its
-# age alone, in a heading's aside.
-SWEEP_FRESHNESS = Example(context=lambda: {"facts": sweep_facts(_inventory())})
-
-
-SWEEP_FRESHNESS_STATES = {
-    "one": Example(
-        '{% section "Example records 2" %}{% include "partials/_sweep_freshness.html" with only_kind="example.records" %}'
-        "{% endsection %}",
-        lambda: {"inventory": _inventory()},
-    ),
-}
-
-
-# A horizon of dated events, more than one column holds on a wide
-# screen: a link, one with a line under it and a badge, each tone.
-TIMELINE = Example(
-    context=lambda: {
-        "timeline": Timeline(
-            "Example horizon",
-            "What is coming up for the example records.",
-            (
-                TimelineItem(date(2026, 1, 5), "Example renewal", url="/example/renewal/"),
-                TimelineItem(
-                    date(2026, 1, 19),
-                    "Example certificate with a name long enough to wrap",
-                    detail="example-host-01.example.com",
-                    status=Tone.ATTENTION,
-                    badge="Due soon",
-                ),
-                TimelineItem(date(2026, 2, 2), "Example review", detail="Every quarter", status=Tone.GOOD),
-                TimelineItem(date(2026, 3, 16), "Example payment", status=Tone.SERIOUS, badge="Overdue"),
-            ),
-        )
-    },
-)
-
-
-# Terms ahead, counted as terms: one under way, the rest not started.
-TIMELINE_STATES = {
-    "counted-as": Example(
-        '{% include "partials/_timeline.html" %}',
-        lambda: {
-            "timeline": Timeline(
-                "Example terms ahead",
-                "",
-                (
-                    TimelineItem(date(2026, 1, 12), "Example spring term", detail="2 courses", status=Tone.ATTENTION),
-                    TimelineItem(date(2026, 5, 18), "Example summer term", detail="1 course"),
-                    TimelineItem(date(2026, 8, 24), "Example fall term", detail="2 courses"),
-                ),
-                noun="term",
-            )
-        },
-    ),
-}
-
-# What a record is related to: a group whose ends each say who read them
-# and when, one a single source read, and one of names alone.
-RELATIONSHIPS = Example(
-    context=lambda: {
-        "relationships": Relationships(
-            "example-host-01",
-            groups=(
-                RelationGroup(
-                    "Reached through",
-                    1,
-                    (
-                        Relationship(
-                            EntityLink("example-proxy-01", "/example/proxy/", kind="machine"),
-                            source=EntityLink("Example provider", "/example/provider/"),
-                            observed_at=DRAWN_AT - timedelta(hours=3),
-                        ),
-                        Relationship(
-                            EntityLink("example-proxy-02", "/example/proxy-2/", detail="an example record"),
-                            source=EntityLink("Another example provider", "/example/provider-2/"),
-                            observed_at=DRAWN_AT - timedelta(days=2),
-                            stale=True,
-                        ),
-                    ),
-                ),
-                RelationGroup(
-                    "Runs",
-                    2,
-                    tuple(
-                        Relationship(
-                            EntityLink(f"example-service-{number}", f"/example/service-{number}/"),
-                            source=EntityLink("Example provider", "/example/provider/"),
-                            observed_at=DRAWN_AT - timedelta(minutes=20),
-                        )
-                        for number in range(1, 6)
-                    ),
-                ),
-                RelationGroup(
-                    "Names",
-                    3,
-                    (Relationship(EntityLink("example.com")), Relationship(EntityLink("www.example.com"))),
-                ),
-            ),
-            focus_url="/example/topology/",
-        )
-    },
-)
-
-
 # A share of the largest, then one too small to round up, which still shows.
 METER = Example(
     '{% include "partials/_meter.html" with value=64 max=100 only %}'
@@ -867,6 +594,10 @@ def _reads(*reads: Read) -> DataTable:
     )
 
 
+CONNECTION_ABILITY = Example(
+    context={"state": {"available": True, "proven": True, "ability": {"label": "Example write"}}}
+)
+
 # A reading and the records its last sweep found, as a connection's row opens to it.
 CONNECTION_READ = Example(context=lambda: {"read": _read("Example host", records=3)})
 
@@ -906,13 +637,13 @@ CONNECTION_READ_STATES = {
 }
 
 
+CHANGE = Example(context={"from": "1.2", "to": "1.4"})
+
 CHANGE_STATES = {
-    # A value and the one that replaces it: as words, and as a cell's own
-    # identifiers, one pair linking outside HQ and one too long to share a
+    # A cell's own identifiers, one pair linking outside HQ and one too long to share a
     # line with its old value beside a note that asks for its whole length.
     "states": Example(
-        '{% section "Example versions" %}<p>{% include "partials/_change.html" with from="1.2" to="1.4" %}</p>'
-        "{% data_table table %}{% endsection %}",
+        '{% section "Example versions" %}{% data_table table %}{% endsection %}',
         lambda: {"table": _images()},
     ),
 }
@@ -1051,12 +782,18 @@ def _opened(key: str) -> Callable[[], dict[str, Any]]:
     return lambda: {key: decision(opened_problems()[0])[key]}
 
 
-# What raised a row, opened by its urgency: its rule, severity and key, and how old its reading is.
+# What raised a row, as its panel holds it: its rule, severity and key, and how old its reading is.
 ORIGIN_PANEL = Example(
-    '{% include "partials/_urgency_pill.html" %}{% include "partials/_origin_panel.html" %}',
+    '{% include "partials/_origin_panel.html#raised" %}',
     lambda: {
-        "item": decision(opened_problems()[0]),
-        "facts": (Fact("Domain", "Example area"), Fact("Rule", Code("example.stale"))),
+        "item": {"observed_at": DRAWN_AT, "since": DRAWN_AT},
+        "facts": (
+            Fact("Why", "Example.service failed 3 hours ago. Clears once it runs again."),
+            Fact("Domain", "Example area"),
+            Fact("Rule", Listed("Example stale", Code("example.stale"), join="spaced")),
+            Fact("Severity", Cell.state(Tone.ATTENTION.urgency)),
+            Fact("Key", Code(f"example:finding:example.stale:{HOST}")),
+        ),
     },
 )
 # What was read: each label once, a record HQ has a page for and one outside it linked, then a value of
@@ -1108,7 +845,7 @@ def _glance() -> dict[str, Any]:
             held=True,
         )
         for request, title, said in (
-            (held, "Edit a record on photos.example.com", "2 changes: answer, managed by HQ"),
+            (held, "Edit an internal DNS record: photos.example.com", "2 changes: answer, managed by HQ"),
             (behind, "Write a note on example-host-02", "Note: Ready for tonight"),
         )
         for page in (reverse("approvals:request", kwargs={"approval_id": request}),)
@@ -1137,7 +874,7 @@ def _glance() -> dict[str, Any]:
     ]
     stands = _stands(failing[0], again)
     for each in (asked, waiting):
-        waits = Standing(IDLE, word=Held.NEEDS_APPROVAL, url=each.primary.url if each.primary else "")
+        waits = Standing(IDLE, word=ApprovalState.PENDING, url=each.primary.url if each.primary else "")
         stands |= _stands(each, waits, "example-agent")
     for each, state in zip(approved, (QUEUED, RUNNING, DONE, FAILED), strict=True):
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.

@@ -3,9 +3,13 @@
 from dataclasses import dataclass, field
 from functools import lru_cache
 from html.parser import HTMLParser
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from django.http import HttpResponse
+from django.test import Client
+
+if TYPE_CHECKING:
+    from django.test.client import _MonkeyPatchedWSGIResponse
 
 # The marks a sentence puts straight after a name, outside the name's element.
 _STOPS = frozenset(".,;:!?)]")
@@ -191,6 +195,19 @@ def within(html: Page, attribute: str, value: str | None = None) -> list[Element
         return value in ancestor.classes if attribute == "class" else ancestor.attrs[attribute] == value
 
     return [element for element in _page(html).elements if any(holds(ancestor) for ancestor in element.ancestors)]
+
+
+def press(client: Client, html: Page, attribute: str, value: str, sends: str) -> _MonkeyPatchedWSGIResponse:
+    """What HQ answers ``client`` pressing the button that sends ``sends``, inside the
+    element whose ``attribute`` is ``value``: every field its form holds goes with it,
+    as a browser sends them."""
+
+    inside = within(html, attribute, value)
+    button = next(each for each in inside if each.tag == "button" and each.attrs.get("name") == sends)
+    form = next(each for each in reversed(button.ancestors) if each.tag == "form")
+    held = [each for each in inside if each.tag == "input" and form in each.ancestors]
+    sent = {each.attrs["name"]: each.attrs.get("value", "") for each in (*held, button) if each.attrs.get("name")}
+    return client.post(form.attrs["action"], sent)
 
 
 def links(html: Page) -> list[tuple[str, str]]:

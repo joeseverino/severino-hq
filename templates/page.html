@@ -1,21 +1,75 @@
 {% extends "base.html" %}
 {% comment %}
-The frame every page shares. A view supplies `page` (application.pages); this
-draws its trail, head, actions, section navigation and the dialogs its actions
-open (`PageDialog`), and the page fills only `{% block page %}`. An
+The one template of every page: its frame, and its body. A view supplies `page` and the
+`sections` its `body` returns (`application.pages.PageMixin`); this draws its
+trail, head, actions, section navigation, those sections and the dialogs its
+actions open (`PageDialog`). A page that reads itself again while its work runs
+(`view.follows`, `view.live`) is one region, its head with it, and a section
+that does is drawn again alone (`region`). A page a dialog shows too is one
+region of its own (`view.panel`), answered from its own address, so the
+readings it asks for when opened fill it wherever it stands. An
 extension's page that names the project it is built from as `built_from`
 (`hq_sdk.pages.built_from`) says so in its last line. A page about
 one thing names it as `page_visit` (`PageVisit`), and this asks for its
-readings when it is opened (partials/_visit_refresh.html).
+readings when it is opened (partials/_visit_refresh.html). A list's page draws
+its `table` (`list`), and the Design page its `gallery`, each of whose parts is
+styled before its first frame (js/specimens.js).
 {% endcomment %}
-{% block title %}{{ page.title }}{% endblock %}
+{% load static %}
+{% block title %}{{ view.page_tab|default:page.title }}{% endblock %}
+{% block head_extra %}{% if gallery %}<script src="{% static 'js/specimens.js' %}" {% csp_nonce_attr %}></script>{% endif %}{% endblock %}
 {% block content %}
+{% if view.follows %}{% partial record %}{% else %}
 {% include "partials/_page_head.html" %}
 {% if page.navigation %}{% include "partials/_page_navigation.html" with navigation=page.navigation %}{% endif %}
-{% block page %}{% endblock %}
+{% if view.panel %}{% partial panel %}{% elif table %}{% partial list %}{% else %}{% page_sections sections problems=problems_here %}{{ gallery }}{% endif %}
+{% endif %}
 {% if built_from %}<p class="section-foot">Built from {% entity built_from %}</p>{% endif %}
-{% for dialog in page.dialogs %}{% include "partials/_modal.html" with id=dialog.id title=dialog.title lede=dialog.lede body_template=dialog.body_template %}{% endfor %}
+{% for dialog in page.dialogs %}{% partial dialog %}{% endfor %}
 {% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
 {% endblock %}
 
-{% block print_footer %}{% endblock %}
+{% block print_footer %}{{ view.printed }}{% endblock %}
+{% partialdef dialog %}{% include "partials/_modal.html" with id=dialog.id title=dialog.title lede=dialog.lede bodies=dialog.body %}{% endpartialdef %}
+{% partialdef panel %}<div data-panel data-fragment="{{ request.path }}" data-fragment-name="{{ view.panel }}">
+{% if panel_visit %}{% include "partials/_visit_refresh.html" with visit=panel_visit refresh="[data-panel]" %}{% endif %}
+{% page_sections sections problems=problems_here %}
+</div>{% endpartialdef %}
+{% partialdef list %}{% comment %}
+A list (`ListPageMixin`, `table`): its toolbar, its table and its
+empty state, its rows its list read's items. The table is the one its columns
+declare (`table.drawn`, each column's `cell`), drawn by
+`{% data_table %}`. Its rows are one page of a list the server orders, so a
+heading sorts there (`sort=`) or not at all, never on the page.
+What the view's `body` returns stands between the toolbar and the table, what is
+`below` under them, and its problems over them all.
+The view's `table_empty` says what an empty list means ("No assets yet."), with
+`table_empty_why` beside it and `get_table_empty_remedy()` where the derived remedy
+is not the one, drawn by the one empty state with what would fill it; a list emptied by its
+own search or filters says so here instead, with the way out, so a page never
+has to tell the two apart. An empty list draws no table: headings over no rows
+say nothing.
+Everything a search, filter, sort or page turn changes is inside
+the toolbar and `data-table-results`, the parts answered together
+(`data-fragment-entries`), so a list that empties or fills again is answered
+whole: the summary, the table or its empty state, and the pages. A list whose view names `table_live` is drawn again, the same
+way, when that read set changes.
+{% endcomment %}
+{% include "partials/_problems.html" with problems=problems_here only %}
+{% include "partials/_table_toolbar.html" %}
+<div data-table-results data-fragment-entries{% if table.live %} id="table-results"{% live_region table.live at="" %}{% endif %}>
+{% page_sections sections %}
+{% if not object_list %}
+{% if table.active_count %}{% include "partials/_empty_state.html" with message="Nothing matches." remedy=table.clear %}{% elif table.empty_link %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=table.empty_link %}{% elif table.empty_remedy %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=page.remedy %}{% else %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why %}{% endif %}
+{% else %}
+{% data_table table.drawn %}
+{% include "partials/_pagination.html" %}
+{% endif %}
+</div>
+{% page_sections below under=True %}
+{% endpartialdef %}
+{% partialdef region %}{% page_sections sections alone=True %}{% endpartialdef %}
+{% partialdef record %}<div{% live_region view.follows view.live at="" %} data-fragment-name="record">
+{% include "partials/_page_head.html" %}
+{% page_sections sections problems=problems_here %}
+</div>{% endpartialdef %}

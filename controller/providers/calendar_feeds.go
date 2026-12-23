@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -24,6 +23,7 @@ import (
 	"github.com/emersion/go-ical"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -160,12 +160,12 @@ func fetchFeed(ctx context.Context, address string, limit int64) ([]byte, error)
 	if response.StatusCode != http.StatusOK {
 		return nil, runtime.HTTPRefusal(response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	data, err := bounded.Read(response.Body, limit, &ProviderError{Message: fmt.Sprintf("the feed is over %d MB", limit>>20)})
+	if larger, ok := errors.AsType[*ProviderError](err); ok {
+		return nil, larger
+	}
 	if err != nil {
 		return nil, &ProviderError{Message: "the feed could not be read", Failure: runtime.FailureClassNetwork}
-	}
-	if int64(len(data)) > limit {
-		return nil, &ProviderError{Message: fmt.Sprintf("the feed is over %d MB", limit>>20)}
 	}
 	return data, nil
 }

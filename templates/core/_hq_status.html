@@ -1,2 +1,0 @@
-{% comment %}How HQ is doing, under its title (`page_aside`). Its commit, machine and uptime are the band's.{% endcomment %}
-{% if hq.parts %}{% if hq.status.0 == "serious" %}{% status hq.status.1 tone=hq.status.0 href="#problems-here" %}{% else %}{% status hq.status.1 tone=hq.status.0 href="#hq-"|add:hq.parts.0|add:"-heading" %}{% endif %}{% else %}{% status hq.status.1 tone=hq.status.0 %}{% endif %}

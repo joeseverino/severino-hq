@@ -1,22 +1,20 @@
-"""What HQ reads for itself: the images its containers run, and the releases
-and advisories GitHub publishes for the repository an image is built from."""
+"""What HQ reads for itself: the images its containers run, the releases and
+advisories GitHub publishes for the repository an image is built from, and
+what OSV says is vulnerable in it and what fixes it."""
+
+import json
+from unittest import mock
 
 import httpx2
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 
 from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailable
-from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.inventory_testing import store
 
+from ..images import affected
+from ..osv import finding, matches, query_of
 from ..public_registry import read_upstream, wanted_images
 from .network import Response, answering
-
-
-def inventory(kind, records):
-    ProviderInventory.objects.update_or_create(
-        kind=kind,
-        defaults={"records": records, "reachable": True, "connected": True, "observed_at": timezone.now()},
-    )
 
 
 def container(name, image, host="example-box"):
@@ -34,9 +32,9 @@ def pulled(tags, *users, host="example-box"):
 
 class WantedImagesTests(TestCase):
     def test_each_image_running_is_wanted_by_the_references_it_runs_as(self):
-        inventory(
+        store(
             "portainer.container",
-            [
+            *[
                 container("web", "example/web:1.0.0"),
                 container("worker", "example/web:1.1.0"),
                 container("hub", "ghcr.io/example/hub:2"),
@@ -54,10 +52,10 @@ class WantedImagesTests(TestCase):
 
     def test_an_image_pinned_by_digest_alone_is_also_wanted_by_the_tag_it_was_pulled_as(self):
         digest = "example/web@sha256:" + "b" * 64
-        inventory("portainer.container", [container("web", digest), container("other", digest, host="example-other")])
-        inventory(
+        store("portainer.container", *[container("web", digest), container("other", digest, host="example-other")])
+        store(
             "portainer.image",
-            [
+            *[
                 pulled(("example/web:1.0.0", "example/web:latest", "example/other:3"), "web"),
                 pulled(("example/web:9.9.9",), "web", host="example-elsewhere"),
             ],
@@ -140,19 +138,136 @@ class ReadUpstreamTests(SimpleTestCase):
         self.assertEqual(first["vulnerabilities"], [["< 1.2.0", "1.2.0"]])
         self.assertEqual((second["id"], second["vulnerabilities"], second["url"]), ("GHSA-dddd-eeee-ffff", [], ""))
 
-    def test_a_repository_with_only_one_page_is_still_read(self):
+    def test_one_page_is_a_reading_none_is_not_found_and_no_answer_is_unavailable(self):
         with github(None, ADVISORIES):
             read = read_upstream("example/app")
-
         self.assertEqual((read["releases"], len(read["advisories"])), ([], 2))
-
-    def test_a_repository_github_does_not_have_is_not_found(self):
         with github(None, None), self.assertRaises(LookupNotFound):
             read_upstream("example/gone")
 
-    def test_github_out_of_reach_is_unavailable(self):
         def unreachable(request):
             raise httpx2.ConnectError("connection refused")
 
         with answering(unreachable), self.assertRaises(LookupUnavailable):
             read_upstream("example/app")
+
+
+class MatchTests(SimpleTestCase):
+    def test_a_package_is_asked_by_its_distributions_release_or_its_url_and_not_where_osv_cannot_match_it(self):
+        docker = "pkg:golang/github.com/docker/docker@v28.5.1%2Bincompatible"
+        for purl, query in {
+            "pkg:apk/alpine/busybox@1.36.1-r0?os_name=alpine&os_version=3.19.4": {
+                "package": {"ecosystem": "Alpine:v3.19", "name": "busybox"},
+                "version": "1.36.1-r0",
+            },
+            "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12&upstream=openssl%403.0.11": {
+                "package": {"ecosystem": "Debian:12", "name": "openssl"},
+                "version": "3.0.11-1~deb12u1",
+            },
+            f"{docker}?type=module": {"package": {"purl": docker}},
+            "pkg:rpm/redhat/openssl@3.0": None,
+            # No release named.
+            "pkg:apk/alpine/busybox@1.36.1-r0": None,
+            "not a purl": None,
+        }.items():
+            with self.subTest(purl):
+                self.assertEqual(query_of(purl), query)
+
+    def test_packages_are_asked_a_batch_at_a_time_and_each_answer_is_read_back_to_its_package(self):
+        asked = []
+
+        def osv(request):
+            queries = json.loads(request.content)["queries"]
+            asked.append([query["package"]["purl"] for query in queries])
+            # OSV's querybatch answers one result per query, in order: here nothing for the first.
+            hit = {"vulns": [{"id": f"GHSA-{len(asked)}", "modified": "m"}]}
+            return Response({"results": [{}, hit][: len(queries)]})
+
+        purls = [f"pkg:npm/p{n}@1" for n in range(5)]
+        with answering(osv), mock.patch("hq.platform.application.osv.BATCH", 2):
+            checked, found = matches([*purls, "pkg:rpm/x/y@1"])
+
+        self.assertEqual(asked, [purls[0:2], purls[2:4], purls[4:5]])
+        self.assertEqual((checked, found), (5, {purls[1]: [("GHSA-1", "m")], purls[3]: [("GHSA-2", "m")]}))
+
+
+class FindingTests(SimpleTestCase):
+    def test_a_finding_names_what_fixes_it_for_that_package_alone(self):
+        vulnerability = {
+            "id": "GHSA-x",
+            "summary": "bad",
+            "aliases": ["CVE-1"],
+            "database_specific": {"severity": "HIGH"},
+            "affected": [
+                {
+                    "package": {"ecosystem": "Go", "name": "github.com/docker/cli"},
+                    "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "29.2.0"}]}],
+                },
+                # Another module whose path ends the same way.
+                {
+                    "package": {"ecosystem": "Go", "name": "github.com/other/cli"},
+                    "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "9.9.9"}]}],
+                },
+            ],
+        }
+
+        found = finding(vulnerability, "pkg:golang/github.com/docker/cli@v28.5.1", "m")
+
+        self.assertEqual(found["package"], "github.com/docker/cli")
+        self.assertEqual((found["installed"], found["fixed"], found["severity"]), ("v28.5.1", ("29.2.0",), "high"))
+        self.assertEqual(found["url"], "https://osv.dev/vulnerability/GHSA-x")
+
+    def test_a_distribution_package_is_fixed_by_its_own_release_alone(self):
+        # DEBIAN-CVE-2024-45490 as api.osv.dev answers it: one source
+        # package fixed separately in each release, and another package.
+        vulnerability = {
+            "id": "DEBIAN-CVE-2024-45490",
+            "upstream": ["CVE-2024-45490"],
+            "modified": "2026-11-02T12:02:49.267001856Z",
+            "details": "An issue was discovered in libexpat before 2.6.3.",
+            "affected": [
+                {
+                    "package": {
+                        "ecosystem": "Debian:12",
+                        "name": "expat",
+                        "purl": "pkg:deb/debian/expat?arch=source&distro=bookworm",
+                    },
+                    "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.5.0-1+deb12u1"}]}],
+                },
+                {
+                    "package": {
+                        "ecosystem": "Debian:13",
+                        "name": "expat",
+                        "purl": "pkg:deb/debian/expat?arch=source&distro=trixie",
+                    },
+                    "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.6.2-2"}]}],
+                },
+                {
+                    "package": {
+                        "ecosystem": "Debian:12",
+                        "name": "libxmltok",
+                        "purl": "pkg:deb/debian/libxmltok?arch=source&distro=bookworm",
+                    },
+                    "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}],
+                },
+            ],
+        }
+
+        found = finding(vulnerability, "pkg:deb/debian/libexpat1@2.5.0-1?distro=debian-12&upstream=expat%402.5.0-1")
+
+        self.assertEqual((found["package"], found["fixed"]), ("libexpat1", ("2.5.0-1+deb12u1",)))
+        # Rated by nobody, so its severity is left out, never guessed.
+        self.assertEqual(found["severity"], "")
+
+    def test_a_publishers_range_is_read_as_written_and_what_cannot_be_read_is_unknown_never_safe(self):
+        for version, ranges, hit in (
+            ("7.10.0", [(">= 7.5.0 && < 7.15.2", "")], True),
+            ("v2.5.0", [("v2.0.0 - v.2.4.0", "")], False),
+            ("7.0.1", [("7.0.0, 7.0.1", "")], True),
+            ("5.0", [("3.0.0 < 6.1.1", "")], True),
+            ("7.15.4", [("All", "")], None),
+            ("latest", [("< 1.0", "")], None),
+            ("7.15.4", [("All", ""), ("< 5.1.0", "5.1.0")], False),
+        ):
+            with self.subTest(version=version, ranges=ranges):
+                self.assertIs(affected(version, ranges), hit)

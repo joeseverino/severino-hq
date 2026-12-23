@@ -12,7 +12,8 @@ from typing import Any
 
 from django.utils.text import Truncator
 
-from hq.platform.application.payload_words import STEP, ChangeRow, path_words, value_words
+from hq.platform.application.labels import short_digests
+from hq.platform.application.payload_words import ChangeRow, Entry, path_words, value_words
 from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.reports.services import EXPORT
@@ -58,17 +59,18 @@ def _rows(changes: dict[str, Any]) -> tuple[ChangeRow, ...]:
         named = path_words((str(field),))
         if isinstance(change, dict):
             rows.extend(
-                _row(f"{named}{STEP}{inner}" if inner else named, pair)
+                _row(path_words((str(field), Entry(0, inner))) if inner else named, pair)
                 for inner, pair in change.items()
                 if isinstance(pair, list) and len(pair) == 2
             )
         elif isinstance(change, list) and len(change) == 2:
-            rows.append(_row(named, [value_words(change[0]), value_words(change[1])]))
+            rows.append(_row(named, change))
     return tuple(rows)
 
 
 def _row(field: str, pair: list[Any]) -> ChangeRow:
-    before, after = (str(value) for value in pair)
+    # The log keeps an image's digest whole; a row says its short form.
+    before, after = (short_digests(value_words(value)) for value in pair)
     if REDACTED in (before, after):
         return ChangeRow(label=field, before="", after="", change="changed", redacted=True)
     change = "added" if not before else "cleared" if not after else "changed"

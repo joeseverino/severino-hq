@@ -14,48 +14,50 @@ from datetime import timedelta
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.providers import service_facets
+lazy from hq.platform.core.network import host_of
 
 from . import docker_sections
 from .absence import DoesNotApply
 from .entity_links import entity_link, kind_label, node_link, provider_label
 from .labels import Listed
 from .moments import Span
+from .page_body import Section, listed
 from .projection import projection_scope
 from .references import Kind
 from .security import Principal
-from .service_context import Cell, ServiceSection, recent_changes, recent_work
+from .service_context import recent_changes, recent_work
+from .tables import Cell
 lazy from .answers.machine import MachineRecord
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .findings.model import CONTAINERS_CARD, TAILNET_CARD
-lazy from .locate import host_of
 lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
 lazy from .problems import About, problems_about
 lazy from .public_registry import public_endpoints
-lazy from .reach import network_of
+lazy from .reach import NETWORKS, network_of
 lazy from .read_requests import connection_providers
 lazy from .records.timeline import record_timeline
 lazy from .routes import reverse
+lazy from .service_facets import facets_here
 lazy from .service_list import listed_services, served_on
 lazy from .topology import relation_graph
 lazy from .topology_model import RELATIONS
 lazy from .work_runs import runs_on
 
 
-def sections_for(machine, *, principal: Principal) -> tuple[ServiceSection, ...]:
+def sections_for(machine, *, principal: Principal) -> tuple[Section, ...]:
     """Every section that has something to say about this machine to ``principal``."""
 
     found = []
     with projection_scope():
         for resolve in SECTIONS:
             section = resolve(machine, principal=principal) if resolve in _READ_BY else resolve(machine)
-            if section is not None and section.things:
+            if section is not None and section.bodies:
                 found.append(section)
     return tuple(found)
 
 
-def _identity(machine, *, principal: Principal) -> ServiceSection | None:
+def recorded_as(machine, *, principal: Principal) -> Section | None:
     """The records HQ keeps of this machine, as its node on the map holds
     them, each named with its kind beneath, since two that name one machine
     (a machine, and the device the tailnet knows) are called by the same name."""
@@ -70,14 +72,14 @@ def _identity(machine, *, principal: Principal) -> ServiceSection | None:
         (replace(Cell.of(node_link(record)), lines=(Cell(kind_label(record.kind_key), muted=True),)),)
         for record in node.records
     )
-    return ServiceSection(id="identity", label="Records in HQ", columns=("Record",), records=records)
+    return Section("Records in HQ", listed(("Record",), records))
 
 
 # What supplies a name, as this page heads each column.
 _SUPPLIED_BY = {"runtime": "Container", "dns": "DNS record", "proxy": "Proxy", "certificate": "Certificate"}
 
 
-def _names(machine, *, principal: Principal) -> ServiceSection | None:
+def _names(machine, *, principal: Principal) -> Section | None:
     """Every name this machine answers on, and what supplies each one.
 
     The band the machine page exists for: what runs, resolves, fronts and
@@ -93,7 +95,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
 
     catalog = {service.hostname: service for service in listed_services()}
     measured = host_traffic(hostnames)
-    facets = service_facets()
+    facets = facets_here()
 
     # A blank cell is "nothing supplies this", which is neither unhealthy nor
     # unmeasured; each is said in its own words.
@@ -134,26 +136,23 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
     label = "Serves"
     if any_measured:
         label = str(dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}"))
-    return ServiceSection(
-        id="names",
-        label=label,
-        columns=(
-            "Name",
-            *(_SUPPLIED_BY.get(facet, facet_label) for facet, facet_label in facets),
-            *(("Pageviews",) if any_measured else ()),
-        ),
-        records=tuple(
-            (
-                Cell.of(entity_link("service", hostname)),
-                *(supplied(catalog.get(hostname), facet) for facet, _label in facets),
-                *((traffic(hostname),) if any_measured else ()),
-            )
-            for hostname in ordered
-        ),
+    columns = (
+        "Name",
+        *(_SUPPLIED_BY.get(facet, facet_label) for facet, facet_label in facets),
+        *(("Pageviews",) if any_measured else ()),
     )
+    rows = (
+        (
+            Cell.of(entity_link("service", hostname)),
+            *(supplied(catalog.get(hostname), facet) for facet, _label in facets),
+            *((traffic(hostname),) if any_measured else ()),
+        )
+        for hostname in ordered
+    )
+    return Section(label, listed(columns, rows), id="names")
 
 
-def _activity(machine, *, principal: Principal | None) -> ServiceSection | None:
+def _activity(machine, *, principal: Principal | None) -> Section | None:
     """What has recently happened to the things this machine holds.
 
     Audit entries name the object they changed, and the objects on a machine are
@@ -168,7 +167,7 @@ def _activity(machine, *, principal: Principal | None) -> ServiceSection | None:
     )
 
 
-def _runs(machine, *, principal: Principal | None) -> ServiceSection | None:
+def latest_runs(name: str, *, principal: Principal | None) -> Section | None:
     """The latest automation runs that acted on this machine, with what
     ``principal`` may read of each.
 
@@ -176,7 +175,7 @@ def _runs(machine, *, principal: Principal | None) -> ServiceSection | None:
     its page's name is matched; every run of them is on Runs.
     """
 
-    name = normalized_hostname(machine.name)
+    name = normalized_hostname(name)
     every = with_query(reverse("jobs:list"), {"host": name})
     return recent_work(runs_on(name), by_machine=True, more_url=every, principal=principal)
 
@@ -222,9 +221,6 @@ def reached_through(record: MachineRecord, ref: str):
     return replace(entity_link("connection", ref, label=kinds), title=ref)
 
 
-_NETWORKS = {"tailnet": "Tailnet", "network": "LAN", "public": "Public"}
-
-
 def labeled_addresses(record: MachineRecord) -> tuple[tuple[str, str], ...]:
     """``(label, address)`` for each address the machine is reached at, by the
     network it is on, each once.
@@ -248,7 +244,7 @@ def _label(host: str) -> str:
     network = network_of(host)
     if not network:
         return "Name"
-    return f"{_NETWORKS[network]} IPv6" if ":" in host else _NETWORKS[network]
+    return f"{NETWORKS[network]} IPv6" if ":" in host else NETWORKS[network]
 
 
 def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
@@ -264,9 +260,12 @@ def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
     seen = tailnet_sightings()
     lan = seen.lan_address(presence)
     return (
-        ((("Tailnet", presence.tailnet_address, ""),) if presence.tailnet_address else ())
-        + ((("LAN", lan, ""),) if lan else ())
-        + tuple(("Public", address, holder) for address, holder in public_endpoints(seen.public_addresses(presence)))
+        (((NETWORKS["tailnet"], presence.tailnet_address, ""),) if presence.tailnet_address else ())
+        + (((NETWORKS["network"], lan, ""),) if lan else ())
+        + tuple(
+            (NETWORKS["public"], address, holder)
+            for address, holder in public_endpoints(seen.public_addresses(presence))
+        )
     )
 
 
@@ -274,12 +273,10 @@ def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
 # for one in ``_READ_BY``, its reader) to rows,
 # so the page grows when HQ learns something rather than when someone edits it.
 # A section with nothing to say returns nothing and does not appear.
-SECTIONS: tuple[Callable[..., ServiceSection | None], ...] = (
-    _identity,
+SECTIONS: tuple[Callable[..., Section | None], ...] = (
     _names,
     *docker_sections.SECTIONS,
-    _runs,
     _activity,
 )
 # The sections whose rows depend on who reads them, each handed the reader.
-_READ_BY = frozenset({_identity, _names, _runs, _activity})
+_READ_BY = frozenset({_names, _activity})

@@ -5,21 +5,32 @@ every other reader reads through ``application.facts``, which reads the table
 once per request.
 """
 
-from typing import Any
+from collections.abc import Sequence
+from contextlib import suppress
+from typing import TYPE_CHECKING, Any
 
 from django.db import models
 from django.utils import timezone
 from django.utils.functional import cached_property
+from pydantic import ValidationError
 
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
+
+if TYPE_CHECKING:
+    from .observations.contract import ObservationRecord
 
 
 # A callable, which Django reads on first use: the contracts live in the
 # provider package, whose import loads every provider.
 def refusal_choices() -> list[tuple[str, str]]:
     return [(value, value) for value in REFUSALS]
+
+
+def _load(row: ProviderInventory) -> tuple[ObservationRecord, ...]:
+    column: Any = row._meta.get_field("records")
+    return column.load(row)
 
 
 class ProviderInventory(TimestampedModel):
@@ -33,7 +44,9 @@ class ProviderInventory(TimestampedModel):
 
     kind = models.CharField(primary_key=True, max_length=64)
     # Read through its kind's schema, as every write holds it.
-    records = StoredJSONField(default=list, blank=True, load="hq.domains.control_plane.observations.snapshot_records")
+    records: models.Field[Sequence[object], list[object]] = StoredJSONField(
+        default=list, blank=True, load="hq.domains.control_plane.observations.snapshot_records"
+    )
     reachable = models.BooleanField(default=True)
     # False when the controller holds no connection that could read the kind.
     connected = models.BooleanField(default=True)
@@ -61,11 +74,32 @@ class ProviderInventory(TimestampedModel):
     controller_id = models.CharField("controller ID", max_length=160, blank=True)
 
     @cached_property
-    def loaded(self) -> Any:
-        """``records`` as the column's load reads them, once per row: the
+    def _admitted(self) -> tuple[tuple[ObservationRecord, ...], int]:
+        """The records the column's load admits and how many it refuses, each
+        read on its own once any is refused."""
+
+        try:
+            return _load(self), 0
+        except ValidationError:
+            kept: list[ObservationRecord] = []
+            for record in self.records:
+                with suppress(ValidationError):
+                    kept.extend(_load(type(self)(kind=self.kind, records=[record])))
+            return tuple(kept), len(self.records) - len(kept)
+
+    @property
+    def loaded(self) -> tuple[ObservationRecord, ...]:
+        """``records`` as their kind's schema reads them, once per row: the
         one form a reader holds them in."""
 
-        return type(self).records.field.load(self)
+        return self._admitted[0]
+
+    @property
+    def misfits(self) -> int:
+        """How many stored records the schema refuses, which ``loaded`` leaves
+        out and ``reading_parts.refused_parts`` names."""
+
+        return self._admitted[1]
 
     class Meta:
         ordering = ("kind",)

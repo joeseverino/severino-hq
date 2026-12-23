@@ -2,18 +2,22 @@
 
 from datetime import timedelta
 from functools import cached_property
-from typing import override
+from typing import Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.text import get_text_list
 from django.views.generic import TemplateView, View
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin
+from hq.platform.application.page_body import Notice
+from hq.platform.application.pages import PageAction, PageBadge
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
@@ -21,6 +25,7 @@ from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
+lazy from hq.platform.application.automation_findings import worker_problems
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
@@ -29,10 +34,10 @@ lazy from hq.platform.application.automation_runs import (
 lazy from hq.platform.application.labels import Listed, lower_first, short_run
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
-lazy from hq.platform.application.run_pages import run_context, workflow_for
+lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import RUN, cancel_action, run_word
-lazy from hq.platform.application.workflow_pages import instance_of, workflow_context
+lazy from hq.platform.application.work_runs import NOT_STARTED, RUN, cancel_action, run_word
+lazy from hq.platform.application.workflow_pages import instance_of, workflow_page
 
 from .models import LIVE, Job, JobState
 
@@ -44,7 +49,7 @@ def _ran_for(seconds: float | None) -> str:
 
 
 # A run's tone (``JobState``'s) in the notice's own names for it.
-NOTICE_TONES = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
+NOTICE_TONES: dict[Tone, Literal["error", "warning"]] = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 
 def _title(row: dict) -> Cell:
@@ -66,7 +71,6 @@ class JobListView(ListPageMixin, TemplateView):
     model = Job
     table_empty = "No runs yet."
     table_live = "run"
-    template_name = "jobs/job_list.html"
     page_size = 40
     page_title = "Runs"
     table_search_placeholder = "Search runs and results…"
@@ -107,8 +111,7 @@ class JobListView(ListPageMixin, TemplateView):
         return {**item, "actions": (action,) if action else ()}
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         # What failed or stopped on its last run, which a later run of the same work has not got past,
         # each state's work under its own word when both are there.
         kinds = work_runs.work_kinds()
@@ -116,16 +119,21 @@ class JobListView(ListPageMixin, TemplateView):
             state: [found.title for found in kinds if found.failing and found.state == state]
             for state in work_runs.ENDED_BADLY
         }
-        context["ended_badly"] = [(JobState(state).label, titles) for state, titles in ended.items() if titles]
-        if context["ended_badly"]:
-            (first, _), *rest = context["ended_badly"]
-            # The worst state leads ENDED_BADLY, and the banner reads in the tone its run does.
-            worst = next(state for state, titles in ended.items() if titles)
-            context["ended_badly_tone"] = NOTICE_TONES[JobState(worst).tone]
-            said = " or ".join((first, *(lower_first(label) for label, _ in rest)))
-            many = sum(len(titles) for _, titles in context["ended_badly"]) > 1
-            context["ended_badly_title"] = f"{said} on {'their' if many else 'its'} last run"
-        return context
+        found = [(JobState(state), titles) for state, titles in ended.items() if titles]
+        if not found:
+            return ()
+        # The worst state leads ENDED_BADLY, and the banner reads in the tone its run does.
+        (worst, _), *rest = found
+        states = " or ".join((worst.label, *(lower_first(state.label) for state, _ in rest)))
+        whose = "their" if sum(len(titles) for _, titles in found) > 1 else "its"
+        named = ((state.label, get_text_list(titles, "and")) for state, titles in found)
+        return (
+            Notice(
+                f"{states} on {whose} last run",
+                tuple(f"{word}: {titles}" if rest else titles for word, titles in named),
+                tone=NOTICE_TONES[worst.tone],
+            ),
+        )
 
 
 class RunView(RecordPageMixin, TemplateView):
@@ -134,13 +142,13 @@ class RunView(RecordPageMixin, TemplateView):
     record (``application.run_reads``), beside what ``run_pages`` adds."""
 
     resource = "runs"
-    context_object_name = "run"
     url_kwarg = "pk"
-    template_name = "jobs/run_detail.html"
     page_trail = ((JobListView.page_title, reverse_lazy("jobs:list")),)
+    follows = "run"
 
     @property
-    def following_run(self) -> bool:
+    @override
+    def live(self) -> bool:
         return self.record["state"] in LIVE
 
     @override
@@ -155,8 +163,8 @@ class RunView(RecordPageMixin, TemplateView):
         cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
         # Its playbook again as it was asked (``automation_verdict.run_again``), once it has ended, while that
         # playbook is adopted.
-        adopted = not self.following_run and playbook in operation_registry()
-        again = PageAction.command(run["kind"], variant=AGAIN, query={AGAIN: str(run["id"])}) if adopted else None
+        adopted = not self.live and playbook in operation_registry()
+        again = PageAction.of(Press(run["kind"], given={AGAIN: str(run["id"])}, variant=AGAIN)) if adopted else None
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
     @cached_property
@@ -175,9 +183,18 @@ class RunView(RecordPageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
         context["page_facts"] = short_run(self.record["id"])
-        context["following_run"] = self.following_run
-        context.update(run_context(self.record, workflow=self.workflow, user=self.request.user), workflow=self.workflow)
         return context
+
+    @override
+    def body(self):
+        return run_sections(self.record, workflow=self.workflow, user=self.request.user)
+
+    @override
+    def problems(self):
+        """While it has not started because no worker reports, the problem that says how to set one up."""
+
+        waits = self.record["state_label"] == NOT_STARTED
+        return worker_problems(web_principal(self.request.user)) if waits else ()
 
 
 class WorkflowView(RecordPageMixin, TemplateView):
@@ -185,14 +202,25 @@ class WorkflowView(RecordPageMixin, TemplateView):
     after: its way and its audit entries (``application.workflow_pages``)."""
 
     resource = "sequences"
-    context_object_name = "instance"
-    template_name = "jobs/workflow_detail.html"
     page_trail = ((JobListView.page_title, reverse_lazy("jobs:list")),)
 
     @cached_property
     def shown(self):
         row = instance_of(self.kwargs["key"])
-        return workflow_context(row, self.record["instance"], self.record["url"], user=self.request.user)
+        return workflow_page(row, self.record["instance"], self.record["url"], user=self.request.user)
+
+    follows = property(lambda self: self.shown.follows)
+    live = property(lambda self: self.shown.live)
+
+    @override
+    def body(self):
+        return self.shown.sections
+
+    @override
+    def problems(self):
+        """None: what is open about it is the step it is at."""
+
+        return ()
 
     @override
     def get_page_title(self):
@@ -200,15 +228,12 @@ class WorkflowView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return self.shown.get("actions", ())
+        return self.shown.actions
 
     @override
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context.update(self.shown)
-        if state := context.get("state"):
-            context["page_badges"] = (PageBadge(state),)
-        return context
+        state = self.shown.state
+        return super().get_context_data(**kwargs) | {"page_badges": (PageBadge(state),) if state else ()}
 
 
 class WorkAskView(AskMixin, View):

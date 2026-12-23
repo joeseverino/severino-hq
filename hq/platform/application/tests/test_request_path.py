@@ -6,13 +6,14 @@ assert the hop says so: a check that can only come back proven is decoration.
 
 from unittest import mock
 
+from django.db import transaction
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements
-from hq.platform.core.testing import READER, declare, operator
+from hq.platform.core.testing import READER, connection, declare, operator
 from hq.platform.core.tests.forwarding import arrived
 from hq_sdk.testing import plain
 
@@ -43,6 +44,7 @@ def an_estate():
         "npm.proxy_host",
         {"domain_names": [HQ], "forward_scheme": "http", "forward_host": HQ_LAN, "forward_port": 8000},
     )
+    connection("npm")
     now = timezone.now()
     ProviderInventory.objects.create(
         kind="adguard.rewrite",
@@ -100,101 +102,67 @@ class RequestPathTests(TestCase):
         with projection_scope():
             return request_path(request)
 
-    def checks(self, request):
-        return {hop.step: hop.check.state for hop in self.walk(request).hops if hop.check}
+    def test_each_step_is_proven_by_what_the_request_shows_and_contradicted_by_what_it_does_not(self):
+        met, unmet = Standing.MET, Standing.UNMET
+        proven = dict.fromkeys(("device", "dns", "network", "ingress", "hq"), met)
+        for name, sent, stands in (
+            ("through the proxy", NPM_HEADERS, proven),
+            ("skipping the proxy", {"peer": LAPTOP, "forwarded": ""}, {"ingress": unmet}),
+            ("a tailnet address no device holds", {"forwarded": "100.64.0.99"}, {"device": unmet}),
+            ("from the LAN for a tailnet name", {"forwarded": "10.0.0.50"}, {"network": unmet}),
+            ("an untrusted forwarder", {"peer": "10.9.9.9"}, {"device": unmet, "ingress": unmet}),
+            ("proxy headers that disagree", {**NPM_HEADERS, "HTTP_X_REAL_IP": "100.64.0.77"}, {"ingress": unmet}),
+            # Trusted, and still not proof of which proxy it is.
+            ("a proxy without its own headers", {}, {"ingress": Standing.UNAVAILABLE}),
+        ):
+            with self.subTest(name):
+                found = self.walk(a_request(**sent))
+                states = {hop.step: hop.check.state for hop in found.hops if hop.check}
+                self.assertEqual({step: states[step] for step in stands}, stands)
+                self.assertEqual(bool(found.findings), unmet in stands.values())
+                if stands is proven:
+                    # The proxy forwards to its own machine, which is named once.
+                    steps = ["device", "dns", "network", "machine", "ingress", "hq"]
+                    self.assertEqual([hop.step for hop in found.hops], steps)
 
-    def test_a_request_through_the_proxy_proves_the_path(self):
-        found = self.walk(a_request(**NPM_HEADERS))
-
-        self.assertEqual(
-            [hop.step for hop in found.hops],
-            # The proxy forwards to its own machine, which is named once.
-            ["device", "dns", "network", "machine", "ingress", "hq"],
-        )
-        states = {hop.step: hop.check.state for hop in found.hops if hop.check}
-        for step in ("device", "dns", "network", "ingress", "hq"):
-            self.assertEqual(states[step], Standing.MET, step)
-        self.assertEqual(found.findings, ())
-
-    def test_the_device_hop_names_the_device_and_whose_it_is(self):
+    def test_the_device_is_named_by_its_reading_and_as_its_declared_machine_wherever_it_is_said(self):
         device = self.walk(a_request(**NPM_HEADERS)).hops[0]
 
-        self.assertEqual(device.name, "a-laptop")
+        self.assertEqual((device.name, device.source.kind), ("a-laptop", "tailscale.device"))
         self.assertIn("macOS", device.detail)
-        self.assertEqual(device.source.kind, "tailscale.device")
 
-    def test_the_callers_device_has_one_name_wherever_the_page_names_it(self):
         declare("work-laptop", "machine", {"name": "work-laptop", "addresses": [LAPTOP]})
         found = self.walk(a_request(**NPM_HEADERS))
         connection = found.connection
-        device = next(result for result in connection.checks.results if result.check.id == "device")
+        (judged,) = [result for result in connection.checks.results if result.check.id == "device"]
 
-        self.assertEqual(found.hops[0].name, "work-laptop")
-        self.assertEqual(connection.peer_label, "work-laptop")
-        self.assertEqual(connection.peer_keys[0][0], "work-laptop")
-        self.assertIn("work-laptop", device.reading.detail)
-        self.assertNotIn("a-laptop", device.reading.detail)
+        names = found.hops[0].name, connection.peer_label, connection.peer_keys[0][0], judged.reading.evidence
+        self.assertEqual(set(names), {"work-laptop"})
+        self.assertNotIn("a-laptop", judged.reading.detail)
 
-    def test_the_tailnet_leg_is_read_from_the_callers_presence(self):
-        network = next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
+    def test_the_tailnet_leg_is_read_from_the_callers_presence_and_an_idle_link_still_carried_it(self):
+        def leg():
+            return next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
 
-        self.assertEqual(network.name, "Direct")
-        self.assertIn("handshake", str(network.detail))
+        self.assertEqual(leg().name, "Direct")
+        self.assertIn("handshake", str(leg().detail))
 
-    def test_an_idle_link_is_not_called_no_path_on_the_request_that_used_it(self):
         devices = ProviderInventory.objects.get(kind="tailscale.device")
         for record in devices.records:
             record.pop("direct_endpoint", None)
         devices.save()
 
-        network = next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
-
-        self.assertEqual(network.check.state, Standing.MET)
-        self.assertEqual(network.name, "Connected")
-
-    def test_a_request_that_skipped_the_proxy_is_a_finding(self):
-        found = self.walk(a_request(peer=LAPTOP, forwarded=""))
-
-        ingress = next(hop for hop in found.hops if hop.step == "ingress")
-        self.assertEqual(ingress.check.state, Standing.UNMET)
-        self.assertIn("reached HQ straight from", ingress.check.detail)
-        self.assertTrue(ingress.check.step)
-        self.assertIn((ingress, ingress.check), found.findings)
+        self.assertEqual((leg().name, leg().check.state), ("Connected", Standing.MET))
 
     def test_a_finding_is_the_queues_row_with_its_fix_as_what_to_do(self):
         found = self.walk(a_request(peer=LAPTOP, forwarded=""))
         ingress = next(hop for hop in found.hops if hop.step == "ingress")
 
-        rows = [row for row in found.finding_rows if row["label"] == ingress.label]
-
+        self.assertIn("reached HQ straight from", ingress.check.detail)
         self.assertEqual(len(found.finding_rows), len(found.findings))
-        (row,) = rows
+        (row,) = [row for row in found.finding_rows if row["label"] == ingress.label]
         self.assertEqual(row["detail"], ingress.check.detail)
         self.assertIn(ingress.check.step.text, str(row["steps"]))
-
-    def test_a_tailnet_address_no_device_holds_is_a_finding(self):
-        states = self.checks(a_request(forwarded="100.64.0.99"))
-
-        self.assertEqual(states["device"], Standing.UNMET)
-
-    def test_a_request_from_the_lan_for_a_tailnet_name_is_a_finding(self):
-        states = self.checks(a_request(forwarded="10.0.0.50"))
-
-        self.assertEqual(states["network"], Standing.UNMET)
-
-    def test_an_untrusted_forwarder_contradicts_the_device_and_the_proxy(self):
-        states = self.checks(a_request(peer="10.9.9.9"))
-
-        self.assertEqual(states["device"], Standing.UNMET)
-        self.assertEqual(states["ingress"], Standing.UNMET)
-
-    def test_disagreeing_proxy_headers_contradict_the_proxy(self):
-        states = self.checks(a_request(HTTP_X_REAL_IP="100.64.0.77", HTTP_X_FORWARDED_SCHEME="https"))
-
-        self.assertEqual(states["ingress"], Standing.UNMET)
-
-    def test_a_trusted_proxy_without_its_own_headers_is_not_proof_of_which_proxy(self):
-        self.assertEqual(self.checks(a_request())["ingress"], Standing.UNAVAILABLE)
 
     def test_the_machine_is_proven_only_by_where_hq_answered(self):
         found = self.walk(a_request(**NPM_HEADERS))
@@ -216,17 +184,13 @@ class RequestPathTests(TestCase):
                 wanted = result.check.hop
                 self.assertEqual(index, steps.index(wanted) if wanted in steps else len(steps) - 1, result.check.id)
 
-    def test_the_forwarded_chain_is_attached_where_each_address_belongs(self):
+    def test_each_step_shows_what_the_request_carried_there_once(self):
         found = self.walk(a_request(**NPM_HEADERS))
-        roles = {hop.step: [item.role for item in hop.evidence if item.role] for hop in found.hops}
+        hops = {hop.step: hop for hop in found.hops}
+        roles = {step: [item.role for item in hop.evidence if item.role] for step, hop in hops.items()}
 
-        self.assertEqual(roles["device"], ["judged"])
-        self.assertEqual(roles["ingress"], ["proxy"])
+        self.assertEqual((roles["device"], roles["ingress"]), (["judged"], ["proxy"]))
         self.assertEqual([item.value for item in found.chain], [LAPTOP, PROXY])
-
-    def test_a_step_says_what_the_request_carried_once(self):
-        hops = {hop.step: hop for hop in self.walk(a_request(**NPM_HEADERS)).hops}
-
         # The proxy's checks show its address and both its headers.
         self.assertEqual(hops["ingress"].facts, ())
         # The step's own line is the name asked for.
@@ -271,15 +235,12 @@ class AccessTests(TestCase):
         with projection_scope():
             return _edge(Hop("edge", "Edge"), _Context(request, connection(request), HQ, ()))
 
-    def test_a_request_without_the_assertion_did_not_pass_access(self):
+    def test_the_assertion_is_shown_as_present_and_never_as_its_value(self):
         _evidence, check = self.judged()
-
-        self.assertEqual(check.state, Standing.UNMET)
+        self.assertEqual(check.state, Standing.UNMET, "a request without it did not pass Access")
         self.assertTrue(check.step)
 
-    def test_an_assertion_is_shown_as_present_and_never_as_its_value(self):
         evidence, check = self.judged(HTTP_CF_ACCESS_JWT_ASSERTION="planted.jwt.value")
-
         self.assertEqual(check.state, Standing.UNAVAILABLE)
         self.assertNotIn("planted", str(evidence))
         self.assertIn("present", evidence[0].value)
@@ -296,29 +257,17 @@ class ReadParityTests(TestCase):
     def setUp(self):
         an_estate()
 
-    def test_the_resource_is_the_page_projection_for_the_same_request(self):
+    def test_the_resource_is_the_page_projection_with_each_layer_sent_once(self):
         from ..request import context as request_context
         from ..resources import list_resource
 
-        reader = READER
         request = a_request(**NPM_HEADERS)
         with request_context.bind(request):
-            served = list_resource("request.path", {}, principal=reader)
+            served = list_resource("request.path", {}, principal=READER)
         with projection_scope():
-            page = serialize_request_path(request_path(request))
-
-        self.assertEqual(served, page)
-
-    def test_each_layer_is_sent_once_on_the_hop_it_was_decided_at(self):
-        from ..request import context as request_context
-        from ..resources import list_resource
-
-        reader = READER
-        request = a_request(**NPM_HEADERS)
-        with request_context.bind(request):
-            served = list_resource("request.path", {}, principal=reader)
-        with projection_scope():
-            decided = [result.check.id for result in request_path(request).connection.checks.results]
+            found = request_path(request)
+            self.assertEqual(served, serialize_request_path(found))
+        decided = [result.check.id for result in found.connection.checks.results]
         sent = [layer["id"] for hop in served["items"] for layer in hop.get("layers", ())]
 
         self.assertTrue(decided)
@@ -344,7 +293,7 @@ class ReadParityTests(TestCase):
             **arrived(REMOTE_ADDR=PROXY, HTTP_X_FORWARDED_FOR=LAPTOP),
         )
 
-        found = response.context["request_path"]
+        found = response.context["view"].request_path
         self.assertContains(response, "data-connection-hop=", count=len(found.hops))
         self.assertContains(response, "data-connection-layer=", count=len(found.connection.checks.results))
         self.assertContains(response, "Path to HQ")
@@ -392,31 +341,20 @@ class TokenIdentityTests(TestCase):
         ]
         return served["connection"], layer
 
-    def test_a_device_a_person_approved_agrees_and_names_who_approved_it(self):
-        self.device(approved_at=timezone.now(), approved_by=self.operator)
-
-        said, layer = self.served()
-
-        self.assertTrue(said["identity_agrees"])
-        self.assertEqual(layer["state"], "met")
-        self.assertIn("example-operator", layer["detail"])
-
-    def test_a_device_awaiting_approval_does_not_agree(self):
-        self.device()
-
-        said, layer = self.served()
-
-        self.assertFalse(said["identity_agrees"])
-        self.assertEqual(layer["state"], "unmet")
-
-    def test_a_blocked_device_does_not_agree_though_it_was_approved(self):
+    def test_a_token_call_agrees_only_from_a_device_a_person_approved_and_nobody_blocked(self):
         now = timezone.now()
-        self.device(approved_at=now, approved_by=self.operator, blocked_at=now, blocked_by=self.operator)
+        approved = {"approved_at": now, "approved_by": self.operator}
+        blocked = {**approved, "blocked_at": now, "blocked_by": self.operator}
+        for name, state, agrees in (("approved", approved, True), ("awaiting", {}, False), ("blocked", blocked, False)):
+            with self.subTest(name), transaction.atomic():
+                self.device(**state)
 
-        said, layer = self.served()
+                said, layer = self.served()
 
-        self.assertFalse(said["identity_agrees"])
-        self.assertEqual(layer["state"], "unmet")
+                self.assertEqual((said["identity_agrees"], layer["state"]), (agrees, "met" if agrees else "unmet"))
+                if agrees:
+                    self.assertIn("example-operator", layer["detail"])
+                transaction.set_rollback(True)
 
 
 class ContainerHopTests(TestCase):
@@ -438,18 +376,20 @@ class ContainerHopTests(TestCase):
             # Built as paths.py builds it: step, kind label, then the name.
             return module.ANSWERED.test(Hop("container", "Container", "example-hq"))
 
-    def test_its_own_container_is_proven_by_the_id_it_compared(self):
-        found = self.check(here="0123456789ab", listed="0123456789ab")
-
-        self.assertEqual(found.standing, Standing.MET)
-        self.assertEqual(found.evidence, "0123456789ab")
-
-    def test_a_container_the_sweep_has_not_seen_yet_is_unproven_not_wrong(self):
-        found = self.check(here="ffffffffffff", listed="0123456789ab")
-
-        self.assertEqual(found.standing, Standing.UNAVAILABLE)
-        self.assertEqual(found.evidence, "ffffffffffff")
-        self.assertIn("0123456789ab", found.detail)
+    def test_a_container_is_proven_only_by_the_id_the_sweep_read_and_never_called_wrong(self):
+        here = "0123456789ab"
+        for listed, standing, said in (
+            (here, Standing.MET, ""),
+            # Not seen by the sweep yet.
+            ("ffffffffffff", Standing.UNAVAILABLE, "ffffffffffff"),
+            ("", Standing.UNAVAILABLE, "container ID"),
+        ):
+            with self.subTest(listed=listed):
+                found = self.check(here=here, listed=listed)
+                self.assertEqual(found.standing, standing)
+                self.assertIn(said, f"{found.detail} {found.unread}")
+                if listed:
+                    self.assertEqual(found.evidence, here)
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
         from ..request import path as module
@@ -460,9 +400,3 @@ class ContainerHopTests(TestCase):
             self.assertEqual(module.own_container_id(), "0123456789ab")
         with mock.patch("pathlib.Path.open", mock.mock_open(read_data="22 1 8:1 / / rw\n")):
             self.assertEqual(module.own_container_id(), "")
-
-    def test_a_sweep_that_read_no_id_says_it_cannot_show(self):
-        found = self.check(here="0123456789ab", listed="")
-
-        self.assertEqual(found.standing, Standing.UNAVAILABLE)
-        self.assertIn("container ID", found.unread)

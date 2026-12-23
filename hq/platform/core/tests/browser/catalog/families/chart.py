@@ -2,7 +2,9 @@
 
 from datetime import timedelta
 
+from hq.platform.application.display_words import Code
 from hq.platform.application.path_chart import PathChart, PathMarker, PathScale, PathSegment
+from hq.platform.application.short_lists import shares
 from hq.platform.application.ui import (
     line_chart,
 )
@@ -72,8 +74,8 @@ ENTRIES = {
     # Two charts in a pair, one line under each heading longer than the other's,
     # and a chart beside a section of prose: each pair's frames start together.
     "chart/pair": Example(
-        '<div class="two-col">{% include "partials/_chart.html" with chart=first %}'
-        '{% include "partials/_chart.html" with chart=second %}</div>',
+        '{% layout %}{% include "partials/_chart.html" with chart=first %}'
+        '{% include "partials/_chart.html" with chart=second %}{% endlayout %}',
         {
             "first": readings(
                 "Example pace",
@@ -84,32 +86,31 @@ ENTRIES = {
         },
     ),
     "chart/beside-section": Example(
-        '<div class="two-col">{% include "partials/_chart.html" %}'
-        '{% section "Example notes" %}<p>An example line of prose in the frame.</p>{% endsection %}</div>',
+        '{% layout %}{% include "partials/_chart.html" %}'
+        '{% section "Example notes" %}<p>An example line of prose in the frame.</p>{% endsection %}{% endlayout %}',
         {"chart": readings("Example pace", "Example readings over a week.", "Pace")},
     ),
     # The same, sharing a row with a chart.
     "chart/cadence-matrix-compact": Example(
-        '<div class="two-col">{% section "Example habits 3" %}'
-        '{% include "partials/_cadence_matrix.html" with compact=True label="Example habit" %}{% endsection %}'
-        '{% include "partials/_chart.html" %}</div>',
-        {"matrix": matrix(), "chart": readings("Example minutes", "Minutes each day.", "Example run", unit="min")},
+        '{% layout %}{% section "Example habits 3" %}'
+        '{% data_table matrix %}{% endsection %}{% include "partials/_chart.html" %}{% endlayout %}',
+        {
+            "matrix": matrix().table("Example habit", compact=True),
+            "chart": readings("Example minutes", "Minutes each day.", "Example run", unit="min"),
+        },
     ),
     # Shares of the largest, ranked, in a flow of sections: a whole row, a
-    # sliver, a label long enough to be cut on a phone, and identifiers in code.
+    # sliver, a label long enough to wrap on a phone, and identifiers in code.
     "chart/share-list": Example(
-        '{% layout %}{% section "Example pages" %}{% include "partials/_share_list.html" %}'
-        '{% endsection %}{% section "Example sources" %}{% include "partials/_share_list.html" with rows=few %}'
-        '{% endsection %}{% section "Example browsers" %}{% include "partials/_share_list.html" with rows=named %}'
+        '{% layout %}{% section "Example pages" %}{% data_table pages %}'
+        '{% endsection %}{% section "Example sources" %}{% data_table sources %}'
+        '{% endsection %}{% section "Example browsers" %}{% data_table browsers %}'
         "{% endsection %}{% endlayout %}",
         {
-            "rows": SHARES,
-            "few": ({"label": "example.org", "figure": "48", "share": 100},),
+            "pages": shares("Example pages", SHARES),
+            "sources": shares("Example sources", (("example.org", 48),)),
             # A provider's own identifiers, drawn in code.
-            "named": (
-                {"label": "ChromeMobile", "figure": "30", "share": 100, "code": True},
-                {"label": "MobileSafari", "figure": "12", "share": 40, "code": True},
-            ),
+            "browsers": shares("Example browsers", ((Code("ChromeMobile"), 30), (Code("MobileSafari"), 12))),
         },
     ),
 }

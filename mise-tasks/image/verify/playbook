@@ -1,13 +1,10 @@
 #!/bin/sh
 #MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: set up as a deploy does, set up again to no change, and checked clean with what an earlier release shipped retired, the upgraded host checked before the apply too; and on the fresh host, HQ under its unit waits for its environment as at a boot, survives a crash, and a release that migrates and cannot serve rolls back, schema and all (tools/pipeline/host-boot-drill.sh)"
-#MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
 #MISE depends_post=["image:docker stop"]
 set -eu
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 # shellcheck source=tools/lib/local-registry.sh
 . ./tools/lib/local-registry.sh
 # shellcheck source=tools/lib/production-images.sh

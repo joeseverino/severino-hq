@@ -8,13 +8,12 @@ not read, gets no change; one that can break the container carries its
 """
 
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, PortBinding, RuntimeRecord
 
 from ..action_links import Press, open_link
 from ..checks import Check, Standing
@@ -167,8 +166,9 @@ def hardening_of(container: Any) -> Hardening:
     """The compose change for every unmet check of ``container`` that one meets."""
 
     unmet = {result.check.id for result in container.posture.results if result.state == Standing.UNMET}
-    runtime = container.runtime or {}
-    service = str(runtime.get("service", "") or "") or container.running.name
+    # A check no runtime was read for is unread, never unmet, so no builder of one reads it.
+    runtime = container.runtime
+    service = (runtime.service if runtime is not None else "") or container.running.name
     changes: list[Change] = []
     removals: list[Removal] = []
     unwritten: list[Unwritten] = []
@@ -213,7 +213,7 @@ def _security_options(_container, runtime, unmet):
     wanted = {"confined", "no-new-privileges"} & unmet
     if not wanted:
         return
-    options = [str(option) for option in runtime.get("security_opt") or ()]
+    options = list(runtime.security_opt)
     unconfined = [option for option in options if option.endswith(("=unconfined", ":unconfined"))]
     # Never empty: no-new-privileges is either kept, being met, or added.
     kept = [
@@ -235,11 +235,9 @@ def _system_paths(container, _runtime, unmet):
     if "no-system-path-writable" not in unmet:
         return
     mounts = container.mounts or ()
-    binds = [mount for mount in mounts if mount.get("type") == "bind"]
-    offending = {id(mount) for mount in writable_system_binds(binds, docker_held=holds_socket(container))}
+    offending = writable_system_binds(mounts, docker_held=holds_socket(container))
     lines = [
-        f"{mount.get('source')}:{mount.get('destination')}"
-        + (":ro" if mount.get("read_only") or id(mount) in offending else "")
+        f"{mount.source}:{mount.destination}" + (":ro" if mount.read_only or mount in offending else "")
         for mount in mounts
     ]
     yield Change(
@@ -254,7 +252,7 @@ def _system_paths(container, _runtime, unmet):
 def _capabilities(container, runtime, unmet):
     if "no-powerful-capability" not in unmet or ("not-root" in unmet and _must_be_root(container)):
         return
-    added = [str(cap) for cap in runtime.get("cap_add") or ()]
+    added = list(runtime.cap_add)
     kept = [cap for cap in added if cap not in POWERFUL_CAPABILITIES]
     if privileged_ports(container) and "NET_BIND_SERVICE" not in kept:
         kept.append("NET_BIND_SERVICE")
@@ -274,7 +272,7 @@ def _devices(_container, runtime, unmet):
         yield Removal(
             "no-devices",
             "devices",
-            tuple(f"devices: {device}" for device in runtime.get("devices") or ()),
+            tuple(f"devices: {device}" for device in runtime.devices),
             "The hardware is no longer reachable from inside it.",
         )
 
@@ -305,10 +303,9 @@ def _ports(_container, runtime, unmet):
     if "ports-bound" not in unmet:
         return
     lines = []
-    for binding in runtime.get("port_bindings") or ():
-        address = str(binding.get("host_ip", "") or "")
-        address = "127.0.0.1" if address in ("", "0.0.0.0", "::") else address  # noqa: S104 - read from a binding to narrow it, never bound
-        line = f"{address}:{binding.get('host_port', '')}:{_port(binding)}"
+    for binding in runtime.port_bindings:
+        address = "127.0.0.1" if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
+        line = f"{address}:{binding.host_port}:{_port(binding)}"
         if line not in lines:
             lines.append(line)
     yield Change(
@@ -320,17 +317,16 @@ def _ports(_container, runtime, unmet):
     )
 
 
-def _port(binding: Mapping[str, Any]) -> str:
+def _port(binding: PortBinding) -> str:
     """``80`` for ``80/tcp``, ``53/udp`` as it is."""
 
-    port = str(binding.get("container_port", "") or "")
-    return port.removesuffix("/tcp")
+    return binding.container_port.removesuffix("/tcp")
 
 
 def _memory(_container, runtime, unmet):
     if "memory-limited" not in unmet:
         return
-    used = int(runtime.get("memory_usage") or 0)
+    used = runtime.memory_usage
     if used:
         limit = f"{max(64, -(-2 * used // (64 * MEBIBYTE)) * 64)}m"
         caution = f"Twice the {used // MEBIBYTE}m it was using when read, rounded up."
@@ -393,8 +389,8 @@ def _flavored(container, suffix: str) -> str:
     return f"{image.short}:{container.standing.tag}{suffix}"
 
 
-def _served_port(runtime: Mapping[str, Any]) -> tuple[str, str]:
-    for binding in runtime.get("port_bindings") or ():
+def _served_port(runtime: RuntimeRecord) -> tuple[str, str]:
+    for binding in runtime.port_bindings:
         port = _port(binding)
         if port.isdigit():
             return port, "/"
@@ -416,8 +412,8 @@ def _user(container, runtime, unmet):
     image = container.standing.image.short
     user = IMAGE_USER.get(image, NON_ROOT)
     kept = data_of(container.mounts)
-    data = [str(mount.get("source")) for mount in kept if mount.get("type") == "bind"]
-    volumes = [str(mount.get("source")) for mount in kept if mount.get("type") == "volume"]
+    data = [mount.source for mount in kept if mount.type == "bind"]
+    volumes = [mount.source for mount in kept if mount.type == "volume"]
     owned = [
         *((f"chown -R {user} {' '.join(data)}",) if data else ()),
         *(f"docker run --rm -v {volume}:/data alpine chown -R {user} /data" for volume in volumes),
@@ -441,7 +437,7 @@ def _user(container, runtime, unmet):
             f" It binds {get_text_list(low, 'and')} on the host's network, which takes NET_BIND_SERVICE, "
             "and its image must grant that to its program."
         )
-        added = [str(cap) for cap in runtime.get("cap_add") or ()]
+        added = list(runtime.cap_add)
         if "no-powerful-capability" not in unmet and "NET_BIND_SERVICE" not in added:
             yaml += "\n" + _listed("cap_add", [*added, "NET_BIND_SERVICE"])
     yield Change(("not-root",), "user", yaml, caution)

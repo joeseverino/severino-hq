@@ -17,6 +17,7 @@ from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.names import in_zone
+lazy from hq.domains.control_plane.observations.cloudflare import ZoneRecord
 
 from .action_links import read_link
 from .card_items import Counted
@@ -41,11 +42,10 @@ lazy from .certificate_renewal import RENEWALS
 lazy from .connections.catalog import ConnectionTotal, connection_total
 lazy from .connections.lifecycle import connection_standing, refusal
 lazy from .connections.rows import connection_rows
-lazy from .facts import Subject, inventory_about, readings
+lazy from .facts import Subject, readings
 lazy from .machines import MachineState, in_states
 lazy from .service_list import listed_services
 lazy from .zone_insights import earliest
-lazy from .zones import ZONE_KIND
 
 if TYPE_CHECKING:
     from .certificate_renewal import Certificate
@@ -175,8 +175,8 @@ PUBLIC_REGISTRY = "the public registry"
 def zone_read(name: str, part: str) -> dict[str, Any]:
     """One ``part`` of the domain ``name`` ("posture", "registration") as its zone was last read, else empty."""
 
-    records = [record for _, record in inventory_about(ZONE_KIND, Subject.of(hostnames=(name,)))]
-    return dict(records[-1].get(part) or {}) if records else {}
+    zones = readings().records(ZoneRecord, Subject.of(hostnames=(name,)))
+    return zones[-1].model_dump(mode="json", exclude_unset=True).get(part) or {} if zones else {}
 
 
 def registrar_named(registration: Mapping[str, Any]) -> str:
@@ -212,7 +212,7 @@ def edge_certificates(domains: tuple[str, ...], hostnames: set[str] | frozenset[
     for item in readings().about(Subject.of(zones=domains), facets=("certificate",)):
         if (when := moment(item.expires)) is None:
             continue
-        name = next(iter(item.hostnames), "") or item.title
+        name = next(iter(item.on.hostnames), "") or item.title
         source = item.spec.short or item.label
         found.append(((source, name), when, (name, source, when)))
     expiries = []

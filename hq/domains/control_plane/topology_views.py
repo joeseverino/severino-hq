@@ -9,19 +9,20 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404
 from django.views.generic import TemplateView
 
-from hq.platform.application.action_links import topology_url
-from hq.platform.application.display_words import Code
+from hq.platform.application.action_links import Press, topology_url
 from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
-from hq.platform.application.labels import Listed, capfirst, lower_first, restates
+from hq.platform.application.labels import Listed, capfirst, dotted, lower_first, restates
 from hq.platform.application.moments import Span, moment
+from hq.platform.application.page_body import Choice, Section, Switch
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import tone_class
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, Said, facts
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, Said, codes, facts
 from hq.platform.application.tone import Tally, Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
@@ -35,6 +36,7 @@ from hq.platform.application.topology_lenses import (
 from hq.platform.application.topology_model import (
     NODE_KIND_ORDER,
     RELATIONS,
+    Topology,
     TopologyRecord,
     TopologyTrace,
     edge_state,
@@ -84,7 +86,7 @@ _STANDING = (
         "Changes", lambda r: None if r.managed else Cell("Read only", lines=(Cell("HQ does not change it"),))
     ),
     Field[TopologyRecord]("Settings", lambda r: r.applied),
-    Field[TopologyRecord]("HQ could not check", lambda r: Listed(*map(Code, r.unconfirmed_fields), join="spaced")),
+    Field[TopologyRecord]("HQ could not check", lambda r: codes(r.unconfirmed_fields)),
 )
 
 
@@ -196,23 +198,42 @@ def _reset_url(lens_name: str) -> str:
     return with_query(reverse("control_plane:topology"), {"lens": lens_name} if lens_name else None, fragment="map")
 
 
+def _focus(topology: Topology, trace: TopologyTrace) -> str:
+    """What a trace follows, by its name."""
+
+    return next((node_link(node).label for node in topology.nodes if node.id == trace.focus), trace.focus)
+
+
+def _links(topology: Topology) -> DataTable:
+    by_id = {node.id: node for node in topology.nodes}
+    return DataTable(
+        "Links shown",
+        (
+            Field("From", kind="identifier"),
+            Field("Link", drop=3),
+            Field("To", kind="identifier", drop=2),
+            Field("State", kind="status"),
+        ),
+        tuple(_link_row(edge, by_id[edge.source], by_id[edge.target]) for edge in topology.edges),
+        region={"pane": True},
+    )
+
+
 class TopologyView(PageMixin, TemplateView):
     """The live, actionable graph derived by the application layer."""
 
-    template_name = "control_plane/topology.html"
     page_title = "Map"
 
     @override
     def get_page_actions(self):
         return (
-            PageAction.command("infrastructure.resource.create", primary=True),
+            PageAction.of(Press("infrastructure.resource.create"), primary=True),
             PageAction("All records", reverse("control_plane:list")),
             PageAction("Connections", reverse("control_plane:connections")),
         )
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         asked = self.request.GET
         view = asked.get("lens", "").strip()
         active_lens = lens_for(view)
@@ -226,11 +247,15 @@ class TopologyView(PageMixin, TemplateView):
             # One step, the links a card selected on the page shows.
             depth=asked.get("depth", "1").strip(),
         )
-        context.update(
-            topology=topology,
-            **self.drawn(topology, active_lens=active_lens, trace=trace, everything=view == EVERYTHING),
+        drawn = self.drawn(topology, active_lens=active_lens, trace=trace, everything=view == EVERYTHING)
+        return (
+            Cell(active_lens.summary, muted=True) if active_lens else None,
+            self._trace(topology, trace, drawn["topology_view"]) if trace else None,
+            Piece(Partial.TOPOLOGY_MAP, drawn, "Map"),
+            # The ledger restates every edge the node bodies already state
+            # from both ends, so it is drawn for a bounded trace only.
+            Section("Links shown", _links(topology), id="topology-relations") if trace else None,
         )
-        return context
 
     @classmethod
     def drawn(
@@ -247,78 +272,61 @@ class TopologyView(PageMixin, TemplateView):
             everything=bool(active_lens or trace or everything),
             focus=trace.focus if trace else "",
         )
-        return dict(
-            topology_groups=lanes.groups,
+        return {
+            "topology_groups": lanes.groups,
             # The map's kind filter: a toggle for each lane, every one shown.
-            topology_kinds=tuple(
+            "topology_kinds": tuple(
                 {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes.groups
             ),
-            topology_detail=lanes.detail,
-            topology_legend=_Legend.of(lanes.groups),
+            "topology_detail": lanes.detail,
+            "topology_legend": _Legend.of(lanes.groups),
             # The cards drawn, out of every card the view holds, those held
             # back too, and what is held back.
-            topology_shown=lanes.shown,
-            topology_total=lanes.left_out + lanes.shown,
-            topology_held=lanes.held,
-            topology_more=with_query(reverse("control_plane:topology"), {"lens": EVERYTHING}, fragment="map"),
-            topology_views=_views(),
-            topology_view=view,
-            active_lens=active_lens,
-            trace_reset_url=_reset_url(view),
-            **cls._trace_context(topology, trace, view),
-        )
+            "topology_shown": lanes.shown,
+            "topology_total": lanes.left_out + lanes.shown,
+            "topology_held": lanes.held,
+            "topology_more": with_query(reverse("control_plane:topology"), {"lens": EVERYTHING}, fragment="map"),
+            "topology_views": _views(),
+            "topology_view": view,
+            "active_lens": active_lens,
+            "focus_node": trace.focus if trace else "",
+            "topology_trace_focus": _focus(topology, trace) if trace else "",
+        }
 
     @classmethod
-    def _trace_context(cls, topology, trace: TopologyTrace | None, lens_name: str) -> dict[str, Any]:
-        """What the page says about a trace: its ledger, its focus, and the
-        links that follow it another way or to another depth."""
+    def _trace(cls, topology: Topology, trace: TopologyTrace, lens_name: str) -> Section:
+        """What a trace shows, and the switches that follow it another way or
+        to another depth; every link from a trace lands here."""
 
-        if trace is None:
-            return {
-                "topology_trace": None,
-                "topology_links": None,
-                "focus_node": "",
-                "topology_trace_focus": None,
-                "topology_trace_label": "",
-                "trace_direction_links": (),
-                "trace_depth_links": (),
-            }
-        by_id = {node.id: node for node in topology.nodes}
-        return {
-            "topology_trace": trace,
-            # The ledger restates every edge the node bodies already state
-            # from both ends, so it is drawn for a bounded trace only.
-            "topology_links": DataTable(
-                "Links shown",
-                (
-                    Field("From", kind="identifier"),
-                    Field("Link", drop=3),
-                    Field("To", kind="identifier", drop=2),
-                    Field("State", kind="status"),
+        said = dotted(dict(_TRACE_DIRECTIONS).get(trace.direction, ""), counted(trace.depth, "step"))
+        return Section(
+            f"Showing {_focus(topology, trace)}",
+            (
+                Switch(
+                    "Direction",
+                    tuple(
+                        Choice(
+                            label, cls._trace_url(trace.focus, name, lens_name, trace.depth), name == trace.direction
+                        )
+                        for name, label in _TRACE_DIRECTIONS
+                    ),
                 ),
-                tuple(_link_row(edge, by_id[edge.source], by_id[edge.target]) for edge in topology.edges),
-                region={"pane": True},
+                Switch(
+                    "Steps",
+                    tuple(
+                        Choice(
+                            counted(depth, "step"),
+                            cls._trace_url(trace.focus, trace.direction, lens_name, depth),
+                            depth == trace.depth,
+                        )
+                        for depth in range(1, 6)
+                    ),
+                ),
             ),
-            "focus_node": trace.focus,
-            "topology_trace_focus": node_link(by_id[trace.focus]) if trace.focus in by_id else None,
-            "topology_trace_label": dict(_TRACE_DIRECTIONS).get(trace.direction, ""),
-            "trace_direction_links": tuple(
-                {
-                    "label": label,
-                    "url": cls._trace_url(trace.focus, name, lens_name, trace.depth),
-                    "current": name == trace.direction,
-                }
-                for name, label in _TRACE_DIRECTIONS
-            ),
-            "trace_depth_links": tuple(
-                {
-                    "depth": depth,
-                    "url": cls._trace_url(trace.focus, trace.direction, lens_name, depth),
-                    "current": depth == trace.depth,
-                }
-                for depth in range(1, 6)
-            ),
-        }
+            id="trace",
+            aside=said,
+            presses=(PageAction("Clear", _reset_url(lens_name)),),
+        )
 
     @classmethod
     def node_items(

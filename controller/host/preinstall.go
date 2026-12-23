@@ -24,15 +24,14 @@ func (d *Deployer) stageTree(ctx context.Context, image string) (string, error) 
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := d.extract(ctx, image, dir); err != nil {
-		os.RemoveAll(dir)
-		return "", err
+	err := d.extract(ctx, image, dir)
+	if err == nil {
+		err = seal(dir, d.Own)
 	}
-	if err := seal(dir, d.Own); err != nil {
+	if err != nil {
 		os.RemoveAll(dir)
-		return "", err
 	}
-	return dir, nil
+	return dir, err
 }
 
 // preinstall makes the accounts and directories the release's units name,

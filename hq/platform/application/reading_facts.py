@@ -7,19 +7,18 @@ withholds its rows from every rule and ``unjudged`` says why.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
-from hq.domains.control_plane.observations import ObservationRecord, stored_record
 
 from .action_links import READ_NOW_CAPABILITY, Press
 from .findings.model import Finding, FindingEstate, LookInto
 from .findings.steps import Advice, Remedy
-from .freshness import LAST_READ, freshness
+from .freshness import LAST_READ, Freshness, freshness
 from .labels import say
 from .moments import when
 from .references import Kind
@@ -40,9 +39,7 @@ class ReadingRow:
     """What one stored record of ``KIND`` says, as its rules read it.
 
     The subclass is a frozen dataclass whose fields all default, each named
-    and typed as its kind's record schema has it, and ``record`` reads one
-    stored record into it through that schema, so a value the schema requires
-    is never read as a zero. A subclass whose row derives from the record
+    and typed as its kind's record has it, which ``record`` fills. A subclass whose row derives from the record
     rather than restating it reads it its own way. A row of ``reason`` alone
     says the reading itself failed, and names nothing it reads.
     """
@@ -50,11 +47,17 @@ class ReadingRow:
     KIND: ClassVar[str]
 
     reason: str = ""
+    # When its reading was taken, which ``rows`` hands every row out with.
+    taken: datetime | None = None
 
     @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> Self:
-        read = stored_record(cls.KIND, record, ObservationRecord)
-        return cls(**{each.name: getattr(read, each.name) for each in fields(cls) if each.name != "reason"})
+    def record(cls, record: Any, snapshot: Any) -> Self:
+        named = {each.name for each in fields(cls)} - {each.name for each in fields(ReadingRow)}
+        return cls(**{name: getattr(record, name) for name in named})
+
+    @property
+    def age(self) -> Freshness:
+        return freshness(self.KIND, self.taken)
 
     @property
     def through(self) -> str:
@@ -68,12 +71,12 @@ class ReadingRow:
         own failure as a row of ``UNREAD`` or ``REFUSED``."""
 
         if not standing(snapshot.kind, snapshot).read:
-            yield cls(reason=UNREAD)
+            yield cls(reason=UNREAD, taken=snapshot.observed_at)
             return
-        for record in snapshot.records or ():
-            yield cls.record(record, snapshot)
+        for record in snapshot.loaded:
+            yield replace(cls.record(record, snapshot), taken=snapshot.observed_at)
         if snapshot.error:
-            yield cls(reason=REFUSED)
+            yield cls(reason=REFUSED, taken=snapshot.observed_at)
 
 
 def placed(
@@ -149,7 +152,11 @@ class Read[R: ReadingRow]:
 
     node: TopologyNode
     rows: tuple[R, ...]
-    taken: datetime | None
+
+    @property
+    def age(self) -> Freshness:
+        newest = max((row.taken for row in self.rows if row.taken), default=None)
+        return freshness(self.rows[0].KIND, newest)
 
 
 def read[R: ReadingRow](estate: FindingEstate, row: type[R]) -> tuple[Read[R], ...]:
@@ -158,22 +165,19 @@ def read[R: ReadingRow](estate: FindingEstate, row: type[R]) -> tuple[Read[R], .
     found = by_node(
         estate,
         (
-            (snapshot.controller_id, item.through, (item, snapshot.observed_at))
+            (snapshot.controller_id, item.through, item)
             for snapshot in snapshots_of(row.KIND)
             for item in row.rows(snapshot)
         ),
     )
-    return tuple(
-        Read(node, tuple(item for item, _at in items), max((at for _item, at in items if at), default=None))
-        for node, items in found
-    )
+    return tuple(Read(node, tuple(items)) for node, items in found)
 
 
 def fresh[R: ReadingRow](estate: FindingEstate, row: type[R]) -> Iterator[Read[R]]:
     """What ``read`` holds while its reading is young enough to judge."""
 
     for found in read(estate, row):
-        if not freshness(row.KIND, found.taken).stale:
+        if not found.age.stale:
             yield found
 
 
@@ -222,7 +226,7 @@ class OnEachMachine[R: ReadingRow]:
                     gist=self.gist(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
                     fixes=tuple(step for row in picked for step in self.fixes(node, row)),
-                    observed_at=reading.taken,
+                    observed_at=reading.age.observed_at,
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),
                     remedy=self.remedy(picked),
@@ -278,6 +282,6 @@ def unjudged(estate: FindingEstate, row: type[ReadingRow]) -> Iterator[Unjudged]
 
     refused = {node.id: held for node, held in refusals(estate)}
     for found in read(estate, row):
-        if found.taken is not None and freshness(row.KIND, found.taken).stale:
+        if (age := found.age).stale and age.observed_at is not None:
             refusal = next((item for item in refused.get(found.node.id, ()) if item.action == READINGS_ACTION), None)
-            yield Unjudged(found.node, found.taken, refusal)
+            yield Unjudged(found.node, age.observed_at, refusal)

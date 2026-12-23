@@ -13,82 +13,61 @@ from tools.pipeline import plugin_identity
 ROOT = Path(__file__).resolve().parents[3]
 
 
-class PluginApiVersionTests(SimpleTestCase):
-    def test_a_host_that_declares_none_is_refused(self):
-        with tempfile.TemporaryDirectory() as directory:
-            plugins = Path(directory) / plugin_identity.PLUGINS
-            plugins.parent.mkdir(parents=True)
-            plugins.write_text("PLUGIN_API_VERSION = compute()\n")
-            with self.assertRaises(SystemExit):
-                plugin_identity.plugin_api_version(Path(directory))
-
-
 class PluginIdentityTests(SimpleTestCase):
-    """An extension's identity is read from its package, and only from there."""
+    def package(self, manifest: str = "", name: str = "example-alpha", **fields: str) -> Path:
+        """A package of ``name`` whose manifest is ``manifest``, or declares example.alpha with ``fields`` over it."""
 
-    def package(self, manifest: str, name: str = "example-alpha") -> Path:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        root = Path(directory.name)
-        (root / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1.0"\n')
-        source = root / "src" / "example_alpha"
-        source.mkdir(parents=True)
-        (source / "plugin.py").write_text(manifest)
-        return root
-
-    def manifest(self, **fields: str) -> str:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         declared = {
             "id": '"example.alpha"',
             "distribution": '"example-alpha"',
             "django_apps": '("example_alpha",)',
         } | fields
         body = ", ".join(f"{key}={value}" for key, value in declared.items())
-        return f"from hq_sdk.plugin import PluginManifest\nplugin = PluginManifest({body})\n"
-
-    def test_the_package_declares_everything_admission_needs(self):
-        found = plugin_identity.identity(self.package(self.manifest()))
-        self.assertEqual(
-            found,
-            {
-                "distribution": "example-alpha",
-                "plugin-id": "example.alpha",
-                "plugin-reference": "example_alpha.plugin:plugin",
-                "django-app": "example_alpha",
-            },
+        (root / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1.0"\n')
+        source = root / "src" / "example_alpha"
+        source.mkdir(parents=True)
+        (source / "plugin.py").write_text(
+            manifest or f"from hq_sdk.plugin import PluginManifest\nplugin = PluginManifest({body})\n"
         )
+        return root
 
-    def test_a_package_that_disagrees_with_itself_is_refused(self):
-        cases = {
-            "distribution": self.manifest(distribution='"example-beta"'),
-            "django_apps": self.manifest(django_apps='("other",)'),
-            "a literal": self.manifest(id="IDENTIFIER"),
-            "no module-level": "plugin = make()\n",
-        }
-        for reason, manifest in cases.items():
-            with self.subTest(reason=reason), self.assertRaises(SystemExit) as refused:
-                plugin_identity.identity(self.package(manifest))
-            self.assertIn(reason, str(refused.exception))
-
-    def test_a_manifest_naming_another_repository_is_refused_where_it_is_admitted(self):
-        package = self.package(self.manifest(source_repository='"owner/example-alpha"'))
-        self.assertEqual(plugin_identity.identity(package, "owner/example-alpha")["plugin-id"], "example.alpha")
-        with self.assertRaises(SystemExit) as refused:
-            plugin_identity.identity(package, "owner/example-extensions")
-        self.assertIn("owner/example-extensions", str(refused.exception))
-
-    def test_a_manifest_away_from_its_package_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            plugin_identity.identity(self.package(self.manifest(), name="example-gamma"))
-        self.assertIn("src/example_gamma/plugin.py", str(refused.exception))
-
-    def test_an_admission_reads_the_plugin_api_beside_the_identity(self):
+    def test_an_admission_reads_the_packages_identity_and_the_plugin_api_this_host_speaks(self):
         printed = subprocess.run(
-            [sys.executable, "-P", "-m", "tools.pipeline.plugin_identity", str(self.package(self.manifest()))],
+            [sys.executable, "-P", "-m", "tools.pipeline.plugin_identity", str(self.package())],
             env={"PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=True,
         ).stdout
-        outputs = dict(line.split("=", 1) for line in printed.splitlines())
-        self.assertEqual(outputs["plugin-id"], "example.alpha")
-        self.assertEqual(outputs["plugin-api-version"], str(PLUGIN_API_VERSION))
+        self.assertEqual(
+            dict(line.split("=", 1) for line in printed.splitlines()),
+            {
+                "distribution": "example-alpha",
+                "plugin-id": "example.alpha",
+                "plugin-reference": "example_alpha.plugin:plugin",
+                "django-app": "example_alpha",
+                "plugin-api-version": str(PLUGIN_API_VERSION),
+            },
+        )
+
+    def test_a_package_that_disagrees_with_itself_or_its_repository_is_refused(self):
+        repository = "owner/example-extensions"
+        named = {"source_repository": f'"{repository}"'}
+        plugin_identity.identity(self.package(**named), repository)
+        for reason, package in (
+            ("distribution", self.package(distribution='"example-beta"')),
+            ("django_apps", self.package(django_apps='("other",)')),
+            ("a literal", self.package(id="IDENTIFIER", **named)),
+            ("no module-level", self.package("plugin = make()\n")),
+            (repository, self.package(source_repository='"owner/example-alpha"')),
+            ("src/example_gamma/plugin.py", self.package(name="example-gamma")),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaises(SystemExit) as refused:
+                    plugin_identity.identity(package, repository)
+                self.assertIn(reason, str(refused.exception))
+
+    def test_a_host_that_declares_no_plugin_api_is_refused(self):
+        with self.assertRaises(SystemExit):
+            plugin_identity.spoken("plugins.py", "PLUGIN_API_VERSION = compute()\n")

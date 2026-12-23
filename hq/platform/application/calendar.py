@@ -23,6 +23,7 @@ from .display_words import refused
 from .tone import Phrase, Tone
 from .web_addresses import link_url
 lazy from . import domains
+lazy from .action_links import Press
 lazy from .moments import clock, month as month_name, weekday
 lazy from .pages import PageAction
 lazy from .ui import ended
@@ -211,7 +212,7 @@ class SourceView:
     def choice(self) -> PageAction | None:
         """The press that shows it, or hides it while shown, for a reader who may choose."""
 
-        return PageAction.post(CHOOSE_SOURCE, self.id, sends={"shown": "0" if self.shown else "1"})
+        return PageAction.of(Press(CHOOSE_SOURCE, self.id, sends={"shown": "0" if self.shown else "1"}))
 
 
 @dataclass(frozen=True, slots=True)

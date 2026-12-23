@@ -30,8 +30,7 @@ from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from . import playbook_reach
 lazy from .infrastructure import enabled_resources
-lazy from .tailnet import TAILNET_KIND, policy
-lazy from .tailnet_presence import Presence, tailnet_presence
+lazy from .tailnet import TAILNET_KIND, Device, devices, policy
 lazy from .tailnet_signers import signers
 lazy from .topology_estate import machine_nodes, stood_for
 
@@ -101,8 +100,8 @@ def _released(one: str, other: str) -> int:
 _BY_RELEASE = cmp_to_key(_released)
 
 
-def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDevice:
-    running = _release(presence.client_version) or presence.client_version
+def _row(presence: Device, newest: str, settled: frozenset[str]) -> TailnetDevice:
+    running = _release(presence.client_version or "") or presence.client_version or ""
     return TailnetDevice(
         key_expires=presence.key_expires,
         unauthorized=presence.authorized is False,
@@ -117,7 +116,7 @@ def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDev
         os=presence.os,
         unapproved=presence.unapproved_routes,
         exit_unapproved=presence.offers_exit_node is True and not presence.exit_node_approved,
-        console=tailscale_machine({"addresses": presence.addresses}),
+        console=tailscale_machine(presence.addresses),
     )
 
 
@@ -125,14 +124,13 @@ def _row(presence: Presence, newest: str, settled: frozenset[str]) -> TailnetDev
 def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     """Each device's row, by the name of the machine it belongs to, read once per projection."""
 
-    present = tailnet_presence()
-    reported = [presence.client_version for presence in present.values() if version(presence.client_version)]
+    present = devices()
+    runs = [(presence.client_version or "", presence) for presence in present.values()]
+    reported = [client for client, _presence in runs if version(client)]
     newest = _release(max(reported, key=_BY_RELEASE, default=""))
     # Each release a device runs with no update offered for it.
     settled = frozenset(
-        _release(presence.client_version)
-        for presence in present.values()
-        if version(presence.client_version) and not presence.update_available
+        _release(client) for client, presence in runs if version(client) and not presence.update_available
     )
     return tuple((name, _row(presence, newest, settled)) for name, presence in present.items())
 
@@ -419,6 +417,7 @@ RULES: tuple[FindingRule, ...] = (
             Tone.ATTENTION: f"a machine's tailnet key runs out within {KEY_EXPIRY_ATTENTION_DAYS}",
         },
         clears=f"the key runs more than {KEY_EXPIRY_ATTENTION_DAYS} out, or key expiry is off",
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-device-locked-out",
@@ -429,6 +428,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(SIGN_IT, ONLY_SIGNERS),
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "tailnet lock keeps a device off the tailnet"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-device-unapproved",
@@ -442,6 +442,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "a device waits for approval to join the tailnet"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-lock-unsigned",
@@ -452,6 +453,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(SIGN_IT, ONLY_SIGNERS),
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "a device has no tailnet lock signature"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-lock-server-signs",
@@ -468,6 +470,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "tailnet lock trusts a server's key to sign"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-client-update",
@@ -478,6 +481,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Update Tailscale")),
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-routes-unapproved",
@@ -494,5 +498,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a machine offers routes nobody has approved"},
+        tools=("tailscale",),
     ),
 )

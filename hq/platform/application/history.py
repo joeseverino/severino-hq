@@ -8,7 +8,7 @@ it was first seen. Read only from what is already stored; nothing here polls.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -35,7 +35,7 @@ from django.db.models import (
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
 lazy from hq.domains.docs_index.models import DocumentationRecord
 lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural, subject_reference, who
@@ -45,7 +45,7 @@ lazy from hq.platform.core.models import AuditLog, object_type_label
 from .derivations import written_with
 from .doors import Attribution
 from .entity_links import container_link, entity_link
-from .facts import inventory_records
+from .facts import records_of
 from .figured import Figure
 from .labels import Listed, lower_first, short_commit
 from .moments import Span, epoch, moment
@@ -111,8 +111,11 @@ SOURCES = (
     (DEPLOYS, "Deploys"),
     (CONTAINERS, "Containers"),
 )
-# The sources that live in a connection's reading rather than in the audit log.
-EXTERNAL = frozenset({DEPLOYS, CONTAINERS})
+# The sources that live in a connection's reading rather than in the audit log, each with that reading.
+TOLD_BY: Mapping[str, tuple[str, ...]] = frozendict(
+    {DEPLOYS: ("github.repository",), CONTAINERS: ("portainer.container",)}
+)
+EXTERNAL = frozenset(TOLD_BY)
 
 
 def read_request_type() -> str:
@@ -870,11 +873,9 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         each.append((place, condition))
     found: list[dict[str, Attribution]] = [{} for _ in asked]
     rows = AuditLog.objects.filter(Q(*(condition for _place, condition in each), _connector=Q.OR))
-    asks = Case(*(When(condition, then=Value(place)) for place, condition in each), default=Value(-1))
-    first = rows.annotate(
-        asked=asks,
-        place=Window(RowNumber(), partition_by=(asks, F("object_id")), order_by=(F("created_at").asc(), F("pk").asc())),
-    ).filter(place=1)
+    # Which act a row answers, which only a call asking for several has to be told.
+    if len(each) > 1:
+        rows = rows.annotate(asked=Case(*(When(condition, then=Value(place)) for place, condition in each)))
     labels = {label for acts in asked for label in acts.object_types}
     records = frozenset(model._meta.db_table for model, label in audited_labels().items() if label in labels)
     # A record's audit row is written in the transaction that writes the
@@ -882,8 +883,11 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
     # user table read with it: who did each moves with the records.
     reading = written_with(AuditLog._meta.db_table, records) if len(records) == len(labels) else nullcontext()
     with reading:
-        for row in first.select_related("user"):
-            found[row.asked][row.object_id] = who(row)
+        # A record has few rows of an act, so the first is kept as they are read.
+        for row in rows.select_related("user").order_by("created_at", "pk"):
+            answers = found[getattr(row, "asked", 0)]
+            if row.object_id not in answers:
+                answers[row.object_id] = who(row)
     return found
 
 
@@ -965,20 +969,20 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
 
 def _starts(since: datetime | None, until: datetime | None) -> list[Moment]:
     found = []
-    for _snapshot, record in inventory_records(RUNTIME_KIND):
-        at = _between(record.get("started_at"), since, until)
+    for record in records_of(RuntimeRecord):
+        at = _between(record.started_at, since, until)
         if at is not None:
             found.append(
                 Moment(
                     at,
                     "Container",
-                    f"{record.get('container')} started on {record.get('host')}",
+                    f"{record.container} started on {record.host}",
                     detail="created, recreated or restarted",
                     # Its row on its machine's page: a start is dated for every
                     # container, tracked or not.
-                    url=container_link(str(record.get("host") or ""), str(record.get("container") or "")).url,
+                    url=container_link(record.host, record.container).url,
                     actor="Docker",
-                    like=("container", "containers", f"started on {record.get('host')}"),
+                    like=("container", "containers", f"started on {record.host}"),
                 )
             )
     return found

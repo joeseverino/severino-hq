@@ -33,11 +33,13 @@ lazy from .findings.rules import rule_for
 lazy from .history import asked_by
 lazy from .json_schemas import json_schema
 lazy from .moments import when
+lazy from .page_body import Section, listed
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
 lazy from .run_readings import wording
-lazy from .service_context import Cell, ServiceSection, machines_cell, recent_work
+lazy from .service_context import machines_cell, recent_work
+lazy from .tables import Cell
 lazy from .work_runs import recent_runs
 
 
@@ -47,7 +49,7 @@ def _rules(rules: tuple[str, ...]) -> str:
     return "; ".join(found.title for rule in rules if (found := rule_for(rule)))
 
 
-def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSection | None:
+def _held_runs(manifest: OperationManifest, principal: Principal) -> Section | None:
     """The runs of ``manifest`` waiting for a person's approval that
     ``principal`` may read, each linked to the request it is decided on; None
     when none waits."""
@@ -69,9 +71,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
     )
     if not records:
         return None
-    return ServiceSection(
-        id="held-runs", label="Waiting for approval", columns=("Machines", "State", "Asked", "By"), records=records
-    )
+    return Section("Waiting for approval", listed(("Machines", "State", "Asked", "By"), records))
 
 
 def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:

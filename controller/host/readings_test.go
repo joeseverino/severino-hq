@@ -1,7 +1,6 @@
 package host
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -17,9 +16,7 @@ func TestReportedPassesOverAnInstanceWithNoUnitType(t *testing.T) {
 		"b.timer":      "[Timer]\nUnit=job@one.service\n",
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(dir, name), body)
 	}
 	shipped, _ := Shipped(dir)
 

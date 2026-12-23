@@ -40,7 +40,7 @@ def landing(root: Path, among: Collection[str] = ()) -> Landing | None:
     own off it, then fewest of the branch's it lacks), and named as that branch is pushed, since its
     pull request names its upstream; a tie is no landing. A branch with no upstream is another
     worktree's own work, which no tree is made from, however near. A detached tree lands nowhere: it
-    is a gate's copy of one commit (test --at, the second machine's)."""
+    is a gate's copy of one commit (test --at)."""
 
     if not (own := git(root, "symbolic-ref", "-q", "--short", "HEAD")):
         return None

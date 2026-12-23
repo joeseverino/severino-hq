@@ -2725,6 +2725,10 @@
       "CloudflareDNSRecordRecord": {
         "description": "One DNS record as Cloudflare holds it.",
         "properties": {
+          "connection_ref": {
+            "default": "",
+            "type": "string"
+          },
           "zone": {
             "type": "string"
           },
@@ -2760,6 +2764,7 @@
           }
         },
         "required": [
+          "connection_ref",
           "zone",
           "record_id",
           "name",
@@ -2825,7 +2830,10 @@
             "description": "Seconds resolvers may cache this. 1 is automatic.",
             "maximum": 86400,
             "minimum": 1,
-            "type": "integer"
+            "type": "integer",
+            "x-enumDescriptions": {
+              "1": "automatic"
+            }
           }
         },
         "required": [
@@ -7473,6 +7481,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "stream_ports": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -7482,7 +7497,8 @@
           "provider",
           "domains",
           "expires_on",
-          "serves"
+          "serves",
+          "stream_ports"
         ],
         "type": "object",
         "description": "One npm.certificate record: NPM certificate."
@@ -7584,6 +7600,10 @@
       "NPMProxyHostRecord": {
         "description": "One proxy host, by the names NPM gives its settings.",
         "properties": {
+          "connection_ref": {
+            "default": "",
+            "type": "string"
+          },
           "domain_names": {
             "items": {
               "type": "string"
@@ -7677,6 +7697,7 @@
           }
         },
         "required": [
+          "connection_ref",
           "domain_names",
           "forward_scheme",
           "forward_host",
@@ -7761,7 +7782,10 @@
             "description": "An Nginx Proxy Manager access list id. 0 means none.",
             "maximum": 9223372036854775807,
             "minimum": 0,
-            "type": "integer"
+            "type": "integer",
+            "x-enumDescriptions": {
+              "0": "none"
+            }
           },
           "advanced_config": {
             "default": "",
@@ -7777,7 +7801,10 @@
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null,
-            "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit."
+            "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
+            "x-enumDescriptions": {
+              "0": "any size"
+            }
           },
           "hsts_enabled": {
             "default": false,
@@ -8416,8 +8443,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The name each agent named by a metadata document gives itself there, by its client id.",
-            "maxProperties": 200,
+            "description": "The name Pocket ID lists each client by, by its client id.",
+            "maxProperties": 2000,
             "type": "object"
           },
           "key_id": {
@@ -8485,7 +8512,7 @@
           },
           "agents": {
             "default": [],
-            "description": "Each client HQ granted that Pocket ID lists, as the last read found it.",
+            "description": "Each client HQ granted, or that signs in to HQ as itself, that Pocket ID lists.",
             "items": {
               "$ref": "#/components/schemas/PocketIDClient"
             },
@@ -8597,6 +8624,19 @@
             "description": "Whether it holds own_device on HQ's API.",
             "type": "boolean"
           },
+          "itself": {
+            "default": false,
+            "description": "Whether it is an agent that signs in as itself: confidential, and holding HQ's API as itself or a federated credential whose issuer is HQ's address.",
+            "type": "boolean"
+          },
+          "holds": {
+            "default": [],
+            "description": "The permissions it holds as itself on HQ's API, each by its key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "policy": {
             "$ref": "#/components/schemas/PocketIDPolicy",
             "description": "Its own claim-mapping policy, where it has one; else no name."
@@ -8631,6 +8671,8 @@
           "restricted",
           "groups",
           "own_device",
+          "itself",
+          "holds",
           "policy",
           "held_keys",
           "held_replay",

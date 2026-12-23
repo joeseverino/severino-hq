@@ -5,12 +5,6 @@
 
 /* ── The layout part's kinds ({% layout %}) and section cards ───── */
 
-/* Two columns at most: a track is never narrower than half the row, so four
-   cards pair up 2+2 instead of leaving one orphaned, and below two 320px
-   tracks it is one column with no breakpoint. */
-/* stylelint-disable-next-line declaration-property-value-disallowed-list -- a pair, like beside like, at most two to a row; the layout part's pair, {% layout kind="pair" %} */
-.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, (100% - var(--layout-gap)) / 2)), 1fr)); gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
-
 /* A line of small things that wraps. */
 .layout-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 /* A main panel with a companion, each sized in width to what it holds. They
@@ -32,60 +26,51 @@
    Every member grows and none caps its width, so each row ends at the
    flow's end whatever its members hold: a card of a few facts keeps them at
    its start inside a frame that fills its share. A run of narrower cards
-   sets a narrower basis on its flow; `.domain-charts` is the flow at the
-   width a chart keeps its scale. */
-.section-flow, .domain-charts { --flow-basis: 22rem; display: flex; flex-wrap: wrap; gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
-.domain-charts { --flow-basis: 30rem; }
-.section-flow > *, .domain-charts > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
-/* What is not a section or a card (a fold, a paragraph) and a section holding
-   a table of four columns or more (a month is seven days, not columns) take
-   the whole row. The markup puts them ahead of the short ones, which collect
-   after them to share rows rather than each sitting beside the gap a wide
-   one leaves. The flow paints in the markup's order, so what is read and
-   where the keyboard goes is what is drawn: nothing here reorders a member.
-   Four to six of the sections that share rows (every one but those) are
-   counted into rows as a band's cells are (figures.css), so none is left
-   alone under a fuller row: four stand four across, two over two or one to a
+   sets a narrower basis on its flow. */
+.section-flow {
+  --flow-basis: 22rem; --tracks-floor: var(--flow-basis); --tracks-gutter: var(--layout-gap);
+  display: flex; flex-wrap: wrap; gap: var(--layout-gap); margin: 0 0 var(--stack-gap);
+}
+/* A table of two columns or three, a chart or a route needs that width before it shares
+   a row, so a flow holding one asks it of every member: a floor on the one
+   alone would leave the rest three to its row. */
+.section-flow:has(> .section .chart-frame),
+.section-flow:has(> .section > .section-body > .check-ladder.is-route),
+.section-flow:has(> .section table:not(.month-grid) > thead > tr > :last-child:nth-child(n + 2):nth-child(-n + 3)) { --flow-basis: 29rem; }
+.section-flow > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
+/* A fold and a section holding a table of four columns or more (a month is
+   seven days, not columns) take the whole row, and everything else shares
+   one. The flow paints in the markup's order, so what is read and where the
+   keyboard goes is what is drawn: nothing here reorders a member.
+   Four to six sections are counted into rows as a band's cells are
+   (figures.css), so none is left alone under a fuller row: four stand four across, two over two or one to a
    row, five three over two, six three over three. Two and three keep the
    flow's rows, where the only rows with no lone section would stack them one
    to a row. A member's own basis stays its floor, so one that asks for more
    room before it shares a row (a route, below) keeps it. */
-.section-flow {
-  --tracks-floor: var(--flow-basis);
-  --tracks-gutter: var(--layout-gap);
-}
-.section-flow > :not(section, article, figure.section),
+.section-flow > details,
 .section-flow > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(4 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(4 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(5 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(5 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-5-3-1)); }
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(6 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))),
-.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))):nth-child(1 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))):nth-last-child(6 of :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))))) ~ :is(.section-flow > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4)))) { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
+.section-flow > section:first-child:nth-last-child(4),
+.section-flow > section:first-child:nth-last-child(4) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
+.section-flow > section:first-child:nth-last-child(5),
+.section-flow > section:first-child:nth-last-child(5) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-5-3-2-1)); }
+.section-flow > section:first-child:nth-last-child(6),
+.section-flow > section:first-child:nth-last-child(6) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
    band. The added room goes to what draws taller truthfully, a chart
    (figures.css), a month's weeks or a table's own frame; anything else
    leaves it under its content, its foot at the bottom. No padding fills it. */
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) {
+:is(.split, .section-flow) > .section:not(details) {
   display: flex; flex-direction: column;
 }
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body { flex-grow: 1; }
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .chart-scroll, > .month-grid) { display: flex; flex-direction: column; }
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .chart-scroll, .month-grid),
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) .chart-scroll > .chart-frame,
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) .chart-frame > :is(.bar-chart, .line-chart) { flex-grow: 1; }
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) :is(.chart-scroll, .chart-frame) { display: flex; flex-direction: column; }
-:is(.two-col, .split, .section-flow, .domain-charts) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
-/* Each member of a pair takes two of its rows, a section its head on the
-   first and its body on the second (subgrid), so the heads of a row are one
-   height and the bodies beside them, a chart's plot with its gridlines, start
-   on one line however many lines a head's words take (`grid-row`, below). */
-.two-col > .section:not(details) {
-  display: grid; grid-template-rows: subgrid; row-gap: 0;
-}
-.two-col > .section:not(details) > .section-head { grid-row: 1; }
-.two-col > .section:not(details) > .section-body { grid-row: 2; }
+:is(.split, .section-flow) > .section:not(details) > .section-body { flex-grow: 1; }
+:is(.split, .section-flow) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .chart-scroll, > .month-grid) { display: flex; flex-direction: column; }
+:is(.split, .section-flow) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .chart-scroll, .month-grid),
+:is(.split, .section-flow) > .section:not(details) .chart-scroll > .chart-frame,
+:is(.split, .section-flow) > .section:not(details) .chart-frame > :is(.bar-chart, .line-chart) { flex-grow: 1; }
+:is(.split, .section-flow) > .section:not(details) :is(.chart-scroll, .chart-frame) { display: flex; flex-direction: column; }
+:is(.split, .section-flow) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
 /* A section laid in the tracks of the grid it stands in (`tracks=True`)
    spans them, its head across them and its body's members in them (subgrid),
    so the members of sections one over another line up, as grouped cards do
@@ -93,28 +78,22 @@
 .section-tracks, .section-tracks > .section-body { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
 .section-tracks > .section-head { grid-column: 1 / -1; }
 .section-tracks > .section-body { row-gap: var(--space-3); }
-/* A layout any of whose members is or holds a fold, or holds a table longer
-   than a card (`data-long`, drawn_tables), does not share its rows' height:
-   each member stands at its own, so opening a fold changes no other member,
-   and a long table never stretches its partners into tall empty boxes (a
-   pair's member leaves its rows, since a subgrid always fills them). */
-:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > * { align-self: start; }
-:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) > .section:not(details) { display: flex; }
+/* A layout any of whose members is or holds a fold, and a split that holds a
+   table longer than a card (`data-long`, `DataTable.long`, which takes the
+   row of a flow), does not share its rows' height: each member stands at its
+   own, so opening a fold changes no other member, and a long table never
+   stretches its partners into tall empty boxes. */
+:is(.split, .section-flow):has(> details, > .section details) > *,
+.split:has(> .section .table-scroll[data-long]) > * { align-self: start; }
 
-.two-col > div, .card { padding: var(--surface-inset, var(--space-8) var(--space-9)); }
 /* A card is as narrow as the column or track it is placed in, never as wide
    as its longest line, so on a phone its content wraps inside it rather than
    pushing it past the screen's edge. */
-.card { min-inline-size: 0; }
+.card { padding: var(--surface-inset, var(--space-8) var(--space-9)); min-inline-size: 0; }
 /* A card of an account's identity (partials/_identity.html) and its band of counts heads with both on one line once it holds the identity beside four counts across: the account at the start, its counts after it. Narrower, the band takes the line below, as wide as the card. */
 .card:has(> .identity + .facts-band:last-child) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-20); }
 .card > .identity:has(+ .facts-band:last-child) { flex: 1 1 16rem; margin: 0; }
 .card > .identity + .facts-band:last-child { flex: 1 1 calc(48rem + 3 * var(--space-20)); margin: 0; }
-/* Inside a layout container the gap is the separation, so a section's own
-   stacking margin is dead space, and a member is as narrow as its track.
-   Declared after the section rules above so it wins on source order at
-   equal specificity. */
-.two-col > * { grid-row: span 2; min-width: 0; margin-bottom: 0; }
 
 /* What sits beside the heading takes the next line when the two do not fit.
    The row starts at the heading: a folded section's toggle mark is an item
@@ -173,14 +152,10 @@
    than its companion, which holds its basis beside it and, wrapped under it,
    is alone on its line and takes the width. */
 .split > .section:first-child:has(> .section-body > .month-grid) { flex: 999 1 36rem; }
-/* A route (`{% check_ladder route=True %}`) in a flow asks for room for a
-   stop's kind, its value and its checks on one line before it shares a row,
-   and its section is the box its narrow layout asks of (connection.css). A
-   flow holding one counts its rows on that room, so the route keeps it and
-   none is left alone under a fuller row. */
-.section-flow:has(> .section > .section-body > .check-ladder.is-route) { --tracks-floor: 30rem; }
+/* A route's section (`{% check_ladder route=True %}`) is the box its narrow
+   layout asks of (connection.css). */
 .section:has(> .section-body > .check-ladder.is-route) {
-  --flow-basis: var(--tracks-floor); display: grid; gap: var(--space-4); align-content: start; container: route / inline-size;
+  display: grid; gap: var(--space-4); align-content: start; container: route / inline-size;
 }
 /* Seven equal columns: the one fixed grid here, because weeks must line up. */
 /* Its boxes are kept apart, so a day's box and its rule are a column's
@@ -368,51 +343,11 @@
 .calendar-day.is-filler { border-color: transparent; }
 .calendar-day[data-tip] { cursor: default; }
 
-.list-rows li {
-  padding: var(--space-4) var(--frame-inset, 0);
-  border-bottom: 1px solid var(--line-2);
-  display: flex; gap: var(--space-5); align-items: center; flex-wrap: wrap;
-  font-size: var(--text-sm);
-}
-.list-rows li:last-child { border-bottom: 0; }
-.list-rows li:first-child { padding-top: var(--space-2); }
-/* The name and its line come first and the meta ends the row, at its far
-   edge, where every row's date lines up with the next: each grows only as
-   far as what it holds (`max-width: max-content`), and a meta too wide to
-   stay beside them drops under them instead. */
-.list-rows .row-main { display: flex; align-items: center; gap: var(--space-4); min-width: 0; flex: 1 1 8rem; max-width: max-content; flex-wrap: wrap; }
-.list-rows .row-main > a { min-width: 0; }
-/* The title keeps the line its marker is on. Wrapping places a flex item by
-   its full content width, so a long name would drop below its dot; a modest
-   basis keeps them together and the name wraps inside itself instead. */
-.list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; }
-.list-rows .row-meta { color: var(--muted); font-size: var(--text-xs); margin-inline-start: auto; }
-/* A row's actions end its line, after the meta or, with none, in its place. */
-.list-rows .row-actions { margin-inline-start: auto; }
-.list-rows .row-meta ~ .row-actions { margin-inline-start: 0; }
-.list-rows .row-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
-/* A list of places to go: the whole row is its title's link, stretched over
-   it, so the row is one target and its markup stays a link around a name. */
-.whole-rows li { position: relative; }
-/* A link or a label stretched over the whole of its row or card, so
-   the box is the target. */
-.whole-rows .row-main > a::before, .choice-card > label::before { content: ""; position: absolute; inset: 0; }
-/* A title is ink however it links: its own address, or a thing it names. */
-.list-rows :is(a strong, strong > a) { color: var(--ink); font-weight: 600; }
-.list-rows :is(a:hover strong, strong > a:hover) { color: var(--accent); }
-/* A snippet belongs to the line it is under, so it sits closer to it than
-   the row's gap. */
-.list-rows li:has(> .row-snippet) { row-gap: var(--space-1); }
-/* A match is part of the word it is found in, so it adds no room inside it, and reads in the ink of what it names. */
-.list-rows .row-snippet mark { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); border-radius: var(--radius-sm); font-weight: 600; }
+/* A label stretched over the whole of its card, so the box is the target. */
+.choice-card > label::before { content: ""; position: absolute; inset: 0; }
 
-/* Prose list: sentences, where .list-rows carries chips.
-   `.row-main` is a flex container, which is right for a row assembled from a
-   dot, a link and a badge and wrong for a sentence: every inline element in a
-   flex container becomes a block-level flex item, so emphasis inside one is
-   laid out as a separate box and the sentence comes apart at the seams. This
-   is the other list: bullets or numbers, ordinary inline flow inside, and a
-   trailing muted note. */
+/* Prose list: sentences, as bullets or numbers, each in ordinary inline flow
+   with a trailing muted note. */
 .prose-list { margin: var(--space-4) 0 0; padding-left: var(--space-10); font-size: var(--text-sm); }
 .prose-list li { margin: 0 0 var(--space-4); line-height: 1.55; }
 .prose-list li:last-child { margin-bottom: 0; }
@@ -531,7 +466,7 @@ td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); 
 .address-list > li > :first-child { color: var(--muted); }
 .address-list > li > :last-child { justify-self: start; max-inline-size: 100%; }
 /* The kicker, the one voice in capitals: over a heading or a group of facts,
-   a timeline's month, a calendar's weekdays, Command Center's group heads.
+   a horizon's month, a calendar's weekdays, Command Center's group heads.
    Where it stands is its part's rule. */
 .eyebrow { font-size: var(--text-3xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
 

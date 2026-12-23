@@ -5,8 +5,7 @@ page of the events Worker, a service page of the Worker answering at its name.""
 from collections.abc import Sequence
 from datetime import datetime
 
-from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerDeploymentRecord, WorkerRecord
-lazy from hq.domains.control_plane.observations import stored_record
+from hq.domains.control_plane.observations.cloudflare import WorkerDeploymentRecord, WorkerRecord
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer
@@ -17,7 +16,7 @@ from .projection import projected
 from .tables import Cell, Fact
 from .tone import Phrase, Tone
 from .ui import counted, measured
-lazy from .facts import Subject, loaded, readings, stored_snapshots
+lazy from .facts import Subject, last_held, readings
 
 # A count the reading's invocations part did not read.
 REFUSED = Unreadable("refused")
@@ -29,7 +28,7 @@ DEPLOYMENT_COLUMNS = ("Version", "Source", "By", "Deployed")
 def workers() -> tuple[WorkerRecord, ...]:
     """Every Worker every connection read, as its stored records say it."""
 
-    return tuple(record for row in stored_snapshots().get(WORKER_KIND, ()) for record in loaded(row, WorkerRecord))
+    return tuple(record for _snapshot, record in last_held(WorkerRecord))
 
 
 def named(name: str) -> WorkerRecord | None:
@@ -51,8 +50,7 @@ def at(service) -> WorkerRecord | None:
     """The Worker answering at one of ``service``'s names, or None."""
 
     subject = Subject.of(hostnames=(service.hostname, *service.aliases))
-    joined = next(iter(readings().about(subject, kinds=(WORKER_KIND,))), None)
-    return stored_record(WORKER_KIND, joined.record, WorkerRecord) if joined else None
+    return next(iter(readings().records(WorkerRecord, subject)), None)
 
 
 def serving(worker: WorkerRecord) -> WorkerDeploymentRecord | None:

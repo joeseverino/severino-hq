@@ -18,20 +18,31 @@ from django.utils import timezone
 from hq.platform.application.role_choices import Role
 from hq.platform.core import source
 from hq.platform.core.audit import audited_labels
-from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount
+from hq.platform.core.models import AgentDevice, AgentIdentity, AgentSignIn, AuditLog, LinkedAccount
 
 from . import agent_devices, agent_limits, denials, roles
-from .agent_access import DeclaredAPI, GrantStanding, agent_label, agent_name, client_names, declared, grant_standing
+from .agent_access import (
+    DeclaredAPI,
+    GrantStanding,
+    agent_label,
+    agent_name,
+    client_names,
+    client_page,
+    client_read,
+    declared,
+    grant_standing,
+    machine_clients,
+    machine_grant,
+    machine_grantable,
+)
 from .agent_devices import DeviceStanding
-from .linked_accounts import TAILNET, tailnet_agreement_of
+from .agent_registry import identities
+from .linked_accounts import tailnet_agreement_of
 from .refusal_codes import LATER_CODES, Code
 from .security import (
-    MCP_INTERFACE,
     Capability,
-    Principal,
     agent_grant,
     agent_grantable,
-    could_ever_hold,
     subject_of,
     web_principal,
 )
@@ -164,6 +175,13 @@ class Admission(Toned):
     # Granted, and its last token carried nothing HQ uses.
     SIGN_IN_AGAIN = "Sign in again", Tone.ATTENTION
     NOT_GRANTED = "Not granted", Tone.ATTENTION
+    # Granted by HQ, and its client is gone from Pocket ID.
+    UNREGISTERED = "Not in Pocket ID", Tone.ATTENTION
+    # Granted, and its first call has not come.
+    READY = "Ready", Tone.NEUTRAL
+    # Granted, and refused from every device it called from.
+    DEVICE_WAITS = "Device waiting", Tone.ATTENTION
+    DEVICE_BLOCKED = "Device blocked", Tone.SERIOUS
     NO_ROLE = "No role", Tone.ATTENTION
     BLOCKED = "Blocked", Tone.SERIOUS
 
@@ -201,11 +219,18 @@ class AgentStanding:
     streams: Streams = Streams()
     # Whether HQ grants its client what its token asks for (``grant_standing``).
     grant: GrantStanding = ""
+    # Its client's page in Pocket ID, "" where HQ last read none there.
+    page: str = ""
+    # For one that signs in as itself: whether it does so with a secret, and
+    # what Pocket ID holds for it that HQ does not declare.
+    secret: bool = False
+    undeclared: tuple[str, ...] = ()
 
     @property
     def admission(self) -> Admission:
         """Whether its tokens are let in now: a block or its person's missing
-        role first, then its grant, then what its last token carried."""
+        role first, then its grant, then the devices it calls from, then
+        what its last token carried."""
 
         if self.identity.blocked_at:
             return Admission.BLOCKED
@@ -213,9 +238,22 @@ class AgentStanding:
             return Admission.NO_ROLE
         if self.grant == "none" or (not self.grant and not self.in_force):
             return Admission.NOT_GRANTED
+        if self.grant == "absent":
+            return Admission.UNREGISTERED
         if self.grant == "granting":
             return Admission.GRANTING
+        placed = {device.standing for device in self.devices if device.record is not None}
+        if placed and DeviceStanding.APPROVED not in placed:
+            return Admission.DEVICE_WAITS if DeviceStanding.AWAITING in placed else Admission.DEVICE_BLOCKED
+        if not self.called:
+            return Admission.READY
         return Admission.ALLOWED if self.in_force else Admission.SIGN_IN_AGAIN
+
+    @property
+    def called(self) -> bool:
+        """Whether it has called HQ, which is when HQ first keeps a row of it."""
+
+        return not self.identity._state.adding
 
     @property
     def role_label(self) -> str:
@@ -229,22 +267,28 @@ class AgentStanding:
 
 
 def standings(viewer=None) -> list[AgentStanding]:
-    """Every agent HQ has seen, in client order, with its person, their role and who blocked it read in the same query.
+    """Every agent HQ has seen, and each client that signs in as itself and
+    has not called yet (``machine_clients``), by name.
 
     Each carries its devices, marked ``yours`` where ``viewer`` is the one to
     approve them, and the listen streams it holds open.
     """
 
-    identities = list(AgentIdentity.objects.select_related("person__person_role", "blocked_by"))
-    clients = sorted({identity.client_id for identity in identities})
-    activity = recent_activity(clients)
-    devices = device_rows(identities, viewer)
+    seen = list(identities().values())
+    waiting = machine_clients() - {identity.client_id for identity in seen if not identity.person_key}
     names = client_names()
+    listed = sorted(
+        (*seen, *(AgentIdentity(client_id=client, signs_in=AgentSignIn.MACHINE) for client in waiting)),
+        key=lambda identity: (agent_label(identity, names).casefold(), identity.client_id, identity.person_key),
+    )
+    clients = sorted({identity.client_id for identity in listed})
+    activity = recent_activity(clients)
+    devices = device_rows(seen, viewer)
     # What HQ declares, read as ``grant_standing`` reads it, so a row's
     # grant and what of it is in force are one reading.
     api = DeclaredAPI(record.spec, record.status or {}) if (record := declared()) else DeclaredAPI()
     found = []
-    for identity in identities:
+    for identity in listed:
         subject = subject_of(identity.client_id, identity.person_key)
         found.append(
             replace(
@@ -255,6 +299,7 @@ def standings(viewer=None) -> list[AgentStanding]:
                 devices=devices.get(identity.pk, ()),
                 streams=Streams.of(subject),
                 grant=grant_standing(identity),
+                page=client_page(identity.client_id),
             )
         )
     return found
@@ -288,7 +333,7 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
     )
     signed = dict(
         LinkedAccount.objects.filter(
-            provider=TAILNET, user_id__in={record.person_id for record in records}
+            provider=LinkedAccount.Provider.TAILNET, user_id__in={record.person_id for record in records}
         ).values_list("user_id", "login")
     )
     for record in records:
@@ -398,11 +443,18 @@ def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> 
     granted = agent_grant(identity.granted if allowed is None else allowed.intersection(identity.granted))
     person = identity.person
     if person is None:
-        # A machine's own token has no person, so what keeps a person's is
-        # refused it whatever its grant, by the question ``require`` asks.
-        nobody = Principal(identity.client_id, MCP_INTERFACE, granted)
-        its_own = (capability for capability in granted if could_ever_hold(nobody, (capability,)))
-        return AgentStanding(identity, tuple(sorted(its_own)), activity)
+        # Its next token asks for what HQ declares, so that is what is in
+        # force; with no API of HQ's to declare it, what its last one carried.
+        declares = granted if allowed is None else allowed
+        read = client_read(identity.client_id)
+        extra = set(read.holds) - set(machine_grant(identity.client_id)) if read is not None else ()
+        return AgentStanding(
+            identity,
+            tuple(sorted(declares & machine_grantable())),
+            activity,
+            secret=read is not None and bool(read.secrets),
+            undeclared=tuple(sorted(extra)),
+        )
     role = roles.role_of(person)
     # A person with no role holds nothing, so nothing is in force: the token
     # itself is refused (``security.agent_principal``), and the page says why.

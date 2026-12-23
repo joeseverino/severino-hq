@@ -773,7 +773,7 @@ class AllowanceRecord(ObservationRecord):
     # (with_others_spent), so no controller sends it. None where no earlier
     # sweep of the same hour is held.
     others_spent: SkipJsonSchema[int | None] = None
-    others_since: SkipJsonSchema[str | None] = None
+    others_since: SkipJsonSchema[Stamp] = None
 
 
 WEBHOOK_KIND = "github.webhook"
@@ -849,13 +849,13 @@ class WebhookRecord(ObservationRecord):
     deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_READ)
 
 
-def app_settings(record: Mapping[str, Any]) -> str:
+def app_settings(record: WebhookRecord) -> str:
     """The App's settings page on GitHub, where its events are ticked."""
 
-    app, owner = str(record.get("app", "")), str(record.get("owner", ""))
+    app, owner = record.app, record.owner
     if not app:
         return ""
-    if record.get("organization") and owner:
+    if record.organization and owner:
         return f"https://github.com/organizations/{owner}/settings/apps/{app}"
     return f"https://github.com/settings/apps/{app}"
 
@@ -893,18 +893,14 @@ class InstallationRecord(ObservationRecord):
     )
 
 
-def _installed(record: Mapping[str, Any]) -> str:
+def _installed(record: InstallationRecord) -> str:
     """An installation as one line: "6 repositories · actions write, contents write"."""
 
-    repositories = record.get("repositories") or ()
+    repositories = record.repositories
     shown = get_text_list([str(name).partition("/")[2] or str(name) for name in repositories], "and")
-    granted = get_text_list(
-        [f"{name} {level}" for name, level in sorted((record.get("permissions") or {}).items())], "and"
-    )
+    granted = get_text_list([f"{name} {level}" for name, level in sorted((record.permissions).items())], "and")
     reach = (
-        "All repositories"
-        if record.get("selection") == "all"
-        else counted(len(repositories), "repository", "repositories")
+        "All repositories" if record.selection == "all" else counted(len(repositories), "repository", "repositories")
     )
     return " · ".join(said for said in (f"{reach}: {shown}" if shown else reach, granted) if said)
 
@@ -946,27 +942,27 @@ def check_word(said: str) -> str:
     return _CHECK_WORDS.get(said) or capfirst(said.replace("_", " "))
 
 
-def _run_said(record: Mapping[str, Any]) -> str:
+def _run_said(record: WorkflowRunRecord) -> str:
     """A run's conclusion once it has one, else its status, in its word."""
 
-    said = str(record.get("conclusion") or record.get("status") or "")
+    said = str(record.conclusion or record.status or "")
     return check_word(said) if said else ""
 
 
-def _allowance(record: Mapping[str, Any]) -> str:
+def _allowance(record: AllowanceRecord) -> str:
     """The hour as one line: "4,210 of 5,000 left, resets 2:00 PM; HQ spent 12, others 30"."""
 
-    resets = moment(record.get("resets_at"))
-    others = record.get("others_spent")
-    since = moment(record.get("others_since")) if others is not None else None
+    resets = record.resets_at
+    others = record.others_spent
+    since = record.others_since if others is not None else None
     return say(
-        t"{int(record.get('remaining') or 0):,} of {int(record.get('limit') or 0):,} left"
-        t"{t', resets {when(resets)}' if resets is not None else ''}; HQ spent {int(record.get('spent') or 0):,}"
-        t"{t', others {int(others):,}' if others is not None else ''}{t' {since_when(since)}' if since else ''}"
+        t"{record.remaining:,} of {record.limit:,} left"
+        t"{t', resets {when(resets)}' if resets is not None else ''}; HQ spent {record.spent:,}"
+        t"{t', others {others:,}' if others is not None else ''}{t' {since_when(since)}' if since else ''}"
     )
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         REPOSITORY_KIND,
         PROVIDER,
@@ -988,9 +984,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             GitHub.VARIABLES_READ,
         ),
         parts=PARTS,
-        title=lambda record: str(record.get("repository", "")),
+        title=lambda record: record.repository,
         relation="Built from repository",
-        console=lambda record: str(record.get("url", "")),
+        console=lambda record: record.url,
         from_last=carry_held,
     ),
     ObservationSpec(
@@ -999,12 +995,12 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "GitHub workflow run",
         WorkflowRunRecord,
         requires=(GitHub.METADATA_READ, GitHub.ACTIONS_READ, GitHub.CHECKS_READ),
-        title=lambda record: f"{record.get('repository', '')} {record.get('branch', '')}: {record.get('name', '')}",
+        title=lambda record: f"{record.repository} {record.branch}: {record.name}",
         read_with=REPOSITORY_KIND,
         describe=_run_said,
         relation="Workflow run of",
-        console=lambda record: str(record.get("url", "")),
-        at=lambda record: str(record.get("created_at") or ""),
+        console=lambda record: record.url,
+        at=lambda record: record.created_at,
         from_last=carry_held,
     ),
     ObservationSpec(
@@ -1021,11 +1017,11 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             GitHub.ACTIONS_READ,
         ),
         parts=(PULL_STATES,),
-        title=lambda record: f"{record.get('repository', '')}#{record.get('number', '')}",
-        describe=lambda record: str(record.get("title", "")),
+        title=lambda record: f"{record.repository}#{record.number}",
+        describe=lambda record: record.title,
         read_with=REPOSITORY_KIND,
         relation="Open pull request of",
-        console=lambda record: str(record.get("url", "")),
+        console=lambda record: record.url,
         from_last=carry_held,
     ),
     ObservationSpec(
@@ -1034,9 +1030,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "GitHub profile",
         ProfileRecord,
         parts=(AVATAR,),
-        title=lambda record: str(record.get("login", "")),
+        title=lambda record: record.login,
         relation="Public profile of",
-        console=lambda record: str(record.get("url", "")),
+        console=lambda record: record.url,
         every=_PROFILE_EVERY,
     ),
     ObservationSpec(
@@ -1053,13 +1049,13 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             GitHub.WORKFLOWS_WRITE,
             GitHub.DEPENDABOT_ALERTS_READ,
         ),
-        title=lambda record: str(record.get("owner", "")),
+        title=lambda record: record.owner,
         describe=lambda record: (
-            f"{counted(len(record.get('repositories') or ()), 'repository', 'repositories')}"
-            f" · {dependency_updates.seen(str(record.get('outcome', ''))).label}"
+            f"{counted(len(record.repositories), 'repository', 'repositories')}"
+            f" · {dependency_updates.seen(record.outcome).label}"
         ),
         relation="Dependency updates of",
-        at=lambda record: str(record.get("finished_at") or record.get("started_at") or ""),
+        at=lambda record: record.finished_at or record.started_at,
         every=_DEPENDENCY_RUN_EVERY,
     ),
     ObservationSpec(
@@ -1068,7 +1064,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "GitHub hourly allowance",
         AllowanceRecord,
         # GitHub's rate limit answer is free and needs no permission.
-        title=lambda record: str(record.get("account", "") or record.get("installation", "")),
+        title=lambda record: str(record.account or record.installation),
         describe=_allowance,
         relation="Hourly allowance of",
         from_last=with_others_spent,
@@ -1080,7 +1076,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         WebhookRecord,
         # Two calls a sweep, each the App's own, signed with its key: they
         # need no permission and spend no installation's allowance.
-        title=lambda record: str(record.get("app", "")),
+        title=lambda record: record.app,
         relation="Webhook of",
         console=app_settings,
     ),
@@ -1092,9 +1088,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         # The installations are the App's own to list; their repositories are
         # listed under a token that reads metadata alone.
         requires=(GitHub.METADATA_READ,),
-        title=lambda record: str(record.get("account", "")),
+        title=lambda record: record.account,
         describe=_installed,
         relation="Installation of",
-        console=lambda record: str(record.get("url", "")),
+        console=lambda record: record.url,
     ),
 )

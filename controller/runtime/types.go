@@ -11,10 +11,15 @@ import (
 
 // MustRecord panics unless T is the record the contract names for the kind:
 // HQ drops what any other holds beside it.
-func MustRecord[T any](kind ResourceKind) {
-	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "record"
-	if record := reflect.TypeFor[T](); strings.ToLower(record.Name()) != name || record.PkgPath() != reflect.TypeFor[Inventory]().PkgPath() {
-		panic(string(kind) + " is not read as " + record.String())
+func MustRecord[T any](kind ResourceKind) { MustBe(kind, "Record", reflect.TypeFor[T]()) }
+
+var inKindsName = strings.NewReplacer(".", "", "_", "")
+
+// MustBe panics unless held is what the contract names for the kind, its Record
+// or its Spec.
+func MustBe(kind ResourceKind, named string, held reflect.Type) {
+	if !strings.EqualFold(held.Name(), inKindsName.Replace(string(kind))+named) || held.PkgPath() != reflect.TypeFor[Inventory]().PkgPath() {
+		panic(held.String() + " is not the contract's " + named + " of " + string(kind))
 	}
 }
 

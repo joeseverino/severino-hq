@@ -171,7 +171,7 @@ _DECLARED = {
     "question_button": _S(".form-actions > button", "button_row"),
     "section_frame": _S(".section", "section"),
     "choice": _S("select", optional=True),
-    "calendar_period": _S("#calendar-month > .section-head h2", "section"),
+    "calendar_period": _S("#calendar > .section > .section-head h2", "section"),
     "calendar_next": _S('#calendar a[rel="next"]'),
     "decisions": _S("[data-attention-item]", "partials/_work_queue.html"),
     # What a page says of the readings it asked for on opening.
@@ -198,13 +198,6 @@ _DECLARED = {
     "decision_steps": _S(".step-list", "steps"),
     # What an item means, after its title.
     "decision_detail": _S(".row-gist", "partials/_work_queue.html"),
-    # Running text, and what an opened row shows beneath it: code in it is
-    # never cut, since only a cell's own identifier is, a stack list's item
-    # being one of the cell's own lines (base.css). The rest of a
-    # cell's run is no text but the parts its line has no room for, each
-    # an item of its own.
-    "running_text": _S(":is(p, li:not(.line-rest, :is(.stack-list, .code-list) > li), .row-detail)", optional=True),
-    "code": _S("code", optional=True),
     "decision_actions": _S("[data-attention-item] .row-rest > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
@@ -236,7 +229,7 @@ _DECLARED = {
     "nav_toggle": _S("[popovertarget=primary-navigation]", "partials/_site_header.html"),
     # The dashboard's domain overviews, and the row its calendar leads.
     "highlights": _S(".section-flow > .section:has(> .section-body > .facts-band.is-lead)", "layout"),
-    "patterns": _S(".section-flow:has(> #dashboard-calendar) > .section", "layout"),
+    "patterns": _S(".section-flow:has(> #calendar) > .section", "layout"),
     # A control a reader fills in or picks from, whose edge is what shows it.
     "fillable": _S(
         "input:not([type=checkbox], [type=radio], [type=hidden], [type=range], [type=color], [type=submit],"
@@ -278,7 +271,7 @@ _DECLARED = {
     # A table whose rows can be chosen, which the table script wires up last.
     "selectable_table": _S("[data-selectable-table]", "data_table"),
     # A share's bar, a <meter> behind its row's words (analytics).
-    "share_bar": _S("main .bar-row > .meter", "partials/_share_list.html"),
+    "share_bar": _S("main > .meter", "partials/_meter.html"),
     # What an open menu or a dialog may draw over the page: a dialog, a
     # popover, or what an open disclosure holds, each a layer of its own
     # where the stylesheet lifts it out of flow (`layerOf`).
@@ -293,8 +286,6 @@ _DECLARED = {
     # stylesheet leaves to the vendor's own rules (tokens.css): the API
     # reference's viewer.
     "vendored": _S("[data-vendored]", optional=True),
-    # A value a disclosure's handle names.
-    "summary_value": _S("main summary code", optional=True),
     # A node of the topology map.
     "map_node": _S(".topology-node", "partials/_topology_map.html", optional=True),
     # A node's select link, the details beside the lanes, a trace's switches
@@ -331,31 +322,28 @@ _DECLARED = {
     "ask_why": _S("[data-ask-why]", "partials/_ask.html"),
     # Words said to a reader and never drawn: cadence.css's one rule for them.
     "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
-    # The flow of sibling sections or cards, and of charts (layout.css).
-    "flow": _S(".section-flow, .domain-charts", "layout", optional=True),
+    # The flow of sibling sections or cards (layout.css).
+    "flow": _S(".section-flow", "layout", optional=True),
     # One fact of a band, and the label that names its value.
     "band_fact": _S(".facts-band > .fact", "facts"),
     "band_label": _S(".fact-label", "facts"),
     "fact_value": _S(".fact-value", "facts"),
-    # What keeps its line wherever it is drawn: the count of planned days kept
-    # beside a calendar's legend.
-    "one_line": _S(".calendar-legend > .count", "partials/_activity_calendar.html"),
+    # What keeps its line wherever it is drawn: a push button's label, and the
+    # count of planned days kept beside a calendar's legend.
+    "one_line": _S(".btn, button:not([class]), .calendar-legend > .count", optional=True),
     # A tab of a tabbed chart, the radio inside it, and the panels they choose.
     "chart_tab": _S(".chart-tablist > .chart-tab", "partials/_chart_tabs.html"),
     "chart_panel": _S(".chart-tabs .chart-panel", "partials/_chart_tabs.html"),
-    # A drawing: every chart, trend, bar and calendar a page draws, an icon
-    # aside.
-    "drawing": _S("main svg:not(.icon), table.activity-calendar", "partials/_chart.html", optional=True),
     # A dialog a page declares (partials/_modal.html), and the controls that
     # open the dialog `modal-{id}`, once `{id}` is filled in (the partial
     # states the contract): a link the page's wiring intercepts, a control
     # that says it opens a dialog and names it, the platform's own invoker,
-    # and a status naming the popover panel it opens (an urgency's origin,
+    # and a queue row, once its panel is drawn (what raised it,
     # static/js/app.js).
     "dialog": _S('dialog.modal[id^="modal-"]', "partials/_modal.html", optional=True),
     "dialog_opener": _S(
         '[data-modal-open="{id}"], [aria-haspopup="dialog"][aria-controls="modal-{id}"],'
-        ' [command="show-modal"][commandfor="modal-{id}"], [data-origin="modal-{id}"]',
+        ' [command="show-modal"][commandfor="modal-{id}"], :root:has(#modal-{id}.origin-panel) [data-origin]',
         optional=True,
     ),
 }

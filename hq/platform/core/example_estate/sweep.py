@@ -26,6 +26,8 @@ def amend(kind: str, /, *added: dict, change: Change | None = None, **match: Any
         return {**record, **change} if isinstance(change, Mapping) else change(record)
 
     held = ProviderInventory.objects.get(kind=kind)
-    held.records = [*(each for each in map(changed, held.records) if each is not None), *added]
+    stored: list[Any] = held.records
+    amended = [*(each for each in map(changed, stored) if each is not None), *added]
+    held.records = amended
     held.save(update_fields=["records"])
-    return held.records
+    return amended

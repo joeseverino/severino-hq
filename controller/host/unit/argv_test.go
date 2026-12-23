@@ -36,7 +36,7 @@ func TestOnlyTheOperandDockerReadsANameFromCounts(t *testing.T) {
 		{"/usr/bin/test -s hermes", nil, []string{"hermes", "test"}},
 	} {
 		m := estate(t)
-		runner := &Runner{EUID: 0, Command: m.command}
+		runner := &Runner{EUID: 0, Command: m.Command}
 		starts := runner.starter(t.Context(), strings.Fields(each.command))
 		for _, name := range each.names {
 			if !starts(name) {
@@ -55,7 +55,7 @@ func TestOnlyTheOperandDockerReadsANameFromCounts(t *testing.T) {
 func TestAComposeCommandThatNamesServicesStartsOnlyTheirs(t *testing.T) {
 	m := estate(t)
 	m.projects["-f /opt/apps/example/compose.yml"] = `{"name":"example","services":{"web":{},"worker":{},"db":{"container_name":"example-db"}}}`
-	runner := &Runner{EUID: 0, Command: m.command}
+	runner := &Runner{EUID: 0, Command: m.Command}
 	starts := runner.starter(t.Context(), strings.Fields("/usr/bin/docker compose -f /opt/apps/example/compose.yml up -d web db"))
 	for name, want := range map[string]bool{"example-web-1": true, "example-db": true, "example-worker-1": false, "example-db-1": false} {
 		if starts(name) != want {

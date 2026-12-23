@@ -59,6 +59,30 @@ query-filters:
   # file, and reads `type` statements.
   - exclude:
       id: py/undefined-export
+  # py/mixed-returns reads a `match` over every kind of a union as one that can
+  # end without a return, its closing `assert_never` included. mypy's
+  # `return` error holds the rule it makes, and reads both.
+  - exclude:
+      id: py/mixed-returns
+  # py/mixed-tuple-returns reads a page's `body()`, a tuple of as many parts as
+  # the page has to say, as a tuple of a fixed size returned at two. mypy's
+  # `return-value` holds a tuple whose type gives its size.
+  - exclude:
+      id: py/mixed-tuple-returns
+  # py/iteration-string-and-sequence reads a name passed among `*tools` as the
+  # keyword-only sequence declared after it. mypy's `arg-type` refuses a string
+  # where a tuple is declared.
+  - exclude:
+      id: py/iteration-string-and-sequence
+  # py/ineffectual-statement reads the `...` of an overloaded classmethod as a
+  # statement with no effect. Ruff's B015 and B018 hold the rule it makes, on
+  # every file.
+  - exclude:
+      id: py/ineffectual-statement
+  # py/unused-import counts no use in code it takes for unreachable, as the
+  # whole of a long generator can be. Ruff's F401 holds it, on every file.
+  - exclude:
+      id: py/unused-import
 
 # The type checker's settings shim, for the host's mypy and each extension's.
 # django-stubs reads a settings module's names statically, so it re-exports

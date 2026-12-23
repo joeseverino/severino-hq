@@ -1,3 +1,4 @@
+//go:debug rsa1024min=0
 package providers
 
 import (
@@ -19,7 +20,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	stop, err := startAuthorities()
+	stop, err := startAuthority()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

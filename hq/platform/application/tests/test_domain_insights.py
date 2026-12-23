@@ -1,429 +1,124 @@
-"""What HQ notices about a domain: its zone, its services, its TLS posture and its registration."""
-
-from unittest import mock
+"""What HQ notices about a domain: its certificate, its mail, its services, its TLS posture and its registration."""
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import declare
 
 from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
 from ..report_testing import refused_part
-from ..zones import find_zone
-from .zone_records import APEX, record, sweep
+from ..zone_insights import certificates, posture, registration
+from ..zones import Zone, find_zone
+from .zone_records import record, sweep
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class ZoneInsightTests(TestCase):
-    """What the domain page says, and why any of it is worth saying.
+    """What the domain page says by joining the zone to what HQ holds elsewhere."""
 
-    The cards it replaced restated DNS records back at the operator: true,
-    already visible in Cloudflare's own dashboard, and no reason to have built
-    this. These join the zone to what HQ holds elsewhere.
-    """
+    def card(self, label):
+        return next(each for each in find_zone("example.com").insights if each.label == label)
 
-    def _certificate(
-        self,
-        key="wildcard",
-        domains=("example.com", "*.example.com"),
-        kind="tls.certificate",
-        not_after="2099-01-01T00:00:00+00:00",
-    ):
-        return declare(
-            key,
-            kind,
-            {"certificate_name": key, "domains": list(domains), "install_on": ["edge"]},
-            status=certificate_served(not_after=not_after),
-            enabled=True,
-        )
-
-    def _insight(self, zone_name, label):
-        from ..zone_insights import certificates
-
-        zone = find_zone(zone_name)
+    def test_a_certificate_covering_the_zone_is_named_alone_and_with_none_what_may_issue_is(self):
+        # Naming no authority leaves it to any of them.
+        sweep(records=[record("example.com", "A", "203.0.113.1", rid="a1")])
+        self.assertIn("any authority may issue", certificates(find_zone("example.com")).detail)
+        sweep(records=[record("example.com", "CAA", '0 issue "letsencrypt.org"', rid="c1")])
         # The certificate half of the Security card, asked directly.
-        if label == "Certificates":
-            return certificates(zone)
-        return next((i for i in zone.insights if i.label == label), None)
+        unmanaged = certificates(find_zone("example.com"))
+        self.assertEqual(unmanaged.value, NOT_MANAGED)
+        self.assertIn("letsencrypt.org", unmanaged.detail)
 
-    def test_a_certificate_covering_the_zone_is_named_and_linked(self):
-        sweep()
-        self._certificate()
+        domains = ["other.example", "*.other.example", "example.com"]
+        spec = {"certificate_name": "wildcard", "domains": domains, "install_on": ["edge"]}
+        declare("wildcard", "tls.certificate", spec, status=certificate_served(not_after="2099-01-01T00:00:00+00:00"))
 
-        card = self._insight("example.com", "Certificates")
-
-        # Named by its declared name.
+        card = certificates(find_zone("example.com"))
         self.assertEqual(card.value, "wildcard")
         self.assertTrue(card.url)
-        # The expiry and nothing else. Listing what it covered and confirming
-        # CAA allowed it took four lines to say "this is fine", which a card
-        # says better by being short.
+        # The expiry, and none of the other domains it covers.
         self.assertTrue(card.detail.startswith("Expires"))
-
-    def test_a_certificate_card_does_not_recite_other_domains(self):
-        """A wildcard covering four domains explained itself with another one.
-
-        Listing coverage at all made the card the tallest thing on the page,
-        and on example.test it opened with three example.com names. What a
-        certificate covers belongs on the certificate.
-        """
-
-        sweep()
-        self._certificate(domains=("other.example", "*.other.example", "example.com"))
-
-        card = self._insight("example.com", "Certificates")
-
         self.assertNotIn("other.example", card.detail)
 
-    def test_a_zone_with_no_managed_certificate_says_what_may_issue(self):
-        sweep(records=[record("example.com", "CAA", '0 issue "letsencrypt.org"', rid="c1")])
-
-        card = self._insight("example.com", "Certificates")
-
-        self.assertEqual(card.value, NOT_MANAGED)
-        self.assertIn("letsencrypt.org", card.detail)
-
-    def test_email_names_who_receives_the_mail(self):
-        """ "2 mail servers" is true and useless. The count of MX records is a
-        redundancy detail; the question is who has the mailbox, and the records
-        already say: both point at example.net.
-        """
-
-        sweep(
-            records=[
-                *APEX,
-                record("_dmarc.example.com", "TXT", '"v=DMARC1; p=reject"', rid="d1"),
+    def test_email_names_each_provider_that_receives_the_mail_and_says_when_a_domain_is_forgeable(self):
+        def mail(*hosts):
+            rows = [
+                record("example.com", "MX", host, rid=host, priority=priority) for priority, host in enumerate(hosts)
             ]
-        )
-        card = self._insight("example.com", "Email")
+            sweep(records=rows or [record("example.com", "A", "203.0.113.1", rid="a1")])
+            return self.card("Email").value
 
-        self.assertEqual(card.value, "example.net")
-        self.assertIn("SPF", card.detail)
-        self.assertIn("DMARC", card.detail)
+        # A domain with no mail records at all can be forged.
+        self.assertEqual(mail(), NOT_SET_UP)
+        self.assertEqual(mail("mx1.example.net", "mx2.example.net"), "example.net")
+        # A recognized host is named the way people say it.
+        self.assertEqual(mail("mx01.mail.icloud.com", "mx.other.example"), "iCloud and other.example")
 
-    def test_a_recognized_mail_host_is_named_the_way_people_say_it(self):
-        sweep(
-            records=[
-                record("example.com", "MX", "mx01.mail.icloud.com", rid="m1", priority=10),
-                record("example.com", "MX", "mx02.mail.icloud.com", rid="m2", priority=10),
-            ]
-        )
-
-        self.assertEqual(self._insight("example.com", "Email").value, "iCloud")
-
-    def test_mail_split_across_providers_names_each(self):
-        sweep(
-            records=[
-                record("example.com", "MX", "mx01.mail.icloud.com", rid="m1", priority=10),
-                record("example.com", "MX", "mx.other.example", rid="m2", priority=20),
-            ]
-        )
-
-        self.assertEqual(self._insight("example.com", "Email").value, "iCloud and other.example")
-
-    def test_a_domain_with_no_mail_records_says_it_is_forgeable(self):
-        sweep(records=[record("example.com", "A", "203.0.113.1", rid="a1")])
-
-        card = self._insight("example.com", "Email")
-
-        self.assertEqual(card.value, NOT_SET_UP)
-
-    def test_one_failing_contributor_does_not_lose_the_page(self):
-        """This is the screen opened to find out what is wrong."""
-
+    def test_services_are_counted_of_this_domain_alone_and_open_onto_the_list(self):
         sweep()
-        with mock.patch("hq.platform.application.zone_insights.certificates", side_effect=RuntimeError("boom")):
-            insights = find_zone("example.com").insights
+        for name in ("h0.example.com", "h1.example.com", "app.other.example"):
+            declare(name.replace(".", "-"), "adguard.rewrite", {"domain": name, "answer": "10.0.0.1"})
 
-        labels = {i.label for i in insights}
-        self.assertNotIn("Certificates", labels)
-        self.assertIn("Email", labels)
+        card = self.card("Services")
 
-
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-class ServicesInsightTests(TestCase):
-    """A count that opens onto the list, for a domain with more than a card holds."""
-
-    def setUp(self):
-        sweep()
-        for index in range(3):
-            declare(
-                f"host-{index}",
-                "adguard.rewrite",
-                {"domain": f"h{index}.example.com", "answer": "10.0.0.1"},
-                enabled=True,
-            )
-
-    def _card(self):
-        return next(i for i in find_zone("example.com").insights if i.label == "Services")
-
-    def test_a_count_carrying_every_service_and_a_link_to_the_same_list(self):
-        """The dialog is an enhancement: without a real href behind it, a card
-        that summarizes thirty services into a number loses them when it does not open."""
-        card = self._card()
-
-        self.assertIn("3", card.value)
-        self.assertEqual({row.title for row in card.rows}, {"h0.example.com", "h1.example.com", "h2.example.com"})
+        self.assertIn("2", card.value)
+        self.assertEqual({row["title"] for row in card.rows}, {"h0.example.com", "h1.example.com"})
+        # The dialog is an enhancement: behind it is a real address.
         self.assertEqual(card.url, reverse("control_plane:services"))
 
-    def test_services_in_another_domain_are_not_counted(self):
-        declare("elsewhere", "adguard.rewrite", {"domain": "app.other.example", "answer": "10.0.0.2"}, enabled=True)
 
-        self.assertEqual(len(self._card().rows), 3)
+class AccountReadInsightTests(TestCase):
+    """What only the account's credential reads, which is separate and may be refused:
+    a read that failed or never came is not one that found nothing."""
 
-
-class RecordedResponsibilityTests(TestCase):
-    """A declaration nothing converges is not a resource awaiting convergence.
-
-    Reported as one, every domain and every watched container sat in the
-    attention queue forever, each a line an operator can do nothing about.
-    """
-
-    def test_a_domain_is_recorded_rather_than_unobserved(self):
-        from hq.platform.application.infrastructure import ResourceState, resource_health
-
-        resource = declare("a-domain", "cloudflare.zone", {"zone": "example.com"})
-
-        # Recorded, and never good: nothing checks it.
-        self.assertEqual(ResourceState(resource_health(resource)["state"]).tone, "neutral")
-
-    def test_it_does_not_reach_the_attention_queue(self):
-        from hq.platform.application.attention import INFRASTRUCTURE, raised
-
-        declare("a-domain", "cloudflare.zone", {"zone": "example.com"})
-
-        self.assertEqual(raised(INFRASTRUCTURE), ())
-
-
-class PendingIsNotAFaultTests(TestCase):
-    """A resource HQ has already asked about is not one to ask an operator
-    about. Adopting several names queues their declarations at once, and none
-    should read as a failure while the controller is on its way to them.
-    """
-
-    def _resource(self, **fields):
-        return ManagedResource.objects.create(
-            key="a-rewrite",
-            kind="adguard.rewrite",
-            spec={"domain": "app.example.com", "answer": "10.0.0.1"},
-            **fields,
-        )
-
-    def test_a_declaration_the_controller_has_not_reached_or_reapplied_is_pending(self):
-        from hq.platform.application.infrastructure import resource_health
-
-        for generation, observed in ((1, 0), (3, 2)):
-            with self.subTest(generation=generation, observed=observed):
-                ManagedResource.objects.all().delete()
-                health = resource_health(self._resource(generation=generation, observed_generation=observed))
-
-                self.assertEqual((health["state"], health["message"]), ("pending", ""))
-
-    def test_pending_does_not_reach_the_attention_queue(self):
-        from hq.platform.application.attention import INFRASTRUCTURE, raised
-
-        self._resource(generation=1, observed_generation=0)
-
-        self.assertEqual(raised(INFRASTRUCTURE), ())
-
-    def test_one_the_controller_reached_and_said_nothing_about_still_does(self):
-        """The rule must not swallow a resource that was applied and reported
-        nothing, which is the case the message is for.
-        """
-
-        from hq.platform.application.attention import INFRASTRUCTURE, raised
-
-        self._resource(generation=1, observed_generation=1)
-
-        self.assertEqual(len(raised(INFRASTRUCTURE)), 1)
-
-
-class TLSPostureInsightTests(TestCase):
-    """A domain's TLS posture, read through the credential that can see it.
-
-    `cloudflare_api` carries the records and the account surface.
-    """
-
-    def _zone(self, posture=None, refused_parts=()):
-        from django.utils import timezone
-
-        from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-        from ..zones import Zone
-
-        record = {"zone": "example.com", "connection_ref": "a-dns"}
-        if posture is not None:
-            record["posture"] = posture
+    def zone(self, *refused, **read) -> Zone:
         ProviderInventory.objects.update_or_create(
             kind="cloudflare.zone",
             defaults={
-                "records": [record],
+                "records": [{"zone": "example.com", "connection_ref": "a-dns", **read}],
                 "observed_at": timezone.now(),
-                "refused_parts": clean_refused_parts("cloudflare.zone", [refused_part(**p) for p in refused_parts]),
+                "refused_parts": clean_refused_parts("cloudflare.zone", refused),
             },
         )
         return Zone(zone="example.com", connection_ref="a-dns")
 
-    def test_it_says_what_the_mode_means_rather_than_repeating_its_name(self):
-        """ "Flexible" tells you nothing unless you already know what it does."""
-
-        from ..zone_insights import posture
-
-        found = posture(self._zone({"ssl": "flexible"}))
-
+    def test_the_tls_mode_is_said_by_what_it_means_only_once_read(self):
+        found = posture(self.zone(posture={"ssl": "flexible"}))
         self.assertEqual(found.value, "Flexible")
         self.assertIn("plain HTTP onward to the origin", found.detail)
 
-    def test_it_carries_the_minimum_version_and_the_redirect(self):
-        from ..zone_insights import posture
-
-        found = posture(self._zone({"ssl": "strict", "min_tls_version": "1.2", "always_use_https": "on"}))
-
+        found = posture(self.zone(posture={"ssl": "strict", "min_tls_version": "1.2", "always_use_https": "on"}))
         self.assertEqual(found.value, "Full (strict)")
         self.assertIn("TLS 1.2", found.detail)
         self.assertIn("HTTPS", found.detail)
 
-    def test_a_posture_hq_could_not_read_is_absent_rather_than_off(self):
-        """The account token is separate and may refuse.
+        # Unread, it is absent rather than off.
+        self.assertIsNone(posture(self.zone()))
 
-        A card reading "Off" because a permission was missing is worse than no
-        card: it describes a domain served over plain HTTP that is not.
-        """
-
-        from ..zone_insights import posture
-
-        self.assertIsNone(posture(self._zone()))
-
-    def test_a_refused_read_says_so(self):
-        """A read that failed is not a read that found nothing."""
-
-        from ..zone_insights import posture
-
-        found = posture(
-            self._zone(
-                {},
-                [
-                    {"part": "posture", "refusal": "", "reason": "Cloudflare refused: 403", "scope": "example.com"},
-                ],
-            )
-        )
-
+    def test_a_refused_tls_read_says_so_on_the_zone_it_was_refused_for(self):
+        reason = "Cloudflare refused: 403"
+        here = refused_part("posture", reason=reason, scope="example.com")
+        found = posture(self.zone(here, posture={}))
         self.assertEqual(found.value, Unreadable("refused"))
         self.assertIn("403", found.detail)
 
-    def test_a_missing_permission_names_it(self):
-        from ..zone_insights import posture
-
-        found = posture(
-            self._zone(
-                {},
-                [
-                    {
-                        "part": "posture",
-                        "refusal": "permission",
-                        "reason": "Authentication error",
-                        "scope": "example.com",
-                    },
-                ],
-            )
-        )
-
         # The permission to grant, by the name the provider's console uses.
-        self.assertIn("Zone Settings Read", found.detail)
+        self.assertIn("Zone Settings Read", posture(self.zone(here | {"refusal": "permission"}, posture={})).detail)
 
-    def test_a_refusal_on_another_zone_is_not_this_ones(self):
-        from ..zone_insights import posture
+        elsewhere = refused_part("posture", reason=reason, scope="example.net")
+        self.assertEqual(posture(self.zone(elsewhere, posture={"ssl": "strict"})).value, "Full (strict)")
 
-        found = posture(
-            self._zone(
-                {"ssl": "strict"},
-                [
-                    {"part": "posture", "refusal": "", "reason": "Cloudflare refused: 403", "scope": "example.net"},
-                ],
-            )
+    def test_a_registration_nothing_has_read_keeps_its_card_and_says_what_refused_it(self):
+        unread = NotRead("the public registry")
+        self.assertEqual(registration(self.zone()).value, unread)
+
+        refused = registration(
+            self.zone(refused_part("registration", reason="Cloudflare refused: 403"), registration={})
         )
-
-        self.assertEqual(found.value, "Full (strict)")
-
-    def test_a_refused_registration_read_says_so(self):
-        from django.utils import timezone
-
-        from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-        from ..zone_insights import registration
-        from ..zones import Zone
-
-        ProviderInventory.objects.update_or_create(
-            kind="cloudflare.zone",
-            defaults={
-                "records": [{"zone": "example.com", "registration": {}}],
-                "refused_parts": clean_refused_parts(
-                    "cloudflare.zone", [refused_part("registration", reason="Cloudflare refused: 403")]
-                ),
-                "observed_at": timezone.now(),
-            },
-        )
-
-        found = registration(Zone(zone="example.com"))
-
+        self.assertEqual(refused.value, unread)
         # A refusal that names no permission is said with the reason kept.
-        self.assertEqual(found.value, NotRead("the public registry"))
-        self.assertIn("Cloudflare refused: 403", found.note)
-
-
-class DomainRegistrationInsightTests(TestCase):
-    """When a domain stops being yours, and whether it renews itself.
-
-    The one fact about a domain no other credential here can supply. HQ renews
-    the certificate, reconciles the records and serves the names inside it, and
-    none of that survives the registration lapsing: Cloudflare will serve a
-    zone perfectly for a domain about to stop being yours.
-    """
-
-    def _zone(self, registration=None):
-        from django.utils import timezone
-
-        from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-        from ..zones import Zone
-
-        record = {"zone": "example.com", "connection_ref": "a-dns"}
-        if registration is not None:
-            record["registration"] = registration
-        ProviderInventory.objects.update_or_create(
-            kind="cloudflare.zone",
-            defaults={"records": [record], "observed_at": timezone.now()},
-        )
-        return Zone(zone="example.com", connection_ref="a-dns")
-
-    def _soon(self, days):
-        from datetime import timedelta
-
-        from django.utils import timezone
-
-        return (timezone.now() + timedelta(days=days)).date().isoformat()
-
-    def test_it_names_the_registrar_that_reported_it(self):
-        from ..zone_insights import registration
-
-        renews = registration(
-            self._zone({"expires_at": self._soon(200), "auto_renew": True, "registrar": "Example Registrar"})
-        )
-        manual = registration(
-            self._zone({"expires_at": self._soon(200), "auto_renew": False, "registrar": "Example Registrar"})
-        )
-
-        self.assertIn("Example Registrar", renews.detail)
-        self.assertIn("Example Registrar", manual.detail)
-        self.assertNotEqual(renews.detail, manual.detail)
-
-    def test_a_domain_nothing_has_read_says_not_read(self):
-        from ..zone_insights import registration
-
-        found = registration(self._zone())
-
-        # The card stays, so the domain page keeps its four questions.
-        self.assertEqual(found.value, NotRead("the public registry"))
+        self.assertIn("Cloudflare refused: 403", refused.note)

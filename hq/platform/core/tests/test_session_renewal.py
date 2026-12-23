@@ -1,99 +1,180 @@
-"""Renewing a session: once, from the page a person opened, returning to it."""
+"""A signed-in session renewed with the provider: by one request, at most once, and ended where it is refused."""
 
+from datetime import timedelta
 from unittest import mock
 
-from django.conf import settings
+import requests
+from django.contrib.auth import BACKEND_SESSION_KEY, SESSION_KEY
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.signed_cookies import SessionStore
+from django.contrib.sessions.models import Session
 from django.http import HttpResponse
-from django.test import RequestFactory, SimpleTestCase, TestCase, modify_settings, override_settings
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, modify_settings, override_settings
+from django.urls import reverse
+from django.utils import timezone
 
-from hq.platform.core.oidc import HQSessionRefresh
-from hq.platform.core.testing import operator
+from hq.platform.api.tests.tokens import _serving
+from hq.platform.application.role_choices import Role
+from hq.platform.core.models import PersonRole, SessionGrant
+from hq.platform.core.oidc import CONFIRMED_WITHIN, RETRY_AFTER, HQOIDCAuthenticationBackend, HQSessionRenewal
+from hq.platform.core.tests.test_id_token import NONCE
+from hq.platform.core.tests.test_sign_in_key import KeyedTestCase, TokenEndpoint, _answer
+from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
+
+PAGE = "/projects/"
+POLLED = {"X-Requested-With": "XMLHttpRequest"}
 
 
-# A session whose ID token has aged out, as every one signed in here starts.
-@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRefresh"})
-class RenewalTests(TestCase):
+@SIGN_IN
+@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRenewal"})
+class RenewalTests(KeyedTestCase, TestCase):
+    """A person signed in through the provider, whose renewal has come due."""
+
     def setUp(self):
-        operator(self.client)
+        super().setUp()
+        self.provider = TokenEndpoint(self.registered())
+        self.claims = {"sub": "example-person", "preferred_username": "example-person", "groups": ["admins"]}
+        self.enterContext(_serving())
+        self.post = self.enterContext(mock.patch("mozilla_django_oidc.auth.requests.post", side_effect=self.answered))
+        self.enterContext(
+            mock.patch.object(HQOIDCAuthenticationBackend, "get_userinfo", side_effect=lambda *_: self.claims)
+        )
+        self.sign_in()
 
-    def test_a_background_request_is_sent_to_the_page_it_serves_and_records_nothing(self):
-        # A page's own request, and its live stream, which can carry only what the browser says.
-        page = "http://testserver/infrastructure/connections/?kind=dns"
-        fetched, streamed = {"X-Requested-With": "XMLHttpRequest"}, {"Sec-Fetch-Mode": "cors"}
-        # Another site's page, or none, sends it home.
-        for headers, serves in (
-            (fetched | {"Referer": page}, "/infrastructure/connections/?kind=dns"),
-            (streamed | {"Referer": page}, "/infrastructure/connections/?kind=dns"),
-            (fetched | {"Referer": "https://evil.example.net/x"}, "/"),
-            (fetched, "/"),
-        ):
+    def answered(self, *args, **sent):
+        """What the provider in place now answers."""
+
+        return self.provider(*args, **sent)
+
+    def sign_in(self) -> None:
+        # The test client keeps, empty, the cookie an ended session deleted.
+        self.client.cookies.clear()
+        Session.objects.all().delete()
+        session = self.client.session
+        session["oidc_states"] = {"example-state": {"nonce": NONCE, "code_verifier": "example-verifier"}}
+        session.save()
+        self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": "example-state"})
+        self.assertTrue(SessionGrant.objects.filter(session_id=self.client.session.session_key).exists())
+        self.due()
+        self.post.reset_mock()
+
+    def due(self, **grant) -> None:
+        session = self.client.session
+        session["oidc_id_token_expiration"] = 0
+        session.save()
+        SessionGrant.objects.update(**{"renew_at": timezone.now(), **grant})
+
+    def assert_ended(self) -> None:
+        self.assertEqual(self.client.get(PAGE, headers=POLLED).status_code, 401)
+        self.assertRedirects(self.client.get(PAGE), f"/accounts/login/?next={PAGE}", fetch_redirect_response=False)
+        self.assertFalse(SessionGrant.objects.exists())
+
+    def test_the_request_that_finds_it_due_renews_and_is_answered(self):
+        for headers in ({"Sec-Fetch-Mode": "navigate"}, POLLED):
             with self.subTest(headers):
-                response = self.client.get("/api/count/", headers=headers)
+                self.due(confirmed_at=timezone.now() - timedelta(days=1))
+                self.post.reset_mock()
+                spent = SessionGrant.objects.get().refresh_token
+                self.claims = {**self.claims, "groups": ["family"]}
 
-                self.assertEqual(response.status_code, 403)
-                self.assertEqual(response["refresh_url"], serves)
-                self.assertNotIn("oidc_states", self.client.session)
+                self.assertEqual(self.client.get(PAGE, headers=headers).status_code, 200)
+                self.assertEqual(self.client.get(PAGE, headers=headers).status_code, 200)
 
-    def test_a_page_the_operator_opened_renews_and_returns_to_itself(self):
-        response = self.client.get("/projects/?q=hq", headers={"Sec-Fetch-Mode": "navigate"})
+                self.assertEqual(self.post.call_args.kwargs["data"]["refresh_token"], spent)
+                self.assertEqual(self.post.call_count, 1)
+                grant = SessionGrant.objects.get()
+                self.assertNotEqual(grant.refresh_token, spent)
+                self.assertGreater(grant.confirmed_at, timezone.now() - timedelta(minutes=1))
+                self.assertEqual(PersonRole.objects.get().role, Role.VIEWER)
 
-        self.assertTrue(response["Location"].startswith(settings.OIDC_OP_AUTHORIZATION_ENDPOINT))
-        self.assertEqual(len(self.client.session["oidc_states"]), 1)
-        self.assertEqual(self.client.session["oidc_login_next"], "/projects/?q=hq")
+    def test_a_session_the_provider_or_a_check_refuses_ends(self):
+        stranger = {**self.claims, "groups": ["strangers"]}
+        other = {"sub": "example-other"}
+        another = {**self.claims, **other, "preferred_username": "example-other"}
+        for case, refuse in (
+            ("a spent token", lambda: SessionGrant.objects.update(refresh_token="example-spent")),
+            ("nothing to renew with", lambda: SessionGrant.objects.all().delete()),
+            ("no admitted group", lambda: setattr(self, "claims", stranger)),
+            ("another person", lambda: (setattr(self, "claims", another), setattr(self.provider, "id_token", other))),
+            ("a token for another client", lambda: setattr(self.provider, "id_token", {"aud": "example-other"})),
+        ):
+            with self.subTest(case):
+                self.sign_in()
+                claims = self.claims
+                refuse()
 
-    def test_a_prefetched_page_does_not_renew(self):
-        response = self.client.get("/projects/", headers={"Sec-Purpose": "prefetch"})
+                self.assert_ended()
+                self.claims, self.provider.id_token = claims, {}
 
-        self.assertEqual(response.status_code, 503)
-        self.assertNotIn("oidc_states", self.client.session)
+    def test_a_provider_that_does_not_answer_is_asked_again_later_and_for_an_hour(self):
+        for case, down in (
+            ("no connection", mock.Mock(side_effect=requests.ConnectionError)),
+            ("an error of its own", mock.Mock(side_effect=lambda *_a, **_s: _answer(503, {}))),
+        ):
+            with self.subTest(case), mock.patch.object(self, "provider", down):
+                self.due(confirmed_at=timezone.now())
+                for _ in range(3):
+                    self.assertEqual(self.client.get(PAGE).status_code, 200)
+                self.assertEqual(down.call_count, 1)
+                self.assertLessEqual(SessionGrant.objects.get().renew_at, timezone.now() + RETRY_AFTER)
 
-    def test_the_probes_never_renew(self):
-        exempt = HQSessionRefresh(lambda request: HttpResponse()).exempt_urls
-        self.assertLessEqual({"/health/live/", "/health/ready/"}, exempt)
+                self.due()
+                self.assertEqual(self.client.get(PAGE).status_code, 200)
+                self.assertEqual(down.call_count, 2)
+
+        with mock.patch.object(self, "provider", down):
+            self.due(confirmed_at=timezone.now() - CONFIRMED_WITHIN)
+            self.assert_ended()
+
+    def test_a_request_beside_a_renewal_is_answered_and_a_logout_beside_it_holds(self):
+        provider, beside = self.provider, Client()
+        beside.cookies = self.client.cookies
+        answers = []
+
+        def meanwhile(*args, **sent):
+            answers.append(beside.get(PAGE).status_code)
+            return provider(*args, **sent)
+
+        with mock.patch.object(self, "provider", meanwhile):
+            answers.append(self.client.get(PAGE).status_code)
+        self.assertEqual((answers, self.post.call_count), ([200, 200], 1))
+
+        def signed_out(*args, **sent):
+            Session.objects.all().delete()
+            return provider(*args, **sent)
+
+        self.due()
+        with mock.patch.object(self, "provider", signed_out):
+            self.assertEqual(self.client.get(PAGE, headers=POLLED).status_code, 401)
+        self.assert_ended()
+
+    def test_a_prefetch_and_a_route_that_needs_no_session_renew_nothing(self):
+        self.assertEqual(self.client.get(PAGE, headers={"Sec-Purpose": "prefetch"}).status_code, 503)
+        self.client.get("/health/live/")
+        self.client.get(reverse("oidc_authentication_callback"))
+
+        self.post.assert_not_called()
+        self.assertLessEqual(SessionGrant.objects.get().renew_at, timezone.now())
 
 
-@override_settings(
-    ALLOWED_HOSTS=["hq.example.com"],
-    AUTHENTICATION_BACKENDS=["hq.platform.core.oidc.HQOIDCAuthenticationBackend"],
-)
+@override_settings(AUTHENTICATION_BACKENDS=["hq.platform.core.oidc.HQOIDCAuthenticationBackend"])
 class RenamedBackendTests(SimpleTestCase):
-    """A session from before a backend was renamed ends; it is not an error."""
-
-    def request(self, backend):
-        request = RequestFactory().get("/", secure=True, HTTP_HOST="hq.example.com")
+    def test_a_session_naming_a_backend_that_is_gone_is_ended(self):
+        request = RequestFactory().get("/")
         request.session = SessionStore()
-        request.session["_auth_user_id"] = "1"
-        request.session["_auth_user_backend"] = backend
-        request.session["oidc_id_token_expiration"] = 0
+        request.session.update({SESSION_KEY: "1", BACKEND_SESSION_KEY: "core.oidc.HQOIDCAuthenticationBackend"})
         # What Django's own middleware makes of a backend it does not have.
         request.user = AnonymousUser()
-        return request
 
-    def test_a_session_naming_a_backend_that_is_gone_is_ended(self):
-        request = self.request("core.oidc.HQOIDCAuthenticationBackend")
-        # The real refresh, which imports whatever backend the session names.
-        HQSessionRefresh(lambda request: HttpResponse()).process_request(request)
-        self.assertNotIn("_auth_user_backend", request.session)
-        self.assertNotIn("_auth_user_id", request.session)
+        HQSessionRenewal(lambda request: HttpResponse())(request)
 
-    def test_a_session_naming_the_current_backend_is_kept(self):
-        request = self.request("hq.platform.core.oidc.HQOIDCAuthenticationBackend")
-        with mock.patch("mozilla_django_oidc.middleware.SessionRefresh.process_request", return_value=None):
-            HQSessionRefresh(lambda request: HttpResponse()).process_request(request)
-        self.assertEqual(request.session["_auth_user_id"], "1")
+        self.assertNotIn(SESSION_KEY, request.session)
 
 
 class ExpiredSessionPurgeTests(TestCase):
     """A session row outlives its expiry until the daily job deletes it."""
 
     def test_the_scheduled_job_deletes_sessions_past_their_expiry(self):
-        from datetime import timedelta
-
-        from django.contrib.sessions.models import Session
-        from django.utils import timezone
-
         from hq.platform.application.outbound_work import run_for_host
 
         now = timezone.now()

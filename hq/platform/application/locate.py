@@ -11,67 +11,16 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
-from urllib.parse import urlsplit
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.core.network import split_host_port
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.platform.core.network import host_of
+lazy from hq.domains.control_plane.observations.portainer import ContainerRecord
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_record
 
 lazy from .connections.rows import connection_rows
-lazy from .facts import every_snapshot, snapshots_of
+lazy from .facts import every_snapshot, last_held
 lazy from .infrastructure import declared_machines
-lazy from .tailnet_presence import tailnet_presence
-
-
-def split_endpoint(value: Any) -> tuple[str, str]:
-    """An endpoint as ``(host, port)``, whichever shape it arrived in.
-
-    A URL, a ``host:port``, a bracketed IPv6 endpoint and a bare address all
-    reach HQ as "where this is". Either half may be empty, and a missing port
-    is load-bearing: it is how HQ tells a DNS record pointing elsewhere on the
-    internet from an ingress forwarding inside the network.
-    """
-
-    text = str(value or "").strip()
-    if not text:
-        return "", ""
-    if "://" in text:
-        parsed = urlsplit(text)
-        try:
-            port = parsed.port
-        except ValueError:
-            # A malformed authority is not an endpoint. Reporting the host
-            # without the port would be inventing half a fact.
-            return "", ""
-        return parsed.hostname or "", str(port) if port else ""
-    # Never ``rpartition(":")``, which splits ``2001:db8::1`` into
-    # ``2001:db8:`` and ``1``: ``core.network`` parses endpoints correctly for
-    # the trusted-proxy gate, and every endpoint here goes through it.
-    return split_host_port(text)
-
-
-def host_of(value: Any) -> str:
-    """The address half of an endpoint, with any port and brackets removed."""
-
-    return split_endpoint(value)[0]
-
-
-def join_endpoint(host: str, port: str) -> str:
-    """An address and a port, written the way something else can read back.
-
-    IPv6 gets its brackets here or not at all: ``fd00::1:8000`` is a valid
-    address in its own right, so an unbracketed join produces a string that
-    parses cleanly and means something else entirely.
-    """
-
-    if not host:
-        return ""
-    if not port:
-        return host
-    if ":" in host and not host.startswith("["):
-        return f"[{host}]:{port}"
-    return f"{host}:{port}"
+lazy from .tailnet import devices
 
 
 def points_at_host(endpoint: Any) -> bool:
@@ -226,12 +175,9 @@ def container_hosts() -> dict[str, str]:
     """
 
     found: dict[str, str] = {}
-    for snapshot in snapshots_of(CONTAINER_KIND):
-        for record in snapshot.records:
-            host = str(record.get("host", "") or "")
-            address = str(record.get("host_address", "") or "")
-            if host and address:
-                found.setdefault(host, address)
+    for _snapshot, record in last_held(ContainerRecord, connected=True):
+        if record.host and record.host_address:
+            found.setdefault(record.host, record.host_address)
     return found
 
 
@@ -273,7 +219,7 @@ def observed_answers() -> dict[str, tuple[str, ...]]:
             continue
         if provider.answers is None or provider.hostnames is None:
             continue
-        for record in snapshot.records:
+        for record in snapshot.loaded:
             # The inventory sweep reports its own health. One unreadable row is
             # evidence about that row, not a reason to hide every healthy answer.
             read = read_record(snapshot.kind, record, partial(_observed, provider))
@@ -346,7 +292,7 @@ def machines_index(declared: Iterable[Mapping[str, Any]] | None = None) -> Machi
             *(declared_machines() if declared is None else declared),
             # The tailnet's own addresses, after the declarations, so a
             # declared name still wins the address it claims.
-            *({"name": name, "addresses": presence.addresses} for name, presence in tailnet_presence().items()),
+            *({"name": name, "addresses": device.addresses} for name, device in devices().items()),
         ],
         hosts=container_hosts(),
         connections=connection_rows(),

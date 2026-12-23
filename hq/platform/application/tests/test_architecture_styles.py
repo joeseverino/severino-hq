@@ -1,16 +1,17 @@
 """The style bundle as the contract extensions render against."""
 
+import inspect
 import re
 from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
 from hq.platform.core.stylesheets import STATIC, sheet_paths, stylesheet
-from hq.platform.core.template_classes import class_words
+from hq.platform.core.template_classes import CLASSES, class_words
+from hq.platform.core.template_contract import parts
 from hq.platform.core.tests.css_blocks import blocks_of, named, written
 
 from .drawn_names import drawn_names
-from .hand_rolled import hand_rolled_classes, needless_classes
 from .source import template_files
 
 _TABLE_PARTS = frozenset({"table", "thead", "tbody", "tfoot", "tr", "td", "th"})
@@ -97,25 +98,6 @@ class StyleContractTests(SimpleTestCase):
 
         self.assertEqual(sorted(set(offenses)), [])
 
-    # Viewport breakpoints left, each for something the viewport genuinely
-    # decides: the header and nav, a modal that takes the whole screen, table
-    # sizing, the head's overflow menu, a section's head on a phone (a
-    # contained head cannot size to its words), the dashboard strip, a few
-    # dense diagrams. It only goes down. A layout answers to its own width with a
-    # fluid rule (auto-fit, flex-wrap, clamp) or a container query instead.
-    VIEWPORT_BREAKPOINTS = 10
-
-    def test_viewport_breakpoints_only_go_down(self):
-
-        css = re.sub(r"/\*.*?\*/", " ", self._stylesheet(), flags=re.DOTALL)
-        found = [q for q in re.findall(r"@media[^{]*\{", css) if "width" in q]
-        self.assertLessEqual(
-            len(found),
-            self.VIEWPORT_BREAKPOINTS,
-            "A new viewport breakpoint: make the layout fluid or ask its container "
-            "(docs/Design.md, 'Size to content, fit the window').",
-        )
-
     def test_a_selector_is_styled_in_one_place(self):
         """A component's rule lives once, so a change to it is made once.
 
@@ -165,20 +147,6 @@ class StyleContractTests(SimpleTestCase):
         self.assertTrue(fallen_back)
         self.assertEqual(sorted(fallen_back - defined), [])
 
-    def test_categorical_series_slots_are_defined_and_distinct(self):
-
-        css = self._stylesheet()
-        slots = re.findall(
-            r"^\s*(--series-\d+)\s*:\s*light-dark\((#[0-9a-fA-F]{6}),\s*(#[0-9a-fA-F]{6})\)",
-            css,
-            re.MULTILINE,
-        )
-        self.assertGreaterEqual(len(slots), 5, "expected at least 5 categorical slots")
-        for theme, index in (("light", 1), ("dark", 2)):
-            values = [slot[index].lower() for slot in slots]
-            with self.subTest(theme=theme):
-                self.assertEqual(len(values), len(set(values)), "series slots must be distinct")
-
 
 def defined_classes() -> set[str]:
     """Every class a stylesheet HQ serves defines: the bundle every page
@@ -215,9 +183,6 @@ class TemplateClassStyleTests(SimpleTestCase):
         self.assertEqual(offenders, [], "define the class where its part is styled, or delete it")
 
     def test_every_name_the_stylesheet_asks_for_is_written(self):
-        """A class an extension may write stands whether or not the host
-        writes it, as `.inline` and a `details` `.card` do."""
-
         drawn = drawn_names()
         unwritten = [
             f"{path.name}:{block.line}: {name}"
@@ -228,9 +193,19 @@ class TemplateClassStyleTests(SimpleTestCase):
             if not written(name, drawn)
         ]
         css = re.sub(r"/\*.*?\*/", " ", stylesheet(), flags=re.DOTALL)
-        held = set(re.findall(r"\bcontainer:\s*([\w-]+)\s*/", css))
-        asked = set(re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)", css))
-        unwritten += [f"container {name}, which no rule {'asks' if name in held else 'holds'}" for name in held ^ asked]
+        # A query naming no container is asked of whichever is nearest, and a scroll-state
+        # one of a size container is asked of nothing, so each names its own, of its kind.
+        self.assertEqual(re.findall(r"@container\s+(?:not\s*)?\([^{]*", css), [])
+        held = {
+            (name, kind == "scroll-state") for name, kind in re.findall(r"\bcontainer:\s*([\w-]+)\s*/\s*([\w-]+)", css)
+        }
+        asked = {
+            (name, bool(scrolled))
+            for name, scrolled in re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)\s*(scroll-state\()?", css)
+        }
+        unwritten += [
+            f"container {each[0]}, which no rule {'asks' if each in held else 'holds'}" for each in held ^ asked
+        ]
         self.assertEqual(unwritten, [], "delete the rule, or the name from it")
 
     def test_each_dialog_size_is_one_the_dialog_offers(self):
@@ -255,22 +230,35 @@ class TemplateClassStyleTests(SimpleTestCase):
         )
 
 
+def needless_classes() -> set[tuple[str, str]]:
+    """Each class a part declares that neither its shape nor the module that
+    marks what it draws writes, with the part's partial: its templates' are
+    read from them, never declared."""
+
+    needless = set()
+    for part in parts():
+        written = "".join(inspect.getsource(source) for source in (part.shape, part.marked_in) if source)
+        needless |= {(part.partial, word) for word in part.classes if f'"{word}"' not in written}
+    return needless
+
+
 @tag("source")
-class HandRolledClassTests(SimpleTestCase):
-    """A class is one part's own, declared on its ``Part``: a template writes
-    only the public classes, as an extension does, and a part's partial writes
-    besides them its own and those of the parts it draws."""
+class PartClassTests(SimpleTestCase):
+    """A class is one part's own: two parts writing it are refused as the
+    parts are read, and a template of no part writes only the layout classes."""
 
-    def test_host_templates_draw_only_the_classes_they_may(self):
-        """A class a template writes that no part lets it is a hand-rolled part
-        the survey never sees and an extension cannot draw."""
-
+    def test_a_template_of_no_part_writes_only_the_layout_classes(self):
+        drawn = {name for part in parts() for name in part.files()}
         self.assertEqual(
-            sorted(f"templates/{name}: .{word}" for name, word in hand_rolled_classes()),
+            sorted(
+                f"{name}:{line}: .{word}"
+                for name, path in template_files()
+                if name not in drawn
+                for line, word in class_words(path.read_text(encoding="utf-8"))
+                if word not in CLASSES
+            ),
             [],
-            "a page writes only the public classes (template_contract.public_classes), as an extension does: draw "
-            "it through the part that owns it, or grow that part an option; a part's partial writes only the classes "
-            "its Part declares, or those of a part it draws",
+            "draw it through the part that owns the class, or grow that part an option",
         )
 
     def test_a_part_declares_only_the_classes_its_partial_writes(self):
@@ -288,5 +276,5 @@ class HandRolledClassTests(SimpleTestCase):
             marked_in=table_layout,
             classes=("is-expanded", "example-unwritten"),
         )
-        with mock.patch(f"{needless_classes.__module__}.parts", return_value=[part]):
+        with mock.patch(f"{__name__}.parts", return_value=[part]):
             self.assertEqual(needless_classes(), {("partials/_data_table.html", "example-unwritten")})

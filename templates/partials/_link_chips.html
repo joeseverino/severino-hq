@@ -1,0 +1,3 @@
+{% comment %}
+Places to go, given `links` (`outward_links`): a page of HQ's own opens here, and any other says it leaves.
+{% endcomment %}{% list kind="chips" %}{% for link in links %}<li>{% if link.where == "hq" %}<a href="{{ link.href }}" title="{{ link.sub }}">{{ link.label }}</a>{% else %}{% entity link.href|outside label=link.label %}{% endif %}</li>{% endfor %}{% endlist %}

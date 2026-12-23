@@ -32,10 +32,10 @@
   // demo-theme.js has set the theme already; this marks the chosen button.
   if (read().theme) applyTheme(read().theme);
   document.addEventListener("submit", (event) => {
-    if (!event.target.matches(".menu-theme")) return;
+    if (!event.submitter?.matches(".menu-theme-option")) return;
     event.preventDefault();
     const state = read();
-    state.theme = event.submitter?.value || "system";
+    state.theme = event.submitter.value;
     write(state);
     applyTheme(state.theme);
   }, true);
@@ -251,7 +251,7 @@
     hqFragment.each('.page-facts a[href="/action-items/"] strong', lessDismissed);
 
     // Demo data is always on here.
-    const demoSwitch = document.querySelector('form[action="/demo/"] [role="switch"]');
+    const demoSwitch = document.querySelector('[role="switch"][formaction="/demo/"]');
     if (demoSwitch) {
       demoSwitch.disabled = true;
       demoSwitch.title = "Always on in the public demo";

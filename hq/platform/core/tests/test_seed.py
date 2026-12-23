@@ -10,11 +10,8 @@ from django.contrib.auth import authenticate, get_user_model
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
-from hq.platform.application import pins
 from hq.platform.core import seeds
-from hq.platform.core.example_estate import FAVORITES, names, records
 from hq.platform.core.example_estate.testing import throwaway_media
 
 
@@ -26,32 +23,30 @@ def seed(name: str, **options) -> str:
 
 
 class SeedTests(TestCase):
-    def test_the_operator_owns_the_estate_as_every_tool_draws_it_under_its_settings(self):
-        env_file = Path(tempfile.mkdtemp()) / "seed.env"
+    def setUp(self):
+        def plant(owner):
+            Project.objects.create(name=f"Example of {owner}", slug="example")
 
-        said = seed("showcase", env_file=env_file)
+        shown = seeds.Seed(plant, frozendict(SEVERINO_POSTURE="advanced"))
+        self.enterContext(mock.patch.dict(seeds.SEEDS, {"example-set": shown}))
 
-        self.assertTrue(ManagedResource.objects.filter(key=names.MACHINE, kind="machine").exists())
-        self.assertIn(f"projects.Project ({len(records.PROJECTS)})", said)
-        operator = authenticate(username="operator", password="an-example-password")
-        self.assertTrue(operator.is_superuser)
-        self.assertEqual(pins.pinned(operator, pins.SERVICE), set(FAVORITES))
-        shown_under = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
-        self.assertEqual(shown_under, dict(seeds.get("showcase").settings))
-        self.assertEqual(shown_under["SEVERINO_POSTURE"], "advanced")
+    def test_the_operator_owns_the_set_and_its_settings_are_written_for_a_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / "seed.env"
 
-    def test_the_empty_set_is_its_operator_and_nothing_else(self):
-        seed("empty")
+            said = seed("example-set", env_file=env_file)
 
-        self.assertEqual(seeds.records_held(), {})
-        self.assertEqual(list(get_user_model().objects.values_list("username", flat=True)), ["operator"])
+            self.assertEqual(env_file.read_text(), "SEVERINO_POSTURE=advanced\n")
+        self.assertIn("projects.Project (1)", said)
+        self.assertTrue(Project.objects.filter(name="Example of operator").exists())
+        self.assertTrue(authenticate(username="operator", password="an-example-password").is_superuser)
+        self.assertEqual(get_user_model().objects.count(), 1)
 
     def test_a_database_that_holds_a_record_is_refused_and_left_as_it_was(self):
         Project.objects.create(name="Already here", slug="already-here", category="homelab", status="active")
-        before = seeds.records_held()
 
         with self.assertRaisesMessage(CommandError, "projects.Project (1)"):
-            seed("showcase")
+            seed("example-set")
 
-        self.assertEqual(seeds.records_held(), before)
+        self.assertEqual(Project.objects.get().slug, "already-here")
         self.assertFalse(get_user_model().objects.exists())

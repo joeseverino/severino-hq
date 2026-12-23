@@ -2,6 +2,7 @@
 
 import re
 from functools import partial
+from html import unescape
 from typing import override
 from urllib.parse import parse_qsl, urlsplit
 
@@ -69,7 +70,7 @@ class FragmentBrowserTests(BrowserGate):
             client.force_login(get_user_model().objects.create_superuser(username="operator"))
             url = reverse("calendar:month")
             page = client.get(url)
-            following = page.context["next_url"]
+            following = unescape(re.findall(r'href="([^"]+)" rel="next"', page.text)[0])
             cls.calendar, cls.following = url, following
             answers = {
                 (url, ""): answered(page),

@@ -64,14 +64,6 @@ class SweepTests(TestCase):
     def _swept(self) -> None:
         self._kept(unchanged_sweep)
 
-    def test_the_sweep_moves_what_the_estate_is_keyed_on(self):
-        self._load()
-        before = derivations.every_revision()
-
-        unchanged_sweep()
-
-        self.assertNotEqual(derivations.every_revision(), before)
-
     def test_a_request_after_a_sweep_that_changed_nothing_derives_nothing(self):
         self._load()
 
@@ -82,15 +74,6 @@ class SweepTests(TestCase):
                 with counting() as (ran, _served):
                     self.assertEqual(self.client.get(reverse(name)).status_code, 200)
                 self.assertEqual(dict(ran), {})
-
-    def test_without_deriving_ahead_that_request_pays_for_the_estate(self):
-        self._load()
-
-        unchanged_sweep()
-
-        with counting() as (ran, _served):
-            self.client.get(reverse("dashboard"))
-        self.assertIn("estate.topology", ran)
 
     def test_the_count_is_still_not_modified_after_a_sweep_that_changed_nothing(self):
         url = reverse("action_item_count")

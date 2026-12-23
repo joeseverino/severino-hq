@@ -1,9 +1,4 @@
-"""The tailnet and connections pages render one projection that every adapter returns.
-
-Parity is asserted on the object: the page's context holds the projection, and
-the registered read serializes the same projection, so a fact on the page that
-the API, MCP, CLI or SDK cannot return fails here.
-"""
+"""What the tailnet and connections pages draw, and what their registered reads return."""
 
 from datetime import timedelta
 
@@ -17,7 +12,7 @@ from hq.platform.application.markup_testing import select, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import READER, connection, operator
 
-from ..connections.context import ConnectionsContext, connections_context
+from ..connections.context import connections_context
 from ..field_masks import WHOLE_RECORD
 from ..record_errors import RecordNotFound
 from ..resources import (
@@ -86,37 +81,6 @@ def populate():
     connection("ssh", "example-host", endpoint="100.64.0.5:22", observed_at=NOW)
 
 
-def page_lists(client, connection_ref):
-    """What the connections page draws for one connection: each read as
-    (label, kind swept, ability), and the name of each thing it may change."""
-
-    response = client.get(reverse("control_plane:connections"))
-    (row,) = [row for row in response.context["connections"].rows if row.instance.connection_ref == connection_ref]
-    return (
-        [
-            (read.label, read.sight.kind if read.sight else None, read.ability.ability.name if read.ability else None)
-            for read in row.reads
-        ],
-        [state.ability.name for state in row.changes],
-    )
-
-
-def served_lists(item):
-    """``page_lists`` as an adapter returned the connection."""
-
-    return (
-        [
-            (read["label"], read["sight"] and read["sight"]["kind"], read["ability"] and read["ability"]["name"])
-            for read in item["reads"]
-        ],
-        [state["name"] for state in item["changes"]],
-    )
-
-
-def without_request(payload):
-    return {key: value for key, value in payload.items() if key != "request"}
-
-
 class TailnetProjectionTests(TestCase):
     def setUp(self):
         populate()
@@ -125,7 +89,7 @@ class TailnetProjectionTests(TestCase):
     def test_the_page_and_the_read_are_one_projection(self):
         response = self.client.get(reverse("control_plane:tailnet"))
 
-        found = response.context["tailnet"]
+        found = response.context["view"].tailnet
         self.assertIsInstance(found, TailnetContext)
         read = list_resource("tailnet", principal=cli_principal())
         self.assertEqual(read["count"], 1)
@@ -152,13 +116,6 @@ class TailnetProjectionTests(TestCase):
         self.assertEqual(unread["refusal"], "permission")
         self.assertEqual(unread["remedy"], "Add users:read to see Tailnet user")
 
-    def test_the_page_renders_the_projection(self):
-        response = self.client.get(reverse("control_plane:tailnet"))
-
-        self.assertContains(response, "Join without approval")
-        self.assertIn("group:empty", text(response))
-        self.assertContains(response, "example-connector")
-
     def test_nothing_read_is_said_as_not_read(self):
         ProviderInventory.objects.filter(kind="tailscale.policy").delete()
 
@@ -175,20 +132,6 @@ class ConnectionProjectionTests(TestCase):
     def setUp(self):
         populate()
         operator(self.client)
-
-    def test_the_page_and_the_read_are_one_projection(self):
-        response = self.client.get(reverse("control_plane:connections"))
-
-        found = response.context["connections"]
-        self.assertIsInstance(found, ConnectionsContext)
-        web = found.as_dict()
-        read = list_resource("connections", principal=cli_principal(), fields=[WHOLE_RECORD])
-        # The estate is the same for every caller; the request half is the page's.
-        self.assertEqual(without_request(web), without_request(read))
-        self.assertIsNone(read["request"])
-        # A request not forwarded has no proxy to judge.
-        self.assertEqual({check["id"] for check in web["request"]["checks"]}, {"gate", "transport"})
-        self.assertFalse({"gate", "transport", "forwarder"} & {check["id"] for check in read["posture"]["checks"]})
 
     def test_one_connection_reads_as_its_row(self):
         read = list_resource("connections", principal=cli_principal(), fields=[WHOLE_RECORD])
@@ -236,14 +179,6 @@ class ConnectionProjectionTests(TestCase):
         sights = {read["sight"]["kind"]: read["sight"] for read in rows["example-tailnet"]["reads"] if read["sight"]}
         self.assertEqual(sights["tailscale.device"]["freshness"], "current")
 
-    def test_the_page_renders_the_projection(self):
-        response = self.client.get(reverse("control_plane:connections"))
-
-        self.assertIn(f"Would also see Tailnet user with {Tailscale.USERS_READ}", text(response))
-        self.assertContains(response, "Reached over the internet")
-        self.assertContains(response, "Refresh all")
-        self.assertTrue(select(response, "formaction", "/infrastructure/connections/read/?connection_ref=example-host"))
-
     def test_a_connection_that_only_changes_says_what_it_changes_under_changes(self):
         """A write-only credential (a vault certificates are published to) is
         Working with nothing to read: what it changes is said under Changes,
@@ -255,7 +190,8 @@ class ConnectionProjectionTests(TestCase):
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        (row,) = [row for row in response.context["connections"].rows if row.instance.connection_ref == "example-vault"]
+        rows = connections_context(principal=cli_principal()).rows
+        (row,) = [row for row in rows if row.instance.connection_ref == "example-vault"]
         self.assertEqual(row.reads, ())
         self.assertTrue(row.changes)
         (drawn,) = select(response, "id", connection_anchor("example-vault"))

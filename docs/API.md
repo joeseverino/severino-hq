@@ -109,35 +109,25 @@ the first to go stale when an extension adds a capability. So the list is
 written from the catalog, never typed. HQ keeps no admin key: Pocket ID's admin
 keys carry no scopes, so one could do anything.
 
-An agent's grant is set on its row on the Agents page, which says whether its
-tokens are let in. A person's agent HQ grants nothing is listed once its first
-token is refused, and its **Grant** press gives it every permission but
-`own_device` on behalf of people. A machine's agent chooses the permissions it
-holds as itself in its row's editor. A public client, as every agent named by
-a metadata document is, cannot use client credentials, so it acts only for a
-person and HQ asks nothing as itself for it.
-Removing the last agent of a client takes its grant back in Pocket ID. HQ
-never gives `own_device`, and keeps it on a client where an administrator gave
-it. A registered client holds only what HQ declares for it: a grant given
-only in Pocket ID lets no token in.
+Adding an agent, one a person signs in or one that signs in as itself, is done
+on HQ's Agents page, under **Add an agent** (`/agents/#add-agent`): each step in
+order, and each value to copy. One client per agent, so each has a key of its
+own and the token's `client_id`, the actor in HQ's audit log, names it.
 
-An agent named by a Client ID Metadata Document, as Claude Code is, needs no
-client: add its document to Pocket ID's `CIMD_URL_ALLOWLIST`, and the
-controller admits such agents at every permission but `own_device` on each
-apply. Then:
+An agent's row says whether its tokens are let in, and its **Grant** press gives
+them what it may do. A person's agent gets every permission but `own_device` on
+behalf of people. An agent that signs in as itself gets the permissions chosen
+there, and is listed from when it is registered, so its grant comes before its
+first call. A public client, as every agent named by a metadata document is,
+cannot use client credentials, so it acts only for a person. The row also names
+a permission HQ offers that a person's agent did not carry from its last
+sign-in, which its next one asks for. What an agent named by a metadata document
+may and may not get: [Security](Security.md#agents-named-by-a-metadata-document).
 
-```
-claude mcp add --transport http hq https://hq.example.com/api/mcp/
-```
-
-What it may and may not get: [Security](Security.md#agents-named-by-a-metadata-document).
-
-An agent without a document, and an automation, gets a client of its own. In
-**Administration → OIDC Clients**, add a client per automation, with
-the client credentials grant enabled. One client per automation, not one shared
-client: separate secrets rotate independently, and the token's `client_id`
-becomes the actor in HQ's audit log, so an import is traceable to the
-credential that caused it.
+Removing the last agent of a client takes its grant back in Pocket ID, where
+the client itself stays. HQ never gives `own_device`, and keeps it on a client
+where an administrator gave it. A registered client holds only what HQ declares
+for it: a grant given only in Pocket ID lets no token in, and its row says so.
 
 A person's own device (the phone app, a Shortcut) is a client of its own too,
 signed in by that person, and its user-delegated grant on the API also holds
@@ -145,15 +135,10 @@ the `own_device` permission. Give that permission to no other client. HQ
 never selects it for metadata-document agents, and refuses it on a
 client-credentials token and on a client named by a URL.
 
-On a person's own device's client, set **Allowed User Groups** on the
-**Access** tab to the groups that may sign in. Pocket ID refuses anyone else
+On a person's own device's client, add the groups that may sign in
+under **Allowed groups** on the **Access** tab. Pocket ID refuses anyone else
 before HQ ever sees a token, and a client made in the admin UI admits nobody
 until a group is chosen.
-
-The steps for an agent's client, one a person signs in or one that runs
-unattended, are on HQ's Agents page, under **Setup**
-(`/agents/#setup`). The page also names, on each agent's row, a permission
-HQ offers that its last sign-in did not carry, which its next sign-in asks for.
 
 ## What policy can do to a call
 
@@ -204,16 +189,32 @@ playbook's command), `host`, `correlation` and `state`.
 
 ## Using it
 
+An agent that signs in as itself asks Pocket ID for a token with an assertion
+signed by its own key ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523),
+which MCP's client credentials extension recommends): issued by HQ's address,
+which its credential in Pocket ID names, for its client ID, to Pocket ID, good
+for a minute and for one use. With the key the Agents page has it make, and
+[step](https://smallstep.com/docs/step-cli/):
+
+```bash
+ASSERTION="$(step crypto jwt sign --key agent-private.jwk \
+  --iss https://hq.example.com --sub example-agent --aud https://sso.example.com \
+  --jti "$(uuidgen)" --exp "$(($(date +%s) + 60))")"
+```
+
 Get a token:
 
 ```bash
 curl -s https://sso.example.com/api/oidc/token \
   -d grant_type=client_credentials \
-  -d client_id="$CLIENT_ID" \
-  -d client_secret="$CLIENT_SECRET" \
+  -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+  -d client_assertion="$ASSERTION" \
   -d resource="https://hq.example.com/api" \
   -d scope="example.write"
 ```
+
+An MCP client that does this itself is set to `private_key_jwt` by hand, since
+Pocket ID takes it and its metadata does not list it.
 
 Ask what it may do:
 
@@ -685,9 +686,10 @@ reading (`adguard.client`) its read from `readings`. `details.field` is the
 argument to send (`Idempotency-Key` on the API, `payload.idempotency_key` over
 MCP, `target`). `details.scope` is the
 permission an `insufficient_scope` refusal needed: the token lacks it and its
-person holds it. Granting it to the client on HQ's Agents page and signing
-in again gets the call through. The 403's `WWW-Authenticate` repeats it as
-`scope` (RFC 6750 section 3.1). A permission the person's role lacks, or one no
+person holds it. `details.grant_url` is the page in HQ where an operator grants
+it to the token's client, and signing in again then gets the call through. The
+403's `WWW-Authenticate` names the permission too, as `scope` (RFC 6750 section
+3.1). A permission the person's role lacks, or one no
 token can hold, stays `forbidden`. A flag that takes a permission of its own
 beside its command's (deleting what a sync no longer lists) names it in its
 `description` and `x-hq-takes`, and the operation's `security` lists that fuller
@@ -813,9 +815,8 @@ the source of truth for its payload.
 In an automation client:
 
 1. Produce the source records for one logical operation.
-2. Request a token from `https://sso.example.com/api/oidc/token`, POST,
-   `Form` body: `grant_type=client_credentials`, `client_id`, `client_secret`,
-   `resource=https://hq.example.com/api`, `scope=example.write`.
+2. Sign an assertion and request a token with it, `scope=example.write`, as in
+   [Using it](#using-it).
 3. Read `access_token` from the result.
 4. Generate a UUID and retain it as the operation's retry key.
 5. POST to
@@ -829,7 +830,7 @@ In an automation client:
 
 6. Interpret the capability's typed result.
 
-The client secret sits in the automation client. That is a real exposure and
+The private key sits with the automation client. That is a real exposure and
 the reason it receives only `example.write`: someone who extracts it can run
 that one extension capability, but cannot read unrelated records, touch a
 project, or delete anything.
@@ -1042,17 +1043,6 @@ an empty one, so a call an answer carries is sent as it reads. The machine
 API answers every field: it encodes its answers itself (`views._json`), its
 readers (Shortcuts, scripts) index each key, and its document and recorded
 examples hold each one.
-
-`mise run audit:mcp --base <ref>` measures what the listings cost and what an
-agent's first request costs a served process. It reports the tools/list
-answer's bytes and approximate tokens, each tool's part, and the bytes of the
-prompt, resource and resource template lists. It reports each tool's answer on
-the standard data set, with the share of it that is empty values and repeated
-text, and the server's load and first answers. The API document and the SDK are
-named apart, host alone and composed. A stage after those makes as many slow
-calls at once as the agent limits let every agent make, and the same calls one
-after another. For each it reports the resident and traced memory while they
-are in flight, and the threads and calls at the peak.
 
 tools/list names a caller only the tools it may run. Each tool declares who
 that is beside its handler (`@tool(..., requires=...)`, an access from

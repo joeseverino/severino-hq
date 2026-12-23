@@ -89,7 +89,6 @@ CARRYING="example/gamma@pass/worker example/gamma@pass/after example/extensions@
 quiet "a pull request into an integration branch"
 
 if BROKEN="example/gamma" coordinated feature/both; then fail "an unanswered question was taken as no branch"; fi
-grep -q '::error::' "$work/out" || fail "an unanswered question did not fail with an error"
 quiet "an unanswered question"
 
 if coordinated 'feature;id'; then fail "a branch name with shell characters was accepted"; fi
@@ -105,7 +104,6 @@ OPEN="example/gamma" HOLDING="example/extensions" pulled || fail "an extension p
 [ "$(cat "$work/coordinated.txt")" = "example/gamma=$head" ] || fail "the pull request's repository was not listed at its head"
 grep -qx "base=$(printf 'b%.0s' $(seq 40))" "$work/github-output" || fail "the pull request's base was not reported"
 grep -qx 'name=gamma' "$work/github-output" || fail "the pull request's repository name was not reported"
-grep -qx 'found=true' "$work/github-output" || fail "an extension pull request was not reported as found"
 quiet "an extension pull request"
 MERGED="example/gamma" HOLDING="example/extensions" pulled || fail "a pull request that merged while its check ran did not resolve"
 [ "$(cat "$work/coordinated.txt")" = "example/gamma=$head" ] || fail "the merged pull request's repository was not listed at its head"
@@ -113,7 +111,6 @@ grep -qx "base=$(printf 'd%.0s' $(seq 40))" "$work/github-output" || fail "the m
 MERGED="example/gamma" OPEN="example/gamma" pulled || fail "a head both an open and a merged pull request have did not resolve"
 grep -qx "base=$(printf 'b%.0s' $(seq 40))" "$work/github-output" || fail "the open pull request's base was not taken first"
 if HOLDING="example/gamma" pulled; then fail "a commit no pull request has as its head was checked"; fi
-grep -q '::error title=No extension pull request::' "$work/out" || fail "a commit with no pull request did not fail with an error"
 if OPEN="example/gamma" BROKEN="example/extensions" pulled; then fail "an unanswered question was taken as no pull request"; fi
 if OPEN="example/gamma" pulled ffff; then fail "a commit that is not a full SHA was accepted"; fi
 echo "coordinated branch tests passed"

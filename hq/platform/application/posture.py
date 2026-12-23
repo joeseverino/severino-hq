@@ -9,7 +9,7 @@ from typing import Any
 from django.conf import settings
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
+from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
 from hq.platform.core.oidc import sso_only
 lazy from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILNET_LOCK_KIND
@@ -28,7 +28,6 @@ lazy from . import cadence, page_reads, tailnet
 lazy from .connections.catalog import connection_catalog
 lazy from .connections.credential_findings import MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE
 lazy from .connections.credential_sight import standing as reading_standing
-lazy from .connections.rows import connection_rows
 lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
 lazy from .connections.setup import docs_url, setups
 lazy from .facts import stored_snapshots
@@ -41,6 +40,25 @@ lazy from .routes import reverse
 
 def advanced() -> bool:
     return settings.SEVERINO_POSTURE == "advanced"
+
+
+# What a check only a tailnet makes possible is about (``Check.tools``).
+TAILNET_TOOLS = ("tailscale",)
+
+
+def asked(tools: tuple[str, ...]) -> bool:
+    """Whether a check about ``tools`` is one of this install: Advanced HQ
+    posture asks the whole standard of it, whatever it runs."""
+
+    return advanced() or page_reads.here(tools)
+
+
+def faulted(check: Check) -> bool:
+    """Whether failing ``check`` is a fault: a check of HQ's standard, or one
+    only a tailnet makes possible, is an open item until Advanced HQ posture
+    is on."""
+
+    return advanced() or (check.tools != TAILNET_TOOLS and not any(check is held for held in STANDARD))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -67,10 +85,7 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
     no read has arrived yet, or ``held``, what the reading held instead of an
     answer."""
 
-    connected = {row.provider for row in connection_rows()}
-    readers = page_reads.readers(kinds)
-    if readers and not connected.intersection(readers):
-        labels = " or ".join(CONNECTION_LABELS[provider] for provider in readers)
+    if labels := page_reads.unconnected(kinds):
         return Reading.unavailable(
             note=f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url()
         )
@@ -133,11 +148,11 @@ def _tailnet_policy(_inputs) -> Reading:
 
 def _tailnet_lock(_inputs) -> Reading:
     lock = tailnet.policy().lock
-    if not lock:
+    if lock is None:
         # A read that failed keeps the last reading, so with none it says why.
         return _not_read((TAILNET_LOCK_KIND,))
-    keys = len(lock.get("signers") or ())
-    return Reading.met(counted(keys, "signing key", "signing keys")) if lock.get("enabled") else Reading.unmet("Off")
+    keys = len(lock.signers)
+    return Reading.met(counted(keys, "signing key", "signing keys")) if lock.enabled else Reading.unmet("Off")
 
 
 def _scope(inputs) -> Reading:
@@ -252,6 +267,7 @@ EDGE = Check(
     ),
     applies=lambda subject: subject.edge is not None,
     unmet="The proxy lets in more than the tailnet",
+    tools=TAILNET_TOOLS,
     hop="ingress",
     boundary="Reverse proxy edge",
     mechanism="The proxy's access list",
@@ -268,6 +284,7 @@ FIREWALL = Check(
     ),
     applies=lambda subject: subject.firewall is not None,
     unmet="The firewall accepts HQ's port by address alone",
+    tools=TAILNET_TOOLS,
     hop="machine",
     boundary="Network",
     mechanism="The host firewall's rule for HQ's port",
@@ -308,6 +325,7 @@ STANDARD: tuple[Check, ...] = (
         "any device on the tailnet opening HQ",
         Do("Replace the allow-all rule with grants that name who reaches HQ.", label="Replace the allow-all rule"),
         unmet="The tailnet policy lets every device reach every device",
+        tools=TAILNET_TOOLS,
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
     ),
@@ -318,6 +336,7 @@ STANDARD: tuple[Check, ...] = (
         "a device added to your tailnet without your key",
         Do("Turn on tailnet lock, with signing keys on devices you hold.", label="Turn on tailnet lock"),
         unmet="Tailnet lock is off",
+        tools=TAILNET_TOOLS,
         boundary="Device identity",
         mechanism="Tailnet lock, read by the host's own daemon",
     ),
@@ -333,6 +352,7 @@ STANDARD: tuple[Check, ...] = (
             label="Add yourself as a reviewer",
         ),
         unmet="Deploys do not wait for approval",
+        tools=("github_app",),
         boundary="Release",
         mechanism="The production environment's reviewers, read by the GitHub App",
     ),

@@ -1,5 +1,5 @@
-"""What HQ's engine refuses as a template loads: a shape a shared part
-draws, written by hand, and a literal a filter or a tag refuses."""
+"""What HQ's engine refuses as a template loads: a shape no template may
+write, and a literal a tag refuses."""
 
 import tempfile
 from pathlib import Path
@@ -9,26 +9,17 @@ from django.template import TemplateSyntaxError, engines
 from django.test import SimpleTestCase, override_settings
 
 
-def loaded(source: str, name: str = "example/page.html", **beside: str):
-    """The template ``name`` written as ``source``, with each template
-    ``beside`` it (``part="..."`` is ``example/part.html``), as the engine loads it."""
+def loaded(source: str):
+    """``example.html`` written as ``source``, as the engine loads it."""
 
     with tempfile.TemporaryDirectory() as directory:
-        for written, text in {name: source, **{f"example/{key}.html": text for key, text in beside.items()}}.items():
-            Path(directory, written).parent.mkdir(parents=True, exist_ok=True)
-            Path(directory, written).write_text(text, encoding="utf-8")
+        Path(directory, "example.html").write_text(source, encoding="utf-8")
         backend = settings.TEMPLATES[0] | {"DIRS": [directory]}
         with override_settings(TEMPLATES=[backend]):
-            return engines["django"].get_template(name)
+            return engines["django"].get_template("example.html")
 
 
-class DrawnTests(SimpleTestCase):
-    """A shape a shared part draws, written by hand, fails as its template loads."""
-
-    def test_a_shape_drawn_by_hand_fails_as_its_template_loads(self):
-        with self.assertRaisesMessage(TemplateSyntaxError, "example/page.html:2"):
-            loaded("<p>Example</p>\n<DETAILS open><summary>More</summary></DETAILS>")
-
+class LoadedTests(SimpleTestCase):
     def test_each_shape_refuses_its_examples_and_keeps_the_rest(self):
         from hq.platform.core.hand_drawn import SHAPES
         from hq.platform.core.template_source import Source
@@ -41,27 +32,16 @@ class DrawnTests(SimpleTestCase):
                 with self.subTest(shape.name, kept=source):
                     self.assertEqual(list(shape.find(Source(source))), [])
 
+    def test_what_is_refused_fails_as_its_template_loads_and_names_where(self):
+        """A shape no template may write, and a literal a tag refuses."""
 
-class LiteralTests(SimpleTestCase):
-    """A literal a filter or a tag refuses, of a value or of values together,
-    fails as its template loads, written there or handed over by an include;
-    one it takes loads."""
-
-    def test_a_literal_refused_fails_where_it_is_written(self):
-        # A filter's names the line too.
         for source, where in (
-            ('{{ n|counted:"newer release" }}', ":2"),
-            ('{{ n|counted:"day" }}', ":2"),
-            ('{% include "example/part.html" with phrase="newer release" %}', ":2"),
+            ("<PRE>Example</PRE>", ":2"),
             ('{% status "Up" tone="goood" %}', ""),
             ('{% status "Up" chip=True tone="good" %}', ""),
             ('{% button "Open" "/example/" icon="hq-no-such-icon" %}', ""),
             ('{% button "Example" "/example/" look="ghost" css="example-pin" %}', ""),
             ('{% table_heading "Name" sort="name" local_sort=True %}', ""),
         ):
-            with self.subTest(source), self.assertRaisesMessage(TemplateSyntaxError, f"example/page.html{where}"):
-                loaded(f"<p>Example</p>\n{source}", part="{{ n|counted:phrase }}")
-
-    def test_a_literal_a_filter_takes_loads(self):
-        page = '{{ n|counted:"newer release,newer releases" }}{% include "example/part.html" with phrase="row" %}'
-        loaded(page, part="{{ n|counted:phrase }}")
+            with self.subTest(source), self.assertRaisesMessage(TemplateSyntaxError, f"example.html{where}"):
+                loaded(f"<p>Example</p>\n{source}")

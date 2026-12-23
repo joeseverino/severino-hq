@@ -34,12 +34,6 @@ class OnLinkNetworkTests(SimpleTestCase):
             found = on_link_networks(Path(handle.name))
 
         self.assertEqual(found, (ip_network("2001:db8:0:1::/64"),))
-
-    def test_a_host_without_the_file_has_none(self):
-        from pathlib import Path
-
-        from ..reach import on_link_networks
-
         self.assertEqual(on_link_networks(Path("/nonexistent/if_inet6")), ())
 
 
@@ -101,39 +95,26 @@ class AccessListReachTests(TestCase):
         with projection_scope():
             return exposure_of_name(hostname).reach
 
-    def test_a_tailnet_only_list_narrows_a_private_answer(self):
-        found = self.reach(
-            "home.example.com", proxy_host("home.example.com", access_list_id=1, access_policy=TAILNET_LIST)
-        )
-
-        self.assertEqual((found.id, found.label), ("tailnet", "Tailnet only"))
-        # The detail says what narrowed it, never that the answer was a tailnet address.
-        self.assertIn("access list", found.detail)
-
-    def test_a_tailnet_only_list_narrows_a_public_answer(self):
-        found = self.reach(
-            "shop.example.com", proxy_host("shop.example.com", access_list_id=1, access_policy=TAILNET_LIST)
-        )
-
-        self.assertEqual((found.id, found.label), ("tailnet", "Tailnet only"))
-
-    def test_without_a_read_list_reach_is_what_the_answer_says(self):
+    def test_a_list_that_was_read_narrows_the_answer_and_nothing_else_does(self):
         from ..reach import LOCAL_NETWORK
 
-        for case, host in (
-            ("no list", proxy_host("home.example.com")),
-            ("rules not read", proxy_host("home.example.com", access_list_id=1)),
-            (
-                "a password admits anyone",
-                proxy_host(
-                    "home.example.com",
-                    access_list_id=1,
-                    access_policy={**TAILNET_LIST, "satisfy_any": True, "authorization_count": 1},
-                ),
-            ),
+        home, shop = "home.example.com", "shop.example.com"
+        password = {**TAILNET_LIST, "satisfy_any": True, "authorization_count": 1}
+        for case, name, access, narrowed in (
+            ("a private answer", home, {"access_list_id": 1, "access_policy": TAILNET_LIST}, True),
+            ("a public answer", shop, {"access_list_id": 1, "access_policy": TAILNET_LIST}, True),
+            ("no list", home, {}, False),
+            ("rules not read", home, {"access_list_id": 1}, False),
+            ("a password admits anyone", home, {"access_list_id": 1, "access_policy": password}, False),
         ):
             with self.subTest(case):
-                self.assertEqual(self.reach("home.example.com", host), LOCAL_NETWORK)
+                found = self.reach(name, proxy_host(name, **access))
+                if narrowed:
+                    # The detail says what narrowed it, never that the answer was a tailnet address.
+                    self.assertEqual((found.id, found.label), ("tailnet", "Tailnet only"))
+                    self.assertIn("access list", found.detail)
+                else:
+                    self.assertEqual(found, LOCAL_NETWORK)
 
 
 class AdmittedNetworkTests(SimpleTestCase):
@@ -160,15 +141,9 @@ class AdmittedNetworkTests(SimpleTestCase):
         ):
             with self.subTest(rules=rules):
                 self.assertEqual(admitted_network(self.policy(rules)), expected)
-
-    def test_an_implicit_refusal_counts_and_a_password_with_satisfy_any_opens_it(self):
-        from ..reach import admitted_network
-
+        # An implicit refusal counts, and a password with satisfy_any opens it.
         tailnet = (("allow", "100.64.0.0/10"), ("allow", "fd7a:115c:a1e0::/48"))
         self.assertEqual(admitted_network(self.policy(tailnet, implicit_deny=True)), "tailnet")
-        self.assertEqual(
-            admitted_network(self.policy(tailnet, implicit_deny=True, satisfy_any=True, authorizations=2)), ""
-        )
-        self.assertEqual(
-            admitted_network(self.policy(tailnet, implicit_deny=True, satisfy_any=True, authorizations=None)), ""
-        )
+        for authorizations in (2, None):
+            opened = self.policy(tailnet, implicit_deny=True, satisfy_any=True, authorizations=authorizations)
+            self.assertEqual(admitted_network(opened), "")

@@ -137,17 +137,19 @@ class ExampleEstateValueTests(SimpleTestCase):
         found = {path.name: said for path in files if (said := unadmitted(path.read_text(encoding="utf-8")))}
         self.assertEqual(found, {})
 
-    def test_an_address_or_name_of_someones_own_is_found(self):
-        self.assertEqual(
-            unadmitted('LAN = "8.8.8.8"\nV6 = "2606:4700::6810:84e5"\nHOST = "nas.someone.org"'),
-            ["address 8.8.8.8", "address 2606:4700::6810:84e5", "name nas.someone.org"],
-        )
-
-    def test_what_the_estate_may_say_passes(self):
-        self.assertEqual(
-            unadmitted(
-                'A = "198.51.100.7"\nB = "[2001:db8::24]:41641"\nC = "photos.example.com"\n'
-                'D = "laptop.tailc0ffee.ts.net"\nE = "/opt/apps/hq/compose.yaml"\nF = "at 12:30:00"'
+    def test_someones_own_is_found_and_what_the_estate_may_say_passes(self):
+        for source, found in (
+            (
+                'LAN = "8.8.8.8"\nV6 = "2606:4700::6810:84e5"\nHOST = "nas.someone.org"',
+                ["address 8.8.8.8", "address 2606:4700::6810:84e5", "name nas.someone.org"],
             ),
-            [],
-        )
+            (
+                (
+                    'A = "198.51.100.7"\nB = "[2001:db8::24]:41641"\nC = "photos.example.com"\n'
+                    'D = "laptop.tailc0ffee.ts.net"\nE = "/opt/apps/hq/compose.yaml"\nF = "at 12:30:00"'
+                ),
+                [],
+            ),
+        ):
+            with self.subTest(source):
+                self.assertEqual(unadmitted(source), found)

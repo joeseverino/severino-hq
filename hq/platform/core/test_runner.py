@@ -369,8 +369,8 @@ def browser_engine() -> str:
     """The engine a browser run draws in: HQ_BROWSER_ENGINE, WebKit unless it says otherwise."""
 
     engine = os.environ.get("HQ_BROWSER_ENGINE", "webkit")
-    if engine not in {"chromium", "firefox", "webkit"}:
-        raise ValueError("HQ_BROWSER_ENGINE must be chromium, firefox, or webkit.")
+    if engine not in {"chromium", "webkit"}:
+        raise ValueError("HQ_BROWSER_ENGINE must be chromium or webkit.")
     return engine
 
 
@@ -482,7 +482,7 @@ class SeverinoTestRunner(DiscoverRunner):
         # across the workers, and a suite rebuilt after that runs in one process.
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
-            return self.test_suite(test for test in tests_in(tests) if in_this_share(test))
+            return self.test_suite([test for test in tests_in(tests) if in_this_share(test)])
         found = [test for test in tests_in(tests) if not drives_a_browser(test)]
         if self.composed and label == HOST_TESTS:
             # Tagged as the run is first, so the line counts what would run.

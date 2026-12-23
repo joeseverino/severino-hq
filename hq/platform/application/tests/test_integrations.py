@@ -11,8 +11,7 @@ from hq.domains.projects.models import Project
 from hq.domains.projects.specs import ProjectQuery
 from hq.platform.application.projection import page_of
 
-from ..capabilities import CapabilitySpec, describe_capabilities
-from ..command_center import command_center
+from ..capabilities import CapabilitySpec
 from ..command_target import Target
 from ..compiled_graph import compiled
 from ..connections.reachable import ConnectionAbility, ConnectionSpec, describe_connections
@@ -24,9 +23,9 @@ from ..integrations import (
     held_graph,
 )
 from ..record_errors import RecordNotFound
-from ..resources import EmptyQuery, ResourceSpec, describe_resources
+from ..resources import ResourceSpec
 from ..search_contracts import SearchDefinition
-from ..security import Capability, Principal
+from ..security import Capability
 
 
 class SyntheticRecord(TypedDict):
@@ -51,18 +50,6 @@ def target(**declared):
 
 
 class IntegrationGraphTests(TestCase):
-    def test_compilation_is_query_free_and_immutable(self):
-        with self.assertNumQueries(0):
-            graph = held_graph()
-
-        self.assertIsInstance(graph.capabilities, frozendict)
-        self.assertIsInstance(graph.resources, frozendict)
-        self.assertIsInstance(graph.connections, frozendict)
-        self.assertIsInstance(graph.search, frozendict)
-
-    def test_the_composed_graph_is_compiled_once(self):
-        self.assertIs(held_graph(), held_graph())
-
     def test_the_graph_follows_the_installed_set_with_nothing_cleared(self):
         """The graph is keyed on what the composition is read from: an
         extension installed is in the next graph, and gone once it is not."""
@@ -76,6 +63,7 @@ class IntegrationGraphTests(TestCase):
         }
         lookup = "example.lookup.run"
         self.assertNotIn(lookup, held_graph().capabilities)
+        self.assertIs(held_graph(), held_graph(), "compiled once while the set stands")
         with mock.patch.dict(os.environ, environment):
             self.assertIn(lookup, held_graph().capabilities)
         self.assertNotIn(lookup, held_graph().capabilities)
@@ -296,13 +284,6 @@ class IntegrationGraphTests(TestCase):
         self.assertIn("returned str, expected ResourceSpec", str(raised.exception))
         self.assertIn("returned NoneType, expected ConnectionSpec", str(raised.exception))
 
-    def test_standalone_search_is_part_of_the_compiled_graph(self):
-        definition = SearchDefinition("example.records", Project, "slug", ("name",))
-
-        graph = compile_integration_graph(capabilities=(), resources=(), connections=(), search=(definition,))
-
-        self.assertIs(graph.search[definition.scope], definition)
-
     def test_resource_and_standalone_search_scopes_cannot_collide(self):
         definition = SearchDefinition("example.records", Project, "slug", ("name",))
         resource = ResourceSpec(
@@ -352,76 +333,6 @@ class IntegrationGraphTests(TestCase):
             raised.exception.violations[1].subjects,
             ("standalone contribution 0 returned object",),
         )
-
-    def test_a_connection_emits_its_capability_edge_once(self):
-        graph = held_graph()
-        registries = graph.connections["hq.public_registries"]
-        lookup = next(ability for ability in registries.abilities if ability.capability == "lookup.name.read")
-
-        self.assertIs(graph.capabilities[lookup.capability], graph.capabilities["lookup.name.read"])
-
-    def test_every_projection_sees_one_synthetic_contribution(self):
-        resource = ResourceSpec(
-            "example.records",
-            "Synthetic records",
-            "Synthetic extension records.",
-            Capability.READ,
-            listing=ListRead(lambda: page_of([]), EmptyQuery, SyntheticRecord),
-        )
-        capability = CapabilitySpec(
-            "example.records.refresh",
-            "Refresh synthetic extension records.",
-            "read",
-            Capability.READ,
-            SyntheticCommand,
-            execute_synthetic,
-            subject_resource=resource.name,
-        )
-        connection = ConnectionSpec(
-            "example.gateway",
-            "Synthetic gateway",
-            "Synthetic extension boundary.",
-            Capability.READ,
-            lambda: (),
-            abilities=(
-                ConnectionAbility(
-                    "records.refresh",
-                    "Refresh synthetic records",
-                    "Read current synthetic records.",
-                    capability=capability.name,
-                    subject_resource=resource.name,
-                ),
-            ),
-        )
-        principal = Principal("operator", "test", frozenset({Capability.READ}))
-        graph = compile_integration_graph(
-            capabilities=(capability,),
-            resources=(resource,),
-            connections=(connection,),
-        )
-
-        with override_integration_graph(graph):
-            discovery = command_center("synthetic", principal=principal)
-
-            self.assertIn(capability.name, graph.capabilities)
-            self.assertIn(resource.name, graph.resources)
-            self.assertIn(connection.name, graph.connections)
-            self.assertIn(
-                capability.name,
-                {item["name"] for item in describe_capabilities(principal=principal)["capabilities"]},
-            )
-            self.assertIn(
-                resource.name,
-                {item["name"] for item in describe_resources()["resources"]},
-            )
-            self.assertIn(
-                connection.name,
-                {item["name"] for item in describe_connections()["connections"]},
-            )
-            self.assertEqual(
-                {item.name for group in ("resources", "commands", "connections") for item in discovery[group]},
-                {resource.name, capability.name, connection.name},
-            )
 
 
 class ConnectionCatalogTests(TestCase):

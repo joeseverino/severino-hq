@@ -1,13 +1,11 @@
 {% comment %}
-Dropzone: a file field that also accepts a drop.
-
-  {% include "partials/_dropzone.html" with field=form.files title="Drop exports here"
-     hint="CSV or JSON · several at once" %}
+Dropzone: a file field, which also accepts a drop, as templates/django/forms/field.html draws every one.
 
 The real <input type="file"> covers the zone, so pressing anywhere opens the
 picker and a browser drop lands on the input natively. A file the field
 already holds (its link, and the box that clears it) stands over the input,
-so each answers its own press (forms.css). The title is the input's label.
+so each answers its own press (forms.css). The title is the input's label, and
+the hint its help.
 JavaScript only adds the drag highlight and the list of chosen files: with it
 unavailable the field still selects, validates, and submits. The hint and the
 errors carry the ids the input's aria-describedby names. The file it holds is
@@ -17,8 +15,8 @@ named in a line of words ("Currently: <file>"), so the zone reads as words
 <div class="field{% if field.errors %} has-errors tone-serious{% endif %}">
   <div class="dropzone prose" data-dropzone>
     {{ field }}
-    <label class="dropzone-title"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ title|default:field.label }}</label>
-    {% with said=hint|default:field.help_text %}{% if said %}<span class="dropzone-hint"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ said }}</span>{% endif %}{% endwith %}
+    <label class="dropzone-title"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ field.label }}: drop here, or choose {{ field.field.widget.allow_multiple_selected|yesno:"files,a file" }}</label>
+    {% if field.help_text %}<span class="dropzone-hint"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text }}</span>{% endif %}
     <ul class="dropzone-files" data-dropzone-files hidden></ul>
     <template data-dropzone-file><li></li></template>
   </div>

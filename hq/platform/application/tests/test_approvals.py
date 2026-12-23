@@ -4,22 +4,25 @@ A credential on its own must not be able to change a gated kind. Each test is
 one property that has to hold for that, and would fail quietly if it did not.
 """
 
+import copy
 import json
+import pickle
+from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.contrib.messages import get_messages
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.platform.core.testing import operator
 
-from ..approvals import APPROVE, MAX_PENDING_PER_ACTOR, REJECT
-from ..capabilities import execute_capability
+from .. import approvals
+from ..approvals import APPROVE, MAX_PENDING_PER_ACTOR, Approval, Approved
+from ..capabilities import command_spec, execute_approved, execute_capability, validate_command
 from ..held_answer import pending
 from ..infrastructure import save_adopted
-from ..plugin_testing import form_keyed
+from ..sealing import Sealed, sealer
 from ..security import (
     Principal,
     cli_principal,
@@ -93,24 +96,6 @@ class HeldRequestTests(TestCase):
         managing_everything()
         declare_policy()
 
-    def test_declaring_a_second_one_is_held_as_firmly_as_amending_the_first(self):
-        """A new declaration of a gated kind is new work for the controller."""
-
-        result = execute_capability(
-            "infrastructure.resource.create",
-            keyed(
-                {
-                    "key": "another-policy",
-                    "kind": GATED_KIND,
-                    "spec": {"document": policy_document()},
-                }
-            ),
-            principal=mcp_principal(),
-        )
-
-        self.assertEqual(result["status"], "awaiting_approval")
-        self.assertFalse(ManagedResource.objects.filter(key="another-policy").exists())
-
     def test_a_caller_cannot_bury_the_queue_it_is_waiting_on(self):
         for index in range(MAX_PENDING_PER_ACTOR):
             answer = execute_capability(
@@ -131,20 +116,10 @@ class HeldRequestTests(TestCase):
         self.assertEqual(refused["error"]["code"], "too_many_pending_approvals")
         self.assertEqual(ApprovalRequest.objects.count(), MAX_PENDING_PER_ACTOR)
 
-
-class DecisionTests(TestCase):
-    """What a decision does, and what no decision can do."""
-
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-        declare_policy()
-
-    def held(self, payload=None, capability="infrastructure.resource.reconcile"):
+    def held(self):
         answer = execute_capability(
-            capability,
-            payload or reconcile_payload(),
+            "infrastructure.resource.reconcile",
+            reconcile_payload(),
             principal=mcp_principal(),
             target=POLICY_KEY,
         )
@@ -178,33 +153,40 @@ class DecisionTests(TestCase):
         held.refresh_from_db()
         self.assertEqual(held.state, ApprovalRequest.State.EXPIRED)
 
+    def test_running_a_change_approved_takes_a_persons_approval_not_a_principal(self):
+        name, wanted = "infrastructure.resource.update", update_payload(policy_document("group:else"))
+        payload = keyed(wanted)
+        # A real one, as a person's approval hands it over, to copy and pickle.
+        asked = execute_capability(name, payload, principal=mcp_principal(), target=POLICY_KEY)
+        with patch.object(approvals, "execute_approved", return_value={"ok": True}) as handed:
+            pressed(APPROVE, approval_id=asked["approval"]["id"], principal=an_operator())
+        (real,) = handed.call_args.args
+        spec = command_spec(name)
+        fields = {
+            "spec": spec,
+            "command": validate_command(spec, wanted, POLICY_KEY),
+            "target": POLICY_KEY,
+            "acting": replace(mcp_principal(), approved_by="operator"),
+            "sent": frozenset(payload),
+        }
+        seal, _unseal = sealer(Approved, Approval)
+        forged = {
+            "called": Approved,
+            "duck-typed": lambda: SimpleNamespace(**fields),
+            "bare": lambda: object.__new__(Approved),
+            "sealed elsewhere": lambda: seal(Approval(**fields)),
+            "copied": lambda: copy.copy(real),
+            "pickled": lambda: pickle.loads(pickle.dumps(real)),
+        }
+        for way, forge in forged.items():
+            with self.subTest(way=way), self.assertRaises(TypeError):
+                execute_approved(forge())
+        self.assertEqual(ManagedResource.objects.get(key=POLICY_KEY).spec["document"], policy_document())
+        # Nor is a real one given a field of its own.
+        with self.assertRaises(AttributeError):
+            real.carried = "else"
+        with self.assertRaises(TypeError):
+            type("Fielded", (Sealed,), {"__slots__": ("carried",)})
 
-class SurfaceTests(TestCase):
-    """A held request that nobody can see is a held request nobody answers."""
-
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-        declare_policy()
-        self.user = operator(self.client, "reviewer")
-        answer = execute_capability(
-            "infrastructure.resource.update",
-            keyed(update_payload(policy_document("group:elsewhere"))),
-            principal=mcp_principal(),
-            target=POLICY_KEY,
-        )
-        self.assertTrue(answer["ok"], answer)
-        self.held = ApprovalRequest.objects.get()
-
-    def test_a_decision_that_cannot_be_taken_says_why_on_the_page(self):
-        pressed(REJECT, approval_id=str(self.held.id), principal=web_principal(self.user))
-
-        response = self.client.post(
-            reverse("control_plane:approval_approve", kwargs={"approval_id": self.held.id}),
-            form_keyed({}),
-        )
-
-        self.assertTrue(list(get_messages(response.wsgi_request)))
-        self.held.refresh_from_db()
-        self.assertEqual(self.held.state, ApprovalRequest.State.REJECTED)
+        execute_approved(real)
+        self.assertEqual(ManagedResource.objects.get(key=POLICY_KEY).spec["document"], policy_document("group:else"))

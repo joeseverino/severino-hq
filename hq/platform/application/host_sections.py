@@ -206,7 +206,6 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="Repositories starred on GitHub, and what changed in them.",
         navigation=(NavigationItem("Starred repos", "watching", "", 102, "Projects"),),
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.github_profile:capabilities"),
             dashboard=_provider("hq.platform.application.sections:watching"),
         ),
     ),
@@ -507,9 +506,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="Lookups of what the outside world holds, such as public DNS.",
         # One entry, however many tools. Every other Infrastructure section
         # reads something HQ holds; these read what the world holds, which is
-        # the question an operator has while looking at the rest. Tools are
-        # tabs inside this rather than siblings beside it, so the twentieth
-        # costs no more of the bar than the first.
+        # the question an operator has while looking at the rest.
         navigation=(
             NavigationItem(
                 "Tools",

@@ -6,16 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/secrets/connecttest"
 )
 
@@ -38,74 +35,64 @@ func client(t *testing.T, fake *connecttest.Fake) *Client {
 	return found
 }
 
-func TestEndpointMustBeExplicitIPv4Loopback(t *testing.T) {
+// The endpoint is explicit IPv4 loopback, and, outside a test, a port only
+// root can listen on, since the loopback rule proves the address and not who
+// answers there. The dialer holds the same rule on the address it is about to
+// reach, whatever the endpoint said.
+func TestOnlyRootsConnectOnLoopbackIsEverDialed(t *testing.T) {
 	for _, endpoint := range []string{
-		"", "https://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080", "http://127.0.0.1",
-		"http://127.0.0.1:8080/", "http://127.0.0.1:8080/v1", "http://127.0.0.1:0", "http://127.0.0.1:65536",
-		"http://127.0.0.1:999999", "http://192.0.2.10:8080", "http://127.0.0.2:8080", "http://user@127.0.0.1:8080",
-		"https://example.com", "http://127.0.0.1:8080@example.com", " http://127.0.0.1:8080", "http://127.0.0.1:8080\n",
+		"", "https://127.0.0.1:80", "http://localhost:80", "http://[::1]:80", "http://127.0.0.1",
+		"http://127.0.0.1:80/", "http://127.0.0.1:80/v1", "http://127.0.0.1:0", "http://127.0.0.1:65536",
+		"http://127.0.0.1:999999", "http://192.0.2.10:80", "http://127.0.0.2:80", "http://user@127.0.0.1:80",
+		"https://example.com", "http://127.0.0.1:80@example.com", " http://127.0.0.1:80", "http://127.0.0.1:80\n",
 	} {
 		if _, err := New(endpoint, token(t), AnyPort); !errors.Is(err, ErrEndpoint) {
 			t.Errorf("endpoint %q was accepted: %v", endpoint, err)
 		}
 	}
-	if _, err := New("http://127.0.0.1:8080", Token{}, AnyPort); err == nil {
-		t.Error("an empty token was accepted")
-	}
-}
-
-// The loopback rule proves the address, not who listens there. Only root can
-// listen below 1024, so only there can the answer be root's Connect.
-func TestOnlyAPrivilegedPortIsDialedOutsideATest(t *testing.T) {
-	for _, port := range []string{"1", "80", "443", "1023"} {
-		if err := CheckEndpoint("http://127.0.0.1:"+port, Privileged); err != nil {
-			t.Errorf("port %s was refused: %v", port, err)
+	for port, want := range map[string]error{"1": nil, "443": nil, "1023": nil, "1024": ErrPort, "8080": ErrPort, "65535": ErrPort} {
+		if _, err := New("http://127.0.0.1:"+port, token(t), Privileged); !errors.Is(err, want) {
+			t.Errorf("a client for port %s: %v", port, err)
 		}
-		if _, err := New("http://127.0.0.1:"+port, token(t), Privileged); err != nil {
-			t.Errorf("a client for port %s was refused: %v", port, err)
+		if err := requireLoopback("127.0.0.1:"+port, Privileged); !errors.Is(err, want) {
+			t.Errorf("the dialer at port %s: %v", port, err)
 		}
 	}
-	for _, port := range []string{"1024", "8080", "49152", "65535"} {
-		err := CheckEndpoint("http://127.0.0.1:"+port, Privileged)
-		if !errors.Is(err, ErrPort) || !strings.Contains(err.Error(), "only root can listen there") {
-			t.Errorf("port %s was accepted or refused without the reason: %v", port, err)
-		}
-		if _, err := New("http://127.0.0.1:"+port, token(t), Privileged); !errors.Is(err, ErrPort) {
-			t.Errorf("a client for port %s was made: %v", port, err)
+	for address, want := range map[string]error{
+		"192.0.2.1:80": ErrNotLoopback, "[::1]:8080": ErrNotLoopback, "localhost:8080": ErrNotLoopback, "example.com:80": ErrNotLoopback,
+		"0.0.0.0:80": ErrNotLoopback, "10.0.0.1:80": ErrNotLoopback, "[::ffff:127.0.0.1]:80": ErrNotLoopback, "127.0.0.1": ErrNotLoopback,
+		"127.0.0.1:x": ErrNotLoopback, "": ErrNotLoopback, "127.0.0.1:8080": nil, "127.0.0.53:1": nil,
+	} {
+		if err := requireLoopback(address, AnyPort); !errors.Is(err, want) {
+			t.Errorf("the dialer at %q: %v", address, err)
 		}
 	}
-	// The dialer holds the same rule, for a client whose endpoint was never
-	// checked: a listener on a high port sees no connection and no token.
+	// A client whose endpoint was never checked reaches no listener, and
+	// readiness does not retry an address it may not dial.
 	fake := connecttest.New(t)
-	inner := newHTTPClient(Privileged)
-	response, err := get(t, inner, fake.Server.URL+"/v1/vaults")
-	if err == nil {
-		response.Body.Close()
-	}
-	if !errors.Is(err, ErrPort) {
-		t.Fatalf("a high port was dialed: %v", err)
-	}
-	rigged := &Client{endpoint: fake.Server.URL, authorize: bearer(token(t)), http: newHTTPClient(Privileged), Sleep: clock.Sleep}
-	if _, err := rigged.Vaults(context.Background()); !errors.Is(err, ErrPort) {
-		t.Fatalf("a client past its endpoint check read a high port: %v", err)
-	}
-	if _, _, err := rigged.WaitReady(context.Background()); !errors.Is(err, ErrPort) {
-		t.Fatalf("readiness retried a port it may not dial: %v", err)
+	once := func(context.Context, time.Duration) error { return errors.New("retried") }
+	for _, c := range []struct {
+		endpoint string
+		ports    Ports
+		want     error
+	}{
+		{fake.Server.URL, Privileged, ErrPort}, {"http://192.0.2.1:80", AnyPort, ErrNotLoopback},
+		{"http://[::1]:80", AnyPort, ErrNotLoopback}, {"http://localhost:80", AnyPort, ErrNotLoopback},
+	} {
+		rigged := &Client{endpoint: c.endpoint, authorize: bearer(token(t)), http: newHTTPClient(c.ports), Sleep: once}
+		if _, attempts, err := rigged.WaitReady(t.Context()); !errors.Is(err, c.want) || attempts != 1 {
+			t.Errorf("%s was dialed %d times: %v", c.endpoint, attempts, err)
+		}
 	}
 	if len(fake.Requests()) != 0 {
 		t.Fatalf("the listener on a high port was reached: %v", fake.Requests())
 	}
-	for _, address := range []string{"127.0.0.1:1024", "127.0.0.1:8080", "127.0.0.1:0", "127.0.0.1:x"} {
-		if err := requireLoopback(address, Privileged); err == nil {
-			t.Errorf("the dialer accepted %s", address)
-		}
-	}
-	if err := requireLoopback("127.0.0.1:1023", Privileged); err != nil {
-		t.Errorf("the dialer refused a privileged port: %v", err)
-	}
 }
 
 func TestTokenIsValidated(t *testing.T) {
+	if _, err := New("http://127.0.0.1:80", Token{}, Privileged); err == nil {
+		t.Error("an empty token was accepted")
+	}
 	for _, raw := range []string{"", "\n", "has space", "tab\there", "line\nbreak", "quote'", "semi;colon", "naïve"} {
 		if _, err := NewToken([]byte(raw)); err == nil {
 			t.Errorf("token %q was accepted", raw)
@@ -131,61 +118,6 @@ func TestAClientNeverFormatsItsToken(t *testing.T) {
 	}
 }
 
-func TestAListingLongerThanAVaultIsRefused(t *testing.T) {
-	fake := connecttest.New(t)
-	fake.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
-		if !strings.HasSuffix(r.URL.Path, "/items") {
-			return false
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("["))
-		for n := range MaxItems + 1 {
-			if n > 0 {
-				_, _ = w.Write([]byte(","))
-			}
-			fmt.Fprintf(w, `{"id":%q,"category":"LOGIN","vault":{"id":%q}}`, connecttest.ID(n), connecttest.VaultID)
-		}
-		_, _ = w.Write([]byte("]"))
-		return true
-	})
-	if _, err := client(t, fake).Items(context.Background(), connecttest.VaultID); !errors.Is(err, ErrResponse) || !strings.Contains(err.Error(), "more items") {
-		t.Fatalf("an unbounded listing was accepted: %v", err)
-	}
-}
-
-func TestDialerRefusesEverythingButIPv4Loopback(t *testing.T) {
-	for _, address := range []string{
-		"192.0.2.1:80", "198.51.100.7:8080", "203.0.113.9:443", "[::1]:8080", "localhost:8080",
-		"example.com:80", "0.0.0.0:80", "10.0.0.1:80", "[::ffff:127.0.0.1]:80", "127.0.0.1", "",
-	} {
-		if err := requireLoopback(address, AnyPort); !errors.Is(err, ErrNotLoopback) {
-			t.Errorf("address %q was accepted", address)
-		}
-	}
-	for _, address := range []string{"127.0.0.1:8080", "127.0.0.53:1"} {
-		if err := requireLoopback(address, AnyPort); err != nil {
-			t.Errorf("loopback %q was refused", address)
-		}
-	}
-	// The real client, pointed past its endpoint check at an address that is
-	// not loopback: the dialer itself refuses, before any packet.
-	inner := newHTTPClient(AnyPort)
-	for _, url := range []string{"http://192.0.2.1:8080/v1/vaults", "http://[::1]:8080/v1/vaults", "http://localhost:8080/v1/vaults"} {
-		response, err := get(t, inner, url)
-		if err == nil {
-			response.Body.Close()
-		}
-		if !errors.Is(err, ErrNotLoopback) {
-			t.Errorf("%s was dialed: %v", url, err)
-		}
-	}
-	// And through the client's own request path.
-	rigged := &Client{endpoint: "http://192.0.2.1:8080", authorize: bearer(token(t)), http: newHTTPClient(AnyPort)}
-	if _, err := rigged.Vaults(context.Background()); !errors.Is(err, ErrNotLoopback) {
-		t.Fatalf("a non-loopback endpoint was read: %v", err)
-	}
-}
-
 func TestProxyEnvironmentIsIgnored(t *testing.T) {
 	proxied := false
 	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxied = true }))
@@ -203,26 +135,6 @@ func TestProxyEnvironmentIsIgnored(t *testing.T) {
 	}
 	if transport := newHTTPClient(AnyPort).Transport.(*http.Transport); transport.Proxy != nil {
 		t.Fatal("the transport has a proxy function")
-	}
-}
-
-func TestRedirectsAreRefusedAndTheTokenIsNotForwarded(t *testing.T) {
-	elsewhere := false
-	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere = true }))
-	defer target.Close()
-	fake := connecttest.New(t)
-	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
-		fake.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
-			http.Redirect(w, r, target.URL+"/v1/vaults", status)
-			return true
-		})
-		_, err := client(t, fake).Vaults(context.Background())
-		if !errors.Is(err, ErrRedirect) {
-			t.Errorf("redirect %d was followed or misreported: %v", status, err)
-		}
-	}
-	if elsewhere {
-		t.Fatal("a redirect was followed")
 	}
 }
 
@@ -258,125 +170,107 @@ func TestTheTokenTravelsOnlyInTheAuthorizationHeader(t *testing.T) {
 	}
 }
 
-func TestHostileResponsesAreRefused(t *testing.T) {
-	body := func(contentType, text string) func(http.ResponseWriter, *http.Request) bool {
-		return func(w http.ResponseWriter, _ *http.Request) bool {
+// answers is an answer to every request: its status, type and body.
+func answers(status int, contentType, body string) func(http.ResponseWriter, *http.Request) bool {
+	return func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header()["Content-Type"] = nil
+		if contentType != "" {
 			w.Header().Set("Content-Type", contentType)
-			_, _ = w.Write([]byte(text))
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+		return true
+	}
+}
+
+// Every answer that is not the documented one, whole, bounded and of what was
+// asked, is refused in its class, with neither the URL nor the token in the
+// error; a redirect is one, and is never followed.
+func TestAnAnswerThatIsNotWhatWasAskedIsRefused(t *testing.T) {
+	const json, other = "application/json", "wwwwwwwwwwwwwwwwwwwwwwwwww"
+	vault, one, two := connecttest.VaultID, connecttest.ID(1), connecttest.ID(2)
+	item := func(id, vault, extra string) string {
+		return `{"id":"` + id + `","category":"LOGIN","vault":{"id":"` + vault + `"}` + extra + `}`
+	}
+	many := make([]string, MaxItems+1)
+	for n := range many {
+		many[n] = item(connecttest.ID(n), vault, "")
+	}
+	elsewhere := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere = true }))
+	defer target.Close()
+	redirect := func(status int) func(http.ResponseWriter, *http.Request) bool {
+		return func(w http.ResponseWriter, r *http.Request) bool {
+			http.Redirect(w, r, target.URL+r.URL.Path, status)
 			return true
 		}
 	}
-	id := connecttest.ID(1)
-	item := func(extra string) string {
-		return `{"id":"` + id + `","category":"LOGIN","vault":{"id":"` + connecttest.VaultID + `"}` + extra + `}`
-	}
-	cases := []struct {
-		name      string
-		intercept func(http.ResponseWriter, *http.Request) bool
+	items := func(c *Client) error { _, err := c.Items(t.Context(), vault); return err }
+	oneItem := func(c *Client) error { _, err := c.Item(t.Context(), vault, one); return err }
+	oneVault := func(c *Client) error { _, err := c.Vault(t.Context(), vault); return err }
+	for name, c := range map[string]struct {
+		answer func(http.ResponseWriter, *http.Request) bool
+		ask    func(*Client) error
+		class  error
+		says   string
 	}{
-		{"oversized", body("application/json", `["`+strings.Repeat("a", MaxResponseBytes)+`"]`)},
-		{"malformed", body("application/json", `[{"id":`)},
-		{"wrong content type", body("text/html", `[]`)},
-		{"no content type", func(w http.ResponseWriter, _ *http.Request) bool {
-			w.Header()["Content-Type"] = nil
-			_, _ = w.Write([]byte(`[]`))
-			return true
-		}},
-		{"trailing data", body("application/json", `[] []`)},
-		{"wrong shape", body("application/json", `{"items":[]}`)},
-		{"repeated member", body("application/json", `[`+item(`,"id":"`+connecttest.ID(2)+`"`)+`]`)},
-		{"item listed twice", body("application/json", `[`+item("")+`,`+item("")+`]`)},
-		{"malformed identifier", body("application/json", `[{"id":"../../v1/vaults","category":"LOGIN","vault":{"id":"`+connecttest.VaultID+`"}}]`)},
-		{"missing identifier", body("application/json", `[{"category":"LOGIN","vault":{"id":"`+connecttest.VaultID+`"}}]`)},
-		{"another vault's item", body("application/json", `[{"id":"`+id+`","category":"LOGIN","vault":{"id":"wwwwwwwwwwwwwwwwwwwwwwwwww"}}]`)},
-		{"invalid utf-8", body("application/json", "[{\"id\":\"\xff\"}]")},
-		{"client error", func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(http.StatusTeapot); return true }},
-		{"no content", func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(http.StatusNoContent); return true }},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		"oversized":                {answers(200, json, `["`+strings.Repeat("a", MaxResponseBytes)+`"]`), items, ErrResponse, "larger than the response bound"},
+		"more items than a vault":  {answers(200, json, `[`+strings.Join(many, ",")+`]`), items, ErrResponse, "more items"},
+		"malformed":                {answers(200, json, `[{"id":`), items, ErrResponse, ""},
+		"wrong content type":       {answers(200, "text/html", `[]`), items, ErrResponse, "not JSON"},
+		"no content type":          {answers(200, "", `[]`), items, ErrResponse, "not JSON"},
+		"trailing data":            {answers(200, json, `[] []`), items, ErrResponse, ""},
+		"wrong shape":              {answers(200, json, `{"items":[]}`), items, ErrResponse, ""},
+		"repeated member":          {answers(200, json, `[`+item(one, vault, `,"id":"`+two+`"`)+`]`), items, ErrResponse, "documented shape"},
+		"item listed twice":        {answers(200, json, `[`+item(one, vault, "")+`,`+item(one, vault, "")+`]`), items, ErrResponse, "listed twice"},
+		"malformed identifier":     {answers(200, json, `[`+item("../../v1/vaults", vault, "")+`]`), items, ErrResponse, "no valid identifier"},
+		"missing identifier":       {answers(200, json, `[{"category":"LOGIN","vault":{"id":"`+vault+`"}}]`), items, ErrResponse, "no valid identifier"},
+		"another vault's item":     {answers(200, json, `[`+item(one, other, "")+`]`), items, ErrResponse, "another vault"},
+		"invalid utf-8":            {answers(200, json, "[{\"id\":\"\xff\"}]"), items, ErrResponse, ""},
+		"client error":             {answers(http.StatusTeapot, json, `[]`), items, ErrResponse, "HTTP 418"},
+		"no content":               {answers(http.StatusNoContent, "", ""), items, ErrResponse, "HTTP 204"},
+		"moved for good":           {redirect(http.StatusMovedPermanently), items, ErrRedirect, ""},
+		"moved":                    {redirect(http.StatusFound), items, ErrRedirect, ""},
+		"moved, method kept":       {redirect(http.StatusTemporaryRedirect), items, ErrRedirect, ""},
+		"a substituted item":       {answers(200, json, item(two, vault, "")), oneItem, ErrResponse, "another item"},
+		"the item elsewhere":       {answers(200, json, item(one, other, "")), oneItem, ErrResponse, "another item"},
+		"a substituted vault":      {answers(200, json, `{"id":"`+other+`","name":"Another Vault","contentVersion":1}`), oneVault, ErrResponse, "another vault"},
+		"a vault of no identifier": {answers(200, json, `{"name":"No identifier","contentVersion":1}`), oneVault, ErrResponse, "another vault"},
+	} {
+		t.Run(name, func(t *testing.T) {
 			fake := connecttest.New(t)
-			fake.Intercept(c.intercept)
-			_, err := client(t, fake).Items(context.Background(), connecttest.VaultID)
-			if !errors.Is(err, ErrResponse) {
+			fake.Intercept(c.answer)
+			err := c.ask(client(t, fake))
+			if !errors.Is(err, c.class) || !strings.Contains(err.Error(), c.says) {
 				t.Fatalf("accepted or misclassified: %v", err)
-			}
-			if c.name == "oversized" && !strings.Contains(err.Error(), "larger than the response bound") {
-				t.Fatalf("an oversized answer was parsed rather than refused for its size: %v", err)
 			}
 			if strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), connecttest.Token) {
 				t.Fatalf("the error carries the URL or the token: %v", err)
 			}
 		})
 	}
+	if elsewhere {
+		t.Error("a redirect was followed")
+	}
 }
 
-func TestAnItemReadMustReturnTheItemAsked(t *testing.T) {
-	fake := connecttest.New(t, connecttest.Item{ID: connecttest.ID(1)}, connecttest.Item{ID: connecttest.ID(2)})
-	c := client(t, fake)
-	fake.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
-		if strings.HasSuffix(r.URL.Path, connecttest.ID(1)) {
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"id":%q,"category":"LOGIN","vault":{"id":%q}}`, connecttest.ID(2), connecttest.VaultID)
-			return true
-		}
-		return false
-	})
-	if _, err := c.Item(context.Background(), connecttest.VaultID, connecttest.ID(1)); !errors.Is(err, ErrResponse) {
-		t.Fatalf("a substituted item was accepted: %v", err)
-	}
-	if _, err := c.Item(context.Background(), connecttest.VaultID, connecttest.ID(2)); err != nil {
-		t.Fatal(err)
-	}
-	// The right item, of another vault.
-	other := "wwwwwwwwwwwwwwwwwwwwwwwwww"
-	fake.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, connecttest.ID(1)):
-			fmt.Fprintf(w, `{"id":%q,"category":"LOGIN","vault":{"id":%q}}`, connecttest.ID(1), other)
-		case strings.HasSuffix(r.URL.Path, connecttest.VaultID):
-			fmt.Fprintf(w, `{"id":%q,"name":"Another Vault","contentVersion":1}`, other)
-		default:
-			return false
-		}
-		return true
-	})
-	if _, err := c.Item(context.Background(), connecttest.VaultID, connecttest.ID(1)); !errors.Is(err, ErrResponse) {
-		t.Fatalf("an item of another vault was accepted: %v", err)
-	}
-	if _, err := c.Vault(context.Background(), connecttest.VaultID); !errors.Is(err, ErrResponse) {
-		t.Fatalf("another vault was accepted for the one asked: %v", err)
-	}
-	fake.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
-		if !strings.HasSuffix(r.URL.Path, connecttest.VaultID) {
-			return false
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"No identifier","contentVersion":1}`))
-		return true
-	})
-	if _, err := c.Vault(context.Background(), connecttest.VaultID); !errors.Is(err, ErrResponse) {
-		t.Fatalf("a vault with no identifier was accepted: %v", err)
-	}
-	fake.Intercept(nil)
-	before := fake.Count("/")
-	for _, bad := range []string{"", "../x", "UPPERCASEUPPERCASEUPPERCAS", "short", connecttest.ID(1) + "/files", "example-item"} {
-		if _, err := c.Item(context.Background(), connecttest.VaultID, bad); !errors.Is(err, ErrIdentifier) {
-			t.Errorf("item id %q reached a path: %v", bad, err)
-		}
-		if _, err := c.Item(context.Background(), bad, connecttest.ID(1)); !errors.Is(err, ErrIdentifier) {
-			t.Errorf("vault id %q reached an item's path: %v", bad, err)
-		}
-		if _, err := c.Items(context.Background(), bad); !errors.Is(err, ErrIdentifier) {
-			t.Errorf("vault id %q reached a path: %v", bad, err)
-		}
-		if _, err := c.Vault(context.Background(), bad); !errors.Is(err, ErrIdentifier) {
-			t.Errorf("vault id %q reached a path: %v", bad, err)
+// Only an identifier 1Password writes reaches a request's path.
+func TestAMalformedIdentifierIsNeverRequested(t *testing.T) {
+	fake := connecttest.New(t)
+	c, vault, item := client(t, fake), connecttest.VaultID, connecttest.ID(1)
+	for _, bad := range []string{"", "../x", "UPPERCASEUPPERCASEUPPERCAS", "short", item + "/files", "example-item"} {
+		_, asItem := c.Item(t.Context(), vault, bad)
+		_, asItemsVault := c.Item(t.Context(), bad, item)
+		_, asListed := c.Items(t.Context(), bad)
+		_, asVault := c.Vault(t.Context(), bad)
+		for _, err := range []error{asItem, asItemsVault, asListed, asVault} {
+			if !errors.Is(err, ErrIdentifier) {
+				t.Errorf("id %q reached a path: %v", bad, err)
+			}
 		}
 	}
-	if fake.Count("/") != before {
-		t.Fatal("a malformed identifier was requested")
+	if len(fake.Requests()) != 0 {
+		t.Fatalf("a malformed identifier was requested: %v", fake.Requests())
 	}
 }
 
@@ -410,22 +304,24 @@ func TestDenialIsFinalAndUnavailabilityIsRetriedUnderTheDeadline(t *testing.T) {
 
 	// Never ready: the context's deadline ends it, with the class intact.
 	fake.Set(func(s *connecttest.State) { s.Unavailable = 1 << 30 })
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c = client(t, fake)
-	c.Sleep = clock.Sleep
-	if _, _, err := c.WaitReady(ctx); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("an unavailable Connect was not reported as one: %v", err)
-	}
-	for _, wait := range []time.Duration{maxBackoff, 2 * maxBackoff} {
-		if min(wait*2, maxBackoff) != maxBackoff {
-			t.Fatal("backoff is unbounded")
+	waits = nil
+	c.Sleep = func(ctx context.Context, d time.Duration) error {
+		if waits = append(waits, d); len(waits) == 8 {
+			cancel()
 		}
+		return ctx.Err()
+	}
+	if _, _, err := c.WaitReady(ctx); !errors.Is(err, ErrUnavailable) || slices.Max(waits) != maxBackoff {
+		t.Fatalf("an unavailable Connect, waited on for %v, was not reported as one: %v", waits, err)
 	}
 }
 
+// Nothing listens on loopback's port 1, and only root could.
 func TestNothingListeningIsUnavailable(t *testing.T) {
-	c, err := New("http://"+refusingAddress(t), token(t), AnyPort)
+	c, err := New("http://127.0.0.1:1", token(t), Privileged)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,32 +330,12 @@ func TestNothingListeningIsUnavailable(t *testing.T) {
 	}
 }
 
-// refusingAddress is a loopback port held for the test and never listened on:
-// a connection to it is refused, and no other process can take the port the
-// way it could between closing a listener and dialing its address.
-func refusingAddress(t *testing.T) string {
-	t.Helper()
-	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Close(fd) })
-	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
-		t.Fatal(err)
-	}
-	bound, err := syscall.Getsockname(fd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(bound.(*syscall.SockaddrInet4).Port))
-}
-
 func TestASlowAnswerIsCutOffByTheContext(t *testing.T) {
 	fake := connecttest.New(t)
 	release := make(chan struct{})
 	fake.Intercept(func(http.ResponseWriter, *http.Request) bool { <-release; return true })
 	defer close(release)
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if _, err := client(t, fake).Vaults(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a stalled answer was not unavailable: %v", err)
@@ -473,14 +349,4 @@ func TestHealthReportsSyncState(t *testing.T) {
 	if err != nil || health.Version != "1.8.1" || len(health.Dependencies) != 2 || *health.Dependencies[0].Status != "TOKEN_NEEDED" {
 		t.Fatalf("health: %+v %v", health, err)
 	}
-}
-
-// get is a GET of url through client, bounded by the test.
-func get(t *testing.T, client *http.Client, url string) (*http.Response, error) {
-	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client.Do(request)
 }

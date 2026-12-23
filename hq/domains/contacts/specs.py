@@ -94,6 +94,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Review a message",
             variants=MARKS,
+            tools=("cloudflare.contact_submission",),
         ),
         CapabilitySpec(
             contact_submissions.DELETE,
@@ -111,6 +112,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Delete a message",
             verb=DELETE,
+            tools=("cloudflare.contact_submission",),
         ),
     )
 

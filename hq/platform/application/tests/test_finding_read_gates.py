@@ -1,7 +1,4 @@
-"""Every finding carries the read gate of what it is about, so the one reader
-filter (``attention.readable_by``) holds it back from a reader who may not
-read that thing, including a finding about a whole kind or a check of HQ's
-standard, which has no subject node."""
+"""What a connection names is read under the gate of the connection that names it, on the map and in a finding."""
 
 from unittest import mock
 

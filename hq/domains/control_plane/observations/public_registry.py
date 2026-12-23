@@ -7,14 +7,14 @@ controller, after a page rather than during one, and stores them through the
 same ingest as a sweep.
 """
 
-from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
+from typing import ClassVar
 
 lazy from hq.platform.application.labels import short_digests
 
-from ..names import normalized_hostname, organization_name
+from ..names import organization_name
 from .contract import ObservationRecord, ObservationSpec, Stamp
+from .join_keys import Address, Hostname
 
 ADDRESS_KIND = "registry.address"
 DOMAIN_KIND = "registry.domain"
@@ -31,8 +31,23 @@ RDAP = "rdap"
 PUBLIC_DNS = "public_dns"
 
 
-class AddressHolderRecord(ObservationRecord):
-    address: str
+class LookedUp(ObservationRecord):
+    """One subject HQ looks up itself: when it last did, and why it could not
+    where that lookup was refused."""
+
+    read_at: Stamp = None
+    unread: str = ""
+
+
+class LookedUpInParts(LookedUp):
+    """One whose lookup can answer in part: what is still to be read (a tag's
+    digest, a vulnerability's detail), which makes it due again."""
+
+    unresolved: tuple[str, ...] = ()
+
+
+class AddressHolderRecord(LookedUp):
+    address: Address
     # The organization the allocation names, and the network's own name: an
     # RDAP answer as ``lookup.allocation_of`` keeps it.
     organization: str = ""
@@ -42,11 +57,9 @@ class AddressHolderRecord(ObservationRecord):
     type: str = ""
     range: str = ""
     prefixes: tuple[str, ...] = ()
-    read_at: Stamp = None
-    unread: str = ""
 
 
-class ReverseDnsRecord(ObservationRecord):
+class ReverseDnsRecord(LookedUp):
     address: str
     # The names its PTR records give it, its reverse DNS name, and the
     # resolver that answered; ``note`` is what the resolver said beside them.
@@ -54,21 +67,17 @@ class ReverseDnsRecord(ObservationRecord):
     arpa: str = ""
     resolver: str = ""
     note: str = ""
-    read_at: Stamp = None
-    unread: str = ""
 
 
-class DomainRegistrationRecord(ObservationRecord):
-    domain: str
+class DomainRegistrationRecord(LookedUp):
+    domain: Hostname
     registrar: str = ""
     registered_at: Stamp = None
     expires_at: Stamp = None
     status: tuple[str, ...] = ()
-    read_at: Stamp = None
-    unread: str = ""
 
 
-class PublishedImageRecord(ObservationRecord):
+class PublishedImageRecord(LookedUpInParts):
     # ``registry/repository``: every tag of one image.
     image: str
     # The tags that carry a version, which are the only ones a version is
@@ -77,8 +86,6 @@ class PublishedImageRecord(ObservationRecord):
     # ``{tag: sha256:…}`` for each running tag and the newest tag of its shape:
     # what an upgrade would pin, and whether a running tag has moved since.
     digests: dict[str, str] = {}
-    # Tags whose digest could not be read, which makes the image due again.
-    unresolved: tuple[str, ...] = ()
     # The references running when it was read: once a container runs another
     # (an upgrade applied), the image is due again.
     references: tuple[str, ...] = ()
@@ -87,21 +94,35 @@ class PublishedImageRecord(ObservationRecord):
     source: str = ""
     revision: str = ""
     version: str = ""
-    read_at: Stamp = None
-    unread: str = ""
 
 
-class UpstreamReleasesRecord(ObservationRecord):
+class ReleaseRecord(ObservationRecord):
+    tag: str
+    url: str = ""
+    published_at: Stamp = None
+
+
+class AdvisoryRecord(ObservationRecord):
+    """A security advisory a project published against its own versions."""
+
+    package: ClassVar[str] = ""
+
+    id: str
+    severity: str = ""
+    summary: str = ""
+    url: str = ""
+    published_at: Stamp = None
+    # Each vulnerable range with the versions that patch it.
+    vulnerabilities: tuple[tuple[str, str], ...] = ()
+
+
+class UpstreamReleasesRecord(LookedUp):
     # ``owner/repository`` on GitHub, as an image names its source.
     repository: str
     url: str = ""
-    # Newest first: ``{tag, url, published_at}``, prereleases left out.
-    releases: tuple[dict[str, Any], ...] = ()
-    # Published security advisories: ``{id, severity, summary, url,
-    # published_at, vulnerabilities: [[vulnerable range, patched versions]]}``.
-    advisories: tuple[dict[str, Any], ...] = ()
-    read_at: Stamp = None
-    unread: str = ""
+    # Newest first, prereleases left out.
+    releases: tuple[ReleaseRecord, ...] = ()
+    advisories: tuple[AdvisoryRecord, ...] = ()
 
 
 class ProvenanceRecord(ObservationRecord):
@@ -116,7 +137,7 @@ class ProvenanceRecord(ObservationRecord):
     materials: tuple[str, ...] = ()
 
 
-class DigestRecord(ObservationRecord):
+class DigestRecord(LookedUp):
     # ``registry/repository@sha256:…``: one image at one digest, which never
     # changes, so this is read once.
     digest: str
@@ -130,8 +151,6 @@ class DigestRecord(ObservationRecord):
     main: tuple[str, ...] = ()
     sbom: str = ""
     provenance: ProvenanceRecord | None = None
-    read_at: Stamp = None
-    unread: str = ""
 
 
 class VulnerabilityFinding(ObservationRecord):
@@ -147,26 +166,16 @@ class VulnerabilityFinding(ObservationRecord):
     modified: Stamp = None
 
 
-class VulnerabilitiesRecord(ObservationRecord):
+# What is known against an image: its project's own word, or OSV's of a package.
+type Vulnerability = AdvisoryRecord | VulnerabilityFinding
+
+
+class VulnerabilitiesRecord(LookedUpInParts):
     # The digest the packages were read from, as ``DigestRecord`` names it.
     digest: str
     # How many packages were checked, and what matched.
     checked: int = 0
     findings: tuple[VulnerabilityFinding, ...] = ()
-    # Ids whose detail is still to be read, which makes the digest due again.
-    unresolved: tuple[str, ...] = ()
-    read_at: Stamp = None
-    unread: str = ""
-
-
-def _address(record: Mapping[str, Any]) -> tuple[str, ...]:
-    address = str(record.get("address", "") or "").strip()
-    return (address,) if address else ()
-
-
-def _domain(record: Mapping[str, Any]) -> tuple[str, ...]:
-    domain = normalized_hostname(record.get("domain"))
-    return (domain,) if domain else ()
 
 
 # How long each reading stands, by how fast what it reads changes: who holds
@@ -176,14 +185,13 @@ def _domain(record: Mapping[str, Any]) -> tuple[str, ...]:
 _DAY = timedelta(days=1)
 _WEEK = timedelta(days=7)
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         ADDRESS_KIND,
         RDAP,
         "Address owner",
         AddressHolderRecord,
-        addresses=_address,
-        title=lambda record: organization_name(str(record.get("organization") or record.get("name") or "")),
+        title=lambda record: organization_name(str(record.organization or record.name or "")),
         relation="On the network of",
         facet="network",
         read_by="hq",
@@ -197,7 +205,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PUBLIC_DNS,
         "Reverse DNS",
         ReverseDnsRecord,
-        title=lambda record: str(record.get("address", "")),
+        title=lambda record: record.address,
         relation="Reverse DNS of",
         read_by="hq",
         every=_WEEK,
@@ -208,11 +216,10 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         RDAP,
         "Domain registration",
         DomainRegistrationRecord,
-        hostnames=_domain,
-        title=lambda record: organization_name(str(record.get("registrar") or "")),
+        title=lambda record: organization_name(record.registrar),
         relation="Registered through",
         facet="registration",
-        expires=lambda record: str(record.get("expires_at", "")),
+        expires=lambda record: record.expires_at,
         read_by="hq",
         every=_WEEK,
     ),
@@ -221,7 +228,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "image_registry",
         "Published image",
         PublishedImageRecord,
-        title=lambda record: str(record.get("image", "")),
+        title=lambda record: record.image,
         relation="Published as",
         read_by="hq",
         every=_DAY,
@@ -231,7 +238,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "upstream",
         "Upstream releases",
         UpstreamReleasesRecord,
-        title=lambda record: str(record.get("repository", "")),
+        title=lambda record: record.repository,
         relation="Built from",
         read_by="hq",
         every=_DAY,
@@ -241,7 +248,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "image_registry",
         "Image signatures",
         DigestRecord,
-        title=lambda record: short_digests(str(record.get("digest", ""))),
+        title=lambda record: short_digests(record.digest),
         relation="Attested as",
         read_by="hq",
         every=_DAY,
@@ -251,7 +258,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "osv",
         "Known vulnerabilities",
         VulnerabilitiesRecord,
-        title=lambda record: short_digests(str(record.get("digest", ""))),
+        title=lambda record: short_digests(record.digest),
         relation="Checked against",
         read_by="hq",
         every=_DAY,

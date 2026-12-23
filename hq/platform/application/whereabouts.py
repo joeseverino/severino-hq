@@ -7,15 +7,16 @@ from pydantic import Field, computed_field
 
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.platform.application.labels import dotted
+from hq.platform.core.network import host_of, split_endpoint
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link
 from .infrastructure import declared_machines
-from .locate import Machines, host_of, machines_index, split_endpoint
+from .locate import Machines, machines_index
 from .projection import projected
-lazy from .facts import stored_snapshots
+lazy from .facts import last_held
 lazy from .known_hosts import operator
 lazy from .reach import is_documentation, network_of
 
@@ -306,8 +307,8 @@ def reads_containers_on(host: str) -> bool:
     """Whether the last container reading lists ``host``: only then is a port
     no container publishes there something HQ can say."""
 
-    reads, _declared = _container_reads()
-    return bool(host) and any(record.get("host") == host for snapshot in reads for record in snapshot.records or ())
+    records, _declared = _container_reads()
+    return bool(host) and any(record.host == host for record in records)
 
 
 def _hosting(container: str, at: Whereabouts | None = None) -> list[str]:
@@ -320,7 +321,7 @@ def _hosting(container: str, at: Whereabouts | None = None) -> list[str]:
 
 
 @projected
-def _container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+def _container_reads() -> tuple[tuple[ContainerRecord, ...], tuple[Any, ...]]:
     """The container reading, and each declaration that still places one.
 
     A declaration says what Docker cannot (the ports a host-network container
@@ -328,10 +329,8 @@ def _container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     it holds in no state is gone, and what it answered moves with it.
     """
 
-    reads = stored_snapshots().get(CONTAINER_KIND, ())
-    listed = {
-        (str(record.get("host", "")), str(record.get("name", ""))) for read in reads for record in read.records or ()
-    }
+    records = tuple(record for _snapshot, record in last_held(ContainerRecord))
+    listed = {(record.host, record.name) for record in records}
     read_hosts = {host for host, _name in listed}
     declared = tuple(
         spec
@@ -339,7 +338,7 @@ def _container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         if str(spec.get("host", "")) not in read_hosts
         or (str(spec.get("host", "")), str(spec.get("name", ""))) in listed
     )
-    return reads, declared
+    return records, declared
 
 
 @projected
@@ -352,13 +351,11 @@ def _containers_by_name() -> dict[str, list[str]]:
     """
 
     found: dict[str, set[str]] = {}
-    for snapshot in _container_reads()[0]:
-        for record in snapshot.records:
-            host = str(record.get("host", "") or "")
-            name = str(record.get("name", "") or "")
-            if host and name:
-                found.setdefault(name, set()).add(host)
-    for spec in _container_reads()[1]:
+    records, declared = _container_reads()
+    for record in records:
+        if record.host and record.name:
+            found.setdefault(record.name, set()).add(record.host)
+    for spec in declared:
         host = str(spec.get("host", "") or "")
         name = str(spec.get("name", "") or "")
         if host and name:
@@ -385,9 +382,9 @@ def _answering() -> dict[tuple[str, Any], list[str]]:
         for port in ports or ():
             found.setdefault((host, port), set()).add(name)
 
-    for snapshot in _container_reads()[0]:
-        for record in snapshot.records:
-            note(record.get("host"), record.get("name"), record.get("ports"))
-    for spec in _container_reads()[1]:
+    records, declared = _container_reads()
+    for record in records:
+        note(record.host, record.name, record.ports)
+    for spec in declared:
         note(spec.get("host"), spec.get("name"), spec.get("serves_ports"))
     return {key: sorted(names) for key, names in found.items()}

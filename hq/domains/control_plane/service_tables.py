@@ -25,9 +25,6 @@ from hq.platform.application.service_facets import (
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
-from hq.platform.core.templatetags.status_tags import drift_tip
-
-from .cells import run
 
 
 def services_table(
@@ -79,7 +76,7 @@ def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[
         *(_facet(service, by_id[facet_id]) if facet_id in by_id else Cell() for facet_id in facets),
         _runs_on(service),
         *((_project(service),) if projects else ()),
-        run(health),
+        Cell.saying(Listed(*health)),
     )
 
 
@@ -193,7 +190,7 @@ def parts_table(parts: Sequence[Any], *, read_only: bool, here: str) -> DataTabl
                 (
                     Cell(part.label),
                     _part_name(part),
-                    run(_part_states(part)),
+                    Cell.saying(Listed(*_part_states(part))),
                     Cell(part.consequence, muted=True),
                     _read_from(part),
                 ),
@@ -256,7 +253,11 @@ def _part_states(part: Any) -> list[Cell]:
     claim = part.claim
     if claim is not None and claim.drifted:
         found += [
-            Cell.toned("Changed outside HQ", "serious", tip=drift_tip(reading))
+            Cell.toned(
+                "Changed outside HQ",
+                "serious",
+                tip=f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}",
+            )
             for reading in claim.readings
             if reading.drifted
         ]

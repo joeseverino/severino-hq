@@ -40,18 +40,17 @@ class HostUnitAsked(ProviderModel):
     unit: str
 
 
-def _unit_from_record(record: dict[str, Any]) -> dict[str, Any]:
-    return {"unit": record.get("unit", ""), "failure": _failure(record)}
+def _unit_from_record(record: readings.HostUnitRecord) -> dict[str, Any]:
+    return {"unit": record.unit, "failure": _failure(record)}
 
 
-def _failure(record: dict[str, Any]) -> str:
+def _failure(record: readings.HostUnitRecord) -> str:
     """The unit's own account of its failure: systemd holds a unit of any
     type that failed as ActiveState failed, and says why in its Result."""
 
-    if record.get("active") != "failed":
+    if record.active != "failed":
         return ""
-    result = record.get("result") or ""
-    return f"Failed: {result}" if result else "Failed"
+    return f"Failed: {record.result}" if record.result else "Failed"
 
 
 def _said(fields: dict[str, Any]) -> str:
@@ -83,7 +82,7 @@ UNIT = ProviderSpec(
     _from_record=_unit_from_record,
     # A service of the machine's own, read because systemd restarted it, is
     # not HQ's to act on.
-    adopts=lambda record: not record.get("foreign"),
+    adopts=lambda record: not record.foreign,
     # A failed unit is its own report, which nobody changed and no apply mends.
     reported_fields=("failure",),
     controller_machine=True,

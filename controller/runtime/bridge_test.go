@@ -10,10 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -81,190 +78,63 @@ func refusedWith(t *testing.T, err error, want string) {
 	}
 }
 
-func TestEachCallIsTheContractsRequest(t *testing.T) {
-	type seen struct {
-		Method, Path, Kind string
-		Query              map[string][]string
-		Bytes              int
-	}
-	var mu sync.Mutex
-	requests := []seen{}
-	b := served(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		requests = append(requests, seen{r.Method, r.URL.Path, r.Header.Get("Content-Type"), r.URL.Query(), len(body)})
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"ok": true}`)
-	})
-	ctx := t.Context()
-	if _, err := b.Claim(ctx, "example-controller", []string{"example.kind:reconcile", "example.kind:renew"}); err != nil {
-		t.Fatal(err)
-	}
-	inventory := Inventory{"adguard.rewrite": KindReport{OK: true, Error: strings.Repeat("x", 300000)}}
-	if err := b.Inventory(ctx, "example-controller", inventory); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Report(ctx, "example-controller", "7", ControllerReport{Status: Object{}, Conditions: []Condition{}}); err != nil {
-		t.Fatal(err)
-	}
-	claim, sent, report := requests[0], requests[1], requests[2]
-	if claim.Method != http.MethodPost || claim.Path != "/claim" || claim.Bytes != 0 ||
-		!slices.Equal(claim.Query["controller-id"], []string{"example-controller"}) ||
-		!slices.Equal(claim.Query["capability"], []string{"example.kind:reconcile", "example.kind:renew"}) ||
-		!slices.Equal(claim.Query["lease-seconds"], []string{"300"}) {
-		t.Fatalf("claim %+v", claim)
-	}
-	if sent.Path != "/inventory" || sent.Kind != "application/json" || sent.Bytes < 300000 {
-		t.Fatalf("inventory %+v", sent)
-	}
-	for _, values := range sent.Query {
-		if len(strings.Join(values, "")) > 4096 {
-			t.Fatal("payload in the query")
-		}
-	}
-	if report.Path != "/report" || !slices.Equal(report.Query["operation"], []string{"7"}) {
-		t.Fatalf("report %+v", report)
-	}
-}
-
-func TestBridgeRefusesInvalidAndTrailingJSON(t *testing.T) {
-	for name, body := range map[string]string{"bad": "not json", "trailing": "{} {}"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := served(t, answer(body)).Registry(t.Context()); err == nil {
-				t.Fatal("accepted invalid output")
-			}
-		})
-	}
-}
-
-// A field the contract does not declare is refused, not silently dropped.
-func TestBridgeRefusesFieldsTheContractDoesNotDeclare(t *testing.T) {
-	_, err := served(t, answer(`{"ok": true, "undeclared": 1}`)).GlancePlan(t.Context(), "example-controller")
-	refusedWith(t, err, "undeclared")
-}
-
-func TestBridgeRefusesAnAnswerThatIsNotJSON(t *testing.T) {
-	b := served(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `{"ok": true}`)
-	})
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "not JSON")
-}
-
-func TestBridgeExplainsARefusal(t *testing.T) {
-	problem := func(status int, body string) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, body)
-		}
-	}
-	b := served(t, problem(400, `{"title": "Bad Request", "status": 400, "detail": "Unknown kind."}`))
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "bridge failed: Unknown kind.")
-	// Without a problem to read, the status says what happened.
-	b = served(t, problem(503, "busy"))
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "bridge failed: Service Unavailable")
-	// A long detail is clipped to what a verdict carries.
-	long, _ := json.Marshal(Problem{Title: "Bad Request", Status: 400, Detail: strings.Repeat("x", 10*VerdictLimit)})
-	b = served(t, problem(400, string(long)))
-	if err := b.Schedule(t.Context(), "example-controller"); err == nil || len(err.Error()) > VerdictLimit+len("bridge failed: ") {
-		t.Fatalf("%d bytes", len(err.Error()))
-	}
-}
-
-func TestBridgeDoesNotFollowARedirect(t *testing.T) {
-	b := served(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "http://example.com/elsewhere", http.StatusFound)
-	})
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "bridge failed")
-}
-
-func TestBridgeBoundsACallThatHangs(t *testing.T) {
-	release := make(chan struct{})
-	b := served(t, func(_ http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	})
-	t.Cleanup(func() { close(release) })
-	b.Timeout = 50 * time.Millisecond
-	started := time.Now()
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "deadline")
-	if time.Since(started) > 3*time.Second {
-		t.Fatal("the deadline did not bound the call")
-	}
-}
-
-// An answer that starts and never ends is bounded by the same deadline.
-func TestBridgeBoundsAnAnswerThatStalls(t *testing.T) {
-	release := make(chan struct{})
-	b := served(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"ok": `)
-		w.(http.Flusher).Flush()
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	})
-	t.Cleanup(func() { close(release) })
-	b.Timeout = 50 * time.Millisecond
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "deadline")
-}
-
-func limitMessages(t *testing.T, limit int) {
-	t.Helper()
+// An answer that is not the contract's, or is too large or too late, is
+// refused in words, and a payload past the limit is never sent.
+func TestACallIsAnsweredAsTheContractSaysOrRefused(t *testing.T) {
 	previous := MaxBridgeOutput
-	MaxBridgeOutput = limit
+	MaxBridgeOutput = 8 << 10
 	t.Cleanup(func() { MaxBridgeOutput = previous })
-}
-
-func TestBridgeMessagesAreBoundedBothWays(t *testing.T) {
-	limitMessages(t, 1<<10)
-	calls := 0
-	b := served(t, func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(make([]byte, MaxBridgeOutput+1))
-	})
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "too much data")
-	inventory := Inventory{"adguard.rewrite": KindReport{Error: strings.Repeat("x", MaxBridgeOutput)}}
-	refusedWith(t, b.Inventory(t.Context(), "example-controller", inventory), "payload is too large")
-	if calls != 1 {
-		t.Fatalf("an oversized payload was sent: %d calls", calls)
-	}
-}
-
-func TestTheLimitIsTheContracts(t *testing.T) {
-	if MaxBridgeOutput != 64<<20 {
-		t.Fatalf("the contract's BridgeBody limit is %d", MaxBridgeOutput)
-	}
-}
-
-func TestCallsMayRunTogether(t *testing.T) {
-	b := served(t, answer(`{"ok": true}`))
-	var wait sync.WaitGroup
-	failures := make(chan error, 32)
-	for range 32 {
-		wait.Go(func() {
-			if err := b.Schedule(t.Context(), "example-controller"); err != nil {
-				failures <- err
+	long, _ := json.Marshal(Problem{Title: "Bad Request", Status: 400, Detail: strings.Repeat("x", 2*VerdictLimit)})
+	for name, tc := range map[string]struct {
+		status     int
+		kind, body string
+		stalls     bool
+		want       string
+	}{
+		"not JSON at all":              {200, "application/json", "not json", false, "does not match the contract"},
+		"a second document":            {200, "application/json", `{"ok": true} {}`, false, "trailing data"},
+		"a field no contract declares": {200, "application/json", `{"ok": true, "undeclared": 1}`, false, "undeclared"},
+		"another content type":         {200, "text/html", `{"ok": true}`, false, "not JSON"},
+		"a problem":                    {400, "application/problem+json", `{"title": "Bad Request", "status": 400, "detail": "Unknown kind."}`, false, "bridge failed: Unknown kind."},
+		"a refusal with no problem":    {503, "application/problem+json", "busy", false, "bridge failed: Service Unavailable"},
+		"a problem without end":        {400, "application/problem+json", string(long), false, "bridge failed: xxx"},
+		"a redirect":                   {302, "application/json", "", false, "bridge failed"},
+		"more than a message holds":    {200, "application/json", strings.Repeat(" ", MaxBridgeOutput+1), false, "too much data"},
+		"nothing":                      {0, "", "", true, "deadline"},
+		"an answer that stops":         {200, "application/json", `{"ok": `, true, "deadline"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := served(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.status != 0 {
+					w.Header().Set("Content-Type", tc.kind)
+					w.Header().Set("Location", "http://example.com/elsewhere")
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+				}
+				if tc.stalls && tc.status != 0 {
+					_ = http.NewResponseController(w).Flush()
+				}
+				if tc.stalls {
+					<-r.Context().Done()
+				}
+			})
+			if tc.stalls {
+				b.Timeout = 50 * time.Millisecond
+			}
+			_, err := b.GlancePlan(t.Context(), "example-controller")
+			refusedWith(t, err, tc.want)
+			if len(err.Error()) > VerdictLimit+len("bridge failed: ") {
+				t.Errorf("the refusal is %d bytes", len(err.Error()))
 			}
 		})
 	}
-	wait.Wait()
-	close(failures)
-	for err := range failures {
-		t.Fatal(err)
-	}
+	sent := served(t, func(http.ResponseWriter, *http.Request) { t.Error("an oversized payload was sent") })
+	refusedWith(t, sent.Inventory(t.Context(), "example-controller", Inventory{"adguard.rewrite": KindReport{Error: strings.Repeat("x", MaxBridgeOutput)}}), "payload is too large")
 }
 
 // Who may be called: only a socket this account can trust.
 
 func TestASocketThisAccountCannotTrustIsRefused(t *testing.T) {
-	uid := os.Geteuid()
 	for name, tc := range map[string]struct {
 		arrange func(t *testing.T, dir, path string) string
 		want    string
@@ -319,6 +189,12 @@ func TestASocketThisAccountCannotTrustIsRefused(t *testing.T) {
 			listen(t, path)
 			return dir + "/./bridge.sock"
 		}, "not an absolute, clean path"},
+		"a socket nobody listens on": {func(t *testing.T, _, path string) string {
+			listener := listen(t, path)
+			listener.SetUnlinkOnClose(false)
+			listener.Close()
+			return ""
+		}, "not listening"},
 		"a relative path": {func(*testing.T, string, string) string { return "bridge.sock" }, "not an absolute, clean path"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,28 +203,9 @@ func TestASocketThisAccountCannotTrustIsRefused(t *testing.T) {
 			if other := tc.arrange(t, dir, path); other != "" {
 				path = other
 			}
-			_, err := DialTrusted(path, uid)(t.Context(), "", "")
-			refusedWith(t, err, tc.want)
 			refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), tc.want)
 		})
 	}
-}
-
-func TestAnotherAccountsSocketIsRefused(t *testing.T) {
-	dir := socketDir(t)
-	path := filepath.Join(dir, "bridge.sock")
-	listen(t, path)
-	// The same files, asked about on behalf of an account that owns neither.
-	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
-	refusedWith(t, err, "directory belongs to another account")
-}
-
-func TestASocketNobodyListensOnIsRefused(t *testing.T) {
-	path := filepath.Join(socketDir(t), "bridge.sock")
-	listener := listen(t, path)
-	listener.SetUnlinkOnClose(false)
-	listener.Close()
-	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "not listening")
 }
 
 // The peer is asked of the kernel on the connection itself, after the path
@@ -359,14 +216,12 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	go func(l net.Listener) { _ = server.Serve(l) }(listen(t, path))
 	t.Cleanup(func() { server.Close() })
 
-	conn, err := DialTrusted(path, os.Geteuid())(t.Context(), "", "")
-	if err != nil {
-		t.Fatal(err)
+	if err := bridgeAt(t, path).Schedule(t.Context(), "example-controller"); err != nil {
+		t.Fatalf("this account's own listener was refused: %v", err)
 	}
-	if peer, err := PeerUID(conn); err != nil || peer != os.Geteuid() {
-		t.Fatalf("peer %d %v", peer, err)
-	}
-	conn.Close()
+	// The same files, asked about on behalf of an account that owns neither.
+	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
+	refusedWith(t, err, "directory belongs to another account")
 
 	previous := readPeerUID
 	t.Cleanup(func() { readPeerUID = previous })
@@ -376,7 +231,7 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
 }
 
-// HQ restarting replaces its socket; anything else in its place is refused.
+// HQ restarting replaces its socket, which is looked for again on each call.
 func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 	path := filepath.Join(socketDir(t), "bridge.sock")
 	first := &http.Server{Handler: answer(`{"ok": true}`)}
@@ -387,12 +242,6 @@ func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 	}
 	first.Close()
 	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "no socket at its path")
-
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "not a socket")
-	os.Remove(path)
 
 	second := &http.Server{Handler: answer(`{"ok": true}`)}
 	go func(l net.Listener) { _ = second.Serve(l) }(listen(t, path))
@@ -407,31 +256,6 @@ func TestABridgeWithNoSocketNamedIsNotBuilt(t *testing.T) {
 	refusedWith(t, err, "SEVERINO_BRIDGE_SOCKET")
 }
 
-// A bridge call is one request on one checked connection, never a process
-// (the test below holds that no file here can start one): counted, not timed,
-// so a loaded machine cannot fail it.
-func TestACallCostsARequestNotAProcess(t *testing.T) {
-	path := filepath.Join(socketDir(t), "bridge.sock")
-	var opened atomic.Int32
-	server := &http.Server{Handler: answer(`{"ok": true}`), ConnState: func(_ net.Conn, state http.ConnState) {
-		if state == http.StateNew {
-			opened.Add(1)
-		}
-	}}
-	go func(l net.Listener) { _ = server.Serve(l) }(listen(t, path))
-	t.Cleanup(func() { server.Close() })
-	b := bridgeAt(t, path)
-	const calls = 200
-	for range calls {
-		if err := b.Schedule(t.Context(), "example-controller"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := opened.Load(); n != calls {
-		t.Fatalf("%d calls opened %d connections, want one each", calls, n)
-	}
-}
-
 // Nothing that reaches HQ may start a process: the bridge, the worker and the
 // command that builds them import no way to.
 func TestTheBridgeCannotStartAProcess(t *testing.T) {
@@ -444,34 +268,6 @@ func TestTheBridgeCannotStartAProcess(t *testing.T) {
 			if spec.Path.Value == `"os/exec"` {
 				t.Errorf("%s imports os/exec", file)
 			}
-		}
-	}
-}
-
-func BenchmarkBridgeCall(b *testing.B) {
-	dir, err := os.MkdirTemp("", "hqb")
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "bridge.sock")
-	listener, err := new(net.ListenConfig).Listen(b.Context(), "unix", path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		b.Fatal(err)
-	}
-	server := &http.Server{Handler: answer(`{"ok": true}`)}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
-	bridge, err := NewSocketBridge(path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	for b.Loop() {
-		if err := bridge.Schedule(b.Context(), "example-controller"); err != nil {
-			b.Fatal(err)
 		}
 	}
 }

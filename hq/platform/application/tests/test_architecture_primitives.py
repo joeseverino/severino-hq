@@ -9,7 +9,7 @@ import re
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, tag
 
-from .source import template_files
+from .source import ROOT, source_files, template_files
 
 
 @tag("source")
@@ -30,10 +30,17 @@ class FragmentPrimitiveTests(SimpleTestCase):
         self.assertGreater(len(deferred), len(self.PRIMITIVE))
         self.assertEqual(deferred[: len(self.PRIMITIVE)], self.PRIMITIVE)
 
-    def test_every_part_a_template_names_is_one_a_template_defines(self):
+    def test_every_part_a_template_names_is_one_something_answers(self):
         sources = [path.read_text(encoding="utf-8") for _name, path in template_files()]
         named = {name for text in sources for name in re.findall(r'data-fragment-name="(\w+)"', text)}
         defined = {name for text in sources for name in re.findall(r"{% partialdef (\w+)", text)}
+        # A page answers a part by itself, or its whole body where a dialog shows it too (``PageMixin.regions``, ``panel``).
+        for path in source_files(ROOT / "hq", "*views.py"):
+            defined.update(
+                re.findall(
+                    r'^    (?:panel = |regions = frozendict\(\{)"(\w+)"', path.read_text(encoding="utf-8"), re.MULTILINE
+                )
+            )
 
         self.assertTrue(named)
         self.assertEqual(named - defined, set())

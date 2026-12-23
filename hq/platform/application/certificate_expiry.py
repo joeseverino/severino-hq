@@ -18,11 +18,11 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from .entity_links import node_link
 from .expiry import days_until
-from .facts import Joined, inventory_records
+from .facts import readings, snapshots_of
 from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first, prose
-from .moments import expiry_words, moment
+from .moments import expiry_words
 from .projection import projected
 from .thresholds import Threshold
 from .tone import Tone
@@ -44,7 +44,7 @@ class HeldCertificate:
 
     kind: str
     title: str
-    expires: str
+    expires: datetime
     names: tuple[str, ...] = ()
     issuer: str = ""
 
@@ -57,10 +57,10 @@ def held(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> tuple
 
     readers, holders = readers_of(nodes, machine)
     found: list[tuple[str, HeldCertificate]] = []
-    seen: set[tuple[str, str, datetime | None]] = set()
+    seen: set[tuple[str, str, datetime]] = set()
     for certificate, node_ids in (*_read(readers), *_served(holders)):
         for node_id in node_ids:
-            key = (node_id, certificate.title, moment(certificate.expires))
+            key = (node_id, certificate.title, certificate.expires)
             if node_id in nodes and key not in seen:
                 seen.add(key)
                 found.append((node_id, certificate))
@@ -76,20 +76,10 @@ def _read(readers) -> Found:
     for kind, spec in OBSERVATIONS.items():
         if spec.facet != "certificate":
             continue
-        for snapshot, record in inventory_records(kind):
-            expires = spec.expires(record)
-            if not moment(expires):
+        for joined in readings().of(spec.record):
+            if joined.expires is None:
                 continue
-            joined = Joined(
-                spec,
-                record,
-                str(record.get("connection_ref", "") or ""),
-                snapshot.observed_at,
-                controller_id=snapshot.controller_id,
-            )
-            certificate = HeldCertificate(
-                kind, spec.title(record), expires, tuple(spec.hostnames(record)), spec.issuer(record)
-            )
+            certificate = HeldCertificate(kind, joined.title, joined.expires, joined.keys.hostnames, joined.issuer)
             yield certificate, tuple(readers(joined))
 
 
@@ -98,19 +88,16 @@ def _served(holders) -> Found:
     the nodes the proxy was read through. HQ neither issued nor manages one
     loaded from a file on the proxy's host, so no other reading lists it."""
 
-    found: dict[tuple[str, ...], tuple[set[str], tuple[str, str, str], str]] = {}
+    found: dict[tuple[str, str, str, datetime], tuple[set[str], tuple[str, str, datetime], str]] = {}
     for kind, provider in PROVIDERS.items():
         if provider.served_certificate is None:
             continue
-        for _snapshot, record in inventory_records(kind):
-            served = provider.served_certificate(dict(record))
-            if served is None or served.unread:
-                continue
-            expires = str(served.certificate.get("expires_on", "") or "")
-            if not moment(expires):
+        for record in (item for row in snapshots_of(kind) if row.reachable for item in row.loaded):
+            served = provider.served_certificate(record)
+            if served is None or served.unread or served.expires_on is None:
                 continue
             for node_id in holders(provider, record):
-                key = (kind, str(served.certificate.get("name", "")), expires)
+                key = (kind, served.name, served.expires_on)
                 found.setdefault((node_id, *key), (set(), key, served.issuer))[0].update(served.hostnames)
     for (node_id, *_), (names, key, issuer) in found.items():
         yield HeldCertificate(*key, tuple(sorted(names)), issuer), (node_id,)
@@ -157,9 +144,8 @@ def judged(found: Iterable[tuple[Any, HeldCertificate]]) -> tuple[Finding, ...]:
     weeks of expiry or past it."""
 
     held_now = serving(
-        (_served_as(node, certificate), when, (node, certificate, days_until(when)))
+        (_served_as(node, certificate), certificate.expires, (node, certificate, days_until(certificate.expires)))
         for node, certificate in found
-        if (when := moment(certificate.expires)) is not None
     )
     alike: dict[tuple[str, str, str], list[tuple[Any, HeldCertificate, int]]] = {}
     for node, certificate, days in held_now:
@@ -228,12 +214,12 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     """The finding for one certificate with ``days`` left, ``apart`` saying
     what tells it from another whose title would read the same."""
 
-    kind, title, stamp, issuer = certificate.kind, certificate.title, certificate.expires, certificate.issuer
+    kind, title, expires, issuer = certificate.kind, certificate.title, certificate.expires, certificate.issuer
     names = ",".join(certificate.names)
     label, _title, said = _reads_as(certificate, days)
     lead, tail = apart
     label = f"{lead} {lower_first(label)}" if lead else label
-    day = when.date().isoformat() if (when := moment(stamp)) else stamp
+    day = expires.date().isoformat()
     return Finding(
         rule=RULE,
         subject=node.id,
@@ -249,7 +235,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         evidence=(
             ("Certificate", title),
             ("Held in", node_link(node)),
-            ("Expiry", expiry_phrase(stamp)),
+            ("Expiry", expiry_phrase(expires)),
             *((("Issued by", issuer),) if issuer else ()),
             *((("Serves", ", ".join(certificate.names)),) if names else ()),
         ),

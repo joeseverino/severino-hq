@@ -133,6 +133,9 @@ def _validate_capability_identity(spec: CapabilitySpec) -> None:
         raise ImproperlyConfigured(f"Invalid capability name: {why}")
     if spec.summary != spec.summary.strip() or not (spec.summary or spec.label):
         raise ImproperlyConfigured(f"Capability {spec.name!r} needs a label or a summary, without padding.")
+    if "`" in spec.summary:
+        # A person reads the summary under the command's title, and code in it is a field's to say.
+        raise ImproperlyConfigured(f"Capability {spec.name!r} names code in its summary; say it on its field, in api=.")
     words = (spec.label, spec.verb, *(text for _name, text in spec.variants))
     if any(text != text.strip() or len(text) > 60 for text in words):
         raise ImproperlyConfigured(f"Capability {spec.name!r} needs short words without padding.")
@@ -333,7 +336,7 @@ def validate_connection_spec(spec: ConnectionSpec) -> None:
     for route in (spec.web_route, spec.management_route, spec.setup_route):
         if route and not DJANGO_ROUTE.fullmatch(route):
             raise ImproperlyConfigured(f"Connection {spec.name!r} has invalid route {route!r}.")
-    if spec.documentation_url and not link_url(spec.documentation_url):
+    if (docs := spec.documentation_url) and isinstance(docs, str) and not link_url(docs):
         raise ImproperlyConfigured(f"Connection {spec.name!r} has an invalid documentation URL.")
     for ability in spec.abilities:
         _validate_ability(spec, ability)

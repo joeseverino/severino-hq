@@ -45,8 +45,8 @@ if TYPE_CHECKING:
 
     from .approval_subjects import Change
     from .checks import Need
+    from .page_body import Section
     from .refusal_status import RefusalDetails
-    from .service_context import ServiceSection
     from .tables import Fact
 
 
@@ -235,7 +235,7 @@ class CommandAbout:
 
     label: str = ""
     facts: tuple[Fact, ...] = ()
-    sections: tuple[ServiceSection, ...] = ()
+    sections: tuple[Section, ...] = ()
 
     def __post_init__(self) -> None:
         if self.facts and not self.label.strip():
@@ -333,6 +333,9 @@ class CapabilitySpec(Requires):
     shown: Callable[[ApprovalRequest], Any] | None = None
     said: Callable[[ApprovalRequest], str] | None = None
     ends: Callable[[ApprovalRequest], str] | None = None
+    # The tools it is about, by connection provider or a kind one reads, for
+    # one whose target names none (``about_tools``).
+    tools: tuple[str, ...] = ()
     # Which of ``RUNNER_KEYWORDS`` its handler takes, read once from its
     # signature; one that takes the consent is handed no principal beside it.
     takes: frozenset[str] = field(init=False, repr=False, compare=False)
@@ -380,6 +383,13 @@ class CapabilitySpec(Requires):
         """The kind of declaration it writes on a call, where that is not its record's."""
 
         return (self.change.kind,) if isinstance(self.change, Declares) else ()
+
+    @property
+    def about_tools(self) -> tuple[tuple[str, ...], ...]:
+        """What it acts on and what it writes, by kind or provider: a page
+        lists it where the install has one of each (``page_reads.here``)."""
+
+        return (self.tools, self.target.kinds if self.target else (), self.writes)
 
     @property
     def title(self) -> str:
@@ -547,6 +557,8 @@ class ListFilter:
     narrows: Callable[[list[str]], Q] | None = None
     description: str = ""
     typed: bool = False
+    # The tools a value is about, by the value: a page offers it where the install has one.
+    tools: Mapping[str, tuple[str, ...]] = frozendict()
 
     def __post_init__(self) -> None:
         if not self.lookup:

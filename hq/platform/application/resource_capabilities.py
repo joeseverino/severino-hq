@@ -14,7 +14,7 @@ from typing import NamedTuple
 lazy from django.conf import settings
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.observations.host import UNIT_KIND
+from hq.domains.control_plane.observations.host import UNIT_KIND, HostUnitRecord
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
     PROVIDERS,
@@ -28,8 +28,9 @@ from .derived_inputs import removals_pending
 from .findings.steps import ByHand, Why
 from .record_needs import LIFECYCLE_VERBS, acting
 lazy from . import resource_operations
+lazy from .action_links import Press
 lazy from .capabilities import capability_words
-lazy from .facts import inventory_records
+lazy from .facts import records_of
 lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
 
@@ -65,7 +66,7 @@ class Offered(NamedTuple):
 
     Decided once, so every page a declaration is shown on (its own, a
     domain's, a service's, the map's panel) offers the same. Each control is
-    its command's (``PageAction.command``), which says
+    its command's (``PageAction.of`` its ``Press``), which says
     its words, address and method and leaves it out for a reader who may not
     run it.
     """
@@ -76,7 +77,7 @@ class Offered(NamedTuple):
     def edit(self, key: str, **query: str) -> PageAction | None:
         """The control that edits the declaration ``key``, where its edit is offered."""
 
-        return PageAction.command(UPDATE_CAPABILITY, key, query=query or None) if self.edits else None
+        return PageAction.of(Press(UPDATE_CAPABILITY, key, query)) if self.edits else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,7 +220,9 @@ def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, .
     offered = capabilities.offered
     shown = (
         offered.edit(key),
-        PageAction.command(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant) if offered.removes else None,
+        PageAction.of(Press(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant))
+        if offered.removes
+        else None,
     )
     return tuple(filter(None, shown))
 
@@ -250,28 +253,21 @@ def _removal(provider, policies, removal_pending, observes_only) -> tuple[str, s
 def _running_verbs(resource: ManagedResource) -> tuple[str, ...]:
     spec = resource.spec or {}
     if resource.kind == UNIT_KIND:
-        return next(
-            (
-                _unit_verbs(record)
-                for _, record in inventory_records(UNIT_KIND)
-                if record.get("unit") == spec.get("unit")
-            ),
-            (),
-        )
+        return next((_unit_verbs(unit) for unit in records_of(HostUnitRecord) if unit.unit == spec.get("unit")), ())
     running = container_context(spec.get("host", ""), spec.get("name", ""))["running"]
     return tuple(running.verbs) if running else ()
 
 
-def _unit_verbs(record: Mapping[str, object]) -> tuple[str, ...]:
+def _unit_verbs(record: HostUnitRecord) -> tuple[str, ...]:
     """The lifecycle verbs a unit's state, as last read, allows."""
 
-    active = record.get("active")
+    active = record.active
     return (
         *(("start",) if active in ("inactive", "failed") else ()),
         *(("restart",) if active == "active" else ()),
         # Clearing a failure also clears the count of systemd's own restarts.
-        *(("reset-failed",) if active == "failed" or int(str(record.get("restarts") or 0)) else ()),
-        *(("enable",) if record.get("file_state") == "disabled" else ()),
+        *(("reset-failed",) if active == "failed" or record.restarts else ()),
+        *(("enable",) if record.file_state == "disabled" else ()),
     )
 
 

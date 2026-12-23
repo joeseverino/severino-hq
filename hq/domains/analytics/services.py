@@ -7,12 +7,14 @@ into "that writeup was read 412 times", the reason this exists beside
 Cloudflare's own dashboard.
 """
 
+from collections.abc import Collection
 from datetime import UTC, date, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
 from django.db import transaction
-from django.db.models import Max, Sum
+from django.db.models import F, Max, Sum, Window
+from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from hq.domains.analytics.contracts import (
@@ -24,7 +26,6 @@ from hq.domains.analytics.contracts import (
 from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDaily, VitalsDaily
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
-from hq.platform.application.cadence import sweep_interval
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
@@ -295,8 +296,10 @@ IDENTIFIED = frozenset(
 )
 
 
-def breakdown(dimension: str, *, days: int = DEFAULT_WINDOW_DAYS, limit: int | None = 50) -> list[dict[str, Any]]:
-    """One breakdown over a window, biggest first, every row of it with no ``limit``.
+def breakdowns(
+    dimensions: Collection[str], *, days: int = DEFAULT_WINDOW_DAYS, limit: int | None = 50
+) -> dict[str, list[dict[str, Any]]]:
+    """Each breakdown over a window from one read, biggest first, every row of it with no ``limit``.
 
     Summed across days rather than read per day, because a window is the
     question: "which pages did well this month" is not answered by twenty-eight
@@ -304,14 +307,21 @@ def breakdown(dimension: str, *, days: int = DEFAULT_WINDOW_DAYS, limit: int | N
     """
 
     start, end = _window(days)
+    biggest = Window(RowNumber(), partition_by=F("dimension"), order_by=(F("pageviews").desc(), F("value")))
     rows = (
-        RumDaily.objects.filter(dimension=dimension, date__gte=start, date__lte=end)
-        .values("value")
+        RumDaily.objects.filter(dimension__in=dimensions, date__gte=start, date__lte=end)
+        .values("dimension", "value")
         .annotate(pageviews=Sum("pageviews"), visits=Sum("visits"))
-        .order_by("-pageviews", "value")[:limit]
+        .annotate(place=biggest)
+        .order_by("place")
     )
-    kind = Code if dimension in IDENTIFIED else str
-    return [{**row, "value": kind(row["value"])} for row in rows]
+    found: dict[str, list[dict[str, Any]]] = {dimension: [] for dimension in dimensions}
+    for row in rows if limit is None else rows.filter(place__lte=limit):
+        kind = Code if row["dimension"] in IDENTIFIED else str
+        found[row["dimension"]].append(
+            {"value": kind(row["value"]), "pageviews": row["pageviews"], "visits": row["visits"]}
+        )
+    return found
 
 
 def _traffic_for_locations(
@@ -580,27 +590,6 @@ OVERVIEW_DIMENSIONS = (
 )
 
 
-def _with_share(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each row as ``partials/_share_list.html`` draws it: its label, its
-    figure and its size relative to the largest.
-
-    Relative to the biggest row rather than to the total, because the bar is
-    there to compare rows with each other. Against a total, a breakdown with a
-    long tail renders as a row of slivers that all look the same.
-    """
-
-    largest = max((row["pageviews"] for row in rows), default=0)
-    return [
-        {
-            "label": row["value"],
-            "code": isinstance(row["value"], Code),
-            "figure": f"{row['pageviews']:,}",
-            "share": round(row["pageviews"] * 100 / largest, 1) if largest else 0,
-        }
-        for row in rows
-    ]
-
-
 def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, Any]:
     """Everything the analytics page shows, assembled once.
 
@@ -613,6 +602,7 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     totals = site_totals(days=days)
     measured_paths = measured_path_count(days=days)
     coverage = coverage_summary(days=days)
+    found = breakdowns(OVERVIEW_DIMENSIONS, days=days, limit=limit)
     return {
         "kpis": (
             Fact("Page views", totals["pageviews"], Span(timedelta(days=days))),
@@ -622,18 +612,15 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
         "totals": totals,
         "coverage": coverage,
         "days": days,
-        "windows": [{"days": option, "label": label, "current": option == days} for option, label in WINDOWS],
-        "sites": list(AnalyticsSite.objects.all()),
         "latest": latest_reading(),
         # Recorded with each sweep, so judged by the sweep's cadence.
         "reading": freshness("", last_observed_at()),
-        "sweep_seconds": int(sweep_interval().total_seconds()),
         "vitals": vitals_summary(days=days),
         "breakdowns": [
             {
                 "dimension": dimension,
                 "label": RumDaily.Dimension(dimension).label,
-                "rows": _with_share(breakdown(dimension, days=days, limit=limit)),
+                "rows": found[dimension],
             }
             for dimension in OVERVIEW_DIMENSIONS
         ],
@@ -656,7 +643,7 @@ def list_analytics(
     coverage = coverage_summary(days=days)
     return {
         **page_of(
-            breakdown(dimension, days=days, limit=None),
+            breakdowns((dimension,), days=days, limit=None)[dimension],
             limit,
             each=lambda row: {
                 "dimension": dimension,
@@ -687,7 +674,7 @@ __all__ = [
     "WINDOW_DAYS",
     "analytics_plan",
     "attach_traffic",
-    "breakdown",
+    "breakdowns",
     "coverage_summary",
     "last_observed_at",
     "latest_reading",

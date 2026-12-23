@@ -136,22 +136,6 @@ var (
 	}, "access_lists: view", "access list list"}
 )
 
-// npmRefused says which list NPM refused and, for a missing permission, which
-// one the credential needs.
-func npmRefused(err error, what, needs string) error {
-	failure, _, _ := runtime.Classify(err)
-	switch failure {
-	case runtime.FailureClassCredential:
-		return &ProviderError{Message: what + ": credential refused", Failure: failure, Reason: "credential refused"}
-	case runtime.FailureClassPermission:
-		return &ProviderError{Message: what + " needs " + needs, Failure: failure}
-	}
-	if _, ok := errors.AsType[*ProviderError](err); ok {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return &ProviderError{Message: what, Err: err}
-}
-
 // npmSessionFailed marks an error from signing in, as opposed to one from the
 // list endpoint, which npmRead words with the list's name.
 type npmSessionFailed struct{ error }
@@ -163,7 +147,7 @@ func npmFetchFailure(err error, what, needs string) error {
 	if session, ok := errors.AsType[npmSessionFailed](err); ok {
 		return session.error
 	}
-	return npmRefused(err, what, needs)
+	return readRefused(err, what, needs)
 }
 
 // npmRead is one list endpoint's records, read through the sweep's snapshot.
@@ -438,6 +422,10 @@ func (r *Registry) npmInventory(ctx context.Context) ([]runtime.NPMProxyHostReco
 	if err != nil {
 		return nil, err
 	}
+	connectionRef, _, _, err := r.npmSession(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	lists, err := npmEnrichment(ctx, r, npmAccessListsSource)
 	if err != nil {
 		return nil, err
@@ -477,6 +465,7 @@ func (r *Registry) npmInventory(ctx context.Context) ([]runtime.NPMProxyHostReco
 		}
 		bodyLimit, advanced := npmSplitAdvanced(host.AdvancedConfig)
 		found = append(found, runtime.NPMProxyHostRecord{
+			ConnectionRef:         connectionRef,
 			DomainNames:           host.DomainNames,
 			ForwardScheme:         string(host.ForwardScheme),
 			ForwardHost:           host.ForwardHost,
@@ -516,37 +505,44 @@ func (r *Registry) npmCertificateNames(ctx context.Context, ref string) map[int]
 	return names
 }
 
-// npmServes is the names each certificate serves through an enabled host. A
-// refused list is a refused part; the others still count.
-func (r *Registry) npmServes(ctx context.Context, ref string) map[int][]string {
-	serves := map[int][]string{}
-	add := func(certificate npmapi.CertificateId, enabled npmapi.Flag, names []string) {
-		if certificate > 0 && bool(enabled) {
-			serves[int(certificate)] = append(serves[int(certificate)], names...)
+// npmUse is what one host or stream answers with a certificate: a host its
+// names, a stream its port.
+type npmUse struct {
+	certificate int
+	enabled     bool
+	names       []string
+	port        int
+}
+
+// npmUses is every host and stream holding a certificate, and each list NPM
+// refused: what it holds is not known.
+func npmUses(ctx context.Context, client *npmapi.ClientWithResponses) (uses []npmUse, refused map[runtime.ReadingPartName]error) {
+	refused = map[runtime.ReadingPartName]error{}
+	npmUsesOf(ctx, client, npmProxyHosts, runtime.PartProxyHosts, &uses, refused, func(host npmapi.ProxyHostObject) npmUse {
+		return npmUse{int(host.CertificateId), bool(host.Enabled), host.DomainNames, 0}
+	})
+	npmUsesOf(ctx, client, npmRedirectionHosts, runtime.PartRedirectionHosts, &uses, refused, func(host npmapi.RedirectionHostObject) npmUse {
+		return npmUse{int(host.CertificateId), bool(host.Enabled), host.DomainNames, 0}
+	})
+	npmUsesOf(ctx, client, npmDeadHostsSource, runtime.PartDeadHosts, &uses, refused, func(host npmapi.DeadHostObject) npmUse {
+		return npmUse{int(host.CertificateId), bool(host.Enabled), host.DomainNames, 0}
+	})
+	npmUsesOf(ctx, client, npmStreamsSource, runtime.PartStreams, &uses, refused, func(stream npmapi.StreamObject) npmUse {
+		return npmUse{int(deref(stream.CertificateId)), bool(stream.Enabled), nil, stream.IncomingPort}
+	})
+	return uses, refused
+}
+
+func npmUsesOf[T any](ctx context.Context, client *npmapi.ClientWithResponses, src npmSource[T], part runtime.ReadingPartName, uses *[]npmUse, refused map[runtime.ReadingPartName]error, use func(T) npmUse) {
+	items, err := src.list(ctx, client)
+	if err != nil {
+		refused[part] = npmFetchFailure(err, src.what, src.needs)
+	}
+	for _, item := range items {
+		if held := use(item); held.certificate > 0 {
+			*uses = append(*uses, held)
 		}
 	}
-	if hosts, err := npmRead(ctx, r, ref, npmProxyHosts); err != nil {
-		refuse(ctx, runtime.PartProxyHosts, ref, "", err)
-	} else {
-		for _, host := range hosts {
-			add(host.CertificateId, host.Enabled, host.DomainNames)
-		}
-	}
-	if hosts, err := npmRead(ctx, r, ref, npmRedirectionHosts); err != nil {
-		refuse(ctx, runtime.PartRedirectionHosts, ref, "", err)
-	} else {
-		for _, host := range hosts {
-			add(host.CertificateId, host.Enabled, host.DomainNames)
-		}
-	}
-	if hosts, err := npmRead(ctx, r, ref, npmDeadHostsSource); err != nil {
-		refuse(ctx, runtime.PartDeadHosts, ref, "", err)
-	} else {
-		for _, host := range hosts {
-			add(host.CertificateId, host.Enabled, host.DomainNames)
-		}
-	}
-	return serves
 }
 
 func (r *Registry) npmCertificates(ctx context.Context, ref string) ([]runtime.NPMCertificateRecord, error) {
@@ -554,16 +550,29 @@ func (r *Registry) npmCertificates(ctx context.Context, ref string) ([]runtime.N
 	if err != nil {
 		return nil, err
 	}
-	serves := r.npmServes(ctx, ref)
+	uses, refused := npmUses(ctx, r.npm(ctx, ref))
+	for part, err := range refused {
+		refuse(ctx, part, ref, "", err)
+	}
+	serves, ports := map[int][]string{}, map[int][]int{}
+	for _, use := range uses {
+		if use.enabled {
+			serves[use.certificate] = append(serves[use.certificate], use.names...)
+		}
+		if use.enabled && use.port > 0 {
+			ports[use.certificate] = append(ports[use.certificate], use.port)
+		}
+	}
 	return recordsOf(certs, func(cert npmapi.CertificateObject) (runtime.NPMCertificateRecord, error) {
 		id, err := npmID(cert.Id, "certificate")
 		return runtime.NPMCertificateRecord{
-			ID:        id,
-			Name:      cert.NiceName,
-			Provider:  cert.Provider,
-			Domains:   cert.DomainNames,
-			ExpiresOn: deref(cert.ExpiresOn),
-			Serves:    distinctNames(serves[id], hostname),
+			ID:          id,
+			Name:        cert.NiceName,
+			Provider:    cert.Provider,
+			Domains:     cert.DomainNames,
+			ExpiresOn:   deref(cert.ExpiresOn),
+			Serves:      distinctNames(serves[id], hostname),
+			StreamPorts: ports[id],
 		}, err
 	})
 }

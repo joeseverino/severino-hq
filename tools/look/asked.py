@@ -1,12 +1,11 @@
 """What a look was asked, read from its task's ``usage_*``: the pages it names,
-each checked before the heavy turn, the rule, probe or script it runs, and the
+each checked before the estate is drawn, the rule, probe or script it runs, and the
 flags it was started with."""
 
 import functools
 import importlib
 import inspect
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -35,7 +34,7 @@ from tools.browser.survey import (
 from tools.browser.widths import (
     PHONE_SCREEN,
 )
-from tools.look import runs, shares
+from tools.look import runs
 from tools.look.demo import demo_pages, is_demo
 from tools.look.posts import is_post, post_names
 from tools.look.reference import (
@@ -50,7 +49,6 @@ from tools.task import PREFIX, TEMPLATE, Usage, estate_name, is_estate, usage
 lazy from hq.platform.core.tests.browser import catalog
 
 # A composed look's base composes the set its commit can load, picked there.
-# A run the gate sent to its second machine is told so.
 lazy from tools.look import reach
 lazy from tools.look.look import Look
 
@@ -163,16 +161,13 @@ def _argument(given: str):
 @functools.cache
 def this_run() -> Path:
     """The folder this run shoots into: the one the run that started it handed
-    a share or a look at a base, or else a new one under ``OUT``, by the name
-    the checkout that sent it here reserved, if one did."""
+    a look at a base, or else a new one under ``OUT``."""
 
-    if shared := shares.folder():
-        return shared
     if given := _asked().text(_SHOTS):
         folder = Path(given)
         folder.mkdir(parents=True, exist_ok=True)
         return folder
-    return runs.new_run(OUT, name=os.environ.get(runs.RUN, ""))
+    return runs.new_run(OUT)
 
 
 def _shown(path: Path) -> str:
@@ -254,7 +249,6 @@ DRAWN_BY_NOTHING = {
     "auth/login.html": "drawn for a reader signed out, and the look signs in as the estate's owner",
     "control_plane/zone_index.html": "drawn only where no zone is managed, and the estate manages one",
     "control_plane/certificate_upload.html": "the estate holds no certificate to upload one for",
-    "calendars/entry_confirm_delete.html": "an entry's page is linked only from a day opened beside the month",
 }
 
 
@@ -486,16 +480,14 @@ def _shooting(rule: str) -> bool:
 
 
 def refuse_early() -> None:
-    """Check what the task was asked before it waits for the heavy turn and
-    draws the estate, exiting 64 with the refusal: every name but those only
+    """Check what the task was asked before it draws the estate, exiting 64 with the refusal: every name but those only
     the estate drawn resolves, which the run checks (``_pages``). Not
     composed, a name only an extension's page can be is refused too, with
-    the flag that loads them. What it prints last is the share of the heavy
-    turn the look takes (``shares``), 0 for one beside it."""
+    the flag that loads them."""
 
-    said, pages = [], []
+    said = []
     try:
-        pages = _checked(None).pages
+        _checked(None)
         _css(_asked().text("css"))
         _script(_asked().text("eval"))
     except AssertionError as refused:
@@ -507,15 +499,6 @@ def refuse_early() -> None:
         )
     if said:
         refuse("\n".join(said))
-    # The share of the heavy turn the look takes, on the last line: none for one that one process draws
-    # whatever it holds, which runs beside the turn. A record's page is one page, and a catalog: name
-    # finds a count of pages only as it runs, so it takes its share.
-    names = _asked().repeated("pages")
-    sweeps = any(name.startswith(task.CATALOG) for name in names)
-    if not sweeps and shares.alone(len(pages) + len(task.naming_records(names))):
-        print(0, flush=True)
-        return
-    print(shares.tokens(shares.processes(len(pages), shares.capacity())), flush=True)
 
 
 def refuse(said: str) -> NoReturn:

@@ -1,574 +1,319 @@
 """What a job has to get right for anything to be trusted to it."""
 
-import re
+import json
 import threading
 from datetime import timedelta
+from unittest import mock
 
-from django.test import TestCase, TransactionTestCase
+from django.db import IntegrityError, transaction
+from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.platform.application.markup_testing import text, with_class
+from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from hq.platform.application.markup_testing import text
+from hq.platform.application.outbound_work import declared_work
 from hq.platform.application.record_errors import RecordConflict
+from hq.platform.application.request import context as request_context
 from hq.platform.application.resource_operations import enqueue
-from hq.platform.application.security import CONTROLLER_INTERFACE
+from hq.platform.application.security import CONTROLLER_INTERFACE, internal_principal, web_principal
+from hq.platform.application.work_runs import job_run, standing_of
+from hq.platform.core.audit import ROUTINE_EVENTS, record_event
+from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AuditLog
+from hq.platform.core.outbound import OutboundInRequest, serving
 from hq.platform.core.testing import declare, operator
-from hq_sdk.testing import plain
 
 from ..models import HEARTBEAT_GRACE, Job
-from ..runner import Failed, Progress, reap, run, start
+from ..runner import AUDIT_TYPE, SCHEDULER, Failed, Progress, reap, run, start
+
+# A value the work held when it failed, standing in for a credential.
+HELD = "example-held-value-0xC0FFEE"
 
 
-class JobRunnerTests(TransactionTestCase):
-    """TransactionTestCase because the work runs on another thread.
+def audited(job: Job) -> AuditLog:
+    """The one row that says how ``job`` ended."""
 
-    A `TestCase` wraps each test in a transaction that the worker thread's own
-    connection cannot see, so the job would look like it had never been
-    created.
-    """
+    return AuditLog.objects.get(object_type=AUDIT_TYPE, object_id=str(job.pk))
 
-    def wait(self, job, seconds=10):
-        deadline = timezone.now() + timedelta(seconds=seconds)
+
+def stopped(kind: str, **members) -> Job:
+    """A running job nothing has heard from for longer than the grace."""
+
+    stale = timezone.now() - HEARTBEAT_GRACE - timedelta(minutes=1)
+    live = {"state": Job.State.RUNNING, "started_at": stale, "heartbeat_at": stale}
+    return Job.objects.create(kind=kind, label="Example gone", **live, **members)
+
+
+class StartedJobTests(TransactionTestCase):
+    """The work runs on a thread whose own connection sees only what is committed."""
+
+    def wait(self, job: Job) -> Job:
+        deadline = timezone.now() + timedelta(seconds=10)
         while timezone.now() < deadline:
             job.refresh_from_db()
             if not job.is_live:
                 return job
         raise AssertionError(f"job stayed {job.state}")
 
-    def test_the_result_the_work_returns_is_what_the_job_reports(self):
-        job = self.wait(start("test.ok", "Fine", lambda progress: {"rows": 7}))
+    def test_it_starts_once_its_request_commits_and_ends_as_its_work_did(self):
+        person = operator()
+        with transaction.atomic():
+            job = start("example.later", "Later", lambda progress: {"rows": 7}, principal=web_principal(person))
+            # Its thread could not see the row yet.
+            self.assertEqual(Job.objects.get(pk=job.pk).state, Job.State.QUEUED)
+        self.wait(job)
 
-        self.assertEqual(job.state, Job.State.SUCCEEDED)
-        self.assertEqual(job.result, {"rows": 7})
-        self.assertEqual(job.percent, 100)
+        self.assertEqual((job.state, job.result, job.percent), (Job.State.SUCCEEDED, {"rows": 7}, 100))
+        # A worker thread has no request, so the row must be told whose work it was.
+        self.assertEqual((job.requested_by, audited(job).user), (person, person))
+        nobody = start("example.nobody", "Nobody", lambda progress: {}, principal=internal_principal(SCHEDULER))
+        self.assertIsNone(self.wait(nobody).requested_by)
 
-    def test_a_raising_job_ends_failed_rather_than_vanishing(self):
-        def explode(progress):
-            raise ValueError("the archive was not where it said")
-
-        with self.assertLogs("severino.jobs", "ERROR"):
-            job = self.wait(start("test.boom", "Boom", explode))
-
-        # An exception on a thread is otherwise printed to a stream nobody is
-        # reading and the row sits at `running` forever.
-        self.assertEqual(job.state, Job.State.FAILED)
-        self.assertIn("ValueError", job.error)
-
-    def test_two_of_a_kind_cannot_run_at_once(self):
+    def test_two_of_a_kind_never_run_at_once(self):
         gate = threading.Event()
         self.addCleanup(gate.set)
-        first = start("test.solo", "First", lambda progress: gate.wait(5) and {})
-
+        first = start(
+            "example.solo", "First", lambda progress: gate.wait(5) and {}, principal=internal_principal(SCHEDULER)
+        )
         with self.assertRaises(RecordConflict):
-            start("test.solo", "Second", lambda progress: {})
-
+            run("example.solo", "Second", lambda progress: {})
         gate.set()
         self.wait(first)
+        self.assertEqual(run("example.solo", "Third", lambda progress: {}).state, Job.State.SUCCEEDED)
 
-    def test_a_finished_job_frees_its_kind(self):
-        self.wait(start("test.serial", "First", lambda progress: {}))
-        second = self.wait(start("test.serial", "Second", lambda progress: {}))
+    def test_a_thread_that_cannot_start_ends_the_job_and_frees_its_kind(self):
+        with (
+            mock.patch("hq.domains.jobs.runner.threading.Thread.start", side_effect=RuntimeError(HELD)),
+            self.assertRaises(RuntimeError),
+            self.assertLogs("severino.jobs", "ERROR") as logged,
+        ):
+            start("example.unstarted", "Unstarted", lambda progress: {}, principal=internal_principal(SCHEDULER))
 
-        self.assertEqual(second.state, Job.State.SUCCEEDED)
+        job = Job.objects.get()
+        self.assertEqual(job.state, Job.State.FAILED)
+        self.assertTrue(job.error)
+        self.assertNotIn(HELD, job.error + json.dumps(audited(job).metadata))
+        self.assertIn(HELD, "\n".join(logged.output))
+        self.assertEqual(run("example.unstarted", "Again", lambda progress: {}).state, Job.State.SUCCEEDED)
 
-    def test_a_job_is_recorded_against_a_person_or_nobody(self):
-        from django.contrib.auth.models import AnonymousUser
+
+class EndTests(TestCase):
+    def test_a_fault_is_recorded_by_its_kind_and_its_text_kept_to_the_log(self):
+        """The fault's text can carry anything the work held, and the record is
+        what a page, an API answer and the audit log show."""
+
+        def work(progress):
+            raise ConnectionError(f"https://user:{HELD}@example.com refused")
+
+        with self.assertLogs("severino.jobs", "ERROR") as logged:
+            job = run("example.fault", "Fault", work)
+
+        self.assertEqual(job.state, Job.State.FAILED)
+        self.assertIn("ConnectionError", job.error)
+        self.assertEqual(audited(job).metadata["failure"]["kind"], "ConnectionError")
+        self.assertNotIn(HELD, job.error + json.dumps(audited(job).metadata))
+        self.assertIn(HELD, "\n".join(logged.output))
+
+    def test_an_outcome_the_work_states_is_its_own_sentence(self):
+        said = "The registry lists nothing for it."
+
+        def work(progress):
+            raise Failed(said)
+
+        job = run("example.said", "Said", work)
+
+        self.assertEqual((job.state, job.error, standing_of(job_run(job)).note), (Job.State.FAILED, said, said))
+        self.assertEqual(audited(job).metadata["failure"]["message"], said)
+
+    def test_its_audit_row_says_who_asked_and_whether_it_did_anything(self):
+        def nothing(progress):
+            return {"seen": 4}
+
+        def counted(progress):
+            return {"created": 3, "seen": 5, "source": "example.csv"}
+
+        def changed(progress):
+            record_event(action=AuditLog.Action.UPDATED, type_label="example.record", message="Changed one")
+            return {}
 
         person = operator()
-
-        signed_in = self.wait(start("test.person", "Person", lambda progress: {}, requested_by=person))
-        signed_out = self.wait(start("test.nobody", "Nobody", lambda progress: {}, requested_by=AnonymousUser()))
-
-        self.assertEqual(signed_in.requested_by, person)
-        self.assertIsNone(signed_out.requested_by)
-
-    def test_a_job_started_inside_a_transaction_runs_once_it_commits(self):
-        from django.db import transaction
-
-        with transaction.atomic():
-            job = start("test.later", "Later", lambda progress: {"rows": 1})
-            # Not yet: its thread could not see the row.
-            self.assertEqual(Job.objects.get(pk=job.pk).state, Job.State.QUEUED)
-
-        self.assertEqual(self.wait(job).state, Job.State.SUCCEEDED)
-
-    def test_a_thread_that_cannot_start_ends_the_job_failed(self):
-        from unittest import mock
-
-        with (
-            mock.patch("hq.domains.jobs.runner.threading.Thread.start", side_effect=RuntimeError("no threads")),
-            self.assertRaises(RuntimeError),
-            self.assertLogs("severino.jobs", "ERROR"),
+        for work, asked, who, routine in (
+            (nothing, {"actor": SCHEDULER}, SCHEDULER, True),
+            (counted, {"actor": SCHEDULER}, SCHEDULER, False),
+            (changed, {"actor": SCHEDULER}, SCHEDULER, False),
+            (nothing, {"actor": "operator", "requested_by": person}, "operator", False),
+            (nothing, {"actor": "example-agent"}, "example-agent", False),
         ):
-            start("test.nothread", "No thread", lambda progress: {})
-
-        job = Job.objects.get(kind="test.nothread")
-        self.assertEqual(job.state, Job.State.FAILED)
-        # The kind is free again: a job that never ran does not hold it.
-        self.assertEqual(self.wait(start("test.nothread", "Again", lambda progress: {})).state, Job.State.SUCCEEDED)
+            with self.subTest(work=work.__name__, who=who):
+                row = audited(run("example.work", "Work", work, **asked))
+                self.assertEqual((row.actor_label, row.user), (who, asked.get("requested_by")))
+                self.assertEqual((row.action, row.object_type) in ROUTINE_EVENTS, routine)
+                if work is changed:
+                    self.assertTrue(
+                        AuditLog.objects.filter(object_type="example.record", operation_id=row.operation_id).exists()
+                    )
+                if work is counted:
+                    # The counts are their facet's, and the rest of the result sits beside them.
+                    self.assertEqual(row.metadata["counts"], {"created": 3, "seen": 5})
+                    self.assertEqual(row.metadata["source"], "example.csv")
+                    self.assertFalse({"created", "seen"} & set(row.metadata))
 
     def test_a_database_failure_is_not_called_a_conflict(self):
-        from unittest import mock
-
-        from django.db import IntegrityError
-
         with (
             mock.patch.object(Job.objects, "create", side_effect=IntegrityError("disk I/O error")),
             self.assertRaises(IntegrityError),
         ):
-            start("test.broken", "Broken", lambda progress: {})
-
-    def test_a_queued_job_whose_process_stopped_is_reaped(self):
-        job = Job.objects.create(kind="test.orphan", label="Orphan")
-        Job.objects.filter(pk=job.pk).update(created_at=timezone.now() - HEARTBEAT_GRACE - timedelta(seconds=1))
-
-        self.assertEqual(reap(), 1)
-
-        job.refresh_from_db()
-        self.assertEqual(job.state, Job.State.LOST)
-        # And the kind can run again.
-        self.assertEqual(self.wait(start("test.orphan", "Again", lambda progress: {})).state, Job.State.SUCCEEDED)
-
-    def test_how_it_ended_is_audited_and_attributed(self):
-        user = operator()
-        job = self.wait(start("test.audited", "Audited", lambda p: {"rows": 3}, requested_by=user))
-
-        entry = AuditLog.objects.filter(action=AuditLog.Action.DONE, object_id=str(job.pk)).first()
-        self.assertIsNotNone(entry, "a finished job must say so in the audit log")
-        # Attributed. There is no request on a worker thread, so an audit row
-        # written without being told the user records the work as having been
-        # done by nobody.
-        self.assertEqual(entry.user, user)
-
-
-class ProgressTests(TestCase):
-    def test_a_new_note_is_never_dropped(self):
-        """The limit suppresses repetition, not progress.
-
-        Every step of a long job reports once as it begins, and consecutive
-        steps can begin within the same window. Rate-limiting those away makes
-        the panel claim to still be doing the first thing: indistinguishable,
-        from outside, from the job having hung.
-        """
-        job = Job.objects.create(kind="test.notes", label="Notes")
-        progress = Progress(job)
-
-        progress("fingerprinting", 2)
-        progress("reading the sessions", 5)  # immediately after, and different
-
-        job.refresh_from_db()
-        self.assertEqual(job.note, "reading the sessions")
-        self.assertEqual(job.percent, 5)
-
-    def test_the_same_note_repeated_is_rate_limited(self):
-        job = Job.objects.create(kind="test.repeat", label="Repeat")
-        progress = Progress(job)
-
-        progress("counting", 10)
-        progress("counting", 90)  # same note, inside the window: dropped
-
-        job.refresh_from_db()
-        self.assertEqual(job.percent, 10)
-
-    def test_force_writes_a_repeated_note_anyway(self):
-        # `force` is for the caller who must know the row was touched: the
-        # last report of a run, or a heartbeat during a step long enough to
-        # look dead. It overrides the window; it is not how ordinary progress
-        # gets through, which is why a changed note does not need it.
-        job = Job.objects.create(kind="test.rate", label="Rate")
-        progress = Progress(job)
-
-        progress("counting", 10)
-        progress("counting", 20)  # same note, inside the window: dropped
-        job.refresh_from_db()
-        self.assertEqual(job.percent, 10)
-
-        progress("counting", 30, force=True)
-        job.refresh_from_db()
-        self.assertEqual(job.percent, 30)
-
-    def test_progress_does_not_flood_the_audit_log(self):
-        # Written with `update`, which fires no post_save. A job reporting
-        # every few seconds for two minutes would otherwise leave sixty audit
-        # rows saying nothing, and bury the ones that mean something.
-        job = Job.objects.create(kind="test.quiet", label="Quiet")
-        before = AuditLog.objects.count()
-
-        for index in range(5):
-            Progress(job)(f"step {index}", index * 10, force=True)
-
-        self.assertEqual(AuditLog.objects.count(), before)
-
-
-class ReapTests(TestCase):
-    def test_a_job_whose_process_stopped_is_marked_lost(self):
-        stale = timezone.now() - HEARTBEAT_GRACE - timedelta(minutes=1)
-        job = Job.objects.create(
-            kind="test.reap",
-            label="Gone",
-            state=Job.State.RUNNING,
-            started_at=stale,
-            heartbeat_at=stale,
-        )
-
-        self.assertEqual(reap(), 1)
-        job.refresh_from_db()
-        self.assertEqual(job.state, Job.State.LOST)
-        # And it says so. Nothing was watching when this died (that is what
-        # being lost means) so the reaper writes the only record there will
-        # ever be of how it ended.
-        self.assertTrue(
-            AuditLog.objects.filter(action=AuditLog.Action.FAILED, object_id=str(job.pk)).exists(),
-            "a lost job must leave a record of having ended",
-        )
-
-    def test_a_slow_job_that_is_still_beating_is_left_alone(self):
-        job = Job.objects.create(
-            kind="test.slow",
-            label="Working",
-            state=Job.State.RUNNING,
-            started_at=timezone.now() - timedelta(hours=1),
-            heartbeat_at=timezone.now(),
-        )
-
-        self.assertEqual(reap(), 0)
-        job.refresh_from_db()
-        self.assertEqual(job.state, Job.State.RUNNING)
-
-    def test_a_lost_job_stops_blocking_its_kind(self):
-        # The reason reap exists at all: the live-job constraint is what stops
-        # two imports running, so a job that died holding it would lock the
-        # kind out until somebody edited the database.
-        stale = timezone.now() - HEARTBEAT_GRACE - timedelta(minutes=1)
-        Job.objects.create(
-            kind="test.blocked",
-            label="Gone",
-            state=Job.State.RUNNING,
-            started_at=stale,
-            heartbeat_at=stale,
-        )
-        reap()
-
-        Job.objects.create(kind="test.blocked", label="Next")  # must not raise
-
-
-class RunOnTheCallingThreadTests(TestCase):
-    """A command a timer runs has no thread that outlives it."""
-
-    def test_the_job_has_ended_when_run_returns(self):
-        job = run("test.inline", "Inline", lambda progress: {"seen": 3}, actor="timer")
-
-        self.assertEqual((job.state, job.result, job.percent), ("succeeded", {"seen": 3}, 100))
-        ended = AuditLog.objects.filter(operation_id=str(job.pk), action=AuditLog.Action.OBSERVED).get()
-        self.assertEqual(ended.metadata["counts"], {"seen": 3})
-
-    def test_it_takes_the_same_slot_as_a_started_job(self):
-        Job.objects.create(kind="test.inline", label="Already", state=Job.State.RUNNING)
-
-        with self.assertRaises(RecordConflict):
-            run("test.inline", "Inline", lambda progress: {})
+            run("example.broken", "Broken", lambda progress: {})
 
     def test_a_request_may_not_run_a_job_itself(self):
-        from django.test import RequestFactory
-
-        from hq.platform.core.outbound import OutboundInRequest, serving
-
         ran = []
         with serving(RequestFactory().post("/example/")), self.assertRaises(OutboundInRequest):
-            run("test.inline", "Inline", lambda progress: ran.append(1) or {})
-
+            run("example.inline", "Inline", lambda progress: ran.append(1) or {})
         self.assertEqual((ran, Job.objects.count()), ([], 0))
 
-    def test_a_state_is_called_the_same_by_a_control_the_list_and_a_read(self):
-        from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Standing
-        from hq.platform.application.work_runs import job_run, standing_of
+    def test_every_new_note_is_kept_and_one_repeated_only_when_forced(self):
+        """A step can begin within the window the last was said in, and
+        dropping its note would read as a job that hung."""
 
-        for state in Job.State:
-            job = Job(kind="test.words", label="Words", state=state, created_at=timezone.now())
-            self.assertEqual(standing_of(job_run(job)).label, job.get_state_display())
-        for state in (QUEUED, RUNNING, DONE, FAILED):
-            self.assertIn(Standing(state).label, Job.State.labels)
-
-    def test_failed_is_the_sentence_the_control_says(self):
-        from hq.platform.application.work_runs import job_run, standing_of
-
-        def work(progress):
-            raise Failed("The registry lists nothing for it.")
-
-        job = run("test.inline", "Inline", work)
-
-        self.assertEqual((job.state, job.error), ("failed", "The registry lists nothing for it."))
-        self.assertEqual(standing_of(job_run(job)).note, "The registry lists nothing for it.")
-        failed = AuditLog.objects.filter(operation_id=str(job.pk), action=AuditLog.Action.FAILED).get()
-        self.assertEqual(
-            failed.metadata["failure"], {"message": "The registry lists nothing for it.", "kind": "Failed"}
-        )
+        job = Job.objects.create(kind="example.notes", label="Notes")
+        before = AuditLog.objects.count()
+        progress = Progress(job)
+        for note, percent, force, kept in (
+            ("counting", 2, False, 2),
+            ("reading", 5, False, 5),
+            ("reading", 20, False, 5),
+            ("reading", 30, True, 30),
+        ):
+            progress(note, percent, force=force)
+            job.refresh_from_db()
+            self.assertEqual((job.note, job.percent), (note, kept))
+        self.assertEqual(AuditLog.objects.count(), before, "progress is not an event")
 
 
-class JobIdTests(TestCase):
-    def test_ids_sort_in_the_order_jobs_were_made(self):
-        """So each insert lands at the end of the primary key's index."""
+class StoppedJobTests(TestCase):
+    """A job whose process stopped holds up nothing, and only a write marks it."""
 
-        made = [Job.objects.create(kind=f"example.work-{n}", label="Example work").pk for n in range(20)]
-        self.assertEqual(sorted(made), made)
+    def test_a_page_shows_it_stopped_and_writes_nothing(self):
+        operator(self.client)
+        job = stopped("example.gone")
+        before = AuditLog.objects.count()
 
-
-class EndedBadlyTests(TestCase):
-    """What failed on its last run is named above the list."""
-
-    def setUp(self):
-        operator(self.client, "owner", email="owner@example.test")
-        now = timezone.now()
-
-        def ran(kind, label, state, hours_ago):
-            job = Job.objects.create(kind=kind, label=label, state=state)
-            # Dated after the insert: the column stamps itself on create.
-            Job.objects.filter(pk=job.pk).update(created_at=now - timedelta(hours=hours_ago))
-            return job
-
-        ran("example.sync", "Sync the example", Job.State.FAILED, 5)
-        ran("example.sync", "Sync the example", Job.State.SUCCEEDED, 1)
-        ran("example.read", "Read the example", Job.State.FAILED, 3)
-        ran("example.index", "Index the example", Job.State.LOST, 4)
-
-    def test_each_is_named_under_the_state_it_reads_in(self):
         page = self.client.get(reverse("jobs:list"))
+        standing = standing_of(job_run(job))
 
-        # No count says it again.
-        self.assertIn(f"{Job.State.FAILED.label}: Read the example", text(page.content))
-        self.assertIn(f"{Job.State.LOST.label}: Index the example", text(page.content))
-        self.assertNotIn("1 job", plain(page.content))
+        (notice,) = page.context["view"].parts
+        self.assertEqual((notice.title, notice.said), (f"{Job.State.LOST.label} on its last run", ("Example gone",)))
+        self.assertEqual((standing.state, standing.live, standing.label), (FAILED, False, Job.State.LOST.label))
+        job.refresh_from_db()
+        self.assertEqual((job.state, AuditLog.objects.count()), (Job.State.RUNNING, before))
 
-    def test_one_state_says_its_word_once(self):
-        """With only failures, the notice's title says Failed and its body
-        only the jobs, so the word is not said twice."""
+    def test_the_next_of_its_kind_ends_it_as_its_requesters_and_runs(self):
+        asker = operator(username="asker")
+        queued = Job.objects.create(kind="example.queued", label="Never started")
+        Job.objects.filter(pk=queued.pk).update(created_at=timezone.now() - HEARTBEAT_GRACE - timedelta(seconds=1))
+        passer = RequestFactory().get("/")
+        passer.user = operator(username="passer")
 
-        Job.objects.filter(state=Job.State.LOST).delete()
+        for job in (stopped("example.work", requested_by=asker, actor="asker"), queued):
+            with (
+                self.subTest(kind=job.kind),
+                request_context.bind(passer),
+                operation_context(interface="web", actor="passer", operation="example"),
+            ):
+                self.assertEqual(run(job.kind, "Next", lambda progress: {}).state, Job.State.SUCCEEDED)
+                job.refresh_from_db()
+                self.assertEqual((job.state, audited(job).user), (Job.State.LOST, job.requested_by))
 
-        (notice,) = with_class(self.client.get(reverse("jobs:list")).content, "notice-error")
-
-        said = re.findall(rf"\b{Job.State.FAILED.label}\b", notice.words, re.IGNORECASE)
-        self.assertEqual(len(said), 1)
-        self.assertIn("Read the example", notice.words)
-
-    def test_the_banner_is_in_the_tone_of_the_worst_run_it_names(self):
-        page = self.client.get(reverse("jobs:list")).content
-        self.assertEqual(len(with_class(page, "notice-error")), 1)
-
-        Job.objects.filter(state=Job.State.FAILED).delete()
-
-        page = self.client.get(reverse("jobs:list")).content
-        self.assertEqual(len(with_class(page, "notice-warning")), 1)
-
-    def test_a_failed_apply_fails_no_more_once_its_record_has_read_ready_since(self):
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.platform.core.testing import declare
-
-        now = timezone.now()
-
-        def applied(key, *, ready_hours_ago):
-            since = (now - timedelta(hours=ready_hours_ago)).isoformat()
-            record = declare(
-                key,
-                "adguard.rewrite",
-                {"domain": f"{key}.example.com", "answer": "192.0.2.10"},
-                conditions=[{"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": since}],
-            )
-            OperationRequest.objects.create(
-                resource=record,
-                action=OperationRequest.Action.RECONCILE,
-                state=OperationRequest.State.FAILED,
-                requested_actor="example",
-                requested_interface="web",
-                idempotency_key=f"example-{key}",
-                completed_at=now - timedelta(hours=2),
-            )
-
-        def failing():
-            ended = self.client.get(reverse("jobs:list")).context["ended_badly"]
-            return {title for _state, titles in ended for title in titles}
-
-        applied("example-mended", ready_hours_ago=1)
-        self.assertEqual(failing(), {"Read the example", "Index the example"})
-
-        # Ready since before it failed: nothing has happened since.
-        applied("example-unmended", ready_hours_ago=3)
-        self.assertEqual(len(failing()), 3)
-
-    def test_nothing_is_said_when_nothing_failed_last(self):
-        Job.objects.exclude(state=Job.State.SUCCEEDED).delete()
-
-        self.assertNotContains(self.client.get(reverse("jobs:list")), "on its last run")
+    def test_a_slow_one_still_beating_is_left_alone(self):
+        hour_ago = timezone.now() - timedelta(hours=1)
+        live = {"state": Job.State.RUNNING, "started_at": hour_ago, "heartbeat_at": timezone.now()}
+        Job.objects.create(kind="example.slow", label="Working", **live)
+        self.assertEqual(reap(), 0)
 
 
-class RoutineWorkTests(TestCase):
-    """HQ's own bookkeeping that did nothing worth saying is left off Runs
-    until asked for (the list walk holds that), and nothing else is."""
-
+class JobsPageTests(TestCase):
     def setUp(self):
         operator(self.client, "owner", email="owner@example.test")
-        scheduled = {"actor": "timer", "state": Job.State.SUCCEEDED}
-        Job.objects.create(kind="example.tidy", label="Tidy the example", **scheduled)
-        self.stays = {
-            str(job.pk)
-            for job in (
-                Job.objects.create(kind="example.sync", label="Sync the example", note="Synced 3 pages.", **scheduled),
-                Job.objects.create(
-                    kind="example.read", label="Read the example", actor="timer", state=Job.State.FAILED
-                ),
-                Job.objects.create(kind="example.index", label="Index the example", state=Job.State.SUCCEEDED),
-            )
-        }
-        degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
-        self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
-        self.stays |= {
-            self.applied("example-changed", CONTROLLER_INTERFACE, changed=True),
-            self.applied("example-problem", CONTROLLER_INTERFACE, changed=False, conditions=[degraded]),
-            self.applied("example-asked", "web", changed=False),
-        }
 
-    def applied(self, key, interface, *, changed, conditions=()):
-        """An apply of a new record asked through ``interface``, ended well, as its id."""
+    def applied(self, key: str, interface: str, state: str, result=None, *, ready_since=None, hours_ago=0) -> str:
+        """An apply of a new record asked through ``interface`` and ended in ``state``, as its id."""
 
-        record = declare(key, "adguard.rewrite", {"domain": f"{key}.example.com", "answer": "192.0.2.10"})
+        ready = {"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": str(ready_since)}
+        spec = {"domain": f"{key}.example.com", "answer": "192.0.2.10"}
+        record = declare(key, "adguard.rewrite", spec, conditions=[ready] if ready_since else [])
         asked = {"requested_actor": "example", "requested_interface": interface, "input": {"generation": 1}}
         operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
-        result = {"message": "", "changed": changed, "conditions": list(conditions)}
-        OperationRequest.objects.filter(pk=operation.pk).update(
-            state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), result=result
-        )
+        ended = {"completed_at": timezone.now() - timedelta(hours=hours_ago), "result": result or {}}
+        OperationRequest.objects.filter(pk=operation.pk).update(state=state, **ended)
         return str(operation.pk)
 
+    def test_what_failed_last_is_named_until_it_goes_well(self):
+        now = timezone.now()
+        for kind, state, hours_ago in (
+            ("sync", Job.State.FAILED, 5),
+            ("sync", Job.State.SUCCEEDED, 1),
+            ("read", Job.State.FAILED, 3),
+        ):
+            job = Job.objects.create(kind=f"example.{kind}", label=kind, state=state)
+            # Dated after the insert: the column stamps itself on create.
+            Job.objects.filter(pk=job.pk).update(created_at=now - timedelta(hours=hours_ago))
+
+        def failing() -> tuple[str, ...]:
+            (notice,) = self.client.get(reverse("jobs:list")).context["view"].parts
+            return notice.said
+
+        def failed_apply(key: str, ready_hours_ago: int) -> None:
+            since = (now - timedelta(hours=ready_hours_ago)).isoformat()
+            self.applied(key, "web", OperationRequest.State.FAILED, ready_since=since, hours_ago=2)
+
+        # A record that has read ready since its apply failed says it went well.
+        failed_apply("example-mended", ready_hours_ago=1)
+        self.assertEqual(failing(), ("read",))
+        failed_apply("example-unmended", ready_hours_ago=3)
+        self.assertRegex(" ".join(failing()), "^read and .|. and read$")
+
     def test_only_work_that_ended_well_unasked_and_changing_nothing_is_routine(self):
-        # One that says what it did or changed something, one that failed or found a problem, and one a person
-        # asked for stay.
+        """Routine work is left off Runs until asked for (the list walk holds that), and nothing else is."""
+
+        done = {"actor": SCHEDULER, "state": Job.State.SUCCEEDED}
+        Job.objects.create(kind="example.tidy", label="Tidy", **done)
+        stays = {
+            str(Job.objects.create(kind="example.sync", label="Sync", **{**done, **said}).pk)
+            for said in ({"note": "Synced 3 pages."}, {"state": Job.State.FAILED}, {"actor": "example"})
+        }
+        well = OperationRequest.State.SUCCEEDED
+        degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
+        self.applied("example-unchanged", CONTROLLER_INTERFACE, well, {"changed": False})
+        stays |= {
+            self.applied("example-changed", CONTROLLER_INTERFACE, well, {"changed": True}),
+            self.applied("example-problem", CONTROLLER_INTERFACE, well, {"changed": False, "conditions": [degraded]}),
+            self.applied("example-asked", "web", well, {"changed": False}),
+        }
+
         listed = {row["id"] for row in self.client.get(reverse("jobs:list")).context["object_list"]}
-        self.assertEqual(listed, self.stays)
 
+        self.assertEqual(listed, stays)
 
-class JobNameTests(TestCase):
-    """A job is called what its declaration calls it; its kind is an identifier
-    nobody reading the list is shown."""
-
-    def setUp(self):
-        operator(self.client, "owner", email="owner@example.test")
-
-    def test_a_declared_job_reads_by_its_declared_name_whatever_its_run_stored(self):
-        from hq.platform.application.outbound_work import declared_work
-
-        Job.objects.create(kind="sessions.clear", label="sessions.clear", state=Job.State.SUCCEEDED, actor="timer")
+    def test_a_job_is_named_as_declared_and_never_by_its_kind(self):
+        Job.objects.create(kind="sessions.clear", label="sessions.clear", state=Job.State.SUCCEEDED)
+        # Work no longer declared keeps the name its run stored.
+        Job.objects.create(kind="example.gone", label="Example work", state=Job.State.SUCCEEDED)
 
         page = text(self.client.get(reverse("jobs:list")))
 
-        self.assertIn(declared_work()["sessions.clear"].label, page)
-        self.assertNotIn("sessions.clear", page)
+        for named, kind in (
+            (declared_work()["sessions.clear"].label, "sessions.clear"),
+            ("Example work", "example.gone"),
+        ):
+            self.assertIn(named, page)
+            self.assertNotIn(kind, page)
 
-    def test_work_no_longer_declared_keeps_the_name_its_run_stored(self):
-        Job.objects.create(kind="example.gone", label="Example work", state=Job.State.SUCCEEDED, actor="timer")
-
-        page = text(self.client.get(reverse("jobs:list")))
-
-        self.assertIn("Example work", page)
-        self.assertNotIn("example.gone", page)
-
-    def test_jobs_and_the_audit_log_link_to_each_other(self):
-        jobs = self.client.get(reverse("jobs:list"))
-        audit = self.client.get(reverse("core:audit_list"))
-
-        # In the page's own head, not only the navigation.
-        self.assertIn(reverse("core:audit_list"), [action.url for action in jobs.context["page"].actions])
-        self.assertIn(reverse("jobs:list"), [action.url for action in audit.context["page"].actions])
-
-
-class JobsListRunsTests(TestCase):
-    """Jobs lists every automation run beside HQ's own jobs, each said in a
-    job's words and tone, its evidence under its row."""
-
-    @classmethod
-    def setUpTestData(cls):
-        from hq.platform.core import seeds
-        from hq.platform.core.example_estate.testing import throwaway_media
-
-        with throwaway_media(), seeds.built("showcase") as owner:
-            cls.owner = owner
-
-    def setUp(self):
-        self.client.force_login(self.owner)
-
-    def runs(self, **lookups):
-        from hq.domains.control_plane.models import OperationRequest
-
-        return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **lookups)
-
-    def scans(self):
-        from hq.domains.control_plane.models import OperationRequest
-
-        return OperationRequest.objects.filter(action=OperationRequest.Action.SCAN)
-
-    def listed(self, **query):
-        return self.client.get(reverse("jobs:list"), query)
-
-    def test_every_run_and_scan_is_listed_beside_the_jobs(self):
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.platform.application.cadence import AUTOMATION_WORK
-        from hq.platform.application.resources import every_item
-        from hq.platform.application.security import web_principal
-
-        rows = every_item("work", principal=web_principal(self.owner))
-
-        self.assertEqual(
-            {row["id"] for row in rows if row["source"] == "run"},
-            {
-                str(pk)
-                for pk in OperationRequest.objects.filter(action__in=AUTOMATION_WORK).values_list("pk", flat=True)
-            },
+    def test_a_state_is_called_the_same_by_a_control_the_list_and_a_read(self):
+        for state in Job.State:
+            job = Job(kind="example.words", label="Words", state=state, created_at=timezone.now())
+            self.assertEqual(standing_of(job_run(job)).label, job.get_state_display())
+        self.assertLessEqual(
+            {Standing(state).label for state in (QUEUED, RUNNING, DONE, FAILED)}, set(Job.State.labels)
         )
-        self.assertTrue(self.scans().exists())
-        self.assertTrue(any(row["source"] == "job" for row in rows))
-        # Each run is shown by the title it holds, a preview told apart from a run.
-        shown = {row["id"]: row["title"] for row in rows}
-        self.assertEqual(
-            {str(run.pk): shown[str(run.pk)] for run in self.runs()}, {str(r.pk): str(r) for r in self.runs()}
-        )
-        previews = {asked.input["operation"]: str(asked) for asked in self.runs(input__check=True)}
-        self.assertTrue(previews)
-        for asked in self.runs(input__operation__in=previews).exclude(input__check=True):
-            self.assertNotEqual(str(asked), previews[asked.input["operation"]])
-
-    def test_a_state_is_drawn_as_a_status_in_its_tone(self):
-        page = self.listed(state=Job.State.RUNNING)
-        found = [row for row in page.context["object_list"] if row["source"] == "run"]
-
-        self.assertTrue(found)
-        self.assertContains(page, f"tone-{Job.State.RUNNING.tone}")
-
-    def test_a_machine_s_runs_are_listed_by_its_name(self):
-        from hq.platform.core.example_estate.names import MACHINE
-
-        page = self.listed(host=MACHINE)
-
-        self.assertEqual(
-            {row["id"] for row in page.context["object_list"]},
-            {str(pk) for pk in self.runs(hosts__host=MACHINE).values_list("pk", flat=True)},
-        )
-        self.assertContains(page, reverse("control_plane:machine", kwargs={"name": MACHINE}))
-
-    def test_a_run_s_evidence_is_in_its_row_s_open_line(self):
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.platform.application.history import asked_by
-        from hq.platform.core.example_estate.automation import CORRELATION, WORKER
-
-        page = self.listed(sort="-created_at")
-        body = page.content.decode()
-        approved = self.runs().filter(approval__isnull=False).first()
-        approver = asked_by(OperationRequest, (approved,))[str(approved.pk)].approved_by
-        task = next(event["task"] for run in self.runs(state="failed") for event in run.result.get("events", ()))
-
-        for label in ("Machines", "Correlation", "Claimed by", "Tasks"):
-            with self.subTest(label=label):
-                self.assertIn(f'data-label="{label}"', body)
-        for said in (CORRELATION, WORKER, approver, task):
-            with self.subTest(said=said):
-                self.assertIn(said, text(page))

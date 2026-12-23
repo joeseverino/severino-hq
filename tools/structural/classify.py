@@ -6,10 +6,10 @@ import ast
 import json
 import math
 import re
-import shlex
 import subprocess
 from collections import defaultdict
-from functools import cache, cached_property
+from collections.abc import Iterable
+from functools import cache
 from itertools import combinations, pairwise
 from operator import eq
 from pathlib import Path
@@ -242,59 +242,6 @@ class Classifier:
             self.cache[path] = json.loads(inspected.stdout)
         return self.cache[path]
 
-    @cached_property
-    def tracked_files(self):
-        # One git ls-files for the run, not one git process per path.
-        listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=self.root)
-        return frozenset(name.decode() for name in listed.split(b"\0") if name)
-
-    def tracked(self, path):
-        if str(path.relative_to(self.root)) not in self.tracked_files:
-            raise ValueError(f"not tracked: {path}")
-
-    @cache  # noqa: B019 - one classifier per run, and a path's provenance does not change within it
-    def generated(self, path):
-        if not self.go(path)["Generated"]:
-            return False
-        source = self.source(path)
-        self.tracked(source)
-        return self.generator_matches(source)
-
-    def generator_matches(self, source):
-        """Whether a tracked oapi-codegen directive beside ``source`` declares
-        it as its output, every file that directive names tracked."""
-
-        return any(
-            self.declared_output(adjacent.parent, *words[4:]) == source for adjacent, words in self.codegen(source)
-        )
-
-    def codegen(self, source):
-        """Each oapi-codegen directive in a tracked Go file beside ``source``,
-        split into its words, with the file it is in."""
-
-        for adjacent in source.parent.glob("*.go"):
-            if adjacent == source:
-                continue
-            self.tracked(adjacent)
-            for directive in self.go(str(adjacent.relative_to(self.root)))["Directives"] or []:
-                words = shlex.split(directive)
-                if len(words) == 6 and words[:4] == ["go", "tool", "oapi-codegen", "-config"]:
-                    yield adjacent, words
-
-    def declared_output(self, directory, config_name, schema_name):
-        """The file a generator config declares as its output, or None, once
-        the config and schema are tracked files inside the checkout."""
-
-        config = (directory / config_name).resolve()
-        for item in (config, (directory / schema_name).resolve()):
-            if not item.is_relative_to(self.root) or not item.is_file():
-                raise ValueError("missing/outside generator provenance")
-            self.tracked(item)
-        # Only the simple YAML scalar output supported by the actual configs;
-        # ambiguous/duplicate/nested declarations fail closed.
-        outputs = re.findall(r"^output: ([^\s#\"']+)$", config.read_text(), re.MULTILINE)
-        return (directory / outputs[0]).resolve() if len(outputs) == 1 else None
-
     def pair(self, a, b):
         """Why a near pair of units is no duplicate, or None when it is one."""
 
@@ -315,8 +262,6 @@ class Classifier:
         one, other = self.go(a), self.go(b)
         if not one["Functions"].get(a_name) or not other["Functions"].get(b_name):
             raise ValueError("graph symbol absent from parsed Go source")
-        if self.generated(a) and self.generated(b):
-            return "generated provenance (adjacent tracked directive/config/schema; regeneration gate required)"
         x = one["Wrappers"].get(a_name)
         y = other["Wrappers"].get(b_name)
         if (
@@ -495,13 +440,35 @@ def is_test(unit):
     return bool(TEST.search(unit.path)) or (unit.path.endswith(".py") and unit.name.startswith("test_"))
 
 
+def generated(root: Path, paths: Iterable[str]) -> set[str]:
+    """Those of ``paths`` a task declares it writes, which .gitattributes marks
+    and its drift gate holds to that task's own output."""
+
+    asked = subprocess.run(
+        ["git", "check-attr", "-z", "--stdin", "linguist-generated"],
+        cwd=root,
+        input="\0".join(sorted(paths)),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    answers = asked.stdout.split("\0")
+    return {path for path, value in zip(answers[::3], answers[2::3], strict=False) if value == "set"}
+
+
 def similar_pairs(root: Path, inspector: Path, pages: list[dict]) -> dict[str, str | None]:
     """Every near-duplicate pair outside tests, as its baseline line, with the
-    classification that explains it, or None for a pair none explains."""
+    classification that explains it, or None for a pair none explains. Two
+    functions of generated files are no pair: their one source is what they
+    are generated from."""
 
     classifier = Classifier(root, inspector)
+    units = [unit for unit in fingerprints(pages) if not is_test(unit)]
+    written = generated(root, {unit.path for unit in units})
     pairs: dict[str, str | None] = {}
-    for a, b in near_pairs([unit for unit in fingerprints(pages) if not is_test(unit)]):
+    for a, b in near_pairs(units):
+        if a.path in written and b.path in written:
+            continue
         line = "similar " + " <> ".join(sorted((a.label(), b.label())))
         reason = classifier.pair(a, b)
         # Two units can share a label; the line is explained only when each is.

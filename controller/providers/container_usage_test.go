@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-
-	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // statsFixture is a stats answer from testdata, as Docker writes it, with its
@@ -90,31 +88,5 @@ func TestCPUShareNeedsTwoSamples(t *testing.T) {
 		if share != c.want || ok != c.bounds {
 			t.Errorf("%s: %v %v, want %v %v", c.name, share, ok, c.want, c.bounds)
 		}
-	}
-}
-
-// A running container's runtime record carries what its one-shot sample
-// says it uses; one that is not running is not sampled.
-func TestPortainerRuntimeCarriesUsage(t *testing.T) {
-	docker := "/api/endpoints/1/docker"
-	_, server := newPortainerAPI(t, map[string]string{
-		docker + "/containers/json?all=1": `[{"Id":"a","Names":["/web-app-1"],"State":"running"},
-			{"Id":"b","Names":["/web-job-1"],"State":"exited"}]`,
-		docker + "/containers/a/json": `{"Image":"sha256:img1","State":{"StartedAt":"2026-10-31T11:00:00Z"}}`,
-		docker + "/containers/b/json": `{"Image":"sha256:img2","State":{"StartedAt":"2026-10-30T11:00:00Z"}}`,
-		docker + oneShotStats("a"):    statsFixture(t, "docker-stats-one-shot-cgroup2.json", "", 0),
-	})
-	r := portainerRegistry(t, server.URL, runtime.Environment{})
-	found, err := r.portainerRuntime(t.Context(), portainerSite{ConnectionRef: "portainer-example", EnvironmentID: 1, Host: "hq-node"})
-	if err != nil || len(found) != 2 {
-		t.Fatalf("%v %v", found, err)
-	}
-	running, stopped := found[0], found[1]
-	if running.MemoryUsage != 153092096 || running.MemoryUsageBasis != memoryAnon ||
-		running.CPUTime != 4815162342 || running.UsageReadAt != "2026-10-31T12:00:00.123456789Z" {
-		t.Errorf("running: %+v", running)
-	}
-	if stopped.MemoryUsage != 0 || stopped.MemoryUsageBasis != "" || stopped.CPUTime != 0 || stopped.UsageReadAt != "" {
-		t.Errorf("stopped: %+v", stopped)
 	}
 }

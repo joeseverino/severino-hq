@@ -1,9 +1,10 @@
-"""A part of a reading refused while the rest read is never shown as fully
+"""What went unread is said where it matters, and never shown as fully
 readable. With redirect rules refused on every zone and page rules read, the
 stored marker record per zone must not count as a record, read as "Readable",
 or let the apex's path say the edge answers with nothing unread.
 """
 
+from decimal import Decimal
 from ipaddress import ip_network
 from unittest import mock
 
@@ -15,9 +16,12 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.core.testing import connection, declare, operator
 
+from ..absence import Absent, NoneHeld, NotRead, Unreadable, summed
 from ..connections.context import connections_context
 from ..connections.credential_mint import credential_fixes
+from ..facts import Subject, unreadable_labels
 from ..inventory import record_inventory
+from ..inventory_testing import store
 from ..projection import projection_scope
 from ..report_testing import refused_part
 from ..resources import get_resource
@@ -111,8 +115,8 @@ class TailnetApiRefusedTests(TestCase):
 
 
 class CleanTests(TestCase):
-    def test_only_declared_parts_are_kept_with_bounded_text(self):
-        cleaned = clean_refused_parts(
+    def test_only_declared_parts_are_kept_with_bounded_text_and_an_address_that_is_one(self):
+        rules, page_rules = clean_refused_parts(
             REDIRECT,
             [
                 refused("Example.COM"),
@@ -121,20 +125,41 @@ class CleanTests(TestCase):
                 refused_part("page_rules", reason="x" * 999),
             ],
         )
+        self.assertEqual((rules["part"], rules["scope"], page_rules["part"]), ("rules", "example.com", "page_rules"))
+        self.assertNotIn("address", rules)
+        self.assertLess(len(page_rules["reason"]), 999)
 
-        self.assertEqual([entry["part"] for entry in cleaned], ["rules", "page_rules"])
-        self.assertEqual(cleaned[0]["scope"], "example.com")
-        self.assertLess(len(cleaned[1]["reason"]), 999)
+        addresses = (" 198.51.100.30 ", "not-an-address")
+        kept = clean_refused_parts("portainer.image", [refused_part("", scope="edge-2", address=a) for a in addresses])
+        self.assertEqual([entry.get("address") for entry in kept], ["198.51.100.30", None])
 
-    def test_a_machine_scope_keeps_its_address_only_when_it_is_one(self):
-        cleaned = clean_refused_parts(
-            "portainer.image",
-            [
-                refused_part("", scope="edge-2", address=" 198.51.100.30 "),
-                refused_part("", scope="edge-3", address="not-an-address"),
-            ],
-        )
 
-        self.assertEqual(cleaned[0]["address"], "198.51.100.30")
-        self.assertNotIn("address", cleaned[1])
-        self.assertNotIn("address", clean_refused_parts(REDIRECT, [refused("example.com")])[0])
+class SaidWhereItMattersTests(TestCase):
+    def test_a_refused_kind_that_cannot_join_the_subject_says_nothing_about_it(self):
+        for kind in ("cloudflare.tunnel", "adguard.client", "cloudflare.d1_database"):
+            store(kind, reachable=False)
+
+        for asked, said in (
+            ((Subject.of(hostnames=("app.example.com",)),), ("Tunnel",)),
+            ((Subject.of(addresses=("192.0.2.10",)),), ("DNS client", "Tunnel")),
+            ((), ("D1 database", "DNS client", "Tunnel")),
+        ):
+            self.assertEqual(unreadable_labels(*asked), said)
+
+    def test_one_environment_refused_is_said_on_that_machine_only(self):
+        for name, address in (("lab-1", "192.0.2.10"), ("edge-2", "198.51.100.30")):
+            declare(name, "machine", {"name": name, "addresses": [address]})
+        store("portainer.image", refused_parts=[refused_part("", scope="edge-2", address="198.51.100.30")])
+        operator(self.client)
+
+        for name, said in (("edge-2", self.assertRegex), ("lab-1", self.assertNotRegex)):
+            page = self.client.get(reverse("control_plane:machine", args=[name])).content.decode()
+            said(page, r"Could not be read: [^<]*Docker image")
+
+    def test_an_absence_names_its_reason_and_a_total_over_some_how_many_it_counts(self):
+        total = summed((Decimal("10.50"), NotRead("Example"), 5))
+        self.assertEqual((total.total, total.said("card")), (Decimal("15.50"), "2 of 3 cards"))
+        self.assertEqual(summed((1, 2)).said("card"), "")
+        for build in (Absent, lambda: Unreadable(" "), lambda: NoneHeld("")):
+            with self.subTest(build=build), self.assertRaises((TypeError, ValueError)):
+                build()

@@ -15,13 +15,12 @@ from typing import Any, Final
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 lazy from django.contrib.auth.base_user import AbstractBaseUser
-lazy from django.contrib.auth.models import AnonymousUser
 
 from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import Span
 from hq.platform.application.projection import iso
 from hq.platform.application.record_errors import RecordConflict
-from hq.platform.application.security import CLI_ACTOR, JOB_INTERFACE
+from hq.platform.application.security import CLI_ACTOR, JOB_INTERFACE, Principal, person_of
 from hq.platform.core.attribution import OperationContext, own_operation
 from hq.platform.core.audit import Outcome, tallied, work_ended
 from hq.platform.core.facets import Counts, Failure
@@ -104,9 +103,6 @@ class Failed(RuntimeError):
 
 
 def _record(kind, label, *, actor, requested_by, request) -> Job:
-    # Recorded against a person only: nobody signed in is nobody, as an
-    # audit event treats them.
-    person = requested_by if requested_by is not None and requested_by.is_authenticated else None
     # A job of this kind whose process stopped would hold the one live slot.
     reap(kind)
     try:
@@ -115,7 +111,7 @@ def _record(kind, label, *, actor, requested_by, request) -> Job:
                 kind=kind,
                 label=label,
                 actor=actor,
-                requested_by=person,
+                requested_by=requested_by,
                 request=request or {},
                 state=Job.State.QUEUED,
             )
@@ -131,16 +127,17 @@ def start(
     label: str,
     work: Callable[[Progress], dict[str, Any]],
     *,
-    actor: str = "",
-    requested_by: AbstractBaseUser | AnonymousUser | None = None,
+    principal: Principal,
     request: dict | None = None,
 ) -> Job:
-    """Record the job, then run it on a thread. Returns once recorded.
+    """Record ``principal``'s job, then run it on a thread. Returns once
+    recorded. A process that ends once it has answered waits for it first
+    (``wait``).
 
     `work` is called with a `Progress`; whatever it returns is stored as the
     job's result.
     """
-    job = _record(kind, label, actor=actor, requested_by=requested_by, request=request)
+    job = _record(kind, label, actor=principal.actor, requested_by=person_of(principal), request=request)
     # Once the row is committed: a thread has a connection of its own, which
     # cannot see a job an enclosing transaction has not committed yet.
     _after_commit(lambda: _launch(job, work))
@@ -152,11 +149,23 @@ def start(
 _after_commit = transaction.on_commit
 
 
+# What the thread of every job this process started is named with.
+_THREAD = "job:"
+
+
+def wait() -> None:
+    """Wait for every job this process started to end."""
+
+    for thread in threading.enumerate():
+        if thread.name.startswith(_THREAD):
+            thread.join()
+
+
 def _launch(job: Job, work: Callable[[Progress], dict[str, Any]]) -> None:
     """Start the job's thread; a thread that cannot start ends the job failed."""
 
     try:
-        threading.Thread(target=run_job, args=(job.pk, work), name=f"job:{job.kind}", daemon=True).start()
+        threading.Thread(target=run_job, args=(job.pk, work), name=f"{_THREAD}{job.kind}", daemon=True).start()
     except RuntimeError:
         logger.exception("jobs.not_started job=%s kind=%s", job.pk, job.kind)
         ended = _end(job, "could not start", timezone.now(), ok=False)
@@ -170,7 +179,7 @@ def run(
     work: Callable[[Progress], dict[str, Any]],
     *,
     actor: str = "",
-    requested_by: AbstractBaseUser | AnonymousUser | None = None,
+    requested_by: AbstractBaseUser | None = None,
     request: dict | None = None,
 ) -> Job:
     """Record the job and run it to its end on the calling thread.

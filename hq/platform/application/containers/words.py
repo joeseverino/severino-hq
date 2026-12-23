@@ -4,11 +4,11 @@ Split by column: what is known against the version that runs, and whether a
 newer one is published, so each phrase has one owner.
 """
 
-from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
 
 from django.utils.text import get_text_list
+
+lazy from hq.domains.control_plane.observations.public_registry import Vulnerability
 
 from ..absence import NotRead
 from ..card_items import Answer
@@ -39,7 +39,7 @@ class ImageStandingWords(ImageFindings):
         advisories, or its packages against OSV. A source named but never
         read has checked nothing."""
 
-        return self.upstream_read_at is not None or bool(self.checked)
+        return self.upstream_read_at is not None or self.checked is not None
 
     @property
     def awaiting_read(self) -> bool:
@@ -107,14 +107,14 @@ class ImageStandingWords(ImageFindings):
         """How many packages OSV was asked about, of the ones its publisher
         lists where it asked about fewer, so it agrees with that list."""
 
-        checked = int((self.checked or {}).get("checked") or 0)
+        checked = self.checked.checked if self.checked is not None else 0
         listed = self.packages
         return f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
 
     @property
     def worst(self) -> str:
         found = self.known_vulnerabilities
-        return str(found[0].get("severity", "")) if found else ""
+        return found[0].severity if found else ""
 
     @property
     def serious(self) -> bool:
@@ -137,7 +137,7 @@ class ImageStandingWords(ImageFindings):
         """``vulnerabilities`` as a fact says it, over its sentence, listing
         what is known against it, in its tone."""
 
-        minor = {str(item.get("id", "")) for item in self.findings if item not in self.serious_findings}
+        minor = {item.id for item in self.findings if item not in self.serious_findings}
         lower = (f"{len(minor)} of lower severity",) if minor and not self.urgent else ()
         return Answer(
             Phrase(capfirst(self.vulnerabilities), self.vulnerability_tone),
@@ -203,15 +203,14 @@ class ImageStandingWords(ImageFindings):
         return "Its registry has not been read yet."
 
 
-def named(advisories: tuple[Mapping[str, Any], ...]) -> tuple[EntityLink, ...]:
+def named(advisories: tuple[Vulnerability, ...]) -> tuple[EntityLink, ...]:
     """Each of ``advisories``, linked by its id with its severity and
     package beside it: what a fact's count lists."""
 
     return tuple(
         replace(
-            declared_link(str(each.get("id", "")), str(each.get("url", "")), "dependency"),
-            detail=prose(str(each.get("severity") or ""), f"in {each['package']}" if each.get("package") else "")
-            or "advisory",
+            declared_link(each.id, each.url, "dependency"),
+            detail=prose(each.severity, f"in {each.package}" if each.package else "") or "advisory",
         )
         for each in advisories
     )

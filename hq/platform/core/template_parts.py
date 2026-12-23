@@ -8,11 +8,12 @@ from enum import StrEnum
 from functools import cache, wraps
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints, override
+from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type_hints, override
 
 from django import template
 from django.template.base import FilterExpression, Parser, Token, token_kwargs
 from django.template.context import Context
+from django.utils.html import conditional_escape
 from django.utils.safestring import SafeData, SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
@@ -158,7 +159,7 @@ class Example:
 class Part:
     """A shared part, declared once: its contract, its docs/Shared-UI.md row and the check of a page's use read it.
 
-    ``public`` tags are an extension's to write too. ``example`` and each of
+    ``example`` and each of
     ``states`` are its catalog entries, so a new option or state is an example
     on its declaration. ``rules``, in Markdown, is what docs/Shared-UI.md
     states under its name. A Python ``function``'s tag takes the options its
@@ -177,7 +178,6 @@ class Part:
     data: bool = False
     # The option that, given, makes the tag stand alone, enclosing nothing.
     bare_with: str = ""
-    public: bool = False
     example: Example | str = ""
     states: Mapping[str, Example] = field(default_factory=dict)
     shape: Shape | None = None
@@ -185,10 +185,8 @@ class Part:
     # templates (a table's rows, marked by ``table_layout``).
     marked_in: ModuleType | None = None
     # The classes of its own that code writes on what it draws, its partial's
-    # read from the partial (``owned``), and those any template, an
-    # extension's too, may write beside it.
+    # read from the partial (``owned``).
     classes: tuple[str, ...] = ()
-    public_classes: tuple[str, ...] = ()
     # The parts whose look the partial draws too, writing their classes.
     draws: tuple[Part, ...] = ()
     # The templates the partial includes that draw a piece of it alone, which
@@ -222,24 +220,6 @@ class Part:
             ordered, options = _read_options(self.function)
             object.__setattr__(self, "ordered", ordered)
             object.__setattr__(self, "options", options)
-            object.__setattr__(self, "__signature__", inspect.signature(self.function))
-            return
-        keyword, positional = inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD
-
-        def parameter(name: str, option: Option, kind: inspect._ParameterKind) -> inspect.Parameter:
-            default = inspect.Parameter.empty if option.required else option.default
-            return inspect.Parameter(name, kind, default=default)
-
-        # What the template contract records as the tag's parameters.
-        signature = inspect.Signature(
-            [
-                inspect.Parameter("content", positional),
-                *(parameter(name, option, positional) for name, option in self.ordered.items()),
-                *(parameter(name, self.options[name], keyword) for name in sorted(self.options)),
-                *([inspect.Parameter("data", inspect.Parameter.VAR_KEYWORD)] if self.data else []),
-            ]
-        )
-        object.__setattr__(self, "__signature__", signature)
 
     def default(self) -> Example:
         """How a page writes it, with what it is given: its ``example``, a
@@ -263,13 +243,7 @@ class Part:
         files = () if "#" in self.partial else self.files()
         written = frozenset[str]().union(*map(_written_in, files))
         drawn = (part.owned() for part in self.draws)
-        return written.difference(CLASSES, *drawn).union(self.classes, self.public_classes)
-
-    def written(self) -> frozenset[str]:
-        """The classes its partial may write: its own, and those of each part
-        it draws."""
-
-        return self.owned().union(*(part.owned() for part in self.draws))
+        return written.difference(CLASSES, *drawn).union(self.classes)
 
     def __call__(self, *args: object, **kwargs: object) -> None:
         raise TypeError(f"{self.name} is a template tag, drawn by {self.partial}")
@@ -391,7 +365,7 @@ def slotted(part: Part, *, library: template.Library) -> None:
     encloses nothing and has no end."""
 
     if part.function is not None:
-        takes_context = next(iter(inspect.signature(part.function).parameters), "") == "context"
+        takes_context = _takes_context(part.function)
         drawn = reading(part.function)
         if part.partial:
             library.inclusion_tag(part.partial, takes_context=takes_context, name=part.name)(drawn)
@@ -433,6 +407,28 @@ def enclosed(part: Part, content: str, **given: Any) -> SafeString:
 
     values = part.values(given) | {"content": mark_safe(content.strip())}  # noqa: S308 - escaped by what drew it
     drawn = template.Engine.get_default().get_template(part.partial).render(template.Context(values))
+    return mark_safe(drawn.strip())  # noqa: S308 - the part's own escaped output
+
+
+def _takes_context(function: Callable[..., object]) -> bool:
+    return next(iter(inspect.signature(function).parameters), "") == "context"
+
+
+def placed(part: Part, context: Context, *args: Any, content: str = "", **given: Any) -> SafeString:
+    """``part`` drawn from Python where ``context`` stands, as its tag draws it there."""
+
+    if part.function is not None:
+        first = (context,) if _takes_context(part.function) else ()
+        values = cast(dict[str, Any], part.function(*first, *args, **given))
+    else:
+        options = {name: value for name, value in given.items() if name not in part.parts}
+        held = {name: conditional_escape(given[name]) for name in part.parts if name in given}
+        values = part.values(options) | held | {"content": mark_safe(content.strip())}  # noqa: S308 - escaped by what drew it
+    inside = context.new(values)
+    if (token := context.get("csrf_token")) is not None:
+        inside["csrf_token"] = token
+    assert context.template is not None  # noqa: S101 - a part draws only inside its page's template
+    drawn = context.template.engine.get_template(part.partial).render(inside)
     return mark_safe(drawn.strip())  # noqa: S308 - the part's own escaped output
 
 

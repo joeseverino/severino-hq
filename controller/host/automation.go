@@ -21,6 +21,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // Where the worker's container finds what it is given, each the mount's
@@ -242,7 +243,7 @@ func lendByProfile(run string, lent []connections.Connection) ([]string, error) 
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.Link(filepath.Join(shared, knownHosts), filepath.Join(dir, knownHosts)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Link(filepath.Join(shared, project.KnownHosts), filepath.Join(dir, project.KnownHosts)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 	}

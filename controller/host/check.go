@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -39,10 +38,9 @@ type Checker struct {
 	// RootUID owns every program a sudo rule names, and the directories
 	// above it.
 	RootUID uint32
-	// FreeBytes is the free space a deploy needs on /, as Free reads it.
+	// FreeBytes is the free space a deploy needs on /.
 	FreeBytes uint64
-	Free      func(path string) (uint64, error)
-	Command   func(ctx context.Context, name string, args ...string) *exec.Cmd
+	Command   func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// Units is this host's systemd (package systemd).
 	Units Units
 	Out   io.Writer
@@ -391,7 +389,7 @@ func (c *Checker) rootsAlone(relative, runs string) {
 
 // room: space for the deploy's pull.
 func (c *Checker) room() {
-	free, err := c.Free("/")
+	free, _, err := hostcore.Statfs("/")
 	switch {
 	case err != nil:
 		c.bad("the free space on / cannot be read")

@@ -3,7 +3,7 @@
 #MISE hide=true
 #MISE sources=["uv.lock"]
 #USAGE arg "<engine>" help="The engine to install" {
-#USAGE   choices "webkit" "chromium" "firefox"
+#USAGE   choices "webkit" "chromium"
 #USAGE }
 
 # Named as a dependency, { task = "setup:browser", args = ["webkit"] }, so

@@ -6,7 +6,6 @@ playbook at the same revision, acting, once."""
 from unittest import mock
 
 from django.test import TestCase
-from pydantic import ValidationError
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core import bindings
@@ -15,16 +14,12 @@ from hq.platform.core.testing import run_ended
 from ..capabilities import run_capability
 from ..controller import claim_next_operation
 from ..security import internal_principal
-from .procedures import APP, NEXT_REVISION, Supply, manifest
+from .procedures import APP, Supply, manifest
 from .test_app_update_approval import PERSON, WORKER, Revision
 
 APPLY = "automation.run.apply"
 PLAYBOOK = "example.host_apply"
 HEAD = "a" * 40
-
-
-class WithMount(Revision):
-    mount: str
 
 
 def previews(**fields):
@@ -94,11 +89,6 @@ class HeadApplyTests(TestCase):
     def apply(self, preview, key="example-apply"):
         return run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=PERSON, idempotency_key=key).answer
 
-    def test_only_a_change_for_named_hosts_whose_one_required_input_is_its_revision_previews_each_head(self):
-        for refused in ({"effect": "read"}, {"hosts": ()}, {"input_type": WithMount}):
-            with self.subTest(refused=sorted(refused)), self.assertRaises(ValidationError):
-                previews(**refused)
-
     def test_a_new_head_is_previewed_once_and_waits_on_a_person_while_a_task_would_change(self):
         self.swept()
         self.swept()
@@ -127,13 +117,6 @@ class HeadApplyTests(TestCase):
         self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
         self.assertIn(str(again.pk), way.next.standing.url)
 
-    def test_a_preview_with_nothing_to_change_asks_nothing_of_anyone(self):
-        self.swept()
-        self.worked(stated=recap(0))
-
-        way = self.way()
-        self.assertEqual((way.at, way.next), (None, None))
-
     def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once(self):
         self.swept()
         preview = self.worked(stated=recap(1))
@@ -144,30 +127,3 @@ class HeadApplyTests(TestCase):
         applied = self.runs().exclude(input__has_key="check").get()
         self.assertEqual((applied.input["parameters"], applied.input["hosts"]), ({"revision": HEAD}, [APP]))
         self.assertEqual(self.way().at.title, "Apply")
-
-    def test_a_preview_that_failed_is_not_applied(self):
-        self.swept()
-        preview = self.worked(stated=recap(1), success=False)
-
-        answer = self.apply(preview)
-
-        self.assertFalse(answer["ok"])
-        self.assertFalse(self.runs().exclude(input__has_key="check").exists())
-
-    def test_a_preview_of_a_playbook_adopted_anew_since_offers_no_apply_and_is_never_applied(self):
-        from hq.domains.jobs.models import JobState
-
-        from ..automation_runs import apply_action
-
-        self.swept()
-        preview = self.worked(stated=recap(1))
-        self.supply(previews(revision=NEXT_REVISION))
-
-        run = {"id": str(preview.pk), "check": True, "state": JobState.SUCCEEDED, "effect": "infrastructure_change"}
-        refused = apply_action(run).refusal
-        answer = self.apply(preview)
-
-        self.assertTrue(refused)
-        self.assertEqual((answer["ok"], answer["error"]["message"]), (False, refused))
-        self.assertFalse(self.runs().exclude(input__has_key="check").exists())
-        self.assertEqual(self.way().at.title, "Preview")

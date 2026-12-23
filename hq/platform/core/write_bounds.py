@@ -4,7 +4,7 @@ A route that answers without a session (``speculation.sessionless_views``), and
 every middleware of HQ's that runs before the sign-in gate decides, is declared
 with ``writes``: as writing nothing for such a caller, or under one or more
 named ``Bound`` s, each the mechanism that keeps what it writes finite however
-many requests arrive. ``test_write_bounds`` fails on one that declares nothing.
+many requests arrive. ``test_security`` fails on one that declares nothing.
 """
 
 from collections.abc import Callable

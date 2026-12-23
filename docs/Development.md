@@ -17,7 +17,7 @@ to `setup:sandbox` (`depends = ["setup:sandbox ripgrep"]`), which installs it
 before the sandbox opens.
 
 Go is the one tool `mise.toml` does not pin itself. It reads the release from
-`controller/go.mod`'s `toolchain` line, which Renovate moves, so mise loads
+`go.mod`'s `toolchain` line, which Renovate moves, so mise loads
 `mise.toml` only beside that file.
 
 ```sh
@@ -78,8 +78,8 @@ sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:mcp` and
-`audit:refusals` write as they measure, so they run outside it.
+directory. `audit:memory` also writes `var/perf`. `audit:refusals` writes as
+it measures, so it runs outside it.
 
 ### Watching a resource
 
@@ -286,6 +286,21 @@ To see what a change would run, against the base it merges into:
 python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
+A push to a branch named `trial/...` runs the same Legs, Lint, Test and
+Browser jobs over its difference from `main`, with no pull request:
+
+```sh
+git push origin HEAD:trial/<name>
+mise run check --remote
+```
+
+A newer push to the branch cancels its older run. The change is read from the
+commit where the branch left `main`, which Legs finds once and hands to the
+jobs that compare with it. A trial builds, scans and composes nothing and holds
+no permission to write, as `ci.yml` says at its top, so it never answers for
+Ready: `check --remote` reads it only where no pull request ran the commit,
+and `check --release` never does.
+
 A push to `main` whose pull request proved its tree promotes that image and
 runs no leg; any other runs every leg but `lint:audit`
 ([Checked once](Deployment.md#checked-once), [Advisories](Dependencies.md#advisories)). So a leg's sources are what keeps a
@@ -305,15 +320,12 @@ extension's check (`tools/pipeline/check-plugin.sh`) end on a verdict line
 command that reruns just those. The tasks, their times and each failed task's
 last lines are mise's own: the report of each run of mise a step starts
 (`mise run --report-file`) and the output mise logs of each task
-(`mise tasks log`), so a task is named as the run a step started names it. A gate whose steps queued for the
-[heavy turn](#heavy-gates-take-turns) says how long beside its total
-(`passed in 664.5s, 410s of it waiting for the turn`), so the rest reads as
-working time.
+(`mise tasks log`), so a task is named as the run a step started names it.
 
 The whole verdict is kept in `var/gate/<name>.txt` beside the run before it,
 with each failed test's exception and traceback, each failed task's last
 lines, and under the step times what each run said it spent (the test
-runner's slowest classes, and each measured line below), so where a gate's
+runner's slowest classes), so where a gate's
 time went is read from the file. All the run printed is in
 `var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder, as a gate
 tool's test does for every process it starts). A gate's first line names both files, since the head of a long
@@ -341,290 +353,47 @@ A `dev:look --rule survey` without `--css` is kept so too, per engine, in
 one that found anything or judged nothing fails. A `--base` look is a survey
 too, so its verdict replaces the record and names only the pages it was asked.
 
-The suite runs one worker per core (per performance core on Apple silicon);
-`DJANGO_TEST_PROCESSES` overrides it. `mise run fast --parallel 1` rules
+The suite requests one worker per core (per performance core on Apple silicon).
+`DJANGO_TEST_PROCESSES` sets another count, and `mise run test <label> --parallel 1` rules
 parallelism out when a failure looks order- or isolation-dependent.
 
 A worker imports lazily, as the process that starts the run does. The suite
 stores passwords with Django's fast hasher ahead of HQ's Argon2
-(`hq/config/settings.py`), and `test_password_hashing` holds production's
+(`hq/config/settings.py`), and `test_settings_env` holds production's
 list.
 
 ### What `fast` runs
 
-On an 8 GB Apple silicon machine:
+`mise run fast` answers in under a minute whether a change is worth pushing. It runs:
 
-| Run | Takes |
-| --- | --- |
-| `mise run test <label>` | a few seconds |
-| `mise run lint:prose` | about six seconds; under a second on one file |
-| `mise run lint` | about a minute |
-| `mise run fast` | under a minute, the walks left to CI |
+- the quick gates: each task tagged `fast` whose `sources` hold a changed
+  file, as mise's `--affected` picks them. A gate whose tool reads a file at a
+  time (`[files]` in its usage) is handed the changed files alone;
+- the test modules the change edits;
+- for each changed module, the one named for it in the same package's tests:
+  `test_foo.py` for `foo.py`. A module with no such file runs no test.
 
-`mise run fast [BASE]` maps the changed files against a base. One asked for
-(`BASE`, `$CHECK_BASE`) is read as its merge base with HEAD. With none, the
-base is the nearest commit on HEAD's first-parent history (as far back as
-`PASSED_REACH` in `tools/gate/chain.py`) whose tree passed fast (the record
-below), so the change is only what came after a proven tree. Without one,
-it is the merge base with the branch HEAD lands on, then `origin/main`,
-`main`. The branch a tree lands on is one answer, `landing` in
-`tools/gate/landing.py`, which the composed set reads too. A branch with an
-upstream is a pull request's head, so it lands as itself, as CI reads it.
-One without, as a worktree's branch is, lands on its own name where that is
-among the branches asked about, else on the nearest of them that tracks a
-remote one (fewest commits of its own off it, then fewest it lacks), the one
-a worktree was made from: a branch with no upstream is another worktree's own
-work, never landed on however near. A tie or a detached tree lands nowhere.
-Here the branches asked about are those tracking a remote one. The line that counts the selection names the base and
-why it is the one. `--list` previews a run on this machine, taking no heavy
-turn and running no fix or gate, so the checkout is left as it was; it still
-fetches CI's record into the shared cache as a run does (below). It prints
-the fixes and the quick and heavy gates on stderr, then the selected test
-modules on stdout. A real run selects tests again after its fixes.
-`--whole --list` previews the whole suite.
+Nothing else is worked out from the change, and tests tagged `walk` are left
+out. So a pass never proves a change: GitHub's run on the pushed branch does.
+To try a test `fast` does not name, name it: `mise run test <label>`.
 
-Before anything judges the tree, each selected quick gate whose tool fixes
-what it finds runs its fix mode (`--fix` in its usage: `lint:ruff` with
-Ruff's fixes and format, `lint:css` with Stylelint's, `lint:js` with
-ESLint's, `lint:mise-format` with `mise fmt`, `lint:ast-grep` with each
-rule's `fix:`, `lint:controller` with gofmt, `go fix` and `go generate`, and
-each quick `lint:drift-*` gate with its file's writer), and the run names the files
-they rewrote. The run then judges the tree the fixes left, and its verdict
-line ends by naming the files they rewrote, which the checkout holds
-uncommitted: a commit of them is the tree the run judged, the one a landing
-compares with the commit. A run sent to a second machine has its fixes run
-here first and sends the tree they leave. What a tool cannot fix, its gate
-still reports. Only fast and `mise run fix` pass `--fix`, so CI's gates only
-check.
+Before anything judges the tree, each selected gate whose tool fixes what it
+finds runs its fix mode (`--fix` in its usage), and the verdict line names the
+files they rewrote, which are left uncommitted. Only `fast` and `mise run fix`
+pass `--fix`. The gates and the tests then run together in one `mise run`,
+which goes on past a failure, so one run names every one. Its output is kept
+in `var/gate/fast.log` ([The gates](#the-gates)).
 
-The tests it selects are:
+`mise run fast [BASE]` reads the change against the merge base with `BASE` (or
+`$CHECK_BASE`), or with the branch HEAD lands on (`landing` in
+`tools/gate/landing.py`). `var/gate/fast.txt` keeps the verdict and the tree it
+judged, the one record of a pass.
 
-- when the only Python modules an edit starts from are test modules under
-  `tests/` with no importers, fast runs those modules directly. Tests that
-  read the changed files are still selected. Editing a shared test fixture
-  or base class in a module another imports takes the regular path below;
-- the test modules that ran a function body the change reaches, as the
-  record of what each test ran says. CI's suite makes it on every run of the
-  Test job: under coverage.py's sysmon core, each class's lines kept under its
-  module's name (a dynamic context, whole once each switch restarts the
-  events the core turned off), read into the function bodies each test
-  module ran, each by its module, its name and a fingerprint of its body as
-  it ran, and kept as the artifact `test-record-<tree>`, named by the tree
-  the suite ran on. fast fetches the one of the newest commit among the ten
-  latest a remote branch holds on its base's first-parent history, through
-  `gh`, and keeps it under the common git directory for
-  every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
-  shared from CI. One worktree fetches at a time. While it downloads, other
-  worktrees use a previous record or fall back to source selection.
-  For a run on a second machine the sender chooses the record from its
-  branches and sends only that record. The runner uses it or falls back
-  to source selection without contacting GitHub. A change to selection is
-  checked both with a record available and with none.
-  Where GitHub does not answer and none is kept, fast's line
-  says so and the run takes the reach read from the source. A
-  change reaches the bodies it edits, and the bodies and the top-level
-  definitions (a function's defaults and decorators, a class's body, a
-  constant, an import) that refer to a definition it edits as its module
-  loads, all the way through those definitions. A method's signature is part
-  of its body, and so is a lambda's body, which runs only when it is called; a
-  method added to a class reaches the bodies of its other
-  methods; a type a function's signature names reaches the function only
-  when a decorator of this tree takes it, since only something that reads
-  the signature sees it. A body reaches no further
-  than the tests that ran it, since a test that runs what calls it runs it
-  too, except to what calls it as a module loads (`COUNTS = (unread(),)`)
-  and, for a body a cache keeps (`functools.cache`), to all that refers to
-  it. One the record says ran as the suite started, before any test (a
-  registry's assembly), also reaches what ran it then and may keep its
-  answer: the bodies that ran then and call it or read a statement that
-  holds it (`COUNTS = (unread,)`), up to a statement that calls one as its
-  module loads or a cache, which reach all that refers to them. The edit is
-  read from the changed modules' text at the base, and a comment or the
-  module's docstring changes nothing. A function's docstring is set as its
-  definition loads, so it is no part of the body's fingerprint. A change
-  with no Python module, migration or task definition starts from the files
-  its readers name and the routes they render, so it skips the coverage record. The
-  references are read from the source: a name an import binds, an attribute
-  read off an imported module (`inbox.recent`), a name the module defines,
-  and in a module under a `tests` directory a dotted string (a mock target).
-  A module used as a value (`mock.patch.object(inbox, ...)`) refers to every
-  name in it. This is pytest-testmon's model. A body in a module the record
-  does not hold (a test, a helper under `tests`, a module new since), and a
-  test module the record does not describe, take the reach read from the
-  source alone, a body reaching every definition that refers to it, as every
-  body does when there is no record. The record does not describe a test
-  module it does not hold, one that holds a test tagged `source` (which reads
-  files, and which the record's run leaves out), or one that ran a body whose
-  fingerprint differs now, or that is gone, which may run something else
-  now. fast's line counts those it still describes;
-- the test modules that load a changed module, where a name cannot carry
-  the change: a statement that binds nothing
-  changed or was reached (one that only checks the module as it loads,
-  `if bad := ...: raise` or an `assert`, reaches the one test module
-  fewest imports away that loads it, which shows its failure), a decorator of this tree takes a reached
-  definition (it may register it; one its definition declares a dataclass
-  transform, PEP 681, does not), nothing else refers to a reached
-  definition (Django, a registry or a string reaches it), a module was
-  deleted, a migration changed its app's models, or a task definition
-  changed. These walk the imports a module runs as it loads (at its top
-  level or in a class body, never in a function or under `TYPE_CHECKING`,
-  and a `lazy` one only when a statement reads its name as the module
-  loads), as grimp, import-linter's graph, reads them, all
-  the way. They also walk any import, those in functions and lazy ones too,
-  directly or through one module between, since further out those close a
-  cycle through the shared layers that reaches most of the suite. A test
-  module and a URL module never take this walk: the runner runs the one, and
-  the routes reach through the other;
-- every test that names a route whose view the change reaches, by its name
-  (`reverse("control_plane:detail")`) or by a path it answers
-  (`"/infrastructure/topology/"`, an f-string's field filling a converter),
-  each path resolved to the first route it fits, as Django resolves it: a test
-  that drives a view through the client imports its models, never its views.
-  A route is read from each URL module's `path()` calls, its prefix from the
-  call that mounts its module (`Mount("infrastructure/", "<module>")`,
-  `include()`) or from `ROOT_URLCONF`. A view is reached when the change
-  reaches its definition by name, when its module is walked as it loads,
-  when its module imports a module that names a
-  changed file, or, for the module that names the file itself, when the view
-  (or a class it derives from) is the definition that names it. A template
-  reaches through every template that includes or extends it, and a tag
-  library through every template that loads it. A route name the change
-  removes or renames, one a URL module it touched declared at the base
-  and no route declares now, reaches every module whose source still
-  spells it (`reverse("old")`) and the tests that import one, and every
-  template that spells it (`{% url "old" %}`) as a change to the template
-  would;
-- every test that names an app whose models the change reaches, by a model
-  label (`"projects.Project"`) or its app label; a migration reaches its app's
-  models;
-- every test that reads the tasks, when a task definition or a file a task's
-  run names changed;
-- every module whose source names a changed file, and every test that
-  imports one: a file that is not Python by its path or a directory above
-  it, as one string (`".github/workflows"`) or as segments (`ROOT /
-  ".github" / "workflows"`), from the root or from a directory above the
-  module (`Path(__file__).parent / "report.jq"`), a directory of one part
-  only joined to a path (`BASE_DIR / "templates"`), and a file under a
-  `templates` or `static` directory by the name Django loads it by
-  (`"partials/table.html"`) too; a Python module by its
-  whole path, and a test alone by a directory of two parts or more above it.
-  A test that reads a workflow through a helper naming the workflows'
-  directory is one;
-- every test tagged `startup`, which measures what a fresh process loads as
-  HQ starts (the module budgets in `test_startup.py`) and so imports nothing
-  it measures, when the change touched any module but a test;
-- every module holding a test tagged `source` that spells a glob a changed
-  file matches (`rglob("*.html")`), or is at most two imports from one that
-  does. A check that walks the checkout names what it reads by that pattern, so one that
-  lists every file git tracks spells `":(glob)**/*"`.
-
-A walk is a test class or method tagged `walk`: one that goes over the whole
-estate (every page, seed, rule or kind, or every order of a workflow), so most
-changes reach it. fast leaves it to CI's Test job and says how many modules'
-walks it left, so a pass means every test the change reaches but those. It runs
-a walk when the change edits the walk's module, or a module or package the walk
-is named for (`test_seeds` and `seeds`, `test_finding_examples` and
-`finding_examples`).
-`mise run test <label>` runs one by name. A test is tagged when it goes over
-the estate and CI's record shows it slow (about ten seconds or more) and run
-by a wide share of the function bodies.
-
-A run runs its selection however wide it is. `--whole` runs the whole suite
-with every quick gate instead, whatever
-changed, and its pass records the tree.
-
-Before the tests it runs each quick gate the change affects, as mise's
-`--affected` reads it from the base: a quick gate is a task tagged
-`fast`, and it is affected when a changed or deleted file matches its
-`sources` (`!` patterns take paths out) or its own definition changed. Every
-quick gate's sources also name the tool pins and task definitions, and each
-one that runs Python its dependencies (`pyproject.toml`, `uv.lock`), so a
-change to one runs every gate that reads it. The controller's Go tests
-(`test:controller`) are a quick gate too, which runs beside the tests in
-the heavy turn, as it takes the lock itself, and runs every package under the
-race detector. The controller reads files outside its Go module, so
-`GOFLAGS=-count=1` disables test result reuse. Each quick gate declares
-`outputs = []`, so a direct `mise run` of it never skips as up to date. The
-shell gate also runs when a path the change touched is one
-`tools/gate/shell_sources.py` recognizes by its first line (a deleted one as
-the base had it), which no glob can say. The same pass lists scripts for
-ShellCheck and checks temporary file templates and pagination of job
-listings, and a suite with a `/bin/sh` shebang runs under that shell and
-under `/bin/dash` where that is a distinct executable. `lint:sdk-breaking` also runs
-when the change touched a module `hq_sdk` imports what it exports from. `mise run --tag fast --affected --affected-base <ref>
---affected-json` names each gate it would pick and why, running none. A lint gate that reaches the network, or whose check
-fast makes another way, is left untagged, and so is one whose input is the
-whole tree whatever changed: the `lint:drift-*` gates a Django command
-writes, `lint:deploycheck`, `lint:deptry`,
-`lint:structural` and `test:migrations`. CI's Lint and
-Test jobs and `mise run check` run them. `lint:mypy` stays, since mypy's
-cache rechecks only a changed module and those whose imports' interfaces
-changed, and so does `lint:imports`, which reads the import graph in about a
-second whenever a Python file changes.
-
-A gate whose linter reads one file at a time (`lint:ruff`, `lint:ast-grep`,
-`lint:spelling`, `lint:prose`, `lint:sentence-ends`, `lint:file-rules`,
-`lint:source-scans`) runs through hk, as `hk.pkl` declares it, and
-fast hands it the files the change touched: its step reads those its glob
-matches, and its `-whole` step reads the whole tree when one of them is a file
-that step names (the tool's config, the pins). Run alone, with no files, as
-the Lint job runs it, it reads the whole tree.
-
-A change to a stylesheet under `static/css/app/` or a template selects
-`fast:look`, which runs in the heavy turn beside the tests and holds the
-component catalog entries the change reaches to every check the catalog's
-sweeps hold, in WebKit at 320 and 1280 pixels, through `mise run dev:look
---rule survey`, once with script and once with `--no-script`. A template reaches each entry whose page draws it;
-a sheet reaches each entry whose markup holds every class and data attribute
-one way of a rule a changed line lies in requires (`tools/look/reach.py`),
-less those a script writes as it runs, and every entry when such a way
-requires nothing more (an element, `:root`, a token, a state only a script
-sets).
-`tools/gate/look_entries.py` names each file's reach in the look's output,
-and leaves out a file that reaches every entry: that look is the whole
-catalog, CI's Browser job, as is any look of a Python-only change.
-
-A change to a browser check (`tools/browser/probes/`, or the survey that runs
-them) selects `fast:plants`, which runs there too: every check's own examples
-in WebKit, each plant found and each clear passed.
-
-A change to what the extensions' contract check reads (a template under
-`templates/partials/`, the template contract and its tag libraries, plugin
-validation, the file rules, `hq_sdk`, the check itself and the pins) or to
-the example extension under `examples/extension` selects `fast:extensions`,
-which runs in the heavy turn beside the tests: the check (`plugin:check`) of
-the example extension, as CI's Test job runs it (`test:plugin-check`), and of
-each extension package this checkout composes, as
-`tools/lib/extension-set.sh` picks the set, side by side, each line naming
-its package and how long it took. A line before them names the commit of
-each extension repository it checks, which fast's verdict line names too
-when the run fails.
-
-The generated API cases (`test:api-properties`) stay CI's Test job and
-`mise run check`'s: every change Django loads reaches every operation, and
-Schemathesis sends each operation's boundary and refusal cases whatever the
-example budget.
-
-fast runs in two stages, each one `mise run`. The quick gates run first, side
-by side, before the tests are selected, and the tests start only once every
-one has passed, so a lint or drift finding fails the run in the seconds they
-take. A recording waits for the selection, which says whether it runs. The tests then run
-beside each selected gate that runs in the heavy turn ([Heavy gates take
-turns](#heavy-gates-take-turns)), in one share of the turn sized by what they
-run, and the share tells every task under it that it holds the turn, as mise
-hands a lock down, so a gate that takes the lock itself goes ahead at once,
-beside the rest. Both runs' output is kept in
-`var/gate/fast.log` ([The gates](#the-gates)), and both run in the config
-environment `mise.fast.toml` sets: mise's summary output, where a gate that
-passed prints its `passed in` line as it ends and one that failed prints
-whole as it ends. The tests run as `fast:tests` (`mise-tasks/fast/`), whose
-own output setting outranks the environment's, so they print as they run,
-their wait for the heavy turn included; `--output` or `MISE_TASK_OUTPUT`
-would outrank both.
-
-Each run goes on past a failure (`--continue-on-error`) until every task it
-holds has ended, so it names every gate and test that failed, and the
-verdict's last line names the rerun of each.
+Go decides for itself which of the controller's tests to run again: its test
+cache reruns a package once a file its tests read changes, and the module
+stands at the repository's root so that holds for every file here. On GitHub
+(`CI` set) `test:controller` runs them all, uncached and under the race
+detector.
 
 A test run prints its failures, each with what the test printed, and nothing
 of a passing test or of its own progress: the runner sets Django's `--buffer`
@@ -637,26 +406,6 @@ the run ends on each class's costliest frames by cumulative time.
 A debugger prompts as usual in a serial run (`--parallel 1`), from
 `breakpoint()` or `--pdb`: the runner points `breakpoint()` at the process's
 own output, past the buffer.
-
-Each Django gate opens a database of its own, and its tests run with `DEBUG`
-on, the one pass that does.
-
-A pass on a checkout that held still through the run records the tree its
-verdict file opens on, as an empty file named by that hash under
-`$(git rev-parse --git-common-dir)/severino/fast-passes/`, which every
-worktree shares and which a re-signed commit keeps. It records one only when
-the run proves the tree but for the walks it left to CI: its base's tree has a record, so what the change left
-unselected had passed, or the run selected every test and quick gate. A base
-with no record here is asked of GitHub once, through `gh`: when CI's last
-completed run of a push of that commit (`ci.yml` on main) passed, its tree is
-recorded first, so a run from `origin/main` starts the chain, and each run
-after reads from it. A pull request's run never counts: it built the merge
-with its base, not the commit, and ran only the gates its change reached. With no network, no `gh` or no passed run, the run says so in its one
-line on the record and goes on unrecorded (`passed_in_ci` in
-`tools/gate/chain.py`). `mise run check --remote` records the tree of the
-commit it reads as green when CI built that tree: a push of it, or a pull
-request whose head holds the base GitHub merged it with. So a branch the
-main session checked hands each worker based on it a passed tree.
 
 ### What `check` runs
 
@@ -744,7 +493,7 @@ one is its writer and that gate; everything else reads the declaration:
 - `.gitattributes` marks each declared file `linguist-generated`, written by
   `lint:drift-gitattributes` (a hand-written attribute goes in a
   `.gitattributes` in its own directory);
-- `tools/tests/test_drift_gates.py` fails on a drift gate that neither
+- `tools/tests/test_drift_sources.py` fails on a drift gate that neither
   declares its files nor records itself, and on a declared file that is not
   in the checkout.
 
@@ -784,9 +533,8 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp` and `audit:memory`)
-loads the set as one host tree can load it, picked in one
-place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
+`image:compose` and `audit:memory`) loads the set as one host tree can load
+it, picked in one place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
 `fast` runs), asked about the branches a named checkout's repository carries
 and its default. Where it lands on one of them other than the default, that
@@ -859,288 +607,14 @@ extension work is verified without it.
 checkout with work off main must carry the host branch's name and be pushed
 first. The global pre-push hook runs it with git's refs on stdin.
 
-### Heavy gates take turns
+### What runs at once
 
-Two suites at once exhaust a small machine's memory. So every step that loads
-the machine takes a share of its budget sized by what it runs, shared by every
-checkout and worktree, and shares run side by side up to the budget. Only a
-step that needs the whole machine whatever it is given (an image build, the
-browser gates, CodeQL) takes the turn to itself. A waiting task names the
-holder.
-
-A step of one process that holds little (a Django command, a linter) runs
-beside the holder. A gate whose one process still loads the machine
-through most of a fast run (`lint:mypy` is one) carries the tag `heavy`, which only fast reads: fast
-runs it beside its tests in the share it takes for them, never among its
-quick gates, while a direct `mise run` of it, `lint` and CI run it as a step
-of one process. An aggregate (`check`, `lint`, `test`, `browser`) holds no
-turn of its own, so its light gates never wait; `build` holds one across its
-steps, which share the VM it boots. A one-off command in the built image
-(`mise run image:run -- python -V`) holds the turn and the VM while it runs,
-so another checkout's stop leaves the VM up under it.
-
-The turn is mise's task lock `heavy`, a name every checkout and worktree on
-the machine shares. A TOML task takes it by extending the `heavy` template in
-`mise.toml` (`django-browser`), a file task with `#MISE lock=["gate", "heavy"]` in its
-header and the line `. ./tools/lib/heavy-turn.sh` before its work; either
-declares a `timeout`, which mise starts once the task holds the lock, so
-heavy tasks asked together (`mise run browser:webkit :::
-browser:demo`) queue on the turn and each runs in full, and a hung holder
-is stopped. A heavy task started inside a turn runs at once, since mise hands
-the lock down (`MISE_TASK_LOCKS`), and a holder killed outright frees it.
-`tests/shell/test-heavy.sh` holds the turn's promises, and a change to how
-turns are taken is also run from two worktrees at once.
-
-A landing goes first. Every task that takes the turn passes the lock `gate`
-first, which mise takes in sorted order, so a task waiting there holds
-nothing. `mise run landing -- <command>` holds the gate for the command's
-lifetime: no other checkout starts a heavy run until the landing ends, and
-the landing waits behind only the run already in the turn, since it takes the
-gate with a blocking lock that the kernel hands over as the holder ends, where
-mise polls. The command's own heavy tasks inherit the gate
-(`MISE_TASK_LOCKS`) and take turns on `heavy` among themselves. A share of
-fewer than every token still passes a landing's gate when its tokens are free
-now, as EASY backfill starts a small job on idle nodes ahead of the reserved
-one: a narrow test run starts during the landing's quick gates, beside a
-share of the landing's that leaves it room, or while the landing runs on the
-second machine. It takes its tokens behind the door, where the landing's own
-share collects every token it waits for, so no backfill passes it. A
-landing marks its hold with a lock of its own, `gate.landing`, taken once it
-holds the gate and let go by the kernel as it ends, so a whole run waiting at
-the gate lets none through.
-
-A share's measured cost lets it start before tokens free up. The measurer
-records the peak each share's tree held, keyed by its task and arguments
-(`peak_file`), so every worktree reads the same record. A share of fewer than
-every token that waits for tokens starts on none once that peak fits the
-memory the OS has available now: macOS's memorystatus level (what
-`memory_pressure` reports free), Linux's `MemAvailable`. It still takes
-`heavy` shared, so never beside a whole run, and passes a closed gate only
-when a landing closes it. A narrow run then starts beside a landing's share of
-every token. A run that needs every token never does, since its memory may lie
-outside its tree (a Docker VM). A run with no record waits for its tokens.
-The peak is sampled every two seconds, so a run shorter than that records
-less than it held.
-
-A run of tests takes a token for each process it runs tests in
-(`tools/gate/turn.py`): one when it is serial (`--parallel 1`), and
-otherwise as many as the workers Django starts, one for each test class up to
-the workers asked for, two where a browser draws beside one. A run asking
-past the budget takes all of it, so a small machine runs no more at once than
-it holds. So `mise run test <module>.<Class>` takes one, and a run across the
-cores (a module of many classes, the suite) takes every token. The decision
-weighs the arguments the run passes: a task hands it its run's own options
-before the labels (`test_arguments`).
-`test --at` takes what its labels weigh here, since the ref's runs of them
-come one at a time; `test --go` takes every token, and the shell suites one,
-as `lint:shell` does.
-fast's tests and its `heavy` gates take one share: what the tests weigh, one
-token for each such gate, and every token beside a gate that takes the lock.
-`dev:look` declares its share (`turn_share`): a browser's two tokens for each
-process it splits its pages among, one for each twenty pages up to what the
-machine holds. A look that is one process however many tokens it holds (fewer
-than two processes' pages, `shares.alone`) takes none: it starts at once on
-the machine it was typed on, beside whatever holds the turn, and never goes to a second machine, since its seconds of work are
-shorter than the trip. `all`, a family or a sweep of forty pages or more
-and a `catalog:` name, whose pages are counted only as it runs, take their
-share. A share of none (`turn_share=0`) holds no lock of the
-turn and takes `heavy.beside` instead, which one run holds at a time, so what
-it adds beside a run of every token is one look's browser, about 1.2 GB at
-most, inside the room an 8 GB Mac keeps beside its four tokens (a token for
-each 2 GB) for the dev server and a browser. perf takes what it draws: two for this tree's server and the
-Chromium that reads it, one more for a base's server beside it, and every
-token with `--image`, whose Docker VM holds memory of its own; its page bytes
-and query counts do not move with load, and its times fail nothing. A task
-whose weight depends on what it is given (`test`, `fast`'s tests,
-`lint:source`, the composed suite, `dev:look`, `perf`, `browser --linux`)
-takes its share through `python -m tools.gate.turn --share`
-(`tools/lib/heavy-turn.sh` for a file task, `turn_share=all` for every token),
-under the gate's own bound: `mise run --timeout` would count the wait too.
-
-A share counts in tokens out of the machine's budget (`CAPACITY`), each about
-a core and 600 MB: a process that runs tests takes one, one beside which a
-browser draws (a look, a survey) two. The budget is derived from the machine,
-a token for each core and no more than one for each 2 GB, so two surveys or
-four test runs fit together beside the dev server and a browser on an 8 GB
-Mac, and a 12-core, 32 GB machine holds twelve. That count takes every core
-as equal, so a machine whose cores are slow or throttled declares the count
-measured on it instead, once, in its clone's git config
-(`git config hq.gateTokens <tokens>`), which `tools/gate/room.py` reads
-before the fallback. mise's task lock pools take a count fixed where the task
-declares it, all or none with no queue
-([task_lock.rs](https://github.com/jdx/mise/blob/v2026.11.11/src/task/task_lock.rs)),
-so they hold neither a share weighed from its run nor a share of several
-waiting among shares of one. A share is the counting semaphore the kernel's flock(2) makes, as
-`flock -s` and GNU make's jobserver tokens do: it takes the lock `heavy` shared,
-which a whole run's exclusive lock waits for and keeps out, and its tokens
-from four slot files beside it, one share at a time behind a door, so a
-share of two is never starved by shares of one. A whole run waiting for the
-turn holds the gate while it waits (mise takes `gate`, then polls `heavy`),
-and a share passes the gate before it takes its tokens, so a waiting whole
-run lets the shares it waits for end and lets no new one start: no run
-starves. A run inside a share, like one inside the turn, goes ahead at once:
-a share tells its command its tokens (`HQ_TURN_SHARE`) and that it holds
-`gate` and `heavy` as mise hands a lock down (`MISE_TASK_LOCKS`), so a task
-under it that takes the lock in its header runs inside it rather than waiting
-on it. A share waits, names who holds what it waits for and gives up after
-`MISE_TASK_LOCK_TIMEOUT` as mise's own waits do, and a gate's closing line
-counts its wait, as it counts mise's.
-
-A task that waits for the turn without holding the lock (each of those, and
-an aggregate whose script runs `mise run` on one that waits) declares
-`SEVERINO_WAITS_FOR_HEAVY_TURN="1"` in its env, the one place
-`mise tasks ls --json` shows it without running anything; mise lists no edge
-for a `mise run` inside a script. A tool outside the repository, such as an
-agent's command hook, can read it beside the lock.
-
-A waiting task names the holder, its checkout, how long it has held the turn
-and its pid, again every 30 seconds:
-
-```text
-[lint:shell] waiting for lock heavy, held by test:suite in ~/hq (pid 4121, for 3m02s)
-```
-
-`mise run --lock-timeout 5m` gives up after that long, naming the holder.
-
-Every heavy run ends with one line on what its command's process tree spent
-(`tools/lib/measured`), so each run is its own before-and-after measurement:
-
-```text
-heavy: 2m41s wall, 14m05s CPU, load average 6.10 5.80 4.20, peak memory 3.21 GB: gate 60 MB, test run 450 MB, workers 2.40 GB (one at most 380 MB), children 300 MB (one at most 210 MB); sampling took 0.4s CPU
-```
-
-The CPU is user plus system time over every descendant the command waited
-for. Another worktree's load moves the wall time and leaves the CPU alone, so
-"no slower" is judged on the CPU. The peak is the most the tree held at once,
-sampled every two seconds: phys_footprint (`footprint -p`) on macOS, the
-proportional set size with its swapped share on Linux. Beside it is each
-role's own peak, read from command lines: the gate (the task's shell, uv,
-mise), the test run (the Python whose script is `manage.py test`, never a
-wrapper that names it), its workers, and children under them such as a walk
-run apart. A worker's and a child's line also gives the most
-one process of its role held. The sampling's own CPU is stated last and kept
-out of the tree's. The template's `shell`, the line every heavy file task
-sources and a share each run their command under it, as
-`tests/shell/test-heavy.sh` holds. A heavy run inside a measured one adds no line of its own, so measuring one
-label is that one command.
-
-The line is a report, never a check: load and the mix of tests move both
-memory and time, so nothing fails on them, and the command's exit status is
-the run's whatever the measuring did, unless it stopped a run of tests that
-made no progress ([Policy, fonts and stalls](#policy-fonts-and-stalls)). A measurement it cannot take (no
-`footprint`, a sample that failed) is named in the line in its place.
-
-### Gates on a second machine
-
-A second machine you reach over SSH can take the gates a person types:
-`fast`, `test` (the composed suite and `--at` included),
-`dev:look`, `browser` and `perf`. One setting in the repository's git config, which every
-worktree shares however it was made, turns it on:
-
-```sh
-git config hq.gateRemote gates:hq
-```
-
-It names the machine as git names a repository over SSH, the host then
-HQ's checkout there. Each of those tasks then starts on whichever machine
-has the tokens it takes free now, with nothing new to type. The task weighs
-its run first, by the same line the machine that runs it reads again
-(`turn_share`, before it sources `tools/lib/remote.sh`); a run it does not
-weigh (fast, the composed suite, `browser`) takes every token. The sender
-reads both machines' free tokens and capacity with one function,
-`tools/gate/room.py`, here in process and there through the host half's
-`room` step, and sends the run there when that machine has room for it, else
-keeps it here when this one has, else waits on the machine that lacks the
-fewest tokens. A weight of this machine's whole budget is the whole of the
-other machine's too. One sender chooses at a time, and each run it sent holds
-its tokens until its share there holds them, so runs started together
-spread across both machines. A run there runs under that machine's own
-heavy turn, never taking this one's. Its output reads as a run here, paths
-named in this checkout, after one line naming where it runs:
-
-```text
-[fast] runs on gates, tree 928ba11e2
-```
-
-A run kept here or left waiting says why, with each machine's free tokens:
-
-```text
-[dev:look] runs here: it takes 2 tokens, and gates has 0 of 6 tokens free
-```
-
-Every run's first line says where it runs, the gates with no second machine
-set included. A machine that does not answer within five seconds leaves the
-run here; so does a run inside a turn here, one whose flag acts on this
-machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one typed
-with `HQ_GATE_HERE=1` or `HQ_GATE_REMOTE=` before it, and a look that takes
-no share, which runs beside the turn. Each says why, and the room this
-machine's turn has, before any line on its wait for it:
-
-```text
-[fast] runs here: HQ_GATE_HERE is set; it takes every token, and this machine has 1 of 4 tokens free
-```
-
-One with `HQ_GATE_THERE=1` runs only
-there, waiting for its turn there, and where no machine takes it nothing
-runs. The tasks it runs read `HQ_GATE_SAID` and say nothing more. A task the release check runs that
-reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
-never asks.
-
-How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
-
-1. The tree to judge, committed or not, is the one `var/gate/` names
-   (`tools/gate/tree.py`). It is pushed with git over SSH as a commit on
-   HEAD, or HEAD itself when it holds the tree, with each commit an argument
-   names (fast's base, `--at`), which are resolved here: a branch there is
-   not this one. The commit where HEAD left the released branch goes by value
-   (`HQ_GATE_RELEASED`), and a gate there that needs it and was handed none fails. The push skips the repository's pre-push hook, which guards
-   a push to its forge, since these refs publish nothing. fast's default base is resolved here too, from this
-   checkout's chain of passed trees, which is also synced there,
-   so it selects what it would select here. A run that may compose (the
-   composed suite, fast, perf and a composed look) picks the set here,
-   as a run here would, and sends the extension tree it picked the same way,
-   to the clone of the same name as the checkout `HQ_LOCAL_PYTHONPATH` names,
-   beside HQ's there, with `HQ_LOCAL_PLUGINS`. The tree sent composes it there
-   as it stands, never picking again; one that cannot send it runs here.
-2. There, the run takes the first free worktree of this checkout's under
-   `~/.cache/hq-gates` (the checkout is keyed by its machine and path), held
-   with `flock` until the run ends, so two runs at once never share one and
-   each tree a checkout sends finds the environment and caches the last one
-   warmed. The worktree is reset to the commit sent, everything an earlier
-   run left that git tracks or does not ignore removed, and the pushed refs
-   are deleted. Its HEAD is then this checkout's HEAD, with the rest of the
-   tree as uncommitted work, so a step that reads HEAD (a look's
-   `catalog:<sheet>`) reads the change it would read here. The extension
-   tree sent beside it is laid out the same way, so a step there names the
-   extension commit it would name here. A new one holds the files `.worktreeinclude` names as that
-   checkout has them. A file under `var/` that an argument names (a `--eval`
-   probe) is staged before the run and laid in. A worktree untouched for a
-   day is removed as the next run starts.
-3. The same `mise run <task> <arguments>` runs in it, the arguments as mise
-   parsed them here, with each variable of this run that changes what a gate
-   does (`CARRIED`, such as `HQ_BROWSER_ENGINE`) and this run's output mode,
-   since the run there writes to no terminal. Every other variable a gate
-   reads is named in `LEFT` with why the run there reads its own. Closing the
-   connection stops it.
-   The run only checks, as CI's gates do: fast's fixes ran here before the
-   tree was sent, its line naming what they rewrote follows the verdict, and a
-   run that leaves the worktree holding any tree but the one sent fails,
-   naming each file it changed.
-4. What it wrote comes back, archived there as the run ends, while the
-   worktree is still its own: each `var/gate/` verdict that names the tree
-   sent (any other is left there, and said so), the logs, `var/look/` and
-   `var/perf/`. A look's folder is reserved here before the run is sent
-   (`runs.RUN`), since runs sent at once shoot in worktrees of their own
-   there and land in this checkout's one `var/look/`.
-   A pass fast recorded there is recorded here only then, its file naming the
-   machine it ran on.
-
-One SSH connection carries every step (`ControlMaster`), with no agent or
-display forwarded. The machine needs mise, `flock` (util-linux), a `python3`
-for its room and the
-checkouts (the extension
-clone for fast and the composed suite), and nothing that writes to GitHub or reaches
-production; a run of browser tests installs the engine it draws in.
+`mise run test` runs one at a time on the machine, whichever checkout asked,
+through mise's own task lock, since test runs side by side push an 8 GB Mac
+into swap and end no sooner. Every other gate starts when it is asked for. A
+worktree runs `fast` and the tests it names, and the whole suites are
+GitHub's; `mise run check` runs them here one after another, for a machine
+with room for it.
 
 ### What the gates need
 
@@ -1155,11 +629,11 @@ each pin lives. Beyond those:
   the list, the first in the project's `.venv` and each other in its own
   `.venv-<version>`, with uv supplying the interpreter.
 - **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
-- **A container runtime** for `build`'s gates, `browser --linux` and
-  `perf --image`. CodeQL wants about 2 GB of memory. On a Mac each of those
-  tasks starts colima's VM when no daemon answers and stops it when the run
-  that started it ends (`mise-tasks/image/docker`), since a running VM never
-  hands its memory back to macOS; a VM started by hand is left alone.
+- **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
+  of those tasks starts colima's VM when no daemon answers and stops it when
+  the run that started it ends (`mise-tasks/image/docker`), since a running VM
+  never hands its memory back to macOS; a VM started by hand is left alone.
+- **About 2 GB of memory** for CodeQL.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 
@@ -1292,11 +766,10 @@ host name outside the reserved and shared ranges it names.
 
 | To run | Command |
 | --- | --- |
-| both estates in another engine | `HQ_BROWSER_ENGINE=chromium` or `firefox` |
+| both estates in another engine | `HQ_BROWSER_ENGINE=chromium` |
 | the legs named | `mise run browser <leg>...` (`webkit`, `catalog`, `demo`) |
 | one CI share of a leg | `HQ_SHARD=2/4 mise run browser:webkit` |
 | one browser test | `mise run test <label>`, which installs the engine first |
-| a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 
 `browser:webkit` runs every browser test but the catalog's walks in WebKit,
 which judges, since HQ is read in Safari. Chromium is a second opinion,
@@ -1318,22 +791,11 @@ its share of the pages (`BrowserGate.mine`); any other test runs in the one
 share its id picks (`hq/platform/core/tests/shards.py`). The shares
 together run the whole gate, which GateReferenceTests holds.
 
-`browser --linux` draws in Chromium unless `--engine` names another. It runs
-on this checkout inside the Playwright image `ci.yml` gives the browser job, as
-linux/amd64 with the job's options, set up as the toolchain action sets a
-runner up. A failed rule's screenshots land in `var/browser-failures/`, as on
-the Mac.
-
-The VM it starts runs x64 through Rosetta, and emulated, the browser draws
-slower than on a runner. So a rule that reads a page against its frames fails
-more often than in CI: a whole leg's classes side by side fail far past CI's
-list, and two classes named as labels come closer to it.
-
 What the browser gates read from the environment:
 
 | Variable | Set by | Does |
 | :--- | :--- | :--- |
-| `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, `chromium` or `firefox` |
+| `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
 | `HQ_BROWSER_FACE` | development | `fallback` draws the browser gates with Inter withheld, in the stack's next face (`--fallback-face`) |
 | `HQ_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole of it |
@@ -1372,8 +834,8 @@ call and navigation). Then the test or fixture fails with `Stalled` and the
 run goes on.
 
 One that does not stop within 30 seconds of that ends its process, and a
-parallel worker that ends stops the whole run. So a hang never holds the heavy
-turn or a CI job until its bound. A loop that spins spends CPU, so the watch
+parallel worker that ends stops the whole run. So a hang never holds
+a CI job until its bound. A loop that spins spends CPU, so the watch
 keeps it. A page that keeps drawing while a gate waits on it is the usual
 one, so every wait a gate's page does is Playwright's own, held to the
 context's timeout: a promise a gate's `page.evaluate` is handed back is
@@ -1381,27 +843,10 @@ waited on through `wait_for_function` (`tools/browser/reading.py`,
 `bounded`), whose timeout fails the test with what it waited on. A spin anywhere else is bounded by its job's
 `timeout-minutes` on CI.
 
-A run stopped from outside (a cancelled job, a task's timeout, `kill`) names
-the test each marked process was in, and each dumps its stacks as it ends
-(faulthandler, on `SIGTERM`):
-
-```text
-heavy: stopped by SIGTERM in example.tests.Hung.test_forever (pid 4121)
-```
-
-A hang outside every test process's watch (a worker that never starts, a
-parent waiting on a pipe, a process stuck on its way out) is the measurer's
-(`tools/lib/measured`, which runs every heavy gate). While its tree holds a
-test run, a test beginning in any process (each mark is left in the folder
-`HQ_TEST_MARKS` names) or the tree spending 1% of a core is progress. With
-neither for twice `HQ_TEST_STALL_SECONDS`, so a test's own watch fails it
-first, it names the test each process was in, has each dump its stacks
-(faulthandler, on `SIGUSR1`), stops the whole tree and exits 124, which
-frees the heavy turn:
-
-```text
-heavy: no test began and the run spent under 1% of a core for 10m00s, so it is stopped; hung in example.tests.Hung.test_forever (pid 4121, for 10m02s)
-```
+A test process stopped from outside dumps its stacks as it ends (faulthandler,
+on `SIGTERM`). A hang outside every test process's watch (a worker that never
+starts, a parent waiting on a pipe, a process stuck on its way out) ends at
+its task's timeout or its job's `timeout-minutes`.
 
 #### Looking at a page
 
@@ -1415,8 +860,8 @@ showcase and standard seeds hold each extension's demo too, and `all` reads
 the record pages it names ([Plugins](Plugins.md#demo-data)). A bare word is the
 one page of the estate whose path it ends (`contacts`), and the run's lines name that
 page as `estate/<path>`; a word that ends several paths or none is refused with
-the nearest. An unknown page, rule, probe or seed is refused in seconds, before the look
-takes its turn; a record's page, named by its route or a template,
+the nearest. An unknown page, rule, probe or seed is refused in seconds, before the estate
+is drawn; a record's page, named by its route or a template,
 is checked once the run has built the estate. Either refusal exits 64 and
 ends on the command that runs the look again with each refused name swapped
 for its nearest, the flags as given. Without `--composed`, a
@@ -1433,14 +878,6 @@ sources) and the look asks every file of the page from that site served as
 `browser:demo` serves it, so a check judges what a visitor of the published
 demo draws, its policy and scripts included. `mise run dev:look demo/all`
 looks at each page `browser:demo` loads.
-
-A look of many pages (`all`) is split among processes, each with its own
-browser and a copy of the test database, its pages dealt as CI deals a
-browser gate's sweep (`tools/look/shares.py`). Each says
-the page it is on as it starts, after its share (`share 2/4:`); every page's
-lines then follow in the order asked, as one process prints them, and a
-line names how many processes looked. A share that ends early fails the
-run, naming its pages.
 
 A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
@@ -1494,9 +931,7 @@ its database in `var/dev-look/composed/`.
 
 A look holds still: the page's clock is frozen at the moment the run began
 (its `--base` run shares that instant), and each screenshot is taken with
-animations finished. A file that changes in the checkout while the run draws
-(any file git does not ignore) fails it, since its shots and verdict would mix
-two trees.
+animations finished.
 
 `--open` opens disclosures round after round until nothing more opens, then
 shows one popover of each kind on its own, shot as
@@ -1536,13 +971,11 @@ finds is written in the run's folder (`<page>-<width>.txt`) as the run goes, so 
 once the run ends; a run that fails prints each page's first finding, its
 check named first. Console errors, uncaught script errors and policy refusals
 are judged as findings are: without a base any fails the run, against one only
-a new one does. A file a page or the look can read (`SURVEY_INPUTS` in
-`tools/look/base.py`, with the look's own code) that changes
-while the run draws is named in its last line with the tree it began on: what
-it found stands, and the gate keeps no pass of a tree that moved (`tree -`).
+a new one does. A look run under a gate keeps no pass of a tree that changed
+while it drew (`tree -`).
 
-`--base <ref>` looks at the same pages at `<ref>` first, in a temporary
-worktree that runs the base's own look, catalog, fixtures and seeds, with only
+`--base <ref>` looks at the same pages at `<ref>` beside this checkout's look,
+a process each, in a temporary worktree that runs the base's own look, catalog, fixtures and seeds, with only
 this checkout's probes laid over it, so both are judged by this checkout's
 rules. A probe laid over that does not import there is put back as the base
 has it, or taken out where the base has none, and should the base's own look
@@ -1655,7 +1088,7 @@ A page asked that answers anything but 200 fails the run, except one the
 measures it on this side alone, outside the count of pages compared. The
 stress sets live in the test tree, so no server can serve them to `--seed`. Like `dev:look`,
 perf refuses a page or data set it cannot serve, with the nearest names, before
-it waits for the heavy turn.
+it starts a server.
 
 Each run is kept as `var/perf/<run>.json`, saved after each measurement. A
 failed one is recorded with its error and the rest go on, and each step says
@@ -1664,7 +1097,7 @@ and `<run>.table` has every page.
 
 Memory is what the server allocated: a scratch server's footprint on macOS
 and its proportional set size with its swapped share on Linux, the readings
-the heavy gates' peak memory takes, or an image's cgroup `anon`, the same
+a measured run's peak memory takes, or an image's cgroup `anon`, the same
 reading a release's page shows of production. A container's
 `memory.current`, `docker stats` and a process's RSS add clean pages of the
 files it mapped or read (the shared libraries, the database), charged to

@@ -2,7 +2,7 @@
 Free text a person wrote (a record's notes, a message), with the names HQ
 knows in it as links and its line breaks kept by the class, not by markup:
 
-  {% include "partials/_linked_text.html" with parts=record.notes|named_links only %}
+  {% include "partials/_linked_text.html" with parts=parts only %}
 
 `named_links` (`application.where_it_runs.named_links`) splits the text into
 its plain stretches and the links of the names in it.

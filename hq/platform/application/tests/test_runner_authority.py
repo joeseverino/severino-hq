@@ -10,7 +10,7 @@ from hq.platform.core.models import AuditLog, Revision
 from hq.platform.search_index.models import SearchDocument
 
 from ..capabilities import capability_registry, execute_capability
-from ..integration_specs import CapabilitySpec
+from ..integration_specs import IDEMPOTENCY_FIELD, CapabilitySpec
 from ..security import AGENT_SURFACES, INTERNAL_INTERFACE, MCP_INTERFACE, Principal, operator_capabilities
 from .procedures import Supply, manifest
 
@@ -57,6 +57,16 @@ class RefusedAtTheRunnerTests(TestCase):
                 with self.subTest(capability=spec.name, interface=caller.interface, person=caller.person_key):
                     self._refused(spec, caller, *map(str, spec.required_capabilities))
         self.assertTrue(refused)
+
+    def test_a_command_that_takes_a_target_refuses_a_call_without_one(self):
+        held = Principal("example-operator", "web", operator_capabilities(), person_key="example-key")
+        targeted = [spec for spec in capability_registry() if spec.target and spec.permitted_to(held)]
+        self.assertTrue(targeted)
+        for spec in targeted:
+            with self.subTest(capability=spec.name):
+                payload = {IDEMPOTENCY_FIELD: "once"} if spec.effect.changes else {}
+                result = execute_capability(spec.name, payload, principal=held)
+                self.assertEqual(result["error"]["code"], "target_required", result)
 
     def _refused(self, spec: CapabilitySpec, caller: Principal, *named: str) -> None:
         """Refused as ``forbidden`` naming one of ``named``, with a denial recorded and nothing else written."""

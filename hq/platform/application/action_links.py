@@ -23,6 +23,7 @@ lazy from . import automation_runs, capabilities, capability_policy
 lazy from .asks import ASK
 lazy from .command_routes import command_reach, command_url
 lazy from .connections.catalog import permissions_missing
+lazy from .connections.setup import documentation
 lazy from .integration_specs import TARGET
 
 if TYPE_CHECKING:
@@ -49,8 +50,8 @@ def connection_action_links(spec: ConnectionSpec) -> tuple[ActionLink, ...]:
             continue
         seen.add(url)
         actions.append(read_link(name, label, url))
-    if spec.documentation_url:
-        actions.append(read_link("documentation", "Documentation", spec.documentation_url))
+    if url := documentation(spec):
+        actions.append(read_link("documentation", "Documentation", url))
     return tuple(actions)
 
 
@@ -151,8 +152,14 @@ class Press:
     # Its command's refusal as the answer that keeps it read it (``asked``); empty, it is
     # asked now. Loose, so an answer's schema that leaves a press out never builds a refusal's.
     answered: tuple[Any, ...] = field(default=(), compare=False)
+    # What pressing it posts, by name, beside its address: one of its command's modes, a
+    # field its view reads, what it acts on, or the ``next`` it returns to.
+    sends: Mapping[str, str] = field(default_factory=dict)
     # Whether it opens its command's form to be filled, where a route of its own would run it at once.
     form: bool = False
+    # Whether it is the press on its command's own confirmation, the one
+    # place a command that destroys is posted from.
+    confirms: bool = False
     # Whether it asks for its work where its command has a route only for that (``asks.AskMixin``).
     asks: bool = False
     # The page that offers each of several presses in the same words, which
@@ -162,9 +169,12 @@ class Press:
     def __post_init__(self) -> None:
         if capabilities.capability_spec(self.capability) is None:
             raise ValueError(f"{self.capability!r} is not a command HQ has.")
+        if self.sends and self.opens:
+            raise ValueError(f"A press of {self.capability} opens a page that asks, so it sends nothing.")
         # A press is a key of the findings a cause folds, so what it holds is frozen.
         object.__setattr__(self, "given", frozendict(self.given))
         object.__setattr__(self, "at", frozendict(self.at))
+        object.__setattr__(self, "sends", frozendict(self.sends))
         if isinstance(self.target, Mapping):
             object.__setattr__(self, "target", frozendict(self.target))
 
@@ -195,23 +205,33 @@ class Press:
         return "" if isinstance(self.target, Mapping) else self.target
 
     @property
-    def reach(self) -> tuple[str, str]:
-        """Where it is pressed, and how; no address where its command is not mounted."""
+    def opens(self) -> bool:
+        """Whether it only opens a page that asks: its form, or, for a command
+        that destroys, the confirmation it is posted from."""
 
-        named = dict(self.target) if isinstance(self.target, Mapping) else {}
-        if self.form:
-            url, answers_get = command_url(self.capability, self.subject, **named), True
-        else:
-            url, answers_get = command_reach(
-                self.capability, self.at or self.target, ASK if self.asks else self.variant
-            )
-        return with_query(url, self.given) if url and self.given else url, "GET" if answers_get else "POST"
+        return self.form or (self.spec.effect is Effect.DESTRUCTIVE and not self.confirms)
+
+    @property
+    def reach(self) -> tuple[str, str]:
+        """Where it is pressed, and how; no address where its command is not
+        mounted. One that ``opens`` goes to the page its route draws, else to
+        its command's own."""
+
+        url, answers_get = command_reach(self.capability, self.at or self.target, ASK if self.asks else self.variant)
+        posts = not answers_get or bool(self.sends) or self.confirms
+        if posts and self.opens:
+            named = self.target if isinstance(self.target, Mapping) else {}
+            url, posts = command_url(self.capability, self.subject, **named), False
+        return with_query(url, self.given) if url and self.given else url, "POST" if posts else "GET"
 
     @property
     def refused(self) -> Refused | None:
         """Why its command would be refused for its record now, whoever asks; None where it would run."""
 
-        return self.answered[0] if self.answered else capabilities.refusal(self.capability, self.target, self.given)
+        if self.answered:
+            return self.answered[0]
+        # Asked of every field the call carries, those it posts included, as the call itself is.
+        return capabilities.refusal(self.capability, self.target, {**self.sends, **self.given})
 
     def asked(self) -> Press:
         """It with its command's refusal read once, for a derivation that
@@ -245,6 +265,7 @@ def offer(press: Press, reader: Principal) -> ActionLink | None:
         method=method,
         capability=press.capability,
         target=press.subject,
+        sends=frozendict(press.sends),
         reason=press.reason,
         refusal=refused.said if refused else "",
         settles=bool(refused and refused.settles),

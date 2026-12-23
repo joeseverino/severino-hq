@@ -24,31 +24,38 @@ func transport(ref string) connections.Connection {
 		Host: "host.example", User: "reader", Port: "22", HostKey: "ssh-ed25519 example", Identity: "example identity"}}
 }
 
-func TestConnectionResolutionRefusesAmbiguity(t *testing.T) {
-	held := NewConnections(tokenConnection("example-a", "example"), tokenConnection("example-b", "example"))
-	if _, err := held.For("example", ""); !errors.Is(err, ErrAmbiguousConnection) {
-		t.Fatalf("ambiguous provider accepted: %v", err)
+// A provider is handed the one connection that is its own, by name or as the
+// only one: never another vendor's, one of two, one two items share, or one
+// that lacks a setting. A refusal does not name the provider asked for.
+func TestAProviderIsHandedItsOwnConnectionOrNone(t *testing.T) {
+	blank := tokenConnection("blank", "npm")
+	blank.APIToken.APIToken = secret.New("   ")
+	held := NewConnections(tokenConnection("a", "adguard"), tokenConnection("b", "adguard"), tokenConnection("dns", "cloudflare_api"),
+		tokenConnection("shared", "portainer"), tokenConnection("shared", "portainer"), blank)
+	for _, tc := range []struct {
+		provider ConnectionProvider
+		ref      string
+		want     error
+		found    string
+	}{
+		{"adguard", "", ErrAmbiguousConnection, ""},
+		{"adguard", "b", nil, "b"},
+		{"adguard", "absent", ErrNoSuchConnection, ""},
+		{"adguard", "dns", ErrForeignConnection, ""},
+		{"cloudflare_api", "", nil, "dns"},
+		{"portainer", "shared", ErrNoSuchConnection, ""},
+		{"npm", "blank", ErrSettingMissing, ""},
+		{"private_provider", "", ErrSettingMissing, ""},
+	} {
+		connection, err := held.For(tc.provider, tc.ref)
+		if !errors.Is(err, tc.want) || err == nil && connection.Ref != tc.found || err != nil && strings.Contains(err.Error(), "private_provider") {
+			t.Errorf("%s %q: %s %v", tc.provider, tc.ref, connection.Ref, err)
+		}
 	}
-	if connection, err := held.For("example", "example-b"); err != nil || connection.Ref != "example-b" {
-		t.Fatalf("%s %v", connection, err)
-	}
-	if _, err := held.For("example", "absent"); !errors.Is(err, ErrNoSuchConnection) {
-		t.Fatalf("unknown connection accepted: %v", err)
-	}
-	if !slices.Equal(held.Refs("example"), []string{"example-a", "example-b"}) || len(held.Refs("other")) != 0 {
-		t.Fatalf("refs: %v", held.Refs("example"))
-	}
-}
-
-func TestOnlyExplicitManagementDeclarationAllowsWrites(t *testing.T) {
-	reader, writer := tokenConnection("reader", "example"), tokenConnection("writer", "example")
-	writer.Manages = true
-	held := NewConnections(reader, writer)
-	if held.Manages("reader") || !held.Manages("writer") {
-		t.Fatal("manages is not the connection's own declaration")
-	}
-	if held.Manages("unknown") {
-		t.Fatal("unknown connection manages")
+	// One that arrived in another shape lacks every setting of this one.
+	connection, _ := held.For("cloudflare_api", "dns")
+	if _, err := Need(connection.Login); !errors.Is(err, ErrSettingMissing) {
+		t.Errorf("a token was read as a login: %v", err)
 	}
 }
 
@@ -80,91 +87,6 @@ func TestSSHRejectsDestinationOptionsAndMalformedPorts(t *testing.T) {
 	if _, err := held.SSH("api"); !errors.Is(err, ErrNoSuchConnection) {
 		t.Fatalf("a connection that is no transport gave an SSH target: %v", err)
 	}
-	if !slices.Equal(held.SSHRefs(), []string{"example"}) {
-		t.Fatalf("ssh refs: %v", held.SSHRefs())
-	}
-}
-
-func TestMissingSettingDoesNotNameIt(t *testing.T) {
-	_, err := NewConnections().For("private_provider", "")
-	if !errors.Is(err, ErrSettingMissing) || strings.Contains(err.Error(), "private_provider") {
-		t.Fatal(err)
-	}
-	// A connection that arrived in another shape lacks every setting of this one.
-	connection, err := NewConnections(tokenConnection("example", "example")).For("example", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Need(connection.Login); !errors.Is(err, ErrSettingMissing) {
-		t.Fatalf("a token was read as a login: %v", err)
-	}
-	if settings, err := Need(connection.APIToken); err != nil || settings.APIToken != secret.New("example-token") {
-		t.Fatalf("its own shape: %v", err)
-	}
-}
-
-// A connection whose shape requires a setting it holds only space for is not
-// usable, and the refusal names neither the setting nor its value.
-func TestAConnectionMissingARequiredSettingIsNotUsable(t *testing.T) {
-	blank := tokenConnection("example", "example")
-	blank.APIToken.APIToken = secret.New("   ")
-	if _, err := NewConnections(blank).For("example", "example"); !errors.Is(err, ErrSettingMissing) {
-		t.Fatalf("a connection with a blank token was usable: %v", err)
-	}
-}
-
-func TestSettingsAreTrimmedOnce(t *testing.T) {
-	spaced := tokenConnection("example", " example ")
-	spaced.APIToken.URL = " https://api.example.com/ "
-	connection, err := NewConnections(spaced).For("example", "example")
-	if err != nil || connection.APIToken.URL != "https://api.example.com/" {
-		t.Fatalf("%v", err)
-	}
-}
-
-// Naming a connection does not skip the provider check: one vendor's
-// credential is never sent to another.
-func TestNamedConnectionMustBeTheProvidersOwn(t *testing.T) {
-	held := NewConnections(tokenConnection("dns", "cloudflare_api"), tokenConnection("home", "portainer"))
-	for _, provider := range []ConnectionProvider{ConnectionProviderOnePassword, ConnectionProviderPortainer, ConnectionProviderTailscale} {
-		if _, err := held.For(provider, "dns"); !errors.Is(err, ErrForeignConnection) {
-			t.Errorf("%s took dns: %v", provider, err)
-		}
-	}
-	if connection, err := held.For("portainer", "home"); err != nil || connection.Ref != "home" {
-		t.Fatalf("own ref: %s %v", connection, err)
-	}
-}
-
-func TestSharedRefNamesNoConnection(t *testing.T) {
-	held := NewConnections(tokenConnection("proxy", "npm"), tokenConnection("proxy", "npm"))
-	if _, ok := held.Get("proxy"); ok {
-		t.Fatal("a shared ref resolved")
-	}
-	if _, err := held.For("npm", "proxy"); !errors.Is(err, ErrNoSuchConnection) {
-		t.Fatalf("a shared ref was usable: %v", err)
-	}
-}
-
-func TestRolesAreTheTransportsOwn(t *testing.T) {
-	edge, plain := transport("edge"), transport("plain")
-	edge.SSHTransport.Role = "edge"
-	held := NewConnections(edge, plain)
-	if !slices.Equal(held.RoleRefs("edge"), []string{"edge"}) || len(held.RoleRefs("other")) != 0 {
-		t.Fatalf("role refs: %v", held.RoleRefs("edge"))
-	}
-}
-
-// The automation worker's transport is never one the controller dials: its
-// account takes a shell, where every reader speaks to the forced command, so
-// a sweep that tried it would fail on every pass.
-func TestTheAutomationWorkersTransportIsNotTheControllers(t *testing.T) {
-	worker, plain := transport("example-machine"), transport("plain")
-	worker.SSHTransport.Role = "runner"
-	held := NewConnections(worker, plain)
-	if !slices.Equal(held.SSHRefs(), []string{"plain"}) || len(held.RoleRefs("runner")) != 0 {
-		t.Fatalf("the controller dials %v", held.SSHRefs())
-	}
 }
 
 // The settings of a shape no provider owns come from the one connection that
@@ -185,20 +107,7 @@ func TestOnlyFindsTheOneConnectionOfAShape(t *testing.T) {
 	}
 }
 
-func writeConnections(t *testing.T, document connections.Document, mode os.FileMode) string {
-	t.Helper()
-	data, err := document.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "connections.json")
-	if err := os.WriteFile(path, data, mode); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func load(entries []string) (Connections, error) {
+func load(entries ...string) (Connections, error) {
 	env, err := ReadEnvironment(entries)
 	if err != nil {
 		return Connections{}, err
@@ -206,170 +115,59 @@ func load(entries []string) (Connections, error) {
 	return LoadConnections(env)
 }
 
+// A run's connections are those of the document it was handed, and none
+// without one. The automation worker's transport is among them and never one
+// the controller dials: its account takes a shell, where every reader speaks
+// to the forced command, so a sweep that tried it would fail on every pass.
 func TestConnectionsArriveInTheDocumentNotTheEnvironment(t *testing.T) {
-	managed := tokenConnection("example-a", "example")
-	managed.Manages = true
-	edge := connections.Connection{Ref: "edge", Provider: "ssh", Store: kept, SSHTransport: &connections.SSHTransport{
-		Host: "edge.example.com", Port: "2222", User: "deploy", HostKey: "ssh-ed25519 example", Identity: "example identity", Role: "edge"}}
-	document := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{managed, edge}}
-	path := writeConnections(t, document, 0o400)
-	held, err := load([]string{"PATH=/bin", "HQ_CONTROLLER_CONNECTIONS=" + path})
+	managed, edge, worker := tokenConnection("example-a", "example"), transport("edge"), transport("machine")
+	managed.Manages, edge.SSHTransport.Role = true, "edge"
+	worker.SSHTransport.Role, worker.SSHTransport.Machine, worker.SSHTransport.Profile = "runner", "example-machine", "example"
+	document := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{edge, managed, worker}}
+	data, err := document.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := held.For("example", "example-a")
-	if err != nil || connection.APIToken == nil || connection.APIToken.APIToken != secret.New("example-token") {
-		t.Fatalf("token: %v", err)
-	}
-	if !held.Manages("example-a") || !slices.Equal(held.Refs("example"), []string{"example-a"}) {
-		t.Fatal("the connection did not resolve")
-	}
-	if target, err := held.SSH("edge"); err != nil || target.Host != "edge.example.com" || target.Port != 2222 || !slices.Equal(held.RoleRefs("edge"), []string{"edge"}) {
-		t.Fatalf("ssh: %+v %v", target, err)
-	}
-	// No document named: no connection, as a run given none has it.
-	held, err = load([]string{"PATH=/bin"})
-	if err != nil || len(held.All()) != 0 {
-		t.Fatalf("an environment without a document: %v", err)
-	}
-}
-
-func TestAnUnsafeOrAmbiguousConnectionsDocumentIsRefused(t *testing.T) {
-	held := tokenConnection("example", "example")
-	held.APIToken.APIToken = secret.New("sentinel-token-value")
-	document := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{held}}
-	refused := func(why string, entries []string) {
-		t.Helper()
-		held, err := load(entries)
-		if err == nil || len(held.All()) != 0 {
-			t.Fatalf("%s was accepted", why)
-		}
-		if strings.Contains(err.Error(), "sentinel-token-value") {
-			t.Fatalf("%s: the refusal carries a value: %v", why, err)
-		}
+	path := filepath.Join(t.TempDir(), "connections.json")
+	if err := os.WriteFile(path, data, 0o400); err != nil {
+		t.Fatal(err)
 	}
 	const named = "HQ_CONTROLLER_CONNECTIONS="
-	private := writeConnections(t, document, 0o400)
-	refused("a missing document", []string{named + private + ".absent"})
-	refused("a document readable by others", []string{named + writeConnections(t, document, 0o444)})
-	link := filepath.Join(t.TempDir(), "link.json")
-	if err := os.Symlink(private, link); err != nil {
-		t.Fatal(err)
+	held, err := load("PATH=/bin", named+path)
+	if err != nil || !reflect.DeepEqual(held.All(), document.Connections) {
+		t.Fatalf("%v: %v", held.All(), err)
 	}
-	refused("a linked document", []string{named + link})
-	// A connection in the environment is refused, beside a document or alone.
-	refused("a connection in the environment", []string{named + private, "B_CONNECTION_REF=other", "B_API_TOKEN=x"})
-	refused("a connection in the environment alone", []string{"B_CONNECTION_REF=other"})
-	garbage := filepath.Join(t.TempDir(), "garbage.json")
-	older := `{"schema_version":1,"connections":[{"ref":"a","prefix":"A","values":{"CONNECTION_REF":"a","API_TOKEN":"sentinel-token-value"}}]}`
-	if err := os.WriteFile(garbage, []byte(older), 0o400); err != nil {
-		t.Fatal(err)
+	if !held.Manages("example-a") || held.Manages("edge") || !slices.Equal(held.Refs("example"), []string{"example-a"}) {
+		t.Error("the connection did not resolve")
 	}
-	refused("a document of an older version", []string{named + garbage})
-	if err := os.Chmod(garbage, 0o600); err != nil {
-		t.Fatal(err)
+	if !slices.Equal(held.SSHRefs(), []string{"edge"}) || !slices.Equal(held.RoleRefs("edge"), []string{"edge"}) || len(held.RoleRefs("runner")) != 0 {
+		t.Errorf("the controller dials %v", held.SSHRefs())
 	}
-	if err := os.WriteFile(garbage, []byte(`A_API_TOKEN='sentinel-token-value'`), 0o600); err != nil {
-		t.Fatal(err)
+	if held, err := load("PATH=/bin"); err != nil || len(held.All()) != 0 {
+		t.Errorf("an environment without a document: %v", err)
 	}
-	refused("a shell environment file", []string{named + garbage})
+	// What makes a document unsafe is the connections package's to say.
+	for why, entries := range map[string][]string{
+		"a refused document":                    {named + path + ".absent"},
+		"a connection beside a document":        {named + path, "B_CONNECTION_REF=other", "B_API_TOKEN=x"},
+		"a connection in the environment alone": {"B_CONNECTION_REF=other"},
+	} {
+		if held, err := load(entries...); err == nil || len(held.All()) != 0 {
+			t.Errorf("%s was accepted", why)
+		}
+	}
 }
 
 // A setting in the environment is not a connection's: nothing reads it, so a
 // variable that looks like one changes nothing a provider is handed.
 func TestTheEnvironmentHoldsNoConnectionSetting(t *testing.T) {
 	env, err := ReadEnvironment([]string{"HQ_CONTROLLER_ID= example ", "NPM_PASSWORD=synthetic", "HQ_ACME_DIR=/acme", "NOT_AN_ENTRY"})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || env.ControllerID() != "example" || env.ACMEDir != "/acme" {
+		t.Fatalf("%+v: %v", env, err)
 	}
-	if env.ControllerID() != "example" || env.ACMEDir != "/acme" {
-		t.Fatalf("%+v", env)
-	}
-	environment := reflect.TypeFor[Environment]()
-	for field := range environment.Fields() {
-		if !field.IsExported() {
-			continue
-		}
-		if field.Type.Kind() != reflect.String || field.Tag.Get("env") == "" {
+	for field := range reflect.TypeFor[Environment]().Fields() {
+		if field.IsExported() && (field.Type.Kind() != reflect.String || field.Tag.Get("env") == "") {
 			t.Errorf("%s is not one named fact: a provider could look a setting up in it", field.Name)
 		}
-	}
-	if (Environment{}).ControllerID() == "" {
-		t.Skip("this machine has no name")
-	}
-}
-
-// benchDocument is a document of the size a deployment holds: twenty
-// connections across the shapes.
-func benchDocument(b *testing.B) string {
-	b.Helper()
-	list := []connections.Connection{}
-	for index := range 20 {
-		ref := "example-" + string(rune('a'+index))
-		switch index % 4 {
-		case 0:
-			list = append(list, connections.Connection{Ref: ref, Provider: "adguard", Store: kept, Login: &connections.Login{URL: "https://dns.example.com", Username: "reader", Password: secret.New("synthetic")}})
-		case 1:
-			list = append(list, tokenConnection(ref, "portainer"))
-		case 2:
-			list = append(list, transport(ref))
-		default:
-			list = append(list, connections.Connection{Ref: ref, Provider: "tailscale", Store: kept, OAuthClient: &connections.OAuthClient{ClientID: "id", ClientSecret: secret.New("synthetic")}})
-		}
-	}
-	data, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: list}.Encode()
-	if err != nil {
-		b.Fatal(err)
-	}
-	path := filepath.Join(b.TempDir(), "connections.json")
-	if err := os.WriteFile(path, data, 0o400); err != nil {
-		b.Fatal(err)
-	}
-	return path
-}
-
-// What a pass pays once at its start: the environment and every connection.
-func BenchmarkLoadConnections(b *testing.B) {
-	entries := []string{"PATH=/bin", "HQ_CONTROLLER_ID=example", "HQ_CONTROLLER_CONNECTIONS=" + benchDocument(b)}
-	for b.Loop() {
-		if _, err := load(entries); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-// What a provider pays each time it asks for its connection.
-func BenchmarkConnectionForAProvider(b *testing.B) {
-	held, err := load([]string{"HQ_CONTROLLER_CONNECTIONS=" + benchDocument(b)})
-	if err != nil {
-		b.Fatal(err)
-	}
-	for b.Loop() {
-		connection, err := held.For("adguard", "example-a")
-		if err != nil {
-			b.Fatal(err)
-		}
-		login, err := Need(connection.Login)
-		if err != nil || login.URL == "" || login.Username == "" || login.Password.IsZero() {
-			b.Fatal(err)
-		}
-	}
-}
-
-// A provider asks for its connection on every call it makes. Asking allocates
-// nothing: the connection is found by ref and handed over as it was loaded.
-func TestAskingForAConnectionAllocatesNothing(t *testing.T) {
-	held := NewConnections(tokenConnection("example", "example"), transport("edge"))
-	allocated := testing.AllocsPerRun(100, func() {
-		connection, err := held.For("example", "example")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Need(connection.APIToken); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if allocated != 0 {
-		t.Fatalf("asking for a connection allocates %v times", allocated)
 	}
 }

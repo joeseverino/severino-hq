@@ -16,12 +16,18 @@ from hq.platform.application.automation_sources import (
     decisions,
     entry_url,
     playbook_table,
+    scan_notices,
     standing,
 )
 from hq.platform.application.automation_workers import profile_workers, workers_table
+from hq.platform.application.display_words import Code
+from hq.platform.application.labels import Listed, say, short_commit
+from hq.platform.application.moments import when
+from hq.platform.application.page_body import Section
 from hq.platform.application.pages import PageMixin
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import web_principal
-from hq.platform.application.tone import Phrase
+from hq.platform.application.tables import Cell, Said
 from hq.platform.core.writes import CommandPress
 lazy from hq.platform.application.asks import FAILED
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
@@ -30,7 +36,6 @@ lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 class PlaybooksView(PageMixin, TemplateView):
     """The adopted catalog, and what to do about a newer scanned commit."""
 
-    template_name = "control_plane/playbooks.html"
     page_title = "Playbooks"
 
     @cached_property
@@ -46,24 +51,55 @@ class PlaybooksView(PageMixin, TemplateView):
         return decisions(self.sources.pending, self.principal, diff=True)
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def status(self):
+        """The commit the playbooks were adopted at, the newer one that waits,
+        and whether HQ reaches the repository, from the newest scan that ended,
+        so a scan still waiting leaves it standing. A failure says why, then
+        when a scan last reached it, so the two never read as one event."""
+
         sources = self.sources
-        context.update(
-            page_aside="control_plane/_playbooks_read.html",
-            # View diff, Adopt all and Reject all side by side while a commit waits.
-            page_beside=MOST_BESIDE if sources.pending else "",
-            failed=(Phrase(sources.reach.note, sources.reach.tone) if sources.reach.state == FAILED else ""),
-            sources=sources,
-            # When HQ last reached the repository: a scan result is kept only by a read that succeeded.
-            read_at=newest.created_at if (newest := scan_result()) else None,
-            rows=playbook_table(sources.procedures, sources.pending, self.principal),
-            # HQ's playbook worker absent, with how to set it up: about no
-            # record with a page, so found by its key.
-            problems=worker_problems(self.principal),
-            workers=workers_table(profile_workers()),
+        catalog, pending, reach = sources.catalog, sources.pending, sources.reach
+        stands = waits = None
+        found: Said = None
+        if catalog:
+            commit, branch, adopted = short_commit(catalog.revision), Code(catalog.branch), when(catalog.created_at)
+            stands = (
+                say(t"Commit {commit} on {branch} by {Quoted(catalog.author)}, adopted {adopted}.")
+                if catalog.author
+                else say(t"Commit {commit} on {branch}, adopted {adopted}.")
+            )
+        if pending:
+            commit, branch = short_commit(pending.revision), Code(pending.proposal.branch)
+            waits = say(t"Commit {commit} on {branch}, waiting for adoption.")
+        if reach.state == FAILED:
+            # A scan result is kept only by a read that succeeded.
+            read = Cell.reading(at=newest.created_at) if (newest := scan_result()) else None
+            found = Cell(
+                parts=Listed(Cell.toned(reach.note, reach.tone), read, join="spaced"), data={"scan-failed": ""}
+            )
+        elif not sources.scan:
+            found = "No scan yet."
+        return stands, waits, found
+
+    @override
+    def problems(self):
+        """HQ's playbook worker absent, with how to set it up: about no record with a page, so found by its key."""
+
+        return worker_problems(self.principal)
+
+    @override
+    def body(self):
+        sources, workers = self.sources, workers_table(profile_workers())
+        return (
+            *(scan_notices(sources.pending) if sources.pending else ()),
+            playbook_table(sources.procedures, sources.pending, self.principal),
+            Section(workers.label, workers),
         )
-        return context
+
+    @override
+    def get_context_data(self, **kwargs):
+        # View diff, Adopt all and Reject all side by side while a commit waits.
+        return super().get_context_data(**kwargs) | {"page_beside": MOST_BESIDE if self.sources.pending else ""}
 
 
 class ProposalDecisionView(CommandPress):

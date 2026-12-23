@@ -8,14 +8,11 @@ lazy from hq.platform.core import template_contract
 
 HEAD = """# Shared UI
 
-What an extension's templates may use of the host's: the frames and their
-blocks, the public partials and what each reads, the host tags and filters,
-and the classes and `data-` hooks. Then each part's rules, the host's own
-parts' too, as its `Part` declares them (`rules`), grouped by its
-`purpose`. Written by `manage.py shared_ui_reference` from the host's templates
+Each shared part's rules, as its `Part` declares them (`rules`), grouped by its
+`purpose`. Written by `manage.py shared_ui_reference`
 (`hq.platform.core.template_contract`); a test fails when this file falls
-behind. The rules around it are in [Plugins](Plugins.md#shared-ui-contract),
-and those that hold across parts in [Design](Design.md).
+behind. What a page is made of is in [Plugins](Plugins.md#shared-ui-contract),
+and the rules that hold across parts in [Design](Design.md).
 
 """
 
@@ -25,9 +22,9 @@ def shared_ui_doc() -> Path:
 
 
 class Command(DerivedFileCommand):
-    help = "Write docs/Shared-UI.md from the host's templates, or --check it for drift."
-    source = "the host's templates"
+    help = "Write docs/Shared-UI.md from the shared parts, or --check it for drift."
+    source = "the shared parts"
 
     @override
     def emitted(self) -> dict[Path, str]:
-        return {shared_ui_doc(): HEAD + template_contract.markdown(template_contract.describe())}
+        return {shared_ui_doc(): HEAD + template_contract.rules()}

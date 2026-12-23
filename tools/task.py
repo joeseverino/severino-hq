@@ -125,7 +125,7 @@ class Drawn:
     templates: frozenset[str] = frozenset()
 
     def draws(self, template: str) -> bool:
-        """Whether it drew ``template``, named whole or by its last parts (``_container_detail.html``)."""
+        """Whether it drew ``template``, named whole or by its last parts (``_whatif_form.html``)."""
 
         return any(name == template or name.endswith(f"/{template}") for name in self.templates)
 

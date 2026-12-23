@@ -1,13 +1,20 @@
 """The topology HQ derives: its nodes, what carries what, and what each node measures."""
 
-from django.test import TestCase
+from types import SimpleNamespace
 
+from django.test import SimpleTestCase, TestCase
+
+from hq.platform.application.inventory_testing import store
+from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import READER, connection, declare
 
 from ..connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ..plugin_testing import offering
 from ..security import Capability
 from ..topology import derive_topology
+from ..topology_facts import add_observed_facts
+from ..topology_lenses import apply_trace
+from ..topology_model import Topology, TopologyEdge, TopologyNode
 from .sentinel import SentinelMixin
 
 
@@ -90,3 +97,61 @@ class OneNodePerThingTests(TestCase):
             e.kind for e in topology.edges if {e.source, e.target} - installs == {"certificate:example-wildcard"}
         }
         self.assertEqual(between, {"installs"})
+
+
+class PolicyVerdictTests(TestCase):
+    def test_a_path_the_policy_admits_or_cannot_judge_is_not_said_to_be_denied(self):
+        # HQ's machine, which took the reading, and an edge that admits it on 80 alone.
+        store(
+            "tailscale.device",
+            {"name": "a-controller", "user": "someone@example.test", "addresses": ["100.64.0.1"], "self": True},
+            {
+                "name": "an-edge",
+                "addresses": ["100.64.0.2"],
+                "reach": [
+                    {"port": 80, "who": ["someone@example.test"], "rules": []},
+                    {"port": 443, "who": ["tag:admin"], "rules": []},
+                ],
+            },
+        )
+        for denied, where in (
+            (True, {"endpoint": "100.64.0.2", "port": "443"}),
+            (False, {"endpoint": "100.64.0.2", "port": "80"}),
+            (False, {"endpoint": "100.64.0.2", "port": "8443"}),
+            (False, {"endpoint": "100.64.0.2", "port": "https"}),
+            (False, {"endpoint": "100.64.0.2"}),
+            (False, {"endpoint": "192.0.2.9", "port": "443"}),
+        ):
+            with self.subTest(**where):
+                status = certificate_served(unreachable=[{"domain": "app.example.com", **where}])
+                resource = SimpleNamespace(
+                    key="a-certificate", kind="tls.certificate", spec={}, status=status, conditions=[]
+                )
+                found = dict(add_observed_facts((resource,))["resource:a-certificate"])
+                self.assertEqual(found["unreachable"], "app.example.com")
+                self.assertEqual("path-denied" in found, denied)
+
+
+class TopologyTraceTests(SimpleTestCase):
+    def test_a_trace_follows_the_hops_asked_and_shows_only_the_links_it_took(self):
+        def edge(source, target):
+            return TopologyEdge(f"{source}-{target}", source, target, "feeds", "Feeds")
+
+        graph = Topology(
+            nodes=tuple(
+                TopologyNode(key, "resource", key.upper(), "Example", kind_key="example.record")
+                for key in ("a", "b", "c", "d", "aside")
+            ),
+            edges=(edge("a", "b"), edge("b", "c"), edge("c", "d"), edge("aside", "a"), edge("aside", "b")),
+        )
+        for direction, depth, followed, taken in (
+            # Not a number follows two hops, and one below one follows one.
+            ("outbound", "many", {"a": 0, "b": 1, "c": 2}, {"a-b", "b-c"}),
+            ("outbound", 0, {"a": 0, "b": 1}, {"a-b"}),
+            # The link between two neighbors is none the trace took.
+            ("both", 1, {"a": 0, "b": 1, "aside": 1}, {"a-b", "aside-a"}),
+        ):
+            with self.subTest(direction=direction, depth=depth):
+                traced, trace = apply_trace(graph, "a", direction=direction, depth=depth)
+                self.assertEqual(dict(trace.hops), followed)
+                self.assertEqual({found.id for found in traced.edges}, taken)

@@ -24,7 +24,7 @@ hide = true
 # Quick though it names the whole tree: mypy's cache (.mypy_cache, which a
 # worktree copies) rechecks only a changed module and those whose imports'
 # interfaces changed.
-tags = ["fast", "heavy"]
+tags = ["fast"]
 sources = [
   "**/*.py",
   "pyproject.toml",
@@ -114,7 +114,6 @@ run = "redocly lint --config=tools/lint/redocly.yaml --format=stylish hq/platfor
 ["lint:sdk-breaking"]
 description = "hq_sdk keeps the shape its base offered extensions, or PLUGIN_API_VERSION moves with the break"
 hide = true
-# A change to a module hq_sdk exports from selects it too (tools/gate/fast.py, exported).
 tags = ["fast"]
 sources = [
   "hq_sdk/**/*.py",
@@ -178,7 +177,7 @@ description = "mise.lock checksums every pinned tool for each gate platform, mis
 hide = true
 tags = ["fast"]
 sources = [
-  "controller/go.mod",
+  "go.mod",
   "Dockerfile",
   "composition/Dockerfile",
   "tools/pipeline/toolchain_lock.py",
@@ -355,6 +354,8 @@ hide = true
 tags = ["fast"]
 sources = [
   "controller/**",
+  "go.mod",
+  "go.sum",
   # workerd.gen.go's spec.
   "worker/package-lock.json",
   "pyproject.toml",
@@ -389,7 +390,7 @@ run = "go tool govulncheck -test ./..."
 # marks what they write.
 
 ["lint:drift-shared-ui-reference"]
-description = "docs/Shared-UI.md is what the host's templates offer an extension"
+description = "docs/Shared-UI.md is each shared part's rules as its Part declares them"
 hide = true
 extends = "drift"
 vars = { command = "shared_ui_reference", writes = "docs/Shared-UI.md" }

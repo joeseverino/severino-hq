@@ -1,10 +1,11 @@
 """Every page, as rendered, against the rules a page cannot be allowed to break.
 
 The interface checks read source, and source can say one thing in many ways; a
-page is one thing. This signs in, seeds the example estate, starts from every
-route that takes no argument and follows the links it finds, so detail pages
-are reached without anyone listing them. The plugin check crawls the pages an
-extension reaches the same way (``installed_pages``).
+page is one thing. This signs in, seeds the example estate with each installed
+extension's demo beside it, starts from every route that takes no argument and
+follows the links it finds, so detail pages are reached without anyone listing
+them. The plugin check crawls the pages an extension reaches the same way
+(``installed_pages``).
 
 Every page it reaches must answer, and each must have one heading, no form inside a form, no id used
 twice, and no em dash or count that disagrees with its noun ("1 resources",
@@ -26,11 +27,11 @@ from django.views.generic.base import TemplateResponseMixin
 
 from hq.platform.api.testing import ContractClient
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-from hq.platform.core import example_estate, revisions
+from hq.platform.core import revisions, seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
-from ..pages import RecordListMixin, RecordPageMixin
+from ..record_pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
 from .addresses import address
 
@@ -41,7 +42,8 @@ SKIPPED = re.compile(
     r"|/(export|download|file|report|count|glance|logout|refresh|callback|complete|status)/"
     r"|\.(json|csv|md|pem|txt|ics)$"
 )
-PAGE_LIMIT = 400
+# Past any estate's pages: a crawl that gets here is following addresses that never end.
+PAGE_LIMIT = 2000
 
 # Words ending in "s" that are not plurals, so "1 needs" and "1 status" pass.
 NOT_PLURAL = frozenset(
@@ -52,6 +54,7 @@ NOT_PLURAL = frozenset(
         "alias",
         "always",
         "analysis",
+        "applies",
         "bonus",
         "canvas",
         "class",
@@ -197,27 +200,25 @@ def _onward(links, seen: set[str]):
         yield parts.path
 
 
-@tag("walk")
-class RenderedPageTests(SignedInTestCase):
-    # The failure is the list of what the pages got wrong, said whole.
-    maxDiff = None
+class Crawl:
+    """Every page the signed-in ``client`` reaches from the routes that take no argument."""
 
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        with throwaway_media():
-            example_estate.seed()
+    # What each page is read into, and whether it is asked over HTTPS.
+    page_type = _Page
+    secure = False
 
     def crawl(self, refused: list[str]):
         routes = set(_page_routes())
         queue = deque(sorted(routes))
         seen: set[str] = set()
-        while queue and len(seen) < PAGE_LIMIT:
+        while queue:
             path = queue.popleft()
+            if len(seen) == PAGE_LIMIT:
+                raise AssertionError(f"The crawl read {PAGE_LIMIT} pages and still had {path} to read.")
             if path in seen or SKIPPED.search(path):
                 continue
             seen.add(path)
-            response = self.client.get(path)
+            response = self.client.get(path, secure=self.secure)
             if response.status_code in {301, 302, 303, 307, 308}:
                 queue.append(urlsplit(response["Location"]).path)
                 continue
@@ -230,7 +231,7 @@ class RenderedPageTests(SignedInTestCase):
             if "text/html" not in response.get("Content-Type", ""):
                 continue
             html = response.content.decode()
-            page = _Page()
+            page = self.page_type()
             page.feed(html.replace("<wbr>", ""))  # a place a name may break parts no word
             if page.styled:
                 refused.append(f"{path}: writes a style the policy refuses: {', '.join(page.styled[:5])}")
@@ -245,10 +246,22 @@ class RenderedPageTests(SignedInTestCase):
 
         return True
 
-    def assert_reached(self, crawled: set[str]) -> None:
-        # A page of each record kind, and each kind's list, is reached from the pages, not listed.
-        reached = {resolve(path).view_name for path in crawled}
-        self.assertEqual({route.name for route in routed() if _draws_records(route.view)} - reached, set())
+
+@tag("walk")
+class RenderedPageTests(Crawl, SignedInTestCase):
+    # The failure is the list of what the pages got wrong, said whole.
+    maxDiff = None
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        with throwaway_media():
+            seeds.plant("showcase", cls.user)
+
+    def expects(self, route) -> bool:
+        """Whether the crawl must reach ``route``: a page of a record kind, or its list, is never listed here."""
+
+        return _draws_records(route.view)
 
     def test_every_page_keeps_the_rules(self):
         problems: list[str] = []
@@ -278,7 +291,8 @@ class RenderedPageTests(SignedInTestCase):
             )
             if BRACKETED.search(text):
                 problems.append(f"{path}: plural in brackets: {BRACKETED.search(text).group()!r}")
-        self.assert_reached(crawled)
+        reached = {resolve(path).view_name for path in crawled}
+        self.assertEqual({route.name for route in routed() if self.expects(route)} - reached, set())
         self.assertEqual(problems, [])
 
 

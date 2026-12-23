@@ -16,16 +16,22 @@ from hq.domains.content.services import published_on
 from hq.domains.docs_index.services import related_documents
 from hq.platform.application import related
 from hq.platform.application.absence import Absent
+from hq.platform.application.action_links import Press
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, adding, dotted_html
+from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, stamp_day
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.page_body import Band, Section, Words
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_pages import RecordPageMixin
+from hq.platform.application.routes import reverse
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, Fact, Field
+from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
-from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
 
 from .models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 
@@ -50,7 +56,6 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     """
 
     resource = "content"
-    template_name = "content/content_list.html"
     content_types: frozenset[str] = frozenset()
     heading = ""
     # What the head's button and the empty list call a new item here, and
@@ -69,8 +74,8 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         # The new-item form, opened on this section's type when it has one.
-        opened = {"content_type": self.new_type} if self.new_type else None
-        return (PageAction.command("content.create", primary=True, variant=self.new_variant, query=opened),)
+        opened = {"content_type": self.new_type} if self.new_type else {}
+        return (PageAction.of(Press("content.create", given=opened, variant=self.new_variant), primary=True),)
 
     @cached_property
     def _held(self) -> tuple[tuple[str, str], ...]:
@@ -137,11 +142,10 @@ class _ContentSectionView(ListPageMixin, TemplateView):
         return attach_traffic(super().rows(items))
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         # Where the section is published, said once when it is all one site.
-        context["site"] = published_on(url for _type, url in self._held)
-        return context
+        site = published_on(url for _type, url in self._held)
+        return (Cell.saying(Listed("Published on", site, join="spaced")) if site else None,)
 
 
 class WriteupListView(_ContentSectionView):
@@ -188,15 +192,12 @@ class ContentPage(PageMixin):
 
 class ContentDetailView(RecordPageMixin, TemplateView):
     page_trail = CONTENT_TRAIL
-    template_name = "content/content_detail.html"
     resource = "content"
-    context_object_name = "item"
     model = ContentItem
     stored_related = ("related_projects", "related_assets", "related_documentation", "related_expenses")
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         item = self.stored
         documents = related_documents(
             item.related_documentation.all(), listed=item.related_projects.all(), sources=True
@@ -205,26 +206,31 @@ class ContentDetailView(RecordPageMixin, TemplateView):
         within = f"in the last {Span(timedelta(days=traffic['days']))}"
         # No visits is a fact about the page, said beside the others rather than in a card of its own.
         unvisited = traffic["path"] and not traffic["measured"]
-        return context | {
-            "traffic": traffic,
-            "facts": (
-                DESCRIPTION.fact(self.record),
-                Fact("Tags", Listed(*map(Cell.chip, self.record["tags"]), join="spaced")),
-                Fact("Published URL", item.published_url, url=item.published_url),
-                Fact("Published" if item.status == ContentItem.Status.PUBLISHED else "Planned date", item.published_at),
-                Fact("Added to HQ", Cell(moment=item.created_at, muted=True)),
-                Fact("Updated", Cell(moment=item.updated_at, muted=True)),
-                Fact("Traffic", Cell(f"No visits {within}", muted=True) if unvisited else None),
-            ),
-            "visited": (Fact("Page views", traffic["pageviews"], within), Fact("Visits", traffic["visits"], within)),
-            "related": related.related(
+        said = (
+            DESCRIPTION.fact(self.record),
+            Fact("Tags", Listed(*map(Cell.chip, self.record["tags"]), join="spaced")),
+            Fact("Published URL", item.published_url, url=item.published_url),
+            Fact("Published" if item.status == ContentItem.Status.PUBLISHED else "Planned date", item.published_at),
+            Fact("Added to HQ", Cell(moment=item.created_at, muted=True)),
+            Fact("Updated", Cell(moment=item.updated_at, muted=True)),
+            Fact("Traffic", Cell(f"No visits {within}", muted=True) if unvisited else None),
+        )
+        visited = (Fact("Page views", traffic["pageviews"], within), Fact("Visits", traffic["visits"], within))
+        analytics = with_query(reverse("analytics:overview"), {"days": traffic["days"]})
+        return (
+            Section("Writeup or page", said),
+            Section("Traffic", Band(visited), more=Linked("All analytics", analytics))
+            if traffic["path"] and traffic["measured"]
+            else None,
+            Section("Notes", Words(item.notes)),
+            *related.related(
                 related.links("Source document", documents.sources),
                 related.projects(item.related_projects.all(), documents.projects),
                 related.assets(item.related_assets.all()),
                 related.expenses(item.related_expenses.all()),
                 *documents.groups,
             ),
-        }
+        )
 
     @override
     def get_page_title(self):
@@ -247,8 +253,8 @@ class ContentDetailView(RecordPageMixin, TemplateView):
         if record["published_url"]:
             actions.append(PageAction("Open live page", record["published_url"]))
         actions += [
-            PageAction.command("content.update", record["slug"]),
-            PageAction.command("content.delete", record["slug"]),
+            PageAction.of(Press("content.update", record["slug"])),
+            PageAction.of(Press("content.delete", record["slug"])),
         ]
         return tuple(actions)
 
@@ -279,7 +285,7 @@ class ContentCreateView(ContentPage, RecordFormMixin, CreateView):
         return f"New {noun_of(self.chosen_type)}" if self.chosen_type else "New writeup or page"
 
     @override
-    def get_form_verb(self, form):
+    def get_form_verb(self):
         return adding(noun_of(self.chosen_type) if self.chosen_type else "writeup or page")
 
 
@@ -290,11 +296,12 @@ class ContentUpdateView(ContentPage, RecordFormMixin, UpdateView):
 
 
 class ContentDeleteView(ContentPage, RecordDeleteMixin, DeleteView):
-    template_name = "content/content_confirm_delete.html"
-
     @override
     def get_page_title(self):
         return f"Delete {noun_of(self.object.content_type)}?"
 
     success_url = reverse_lazy("content:list")
-    context_object_name = "item"
+
+    @override
+    def consequences(self):
+        return deletes(self.object.title, "from HQ permanently. The published page and its vault note stay.")

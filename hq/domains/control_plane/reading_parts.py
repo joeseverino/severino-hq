@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 
 from hq.platform.application.describe import Describe, listed
 lazy from hq.platform.application.entity_links import provider_label
+lazy from hq.platform.application.ui import counted
 
 from .names import in_zone, normalized_hostname
 from .observations import OBSERVATIONS, ReadingPart
@@ -205,11 +206,16 @@ def refused_parts(snapshot: ProviderInventory) -> tuple[RefusedPart, ...]:
     A credential that read the rest of the kind is valid, so its refusal of a
     part it reads itself is a missing permission. A part another provider's
     credential reads keeps its own refusal. A part the kind no longer
-    declares is left out.
+    declares is left out. A record its kind's schema refuses is unread too.
     """
 
     parts = parts_of(snapshot.kind)
     found = []
+    if misfits := snapshot.misfits:
+        reason = counted(
+            misfits, "stored record is not the shape HQ reads", "stored records are not the shape HQ reads"
+        )
+        found.append(RefusedPart(snapshot.kind, parts[WHOLE], "", reason=reason))
     for entry in STORED.validate_python(snapshot.refused_parts):
         part = parts.get(entry["part"])
         if part is None:

@@ -54,6 +54,7 @@ kbd {
 /* On a saved copy, a line about the reader's connection is marked as an example. */
 span.example-connection { color: var(--muted); font-size: var(--text-2xs); font-weight: 400; }
 .notice p { margin: var(--space-2) 0 0; }
+.notice > :first-child { margin-block-start: 0; }
 
 .pagination { display: flex; gap: var(--space-6); align-items: center; margin: var(--space-8) 0; font-size: var(--text-sm); }
 /* A page link stands alone, so it is a target tall, as a link on a line of its own is (figures.css). */

@@ -1,9 +1,11 @@
 from django.test import TestCase
 
+from hq.platform.application.inventory_testing import store
+
 from ..app_updates import app_updates
 from .test_container_standard import runtime
-from .test_containers import HIGH, estate, inventory
-from .test_github_estate import store
+from .test_containers import HIGH, estate
+from .test_github_estate import store as github
 from .test_upgrades import TARGET, published
 
 RUNNING = "ghcr.io/example/app:v1.2.0@sha256:aaa"
@@ -48,16 +50,16 @@ def arranged(*pulls, scanned=(TARGET,), target_findings=(), advisories=(HIGH,)):
 
     estate(advisories=list(advisories))
     published()
-    inventory("portainer.runtime", [runtime("app", service="app")])
-    inventory(
+    store("portainer.runtime", *[runtime("app", service="app")])
+    store(
         "portainer.compose_project",
-        [{"host": "example-box", "name": "app", "config_files": ["/srv/apps/app/compose.yaml"]}],
+        *[{"host": "example-box", "name": "app", "config_files": ["/srv/apps/app/compose.yaml"]}],
     )
-    inventory(
+    store(
         "registry.vulnerabilities",
-        [checked("sha256:aaa"), *(checked(digest, target_findings) for digest in scanned)],
+        *[checked("sha256:aaa"), *(checked(digest, target_findings) for digest in scanned)],
     )
-    store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=list(pulls))
+    github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=list(pulls))
 
 
 class AppUpdateTests(TestCase):
@@ -79,12 +81,12 @@ class AppUpdateTests(TestCase):
 
             apps = [f"app-{index}" for index in range(count)]
             arranged()
-            inventory("portainer.container", [running(app, RUNNING) for app in apps])
-            inventory("portainer.runtime", [runtime(app, service="app") for app in apps])
+            store("portainer.container", *[running(app, RUNNING) for app in apps])
+            store("portainer.runtime", *[runtime(app, service="app") for app in apps])
             projects = [
                 {"host": "example-box", "name": app, "config_files": [f"/srv/apps/{app}/compose.yaml"]} for app in apps
             ]
-            inventory("portainer.compose_project", projects)
+            store("portainer.compose_project", *projects)
             held = {
                 "url": "https://github.com/example",
                 "default_branch": "main",
@@ -92,13 +94,11 @@ class AppUpdateTests(TestCase):
                 "updater": UPDATER,
             }
             named = [({"connection_ref": "github", "repository": f"example/{app}"}, app) for app in apps]
-            inventory(
-                REPOSITORY_KIND, [each | held | {"compose": [f"compose/{app}/compose.yaml"]} for each, app in named]
-            )
+            store(REPOSITORY_KIND, *[each | held | {"compose": [f"compose/{app}/compose.yaml"]} for each, app in named])
             pulls = [
                 each | pull(app=app, moves=[moved()]) | {"head_repository": each["repository"]} for each, app in named
             ]
-            inventory(PULL_REQUEST_KIND, pulls)
+            store(PULL_REQUEST_KIND, *pulls)
 
         def updates(items):
             return sum(item["sequence"] == "app_update" for item in items)
@@ -108,16 +108,12 @@ class AppUpdateTests(TestCase):
 
         assert_cost_does_not_grow(self, sizes=(1, 4), arrange=arrange, draw=draw, rows=updates)
 
-    def test_a_serious_finding_the_new_pin_brings_is_named(self):
-        arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
-
-        found = self.update()
-
-        self.assertEqual([item["id"] for item in found.brings], ["CVE-new"])
-        self.assertEqual(found.brings_said.tone, "serious")
-
-    def test_an_update_its_image_scan_refused_says_what_it_brings_never_the_digest(self):
+    def test_a_serious_finding_the_new_pin_brings_is_named_as_read_or_as_its_scan_refused_it(self):
         from ..app_updates import update_state
+
+        arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
+        read = self.update()
+        self.assertEqual(([item.id for item in read.brings], read.brings_said.tone), (["CVE-new"], "serious"))
 
         stated = f"{PINNED} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
         failure = {"step": "Scan", "annotations": [{"level": "failure", "message": stated}]}
@@ -147,9 +143,9 @@ class AppUpdateTests(TestCase):
             finding that the release ``clears`` names alone is clear of."""
 
             held = [SERIOUS]
-            inventory(
+            store(
                 "registry.vulnerabilities",
-                [
+                *[
                     checked("sha256:aaa", held),
                     checked(TARGET, () if clears == "v1.2.1" else held),
                     checked(later, () if clears == "v2.0.0" else held),
@@ -168,41 +164,30 @@ class AppUpdateTests(TestCase):
         pinned = standing("v1.2.1")
         self.assertEqual(pinned.state, VULNERABLE)
         self.assertIn("v1.2.1 fixes", pinned.vulnerabilities_note)
-        self.assertEqual([item["id"] for item in self.update().fixes], ["CVE-new"])
+        self.assertEqual([item.id for item in self.update().fixes], ["CVE-new"])
 
-    def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
+    def test_each_page_weighs_the_move_its_pull_request_offers_and_names_a_later_release_beside(self):
         from django.urls import reverse
 
         from hq.platform.core.testing import declare, operator
 
         arranged(pull(moves=[moved()]))
-        # A major release published since Renovate opened the patch.
-        published(app_tags=("v1.2.0", "v1.2.1", "v2.0.0"))
+        # A later release of the pin's line, and a major one beyond it.
+        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
         operator(self.client)
         spec = {"host": "example-box", "name": "app", "connection_ref": "example-portainer"}
         declare("example-box-app", "portainer.container", spec)
 
-        container = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]
-
-        self.assertEqual((container["plan"].target_tag, container["plan"].change), ("v1.2.1", "patch"))
-        self.assertEqual(container["state"].move.said, "v1.2.0 to v1.2.1")
-
-    def test_each_row_names_the_pin_its_pull_request_moves_to_and_a_later_release_of_its_line_beside(self):
-        from django.urls import reverse
-
-        from hq.platform.core.testing import operator
-
-        arranged(pull(moves=[moved()]))
-        # A later release of the pin's line, and a major one beyond it.
-        published(app_tags=("v1.2.0", "v1.2.1", "v1.3.0", "v2.0.0"))
-        operator(self.client)
+        container = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["view"].container
+        self.assertEqual((container.plan.target_tag, container.plan.change), ("v1.2.1", "patch"))
+        self.assertEqual(container.state.move.said, "v1.2.0 to v1.2.1")
 
         response = self.client.get(reverse("control_plane:containers"))
-
-        (section,) = response.context["need_sections"]
-        at = [group["standing"].image.name for group in section["groups"]].index("ghcr.io/example/app")
-        image, size = section["table"].rows[at].cells[:2]
+        tables = {each.heading: each.bodies[0] for each in response.context["sections"] if each.bodies}
+        image, size = next(
+            row.cells[:2] for row in tables["Update now"].rows if "ghcr.io/example/app" in row.cells[0].piece.words
+        )
         self.assertEqual((image.piece.context["to"], size.text), ("v1.2.1", "Patch update"))
         self.assertEqual([line.text for line in image.lines], ["v1.3.0 available"])
-        update = next(row.cells[3] for row in response.context["every"].rows if row.cells[0].text == "app")
+        update = next(row.cells[3] for row in tables["All containers"].rows if row.cells[0].text == "app")
         self.assertEqual((update.status.words, [line.text for line in update.lines]), ("v1.2.1", ["v1.3.0 available"]))

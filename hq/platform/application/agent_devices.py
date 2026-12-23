@@ -16,13 +16,13 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from hq.platform.core.models import AgentDevice, AgentIdentity
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 lazy from hq.platform.core.audit import say_on_save
 
 from . import tailnet, tailscaled
 from .command_fields import Describe
 from .command_target import Target, stored
-from .linked_accounts import TAILNET, linked_login, tailnet_agreement_of
+from .linked_accounts import linked_login, tailnet_agreement_of
 from .records.saves import held
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
@@ -94,7 +94,7 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
             node_id=device.node_id,
             name=device.label,
             os=device.os,
-            owner=device.user,
+            owner=device.user or "",
             last_seen=now,
         )
         said = _judged(row, now)
@@ -102,7 +102,7 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
         with contextlib.suppress(IntegrityError), transaction.atomic():
             row.save()
         return
-    seen = {"name": device.label, "os": device.os, "owner": device.user}
+    seen = {"name": device.label, "os": device.os, "owner": device.user or ""}
     changed = [field for field, value in seen.items() if getattr(row, field) != value]
     if changed or now - row.last_seen >= TOUCH_INTERVAL:
         for field in changed:
@@ -120,7 +120,9 @@ def _judged(row: AgentDevice, now) -> str:
     awaiting approval, and what the audit log says of it."""
 
     person = row.person
-    if person is not None and tailnet_agreement_of(row.owner, person, linked_login(person, TAILNET)):
+    if person is not None and tailnet_agreement_of(
+        row.owner, person, linked_login(person, LinkedAccount.Provider.TAILNET)
+    ):
         row.approved_at, row.approved_by = now, person
         return f"approved: its tailnet owner {row.owner} is {person.get_username()}"
     row.approved_at, row.approved_by = None, None
@@ -207,7 +209,7 @@ def where(principal: Principal) -> str:
 
 
 def placement_posture() -> str:
-    """Where the deployment places agent calls, as the Agents page states it: the socket's path, or "" for no tailnet."""
+    """Where the deployment places agent calls on a device: the socket's path, or "" where it has no tailnet to place them on."""
 
     return tailscaled.socket_path()
 

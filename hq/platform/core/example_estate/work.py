@@ -443,7 +443,6 @@ def repositories():
     store(
         DEPENDENCY_RUN_KIND,
         {
-            "connection_ref": GITHUB,
             "owner": "example",
             "repositories": [f"example/{name}" for name in OPTED_IN],
             "outcome": "ok",
@@ -466,7 +465,6 @@ def repositories():
         kind=delivery.KIND,
         spec=deploys,
         status={**deploys, "extensions": []},
-        generation=1,
         observed_generation=1,
         last_observed_at=at,
         conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],

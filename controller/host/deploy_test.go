@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +13,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 const source Source = "joeseverino/severino-hq"
@@ -23,43 +26,22 @@ const next = "ghcr.io/joeseverino/severino-hq/composition@sha256:fedcba987654321
 // shipped registry requires.
 const appEnv = "DJANGO_ALLOWED_HOSTS='hq.example.com'\nDJANGO_SECRET_KEY='example-key'\n"
 
-type handover struct {
-	argv0 string
-	argv  []string
-	env   []string
-}
-
-func newDeployer(f *fakeHost) (*Deployer, *handover) {
-	handed := &handover{}
+func newDeployer(f *fakeHost) *Deployer {
 	secrets := filepath.Join(f.root, "run", "severino-hq-secrets")
-	if err := os.WriteFile(filepath.Join(secrets, "controller-connections.json"), []byte(`{"connections":[]}`), 0o600); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(secrets, "web"), 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(secrets, "web", hostcore.AppEnvName), []byte(appEnv), 0o600); err != nil {
-		f.t.Fatal(err)
-	}
-	f.rehearses(&rehearsal{})
+	put(f.t, filepath.Join(secrets, "controller-connections.json"), `{"connections":[]}`)
+	put(f.t, filepath.Join(secrets, "web", hostcore.AppEnvName), appEnv)
 	return &Deployer{
 		Machine: f.machine,
 		Source:  source,
 		Cosign:  "/verifier/cosign",
-		Exec: func(argv0 string, argv, env []string) error {
-			handed.argv0, handed.argv, handed.env = argv0, argv, env
-			return nil
-		},
-		Drain: 50 * time.Millisecond, Poll: 10 * time.Millisecond,
-		FreeBytes: 512 << 20, FreeOn: "/",
-		Free: func(string) (uint64, error) { return 1 << 30, nil },
+		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
 			SecretDir: secrets, ACME: filepath.Join(f.root, "acme"),
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 		},
 		Lock: filepath.Join(f.root, "deploy.lock"),
-	}, handed
+	}
 }
 
 func TestOnlyTheCompositionByDigestIsDeployable(t *testing.T) {
@@ -98,64 +80,336 @@ func TestAForkDeploysItsOwnImagesAndAnUnnamedBuildNone(t *testing.T) {
 	}
 }
 
-func TestADeployVerifiesPullsAndHandsOverToTheRelease(t *testing.T) {
+// release is a host about to deploy next over running: the timers and paths
+// its tree ships are up, HQ is too with a unit that goes with it, and next
+// migrates the database, retires one of the units and adds others.
+type release struct {
+	f *fakeHost
+	d *Deployer
+	// unhealthy fails HQ's first restart, on next. at is another program that
+	// fails, counted from the deploy's first or from that restart, 0 for none,
+	// after doing its work when late; failed is what it ran.
+	at              int
+	late, unhealthy bool
+	failed          string
+	restarts        int
+	// ships is the units each image starts HQ under.
+	ships map[string]map[string]string
+}
+
+const (
+	migratesFrom, migratesTo = "the previous schema", "the next schema"
+	olderRunner              = "ghcr.io/joeseverino/severino-hq/runner@sha256:6789ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	passStarter              = "severino-hq-ring@controller.path"
+	heldTimer                = "severino-hq-secrets.timer"
+	goesWithHQ               = "severino-hq-example-listener.service"
+)
+
+func newRelease(t *testing.T) *release {
+	t.Helper()
 	f := newFakeHost(t)
-	d, handed := newDeployer(f)
-
-	if err := d.Deploy(context.Background(), next, strings.NewReader("deployer\nsecret-token\n")); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
+	r := &release{f: f}
+	f.ship(goesWithHQ, "[Unit]\nPartOf="+hostcore.WebUnit+"\n\n[Service]\nExecStart=/bin/true\n")
+	f.ship("severino-hq-retired.timer", "[Timer]\nOnBootSec=30s\n")
+	f.setUp(false)
+	f.active = append(f.active, hostcore.WebUnit, passStarter)
+	f.running = running
+	if err := f.machine.Record(running); err != nil {
+		t.Fatal(err)
 	}
-
-	f.before(t, "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp "+source.Signer()+" "+next, "docker pull "+next)
-	f.before(t, "docker pull "+next, opensCall(next))
-	if filepath.Base(handed.argv0) != "hq-host" || strings.Join(handed.argv[1:], " ") != "release --stage "+filepath.Dir(handed.argv0)+" "+next {
-		t.Fatalf("handed over as %s %v", handed.argv0, handed.argv)
+	f.images[olderRunner] = true
+	f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, next: {ExtensionLock: lockOf()}}
+	added := "severino-hq-web.service.d/30-added.conf"
+	r.ships = map[string]map[string]string{
+		running: {hostcore.WebUnit: f.installed(hostcore.WebUnit), added: ""},
+		next:    {hostcore.WebUnit: "[Service]\nExecStart=/bin/true next\n", added: "[Service]\n"},
 	}
-	config := ""
-	for _, variable := range handed.env {
-		if value, ok := strings.CutPrefix(variable, "DOCKER_CONFIG="); ok {
-			config = value
+	for name, body := range map[string]string{
+		hostcore.WebUnit:          r.ships[next][hostcore.WebUnit],
+		added:                     r.ships[next][added],
+		goesWithHQ:                "[Unit]\nPartOf=" + hostcore.WebUnit + "\n\n[Service]\nExecStart=/bin/true next\n",
+		"severino-hq-added.timer": "[Timer]\nOnBootSec=30s\n",
+	} {
+		put(t, filepath.Join(f.image, "deploy", "systemd", name), body)
+	}
+	put(t, filepath.Join(f.data(), Database), migratesFrom)
+	// Kept by an earlier release: never the database this one finds.
+	put(t, filepath.Join(f.data(), SchemaSnapshot), "stale")
+	r.d = newDeployer(f)
+	answer := f.Answer
+	f.Answer = func(c hosttest.Call) error {
+		r.watch(c)
+		restart := c.Line == "systemctl restart "+hostcore.WebUnit
+		if restart {
+			r.restarts++
 		}
-	}
-	if filepath.Dir(config) != filepath.Dir(handed.argv0) {
-		t.Errorf("the credential is not in the stage the release removes: %q", config)
-	}
-	data, err := os.ReadFile(filepath.Join(config, "config.json"))
-	if err != nil || !strings.Contains(string(data), `"ghcr.io"`) {
-		t.Errorf("no registry credential: %s %v", data, err)
-	}
-	for _, call := range f.calls() {
-		if strings.Contains(call, "secret-token") {
-			t.Errorf("the token reached a command line: %s", call)
+		fails := r.unhealthy && restart && r.restarts == 1
+		if r.at > 0 && !fails && (!r.unhealthy || r.restarts > 0) {
+			r.at--
+			fails = r.at == 0
 		}
+		if !fails {
+			return r.boots(restart, answer(c))
+		}
+		if r.failed = c.Line; r.late || r.unhealthy && restart && r.restarts == 1 {
+			_ = r.boots(restart, answer(c))
+		}
+		return c.Fails("example failure")
 	}
-	if strings.Contains(f.out.String(), "secret-token") {
-		t.Error("the token reached the public log")
+	return r
+}
+
+// watch holds what no step may break, whichever failed before it: the
+// registry's token is on no command line, HQ comes up only as the release
+// recorded defines it, with its sealing key made, and a controller pass can
+// start only once every held unit whose state it reads is up.
+func (r *release) watch(c hosttest.Call) {
+	f := r.f
+	if strings.Contains(c.Line, "secret-token") {
+		f.t.Errorf("the token reached a command line: %s", c.Line)
+	}
+	switch c.Line {
+	case "systemctl restart " + hostcore.WebUnit:
+		unheld := strings.HasPrefix(r.failed, "systemctl is-active") || strings.HasPrefix(r.failed, "systemctl stop")
+		if !unheld && slices.ContainsFunc(f.active, func(unit string) bool { return filepath.Ext(unit) == ".timer" || filepath.Ext(unit) == ".path" }) {
+			f.t.Errorf("HQ restarts with what the hold stops up: %v", f.active)
+		}
+		release := strings.TrimSpace(text(f.machine.ReleasePath()))
+		for unit, want := range r.ships[release] {
+			if have := f.installed(unit); have != want {
+				f.t.Errorf("%s restarts under a %s it does not ship: %q", release, unit, have)
+			}
+		}
+		if seeds, _ := filepath.Glob(filepath.Join(f.machine.Seal, "*.seed")); release == next && (len(seeds) != 1 || !exists(f.machine.SealPublic)) {
+			f.t.Errorf("HQ restarts with no key to seal to: %v", seeds)
+		}
+	case "systemctl start " + passStarter:
+		if !slices.Contains(f.active, heldTimer) && r.failed != "systemctl start "+heldTimer {
+			f.t.Errorf("a controller pass can start before %s is up: %v", heldTimer, f.active)
+		}
 	}
 }
 
-func TestAnUnsignedImageIsNotPulled(t *testing.T) {
-	f := newFakeHost(t)
-	f.fail = []string{"/verifier/cosign verify"}
-	d, handed := newDeployer(f)
-
-	err := d.Deploy(context.Background(), next, nil)
-
-	if got := OutcomeOf(err); err == nil || got != DeployRefused {
-		t.Fatalf("ended %s: %v", got.Name, err)
+// boots is the release phase of the HQ a restart started: it keeps the
+// database it migrates, and no image reads one a later one migrated.
+func (r *release) boots(restarted bool, err error) error {
+	if !restarted {
+		return err
 	}
-	if f.called("docker pull") || handed.argv0 != "" {
-		t.Error("an unsigned image went further than its check")
+	database, kept := filepath.Join(r.f.data(), Database), filepath.Join(r.f.data(), SchemaSnapshot)
+	switch schema := text(database); {
+	case r.f.running == next && schema == migratesFrom:
+		put(r.f.t, kept, schema)
+		put(r.f.t, database, migratesTo)
+		put(r.f.t, database+"-wal", "the next schema's log")
+	case r.f.running == running && (schema != migratesFrom || exists(database+"-wal")):
+		r.f.t.Errorf("the previous image was left on %q", schema)
 	}
-	if entries, _ := os.ReadDir(f.machine.Runtime); len(entries) > 2 {
-		t.Errorf("the stage was left behind: %v", entries)
+	return err
+}
+
+// deploy is the whole deploy, both halves, as hq-host runs them.
+func (r *release) deploy() error {
+	err := r.d.Deploy(context.Background(), next, strings.NewReader("deployer\nsecret-token\n"))
+	if err != nil {
+		return err
+	}
+	stage := filepath.Dir(r.f.handed.Path)
+	defer os.RemoveAll(stage)
+	if want := []string{r.f.handed.Path, "release", "--stage", stage, next}; !slices.Equal(r.f.handed.Args, want) {
+		r.f.t.Errorf("handed over as %q, not %q", r.f.handed.Args, want)
+	}
+	if config := filepath.Join(stage, "docker"); !slices.Contains(r.f.handed.Env, "DOCKER_CONFIG="+config) || !strings.Contains(text(filepath.Join(config, "config.json")), `"ghcr.io"`) {
+		r.f.t.Errorf("the release is not handed the registry credential in the stage it removes: %q", r.f.handed.Env)
+	}
+	return r.d.Release(context.Background(), next)
+}
+
+// again is the same host before another deploy, for one whose last left it
+// as it was. What its units were last started on goes, as on a new one, so each
+// deploy runs the same programs.
+func (r *release) again(t *testing.T) *release {
+	f := r.f
+	f.t, f.handed, f.trusted = t, nil, map[string]bool{}
+	f.images[next], f.images[olderRunner] = true, true
+	_ = os.RemoveAll(filepath.Join(f.machine.State, startedDir))
+	f.Forget()
+	f.out.Reset()
+	f.machine.Command = f.command
+	r.d, r.at, r.late, r.unhealthy, r.failed, r.restarts = newDeployer(f), 0, false, false, "", 0
+	return r
+}
+
+// stands is all of a release that is on the host: what runs, the tree, the
+// units, the database, and whatever a deploy made and did not remove.
+func (f *fakeHost) stands() map[string]string {
+	names := func(dir string) (held []string) {
+		entries, _ := os.ReadDir(dir)
+		for _, entry := range entries {
+			// The private log, and the registry of runs, which newFakeHost reads.
+			if entry.Name() != filepath.Base(f.machine.LogDir) && entry.Name() != filepath.Base(f.machine.Runs) && entry.Name() != "deploy.lock" {
+				held = append(held, entry.Name())
+			}
+		}
+		return held
+	}
+	found := map[string]string{
+		"recorded": text(f.machine.ReleasePath()), "running": f.running, "up": strings.Join(slices.Sorted(slices.Values(f.active)), " "),
+		"enabled":    fmt.Sprint(f.enabled),
+		"containers": fmt.Sprint(f.containers), "volumes": fmt.Sprint(f.made),
+		"beside the tree": fmt.Sprint(names(f.root)), "staged": fmt.Sprint(names(f.machine.Runtime)),
+	}
+	for name, dir := range map[string]string{"tree": f.machine.Lib, "units": f.machine.Systemd, "data": f.data()} {
+		if err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() && entry.Name() != ".synced-at" && entry.Name() != SchemaSnapshot {
+				found[name+strings.TrimPrefix(path, dir)] = text(path)
+			}
+			return err
+		}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return found
+}
+
+// same fails with each part of what stands that is not as wanted, but for
+// those excused.
+func same(t *testing.T, want, have map[string]string, excused ...string) {
+	t.Helper()
+	parts := maps.Clone(want)
+	maps.Copy(parts, have)
+	for _, part := range slices.Sorted(maps.Keys(parts)) {
+		if want[part] != have[part] && !slices.Contains(excused, part) {
+			t.Errorf("%s is %q, not %q", part, have[part], want[part])
+		}
+	}
+}
+
+// left is what the failure of call leaves, which nothing can undo: the one
+// thing it was to remove.
+func left(call string) []string {
+	for _, removes := range []string{"docker rm --force", "docker volume rm --force", "docker create "} {
+		if strings.HasPrefix(call, removes) {
+			return []string{"containers", "volumes"}
+		}
+	}
+	return nil
+}
+
+// ways is how call can fail, late or not: what only asks has nothing to have
+// done before it fails.
+func ways(call string) []bool {
+	for _, asks := range []string{"/verifier/cosign ", "docker inspect ", "docker image inspect ", "docker volume inspect ",
+		"docker exec ", "docker logs ", "systemctl is-active ", "journalctl "} {
+		if strings.HasPrefix(call, asks) || strings.Contains(call, handover) {
+			return []bool{false}
+		}
+	}
+	return []bool{false, true}
+}
+
+// A deploy that fails at any step leaves one whole release standing, and says
+// which: the previous one as it was, or the new one as a deploy that passes
+// leaves it. One whose release does not come up, and whose rollback then fails
+// too, says production's state is unknown and why it was rolled back, and
+// starts what it held. Each program a deploy runs fails in turn, having done
+// nothing and having done its work. What no step may break is watched
+// throughout.
+func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
+	host := newRelease(t)
+	before := host.f.stands()
+	host.unhealthy = true
+	if err := host.deploy(); OutcomeOf(err) != DeployNotDeployed {
+		t.Fatalf("a release rolled back ended %s: %v", OutcomeOf(err).Name, err)
+	}
+	same(t, before, host.f.stands())
+	if !host.f.called("journalctl --unit " + hostcore.WebUnit) {
+		t.Error("no diagnostics were kept")
+	}
+	rollback := host.f.Lines()[host.f.index("systemctl restart "+hostcore.WebUnit)+1:]
+	if err := host.again(t).deploy(); err != nil {
+		t.Fatalf("%v\n%s", err, host.f.out.String())
+	}
+	after := host.f.stands()
+	if after["recorded"] != next+"\n" || after["running"] != next || after["tree/hq/config/synced-release"] != "next's" ||
+		after["data/"+Database] != migratesTo || exists(filepath.Join(host.f.data(), SchemaSnapshot)) || host.f.images[olderRunner] {
+		t.Errorf("a deploy that passed leaves %q and %v", after, host.f.images)
+	}
+	ended := map[DeployOutcome]int{}
+	whole := t
+	walk := func(calls []string, unhealthy bool) {
+		var host *release
+		for at, call := range calls {
+			for _, late := range ways(call) {
+				t.Run(fmt.Sprintf("unhealthy=%v %d late=%v", unhealthy, at+1, late), func(t *testing.T) {
+					// Each host is deployed to until a deploy leaves it another.
+					if host == nil {
+						host = newRelease(whole)
+					}
+					r := host.again(t)
+					host = nil
+					r.at, r.late, r.unhealthy = at+1, late, unhealthy
+
+					err := r.deploy()
+
+					outcome := OutcomeOf(err)
+					defer func() {
+						if t.Failed() {
+							t.Logf("%s failed, and the deploy ended %s: %v", r.failed, outcome.Name, err)
+						}
+					}()
+					ended[outcome]++
+					if unhealthy && (err == nil || !strings.Contains(err.Error(), "did not become healthy")) {
+						t.Errorf("the deploy's own failure was lost: %v", err)
+					}
+					if strings.Contains(r.f.out.String(), "secret-token") {
+						t.Error("the token reached the public log")
+					}
+					stands, image, runner := before, running, keptRunner
+					switch outcome.Production {
+					case "release":
+						stands, image, runner = after, next, runnerImage
+					case "unknown":
+						if !unhealthy || outcome != DeployRollbackFailed {
+							t.Errorf("ended %s", outcome.Name)
+						}
+						for _, unit := range []string{heldTimer, passStarter} {
+							if !slices.Contains(r.f.active, unit) && r.failed != "systemctl start "+unit {
+								t.Errorf("%s was held and is not started again: %v", unit, r.f.active)
+							}
+						}
+						return
+					}
+					stood := r.f.stands()
+					same(t, stands, stood, left(r.failed)...)
+					if !r.f.images[image] || !r.f.images[runner] {
+						t.Errorf("an image of the release that stands is gone: %v", r.f.images)
+					}
+					if kept := text(filepath.Join(r.f.data(), SchemaSnapshot)); kept != "" && kept != "stale" {
+						t.Error("the database kept before migrating outlived the deploy")
+					}
+					if maps.Equal(stood, before) {
+						host = r
+					}
+				})
+			}
+		}
+	}
+	walk(host.f.Lines(), false)
+	// A signature refused says so, for HQ's image and its runner's.
+	if ended[DeployRefused] != 2 || ended[DeployLiveCheckFailed] != 2 {
+		t.Errorf("ended %v", ended)
+	}
+	walk(rollback, true)
+	if ended[DeployRollbackFailed] == 0 {
+		t.Error("no rollback failed")
 	}
 }
 
 func TestAFullDiskStopsADeployBeforeThePull(t *testing.T) {
 	f := newFakeHost(t)
-	d, _ := newDeployer(f)
-	d.Free = func(string) (uint64, error) { return 100 << 20, nil }
+	d := newDeployer(f)
+	d.FreeBytes = 1 << 62
 
 	if err := d.Deploy(context.Background(), next, nil); err == nil {
 		t.Fatal("deployed onto a full disk")
@@ -172,13 +426,7 @@ const keptRunner = "ghcr.io/joeseverino/severino-hq/runner@sha256:0123456789abcd
 
 // pinsRunner makes the image being deployed pin ref as its worker.
 func (f *fakeHost) pinsRunner(ref string) {
-	path := filepath.Join(f.image, AutomationImage)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(ref+"\n"), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
+	put(f.t, filepath.Join(f.image, AutomationImage), ref+"\n")
 }
 
 func TestOnlyTheSourcesRunnerByDigestIsAWorker(t *testing.T) {
@@ -200,36 +448,13 @@ func TestOnlyTheSourcesRunnerByDigestIsAWorker(t *testing.T) {
 	}
 }
 
-// The release verifies its worker's image against the compose workflow's
-// identity, and pulls it only then, before anything live is held, since
-// `hq-host automation` never pulls.
-func TestAReleaseVerifiesThenPullsItsWorkersImage(t *testing.T) {
-	f := newFakeHost(t)
-	f.pinsRunner(runnerImage)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	d, _ := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
-	}
-
-	verify := "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp " + source.Signer() + " " + runnerImage
-	f.before(t, verify, "docker pull "+runnerImage)
-	f.before(t, "docker pull "+runnerImage, "docker run")
-}
-
-// A worker's image that is not signed, or not the source's, or programs its
-// units run that cannot be installed, are refused with the release, which
-// leaves production as it was.
+// A release whose worker's image is not the source's by digest is refused
+// before that image is asked for or anything live is held.
 func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
 	for name, setup := range map[string]func(f *fakeHost){
-		"its programs not installed": func(f *fakeHost) { f.pinsRunner(runnerImage); f.fail = []string{"install-programs"} },
-		"unsigned":                   func(f *fakeHost) { f.pinsRunner(runnerImage); f.fail = []string{"/verifier/cosign verify"} },
-		"another repository":         func(f *fakeHost) { f.pinsRunner(strings.Replace(runnerImage, "joeseverino", "someone-else", 1)) },
-		"by tag":                     func(f *fakeHost) { f.pinsRunner(source.Runner() + ":latest") },
-		"none":                       func(f *fakeHost) { _ = os.Remove(filepath.Join(f.image, AutomationImage)) },
+		"another repository": func(f *fakeHost) { f.pinsRunner(strings.Replace(runnerImage, "joeseverino", "someone-else", 1)) },
+		"by tag":             func(f *fakeHost) { f.pinsRunner(source.Runner() + ":latest") },
+		"none":               func(f *fakeHost) { _ = os.Remove(filepath.Join(f.image, AutomationImage)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
@@ -237,19 +462,18 @@ func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
 			if err := f.machine.Record(running); err != nil {
 				t.Fatal(err)
 			}
-			d, _ := newDeployer(f)
+			d := newDeployer(f)
 
 			err := d.Release(context.Background(), next)
 			if err == nil {
 				t.Fatal("released what it should have refused")
 			}
 
-			// Only a signature refused says so; every refusal leaves the previous image.
-			if want := map[bool]DeployOutcome{true: DeployRefused, false: DeployNotDeployed}[name == "unsigned"]; OutcomeOf(err) != want {
-				t.Errorf("ended %s, want %s: %v", OutcomeOf(err).Name, want.Name, err)
+			if OutcomeOf(err) != DeployNotDeployed {
+				t.Errorf("ended %s: %v", OutcomeOf(err).Name, err)
 			}
 			if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
-				t.Errorf("the release went further than its worker's check: %q", f.calls())
+				t.Errorf("the release went further than its worker's check: %q", f.Lines())
 			}
 			if data, _ := os.ReadFile(f.machine.ReleasePath()); strings.TrimSpace(string(data)) != running {
 				t.Errorf("the recorded release is %q", data)
@@ -258,140 +482,6 @@ func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
 	}
 }
 
-// A deploy that fails after its prune leaves the standing release's images on
-// the host, its worker's among them, which no container holds between runs
-// and which the worker never pulls; an image no standing release names goes.
-func TestADeployThatFailsKeepsTheStandingReleasesImages(t *testing.T) {
-	standingRunner := strings.Replace(runnerImage, "abcdef", "012345", 1)
-	olderRunner := strings.Replace(runnerImage, "abcdef", "6789ab", 1)
-	for name, fail := range map[string]func(f *fakeHost){
-		"in the rehearsal": func(f *fakeHost) { f.rehearses(&rehearsal{notReady: true}) },
-		"in a rollback": func(f *fakeHost) {
-			f.on = map[string]func(){"systemctl restart " + hostcore.WebUnit: func() {
-				f.fail = []string{"docker run --pull never --rm --name severino-hq-setup-"}
-			}}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFakeHost(t)
-			if err := f.machine.Record(running); err != nil {
-				t.Fatal(err)
-			}
-			pin := filepath.Join(f.machine.Lib, AutomationImage)
-			if err := os.MkdirAll(filepath.Dir(pin), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(pin, []byte(standingRunner+"\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			f.pinsRunner(runnerImage)
-			f.images = map[string]bool{running: true, standingRunner: true, olderRunner: true}
-			f.containers = map[string]string{}
-			f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, next: {ExtensionLock: lockOf()}}
-			d, _ := newDeployer(f)
-			fail(f)
-
-			if err := d.Deploy(context.Background(), next, nil); err != nil {
-				t.Fatalf("%v\n%s", err, f.out.String())
-			}
-			if err := d.Release(context.Background(), next); err == nil {
-				t.Fatal("the release did not fail")
-			}
-
-			for _, image := range []string{running, standingRunner} {
-				if !f.images[image] {
-					t.Errorf("the standing release's %s is not on the host", image)
-				}
-			}
-			if f.images[olderRunner] {
-				t.Error("an image no standing release names outlived the prune")
-			}
-			if len(f.containers) != 0 {
-				t.Errorf("containers outlived the deploy: %v", f.containers)
-			}
-		})
-	}
-}
-
-func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
-	f := newFakeHost(t)
-	f.active = []string{"severino-hq-secrets.timer", "severino-hq-ring@controller.path"}
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	d, _ := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
-	}
-
-	data, _ := os.ReadFile(f.machine.ReleasePath())
-	if strings.TrimSpace(string(data)) != next {
-		t.Errorf("the release is %q", data)
-	}
-	f.before(t, "systemctl stop", opensCall(imageID))
-	// The new tree and its web unit are in place before HQ restarts, so HQ
-	// comes up as the release being deployed defines it.
-	f.before(t, opensCall(imageID), "systemctl restart "+hostcore.WebUnit)
-	if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err != nil {
-		t.Error("the tree is not the image's")
-	}
-	// HQ restarts under the release's web unit and drop-ins, which the setup's
-	// web tag installs, and the rest of the setup waits for it to be healthy.
-	setups := f.setups()
-	if len(setups) != 2 || !strings.HasSuffix(setups[0], "--tags web "+filepath.Join(f.machine.Lib, SetupPlaybook)) || strings.Contains(setups[1], "--tags") {
-		t.Fatalf("the release did not set the host up for its restart, then whole:\n%s", strings.Join(setups, "\n"))
-	}
-	f.before(t, opensCall(imageID), setups[0])
-	f.before(t, setups[0], "systemctl restart "+hostcore.WebUnit)
-	f.before(t, "systemctl restart "+hostcore.WebUnit, setups[1])
-	f.before(t, setups[1], "systemctl start severino-hq-ring@controller.path")
-	for _, setup := range setups {
-		if !strings.Contains(setup, " "+runnerImage+" ") {
-			t.Errorf("the setup ran in something other than the verified runner: %s", setup)
-		}
-	}
-	// The release just installed is verified before the deploy ends.
-	f.before(t, "systemctl start severino-hq-ring@controller.path", "systemctl start "+DriftUnit)
-}
-
-// A controller pass reads the state of every unit HQ ships, so whatever ends
-// a deploy's hold, the release standing or its rollback, starts each held
-// unit before anything that starts a pass: HQ rings the doorbell while the
-// hold lasts, and its path unit starts a pass the moment it is up. The
-// setup's playbook starts the held units of a release that stands.
-func TestNoControllerPassStartsBeforeTheHeldUnitsItReads(t *testing.T) {
-	starter := "systemctl start severino-hq-ring@controller.path"
-	startsHeld := func(call string) bool {
-		return call == "systemctl start severino-hq-secrets.timer" || isSetup(call) && !strings.Contains(call, " --check ") && !strings.Contains(call, " --tags ")
-	}
-	for name, fails := range map[string]bool{"stands": false, "rolled back": true} {
-		t.Run(name, func(t *testing.T) {
-			f := newFakeHost(t)
-			f.active = []string{"severino-hq-ring@controller.path", "severino-hq-secrets.timer"}
-			if err := f.machine.Record(running); err != nil {
-				t.Fatal(err)
-			}
-			if fails {
-				f.failRestartOnce()
-			}
-			d, _ := newDeployer(f)
-
-			if err := d.Release(context.Background(), next); (err != nil) != fails {
-				t.Fatalf("%v\n%s", err, f.out.String())
-			}
-
-			calls := f.calls()
-			first := f.index(starter)
-			if first < 0 || !slices.ContainsFunc(calls[:first], startsHeld) || slices.ContainsFunc(calls[first:], startsHeld) {
-				t.Errorf("a pass could start before the held units were:\n%s", strings.Join(calls, "\n"))
-			}
-		})
-	}
-}
-
-// Drift found after a healthy release fails the deploy and leaves the release
-// standing: rolling back would not mend the host.
 // A deploy waits out a glance pass as it does a controller pass: each is a
 // container of the running image that the new one would fail under.
 func TestTheHoldWaitsOutEveryPassUnderWay(t *testing.T) {
@@ -399,7 +489,7 @@ func TestTheHoldWaitsOutEveryPassUnderWay(t *testing.T) {
 		t.Run(unit, func(t *testing.T) {
 			f := newFakeHost(t)
 			f.active = []string{unit}
-			d, _ := newDeployer(f)
+			d := newDeployer(f)
 
 			_, release, err := d.hold(context.Background())
 			if err != nil {
@@ -417,7 +507,7 @@ func TestTheHoldWaitsOutEveryPassUnderWay(t *testing.T) {
 // The hold keeps the deploy lock until its release, so the unit socket,
 // which takes it shared and never waits, refuses while it stands.
 func TestTheHoldKeepsTheDeployLock(t *testing.T) {
-	d, _ := newDeployer(newFakeHost(t))
+	d := newDeployer(newFakeHost(t))
 	_, release, err := d.hold(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -436,192 +526,6 @@ func TestTheHoldKeepsTheDeployLock(t *testing.T) {
 	release()
 	if err := shared(); err != nil {
 		t.Errorf("the lock stayed held after its release: %v", err)
-	}
-}
-
-// failRestartOnce fails the first restart of HQ alone, as a release that
-// does not come up does before the previous one comes up again.
-func (f *fakeHost) failRestartOnce() {
-	call := "systemctl restart " + hostcore.WebUnit
-	program, failed := f.machine.Command, false
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if !failed && strings.Join(append([]string{name}, args...), " ") == call {
-			failed = true
-			_ = f.program(ctx, name, args...)
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "exit 1")
-		}
-		return program(ctx, name, args...)
-	}
-}
-
-func TestDriftAfterTheReleaseFailsTheDeployAndKeepsTheRelease(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	f.fail = []string{"systemctl start " + DriftUnit}
-	d, _ := newDeployer(f)
-
-	err := d.Release(context.Background(), next)
-	if err == nil {
-		t.Fatal("a deploy that left the host off its release passed")
-	}
-	if got := OutcomeOf(err); got != DeployLiveCheckFailed {
-		t.Errorf("a release that stands and failed a check ended %s: %v", got.Name, err)
-	}
-
-	data, _ := os.ReadFile(f.machine.ReleasePath())
-	if strings.TrimSpace(string(data)) != next {
-		t.Errorf("the release was rolled back to %q", data)
-	}
-	if !strings.Contains(f.out.String(), "journalctl -u "+DriftUnit) {
-		t.Errorf("the deploy does not say where verify's findings are:\n%s", f.out.String())
-	}
-}
-
-func TestAnUnhealthyReleaseIsRolledBack(t *testing.T) {
-	f := newFakeHost(t)
-	f.active = []string{"severino-hq-secrets.timer"}
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	marker := filepath.Join(f.machine.Lib, "previous-release")
-	if err := os.WriteFile(marker, []byte("kept"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	previousUnit := filepath.Join(f.machine.Systemd, "severino-hq-controller.service")
-	if err := os.WriteFile(previousUnit, []byte("previous\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.failRestartOnce()
-	d, _ := newDeployer(f)
-
-	err := d.Release(context.Background(), next)
-
-	if err == nil {
-		t.Fatal("an unhealthy release deployed")
-	}
-	if got := OutcomeOf(err); got != DeployNotDeployed {
-		t.Errorf("a release rolled back ended %s: %v", got.Name, err)
-	}
-	data, _ := os.ReadFile(f.machine.ReleasePath())
-	if strings.TrimSpace(string(data)) != running {
-		t.Errorf("the release was not put back: %q", data)
-	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Error("the previous tree was not restored")
-	}
-	if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err == nil {
-		t.Error("the unhealthy release's tree was left in place")
-	}
-	if _, err := os.Stat(filepath.Join(f.machine.Systemd, hostcore.WebUnit)); err == nil {
-		t.Error("the unhealthy release's web unit was left installed")
-	}
-	if data, _ := os.ReadFile(previousUnit); string(data) != "previous\n" {
-		t.Errorf("a unit the release replaced was not put back: %q", data)
-	}
-	// The kept release's whole setup, in the runner its tree pins, enables and
-	// starts what it ships once HQ is back on it: the held timer, and each
-	// unit PartOf HQ, which HQ's restart stopped.
-	f.keptSetUpAfterRestoring(t)
-	if !f.called("journalctl --unit " + hostcore.WebUnit) {
-		t.Error("no diagnostics were kept")
-	}
-}
-
-// keptSetUpAfterRestoring holds that a rollback ended with the kept release's
-// whole setup, in the runner its tree pins, after HQ's last restart.
-func (f *fakeHost) keptSetUpAfterRestoring(t *testing.T) {
-	t.Helper()
-	calls := f.calls()
-	setups := f.setups()
-	if len(setups) == 0 {
-		t.Fatalf("the kept release did not set the host up:\n%s", strings.Join(calls, "\n"))
-	}
-	last := setups[len(setups)-1]
-	after := calls[:0]
-	for i, call := range calls {
-		if call == "systemctl restart "+hostcore.WebUnit {
-			after = calls[i+1:]
-		}
-	}
-	if strings.Contains(last, " --tags ") || !strings.Contains(last, " "+keptRunner+" ") || !slices.Contains(after, last) {
-		t.Errorf("the kept release did not set the host up after HQ came back on it:\n%s", strings.Join(calls, "\n"))
-	}
-}
-
-func TestAFailedSetupRollsBackAndRetiresWhatItAdded(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	// The whole setup installs a unit and a drop-in of the release's, then
-	// fails, once HQ is healthy on it; the kept release's setup passes.
-	setup := "docker run --pull never --rm --name severino-hq-setup-"
-	added, addedDropin := filepath.Join(f.machine.Systemd, "severino-hq-added.service"), filepath.Join(f.machine.Systemd, "severino-hq-web.service.d", "added.conf")
-	restarts, retirable := 0, false
-	f.on = map[string]func(){
-		"systemctl restart " + hostcore.WebUnit: func() {
-			restarts++
-			f.fail = nil
-			if restarts == 1 {
-				f.fail = []string{setup}
-			}
-		},
-		setup: func() {
-			switch restarts {
-			case 1:
-				for _, path := range []string{added, addedDropin} {
-					if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path, []byte("[Service]\n"), 0o644) != nil {
-						t.Error("could not install the release's unit")
-					}
-				}
-			case 2:
-				_, unit := os.Stat(added)
-				_, dropin := os.Stat(addedDropin)
-				retirable = unit == nil && errors.Is(dropin, os.ErrNotExist)
-			}
-		},
-	}
-	d, _ := newDeployer(f)
-
-	err := d.Release(context.Background(), next)
-	if got := OutcomeOf(err); err == nil || got != DeployNotDeployed {
-		t.Fatalf("a failed setup rolled back ended %s: %v\n%s", got.Name, err, f.out.String())
-	}
-	f.keptSetUpAfterRestoring(t)
-	// The kept setup retires the unit the release added, which it finds by its
-	// file; no setup removes a drop-in, so the rollback has.
-	if !retirable {
-		t.Error("the kept setup did not find the release's unit to retire, or found its drop-in")
-	}
-	data, _ := os.ReadFile(f.machine.ReleasePath())
-	if strings.TrimSpace(string(data)) != running {
-		t.Errorf("the release was not put back: %q", data)
-	}
-}
-
-// A release that does not come up, then a previous one that does not either:
-// neither runs, so the deploy says production's state is unknown rather than
-// that the previous image still runs.
-func TestARollbackThatFailsEndsWithProductionUnknown(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	f.fail = []string{"systemctl restart " + hostcore.WebUnit}
-	d, _ := newDeployer(f)
-
-	err := d.Release(context.Background(), next)
-
-	if got := OutcomeOf(err); got != DeployRollbackFailed {
-		t.Errorf("a deploy whose rollback failed ended %s: %v", got.Name, err)
-	}
-	if DeployRollbackFailed.Production != "unknown" {
-		t.Errorf("a failed rollback says production runs the %s", DeployRollbackFailed.Production)
-	}
-	if !strings.Contains(err.Error(), "did not become healthy") {
-		t.Errorf("the deploy's own failure was lost: %v", err)
 	}
 }
 
@@ -656,7 +560,7 @@ func TestEachOutcomeExitsWithAStatusOfItsOwn(t *testing.T) {
 
 func TestNoRecordedReleaseNoDeploy(t *testing.T) {
 	f := newFakeHost(t)
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	if err := d.Release(context.Background(), next); err == nil {
 		t.Fatal("deployed with nothing to roll back to")
@@ -673,106 +577,4 @@ func (f *fakeHost) data() string {
 		f.t.Fatal(err)
 	}
 	return dir
-}
-
-func TestAReleaseThatMigratedAndFailedPutsTheDatabaseBack(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	database := filepath.Join(f.data(), Database)
-	if err := os.WriteFile(database, []byte("previous schema"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// The new image's boot keeps the database, migrates it, then never
-	// becomes healthy. The previous image's boot finds nothing to migrate.
-	booted := false
-	f.boot = func() {
-		if booted {
-			return
-		}
-		booted = true
-		data, _ := os.ReadFile(database)
-		if err := os.WriteFile(filepath.Join(f.data(), SchemaSnapshot), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(database, []byte("migrated schema"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(database+"-wal", []byte("migrated log"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.failRestartOnce()
-	d, _ := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err == nil {
-		t.Fatal("an unhealthy release deployed")
-	}
-
-	if data, _ := os.ReadFile(database); string(data) != "previous schema" {
-		t.Errorf("the previous image was left on %q", data)
-	}
-	for _, gone := range []string{database + "-wal", filepath.Join(f.data(), SchemaSnapshot)} {
-		if _, err := os.Stat(gone); err == nil {
-			t.Errorf("%s was left behind", filepath.Base(gone))
-		}
-	}
-	// Stopped before the database moved, started again only after.
-	calls := strings.Join(f.calls(), "\n")
-	stop := strings.LastIndex(calls, "systemctl stop "+hostcore.WebUnit)
-	restart := strings.LastIndex(calls, "systemctl restart "+hostcore.WebUnit)
-	if stop < 0 || restart < stop {
-		t.Errorf("HQ was not stopped while its database was restored:\n%s", calls)
-	}
-}
-
-func TestAReleaseThatFailedWithoutMigratingLeavesTheDatabase(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	database := filepath.Join(f.data(), Database)
-	if err := os.WriteFile(database, []byte("current"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Kept by an earlier release: not the database this one found.
-	if err := os.WriteFile(filepath.Join(f.data(), SchemaSnapshot), []byte("stale"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.failRestartOnce()
-	d, _ := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err == nil {
-		t.Fatal("an unhealthy release deployed")
-	}
-
-	if data, _ := os.ReadFile(database); string(data) != "current" {
-		t.Errorf("the database became %q", data)
-	}
-	if f.called("systemctl stop " + hostcore.WebUnit) {
-		t.Error("HQ was stopped with no database to restore")
-	}
-}
-
-func TestAReleaseThatStandsDropsTheDatabaseItKept(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	kept := filepath.Join(f.data(), SchemaSnapshot)
-	f.boot = func() {
-		if err := os.WriteFile(kept, []byte("before"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	d, _ := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
-	}
-
-	if _, err := os.Stat(kept); err == nil {
-		t.Error("the database kept before migrating outlived the release")
-	}
 }

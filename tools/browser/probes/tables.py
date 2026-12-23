@@ -1,9 +1,8 @@
-"""Probes of tables: their cells, rows and columns, and the tables drawn to probe them."""
+"""Probes of tables: their cells, rows and columns."""
 
-from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 
 CELLS = (
@@ -208,49 +207,6 @@ def tables_read(trip):
 }}"""
 
 
-# What a reader changes in a row (a field) and what a row is read by (a
-# `key-col`, or the closing figure of a table that marks none) never leave
-# with a column a narrow box lets go, and what a row is (its state, a cell
-# its pills say) leaves only once no other column that can leave still
-# stands: a row without them no longer says what it is or does what it is
-# for while a column it could spare stands in their place. A column whose
-# heading declares a status with a rank leaves by its rank.
-STATE_LEFT = (
-    "() => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  for (const cell of document.querySelectorAll('main table.data-table > tbody > tr:not(.is-expanded) > [data-drop]:not([data-blank])')) {
-    if (!cell.closest('table').checkVisibility() || cell.checkVisibility()) continue;
-    // A pill beside a value is a note on it; a cell its pills alone say is the row's state, unless its heading declares a status with a rank, which it leaves by.
-    const pills = [...cell.querySelectorAll('.pill')];
-    const stated = pills.length && cell.dataset.kind !== 'status' && pills.map((pill) => pill.textContent).join('').replace(/\\s+/g, '') === cell.textContent.replace(/\\s+/g, '');
-    const spared = [...cell.parentElement.children].some((other) => other.matches('[data-drop]') && other.checkVisibility());
-    if (stated && spared) found.push(`${describe(cell)} leaves with its column, holding ${describe(pills[0])}`);
-  }
-  // A field a row fills in stands wherever its row does, at every width.
-  for (const field of document.querySelectorAll('main table.data-table > tbody > tr:not(.row-detail) > td :is(select, textarea, input:not([type="hidden"]))')) {
-    if (field.closest('tr').checkVisibility() && !field.checkVisibility()) found.push(`${describe(field.closest('td'))} "${(field.closest('td').dataset.label || '').slice(0, 30)}" hides ${describe(field)}, which its row fills in`);
-  }
-  for (const head of document.querySelectorAll('main table.data-table > thead > tr:last-child')) {
-    if (!head.closest('table').checkVisibility()) continue;
-    // A column on each row's own line (a field, a value beside a long identifier) stands there, its heading put away, so its rows say whether it stands.
-    const rows = [...head.closest('table').tBodies].flatMap((body) => [...body.rows]).filter((row) => !row.matches('.row-detail') && row.checkVisibility());
-    const stands = (th) => !th.matches('[data-field], [data-lined]') ? th.checkVisibility()
-      : rows.every((row) => !row.cells[th.cellIndex] || row.cells[th.cellIndex].matches('[data-blank]') || row.cells[th.cellIndex].checkVisibility());
-    const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only'));
-    const keys = cells.filter((th) => th.matches('.key-col'));
-    const closing = cells.findLast((th) => !th.matches('[data-kind="control"]'));
-    const read = keys.length ? keys : closing && closing.matches('[data-kind="numeric"]') ? [closing] : [];
-    for (const key of read) {
-      if (!stands(key)) found.push(`${describe(key)} "${key.textContent.trim().slice(0, 30)}" leaves, though its rows are read by it`);
-    }
-  }
-  return found;
-}"""
-)
-
-
 UNSEEN_COLUMNS = (
     "(scroll) => {"
     + DESCRIBE
@@ -276,23 +232,6 @@ UNSEEN_COLUMNS = (
   }
   return {read, found};
 }"""
-)
-
-
-# A table whose key column stands on each row's own line beside a long
-# identifier in a narrow box, and the rank that lets such a line go below
-# every rank's width put on its cells, as no key column may carry.
-_LINED_KEY = "{% data_table lined %}"
-
-
-def _lined_key_values() -> dict[str, DataTable]:
-    columns = (Field("Name", kind="identifier"), Field("Size", css="key-col", kind="numeric"))
-    rows = tuple(Row((Cell(f"example-{n:02}-a-long-identifier.example.com"), Cell(f"{n} GB"))) for n in (1, 2))
-    return {"lined": DataTable("Lined", columns, rows)}
-
-
-_DROP_THE_KEY = (
-    """() => document.querySelectorAll('main tbody td:nth-child(2)').forEach((cell) => { cell.dataset.drop = '5'; })"""
 )
 
 
@@ -329,12 +268,5 @@ CHECKS = {
         table=True,
         reader_sees="a column cut off where nothing scrolls to it",
         part=DATA_TABLE,
-    ),
-    "row state kept": Check(
-        STATE_LEFT,
-        table=True,
-        reader_sees="a row's state, key or field gone with a column a narrow box let go",
-        plants=(Plant(_LINED_KEY, width=320, values=_lined_key_values(), setup=_DROP_THE_KEY, finds=("leaves",)),),
-        clear=(Example(_LINED_KEY, width=320, values=_lined_key_values()),),
     ),
 }

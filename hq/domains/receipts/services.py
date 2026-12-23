@@ -11,8 +11,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import transaction
 from pydantic import Field
 
-from hq.domains.assets.models import Asset
-from hq.domains.expenses.models import Expense
 from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.validation import (
     ALLOWED_RECEIPT_CONTENT_TYPES,
@@ -36,7 +34,7 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes, RecordId
-from hq.platform.application.records.saves import Created, held, row, written
+from hq.platform.application.records.saves import Created, held, row, saved, written
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
@@ -105,7 +103,8 @@ class ReceiptUploadCommand(ReceiptMetadataCommand):
     file: Annotated[
         ReceiptFile,
         RECEIPT_FILE,
-        Describe(f"The receipt: a PDF or image, up to {MAX_RECEIPT_BYTES // (1024 * 1024)} MB."),
+        Field(title="Receipt"),
+        Describe(f"A PDF or image, up to {MAX_RECEIPT_BYTES // (1024 * 1024)} MB."),
     ]
 
 
@@ -167,15 +166,6 @@ def list_receipts(*, limit: int = 50) -> dict[str, Any]:
     return listing(rows, serialize_receipt, order=(), limit=limit)
 
 
-def _relations(command: ReceiptMetadataCommand):
-    try:
-        expense = Expense.objects.get(pk=command.related_expense) if command.related_expense is not None else None
-        asset = Asset.objects.get(slug=command.related_asset) if command.related_asset else None
-    except (Expense.DoesNotExist, Asset.DoesNotExist) as exc:
-        raise RecordNotFound("A related expense or asset was not found.") from exc
-    return expense, asset
-
-
 def _received(file: ReceiptFile) -> tuple[UploadedFile, str]:
     """The file as an upload the receipt rules hold, and its SHA-256 digest."""
 
@@ -185,28 +175,18 @@ def _received(file: ReceiptFile) -> tuple[UploadedFile, str]:
 
 
 def _save(
+    receipt: Receipt,
     command: ReceiptMetadataCommand,
     *,
-    current: Receipt,
-    expected_updated_at: str | None,
-    sent: frozenset[str] | None,
+    sent: frozenset[str] | None = None,
     upload: UploadedFile | None = None,
 ) -> Receipt:
-    receipt = held(current, expected_updated_at)
     values = written(command, sent)
-    expense, asset = _relations(command)
+    values.pop("file", None)
     if upload is not None:
         _hold_file(receipt, upload)
-    for field in ("vendor", "date", "amount", "notes"):
-        if field in values:
-            setattr(receipt, field, values[field])
-    if "related_expense" in values:
-        receipt.related_expense = expense
-    if "related_asset" in values:
-        receipt.related_asset = asset
-    receipt.full_clean(exclude=("file",))
-    receipt.save()
-    return receipt
+    # The file was held to the receipt rules as it arrived.
+    return saved(receipt, type(command), values, checked=("file",))
 
 
 def _hold_file(receipt: Receipt, upload: UploadedFile) -> None:
@@ -259,7 +239,7 @@ def update_receipt(
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptSaved:
-    receipt = _save(command, current=current, expected_updated_at=expected_updated_at, sent=sent)
+    receipt = _save(held(current, expected_updated_at), command, sent=sent)
     return {"ok": True, "created": False, "receipt": serialize_receipt(receipt), "message": _said(receipt, "updated")}
 
 
@@ -274,7 +254,7 @@ def replace_receipt(
     """The ``receipt.replace`` capability, which authorizes it."""
 
     upload, sha256 = _received(command.file)
-    receipt = _save(command, current=current, expected_updated_at=expected_updated_at, sent=sent, upload=upload)
+    receipt = _save(held(current, expected_updated_at), command, sent=sent, upload=upload)
     return {
         "ok": True,
         "created": False,
@@ -289,18 +269,7 @@ def upload_receipt(command: ReceiptUploadCommand) -> ReceiptUploaded:
     """The ``receipt.upload`` capability, which authorizes it."""
 
     upload, sha256 = _received(command.file)
-    expense, asset = _relations(command)
-    receipt = Receipt(
-        vendor=command.vendor,
-        date=command.date,
-        amount=command.amount,
-        notes=command.notes,
-        related_expense=expense,
-        related_asset=asset,
-    )
-    _hold_file(receipt, upload)
-    receipt.full_clean()
-    receipt.save()
+    receipt = _save(Receipt(), command, upload=upload)
     return {
         "ok": True,
         "created": True,

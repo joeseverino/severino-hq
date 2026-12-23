@@ -73,7 +73,7 @@ EVENT_COLUMNS = (
 
 
 def _kinds(kinds: tuple[str, ...], *, muted: bool = False) -> Cell:
-    return Cell(", ".join(kind_label(kind) for kind in kinds), muted=muted)
+    return Cell(parts=Listed(*(Cell(kind_label(kind), muted=muted) for kind in kinds)))
 
 
 def _channel(taken: Taken) -> Cell:
@@ -82,14 +82,8 @@ def _channel(taken: Taken) -> Cell:
     return Cell(taken.source.label, parts=Listed(Cell.state(taken.heard)))
 
 
-def _events(taken: Taken) -> Cell:
-    """The events in their declaration's words."""
-
-    return Cell(", ".join(taken.said))
-
-
 TAKEN_COLUMNS = (
-    Field("Events", value=_events),
+    Field("Events", value=lambda taken: Listed(*map(str, taken.said))),
     Field("Makes due", value=lambda taken: _kinds(taken.reads)),
     Field("Kept current", drop=2, value=lambda taken: _kinds(taken.kept, muted=True)),
     Field("Channel", kind="status", drop=1, value=_channel),

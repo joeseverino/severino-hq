@@ -49,42 +49,33 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	told, _ := watch(t, source)
 	signals := arrived(t, opened)
 
-	signals <- jobRemovedSignal(4018, host.ControllerUnit, "done")
-	signals <- jobRemovedSignal(4019, host.GlanceUnit, "done")
-	signals <- jobRemovedSignal(4024, host.AutomationUnit, "done")
-	signals <- jobRemovedSignal(4020, "example-pull@0123abc.service", "done")
-	signals <- jobRemovedSignal(4021, "example-pull@4567def.service", "failed")
-	signals <- jobRemovedSignal(4022, "example-check.service", "skipped")
-	signals <- jobRemovedSignal(4023, host.RenovateUnit, "done")
-	signals <- jobRemovedSignal(4025, "docker-0123456789ab.scope", "done")
-	signals <- jobRemovedSignal(4026, "session-1.scope", "done")
-	// Each shape systemd names a connection's instance in, before 258 and since.
-	signals <- jobRemovedSignal(4027, "systemd-creds@3895-24569-2173777_10558981-0.service", "done")
-	signals <- jobRemovedSignal(4028, "example-syslog@2602-24634-192.0.2.10:6514-198.51.100.7:52333.service", "done")
-	signals <- jobRemovedSignal(4029, "example-ssh@7-192.0.2.10:22-198.51.100.7:40122.service", "failed")
-	signals <- jobRemovedSignal(4030, "example-ssh@8-2001:db8::1:22-2001:db8::7:40123.service", "done")
-	signals <- jobRemovedSignal(4031, "example-ssh@9-1201-0.service", "done")
-	signals <- jobRemovedSignal(4032, "example-ssh@10-4410-unknown.service", "done")
-	signals <- jobRemovedSignal(4033, host.ControllerUnit, "failed")
-	signals <- jobRemovedSignal(4034, host.GlanceUnit, "timeout")
-	signals <- jobRemovedSignal(4035, host.AutomationUnit, "canceled")
-	signals <- jobRemovedSignal(4036, host.SignProbeOf(host.SignWeb), "done")
-	signals <- jobRemovedSignal(4037, host.SignProbeOf(host.SignController), "failed")
-
-	events := arrivals(t, arrived(t, told))
-	want := []struct {
+	type job struct {
 		event        runtime.HostEvent
 		result, unit string
-	}{
+	}
+	var want []job
+	for id, ended := range []job{
+		{"", "done", host.ControllerUnit}, {"", "done", host.GlanceUnit}, {"", "done", host.AutomationUnit},
 		{runtime.HostEventUnitJob, "done", "example-pull@0123abc.service"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
+		{"", "skipped", "example-check.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
-		{"own_run", "failed", host.ControllerUnit},
-		{"own_run", "timeout", host.GlanceUnit},
-		{"own_run", "canceled", host.AutomationUnit},
-		{"sign_in_key", "done", host.SignProbeOf(host.SignWeb)},
-		{"manager_key", "failed", host.SignProbeOf(host.SignController)},
+		{"", "done", "docker-0123456789ab.scope"}, {"", "done", "session-1.scope"},
+		// Each shape systemd names a connection's instance in, before 258 and since.
+		{"", "done", "systemd-creds@3895-24569-2173777_10558981-0.service"},
+		{"", "done", "example-syslog@2602-24634-192.0.2.10:6514-198.51.100.7:52333.service"},
+		{"", "failed", "example-ssh@7-192.0.2.10:22-198.51.100.7:40122.service"},
+		{"", "done", "example-ssh@8-2001:db8::1:22-2001:db8::7:40123.service"},
+		{"", "done", "example-ssh@9-1201-0.service"}, {"", "done", "example-ssh@10-4410-unknown.service"},
+		{"own_run", "failed", host.ControllerUnit}, {"own_run", "timeout", host.GlanceUnit}, {"own_run", "canceled", host.AutomationUnit},
+		{"sign_in_key", "done", host.SignProbeOf(host.SignWeb)}, {"manager_key", "failed", host.SignProbeOf(host.SignController)},
+	} {
+		signals <- jobRemovedSignal(uint32(4018+id), ended.unit, ended.result)
+		if ended.event != "" {
+			want = append(want, ended)
+		}
 	}
+	events := arrivals(t, told, len(want))
 	if len(events) != len(want) {
 		t.Fatalf("told %+v, want each unit job's end, the dependency run's, each own run's that went wrong and each key probe's", events)
 	}

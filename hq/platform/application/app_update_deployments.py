@@ -32,10 +32,10 @@ from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .derivations import written_with
 lazy from .github_estate import repositories
-lazy from .infrastructure import declare, save_carried
+lazy from .infrastructure import save_carried
 lazy from .instance_rows import named_by
 lazy from .projection import read_once
-lazy from .resource_operations import acting_for, queue_carried, refusal
+lazy from .resource_operations import acting_for, declare_one, queue_carried, refusal
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -73,7 +73,7 @@ def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]
         except ValidationError as refused:
             raise PolicyError(UNNAMED) from refused
         save = partial(save_carried, principal=acting)
-        resource = declare(DEPLOYMENT_KIND, spec, "repository", "environment", save=save)
+        resource, _ = declare_one(DEPLOYMENT_KIND, spec, save)
         queue_carried(
             resource,
             OperationRequest.Action.RECONCILE,

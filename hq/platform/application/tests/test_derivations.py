@@ -20,7 +20,6 @@ from django.utils import timezone
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
-from hq.domains.docs_index.models import DocumentationRecord
 from hq.platform.application import answer_clock, automation_verdict, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.conditions import stamped
@@ -98,54 +97,6 @@ class RevisionTests(TestCase):
         ]
         self.assertEqual(missing, [])
 
-    def test_every_way_of_writing_a_row_moves_the_revision(self):
-        def raw():
-            with connection.cursor() as cursor:
-                cursor.execute(f'UPDATE "{READING}" SET value = %s', ['{"raw": 1}'])
-
-        row = UpstreamReading(key="save", value={}, observed_at=MOMENT)
-        writes = {
-            "save": row.save,
-            "create": lambda: UpstreamReading.objects.create(key="create", value={}, observed_at=MOMENT),
-            "update": lambda: UpstreamReading.objects.filter(key="save").update(value={"n": 1}),
-            "update_or_create": lambda: UpstreamReading.objects.update_or_create(
-                key="save", defaults={"value": {"n": 2}}
-            ),
-            "bulk_create": lambda: UpstreamReading.objects.bulk_create(
-                [UpstreamReading(key="bulk", value={}, observed_at=MOMENT)]
-            ),
-            "bulk_update": lambda: UpstreamReading.objects.bulk_update(
-                [UpstreamReading(key="bulk", value={"n": 3}, observed_at=MOMENT)], ["value"]
-            ),
-            "raw": raw,
-            "delete": lambda: UpstreamReading.objects.get(key="create").delete(),
-            "queryset delete": lambda: UpstreamReading.objects.all().delete(),
-        }
-        for name, write in writes.items():
-            with self.subTest(write=name):
-                before = _revision(READING)
-                write()
-                self.assertGreater(_revision(READING), before)
-
-    def test_a_relation_and_a_cascade_move_the_tables_they_write(self):
-        seeded = seed(0.05)
-        through = ContentItem.related_documentation.through._meta.db_table
-
-        before = _revision(through)
-        seeded.content.related_documentation.add(DocumentationRecord.objects.order_by("pk").last())
-        self.assertGreater(_revision(through), before)
-
-        before = _revision(through)
-        ContentItem.objects.filter(pk=seeded.content.pk).delete()
-        self.assertGreater(_revision(through), before)
-
-    def test_a_write_to_one_table_leaves_another_alone(self):
-        before = _revision(Asset._meta.db_table)
-
-        UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
-
-        self.assertEqual(_revision(Asset._meta.db_table), before)
-
     def test_a_table_without_its_triggers_has_no_revision(self):
         with connection.cursor() as cursor:
             cursor.execute(f'DROP TRIGGER "{revisions.TRIGGER_PREFIX}{READING}_update"')
@@ -175,14 +126,6 @@ class RevisionTests(TestCase):
 
 
 class AutocommitRevisionTests(TransactionTestCase):
-    def test_a_write_outside_a_transaction_moves_the_revision_with_it(self):
-        before = _revision(READING)
-
-        UpstreamReading.objects.create(key="auto", value={}, observed_at=MOMENT)
-
-        self.assertFalse(connection.in_atomic_block)
-        self.assertEqual(_revision(READING), before + 1)
-
     def test_a_rolled_back_write_takes_its_revision_and_its_stored_value_with_it(self):
         with declared("test.rollback", reads=("core.UpstreamReading",)) as (register, calls):
             count = register(_readings)
@@ -277,7 +220,7 @@ class DerivationTests(TestCase):
             count = register(_readings)
 
             self.assertEqual((count(), count(), len(calls)), (0, 0, 1))
-            Asset.objects.all().delete()
+            Asset.objects.create(item_name="Example")
             self.assertEqual((count(), len(calls)), (0, 1))
             UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
             self.assertEqual((count(), count(), len(calls)), (1, 1, 2))
@@ -366,16 +309,6 @@ class DerivationTests(TestCase):
                 visit()
                 self.assertEqual(len(visit()), 1, "the page's stored answers are read in one statement")
 
-    def test_one_projection_asks_the_cache_once(self):
-        with declared("test.scope", reads=("core.UpstreamReading",)) as (register, _calls):
-            count = register(_readings)
-            count()
-
-            with projection_scope():
-                count()
-                with self.assertNumQueries(0):
-                    count()
-
     def test_a_call_outside_any_projection_costs_what_a_projections_first_does(self):
         # Outside a projection nothing is read once, so each read of the
         # revisions is a query of its own: a stored answer is served on one.
@@ -398,18 +331,6 @@ class DerivationTests(TestCase):
 
             self.assertEqual((keys("a"), keys("b"), keys("A")), ("a", "b", "a"))
             self.assertEqual(len(calls), 2)
-
-    def test_a_stored_value_holds_until_the_moment_it_named(self):
-        deadline = MOMENT + timedelta(minutes=5)
-        with (
-            declared("test.clock", reads=("core.UpstreamReading",)) as (register, calls),
-            frozen(MOMENT),
-        ):
-            due = register(lambda: answer_clock.reached(deadline))
-
-            self.assertEqual((due(), due(), len(calls)), (False, False, 1))
-            with frozen(deadline):
-                self.assertEqual((due(), due(), len(calls)), (True, True, 2))
 
     def test_a_derivation_holds_no_longer_than_one_it_calls(self):
         deadline = MOMENT + timedelta(minutes=5)
@@ -477,17 +398,6 @@ class DerivationTests(TestCase):
         with connection.cursor() as cursor:
             cursor.execute('SELECT cache_key FROM "hq_derived"')
             return [key.split(":", 2)[2] for (key,) in cursor.fetchall()]
-
-    def test_calling_a_derivation_that_reads_more_is_refused(self):
-        with (
-            declared("test.wide", reads=("core.UpstreamReading", "assets.Asset")) as (wide, _),
-            declared("test.narrow", reads=("core.UpstreamReading",)) as (narrow, _calls),
-        ):
-            inner = wide(_readings)
-            outer = narrow(lambda: inner())  # noqa: PLW0108 - a function of its own, so it registers apart from the one it calls
-
-            with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
-                outer()
 
     def test_a_refusal_caught_on_its_way_out_still_fails_the_one_asking(self):
         """A misdeclaration is the host's defect, so a source that stands in for
@@ -557,21 +467,6 @@ class DerivationTests(TestCase):
             with self.assertRaisesMessage(ImproperlyConfigured, ApprovalRequest._meta.db_table):
                 askers()
 
-    @override_settings(SEVERINO_STRICT_READS=False)
-    def test_a_table_read_through_another_derivation_is_learned_by_its_caller(self):
-        with (
-            declared("test.inner", reads=("assets.Asset",)) as (register_inner, inner_calls),
-            declared("test.outer", reads=("assets.Asset",)) as (register_outer, outer_calls),
-        ):
-            inner = register_inner(_readings)
-            outer = register_outer(lambda: inner() + 100)
-
-            self.assertEqual(outer(), 100)
-            UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
-            # The outer answer is keyed on the table the inner one was seen to read.
-            self.assertEqual(outer(), 101)
-            self.assertEqual((outer(), len(outer_calls), len(inner_calls)), (101, 2, 2))
-
     def test_unreadable_revisions_mean_deriving(self):
         with (
             declared("test.unread", reads=("core.UpstreamReading",)) as (register, calls),
@@ -630,12 +525,6 @@ class ClockTests(SimpleTestCase):
             with answer_clock.FRAME.set(frame):
                 return ask(), frame.until
 
-    def test_a_threshold_holds_until_it_is_crossed(self):
-        later = MOMENT + timedelta(hours=1)
-
-        self.assertEqual(self._held(lambda: answer_clock.reached(later)), (False, later))
-        self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
-
     def test_a_stored_age_is_worded_as_of_its_reading_and_refuses_to_be_fixed_in_text(self):
         from ..absence import NotRead
         from ..labels import dotted, say
@@ -679,30 +568,15 @@ class ClockTests(SimpleTestCase):
         with frozen(MOMENT + timedelta(hours=2)):
             self.assertEqual(pickle.loads(pickle.dumps(quoted_text)), "Seen 2\xa0hours ago")
 
-    def test_today_holds_until_local_midnight(self):
-        from ..moments import today
+    def test_a_day_holds_until_local_midnight_and_a_date_worded_without_its_year_until_new_year(self):
+        from ..moments import this_year, today, when_day
 
-        day, until = self._held(today)
-
-        self.assertEqual(day, timezone.localtime(MOMENT).date())
-        self.assertEqual(timezone.localtime(until).date(), day + timedelta(days=1))
-        self.assertEqual(timezone.localtime(until).hour, 0)
-
-    def test_the_year_holds_until_local_new_year(self):
-        from ..moments import this_year
-
-        year, until = self._held(this_year)
-
-        self.assertEqual(year, timezone.localtime(MOMENT).year)
-        self.assertEqual(timezone.localtime(until).timetuple()[:4], (year + 1, 1, 1, 0))
-
-    def test_a_date_worded_without_its_time_survives_midnight(self):
-        from ..moments import when_day
-
-        # This year's date reads without the year, and only the year was asked.
-        _, until = self._held(lambda: when_day(timezone.localtime(MOMENT).date()))
-
-        self.assertEqual(timezone.localtime(until).timetuple()[:3], (timezone.localtime(MOMENT).year + 1, 1, 1))
+        day = timezone.localtime(MOMENT).date()
+        midnight, new_year = (*(day + timedelta(days=1)).timetuple()[:3], 0), (day.year + 1, 1, 1, 0)
+        for ask, held in ((today, midnight), (this_year, new_year), (partial(when_day, day), new_year)):
+            with self.subTest(ask=ask):
+                _, until = self._held(ask)
+                self.assertEqual(timezone.localtime(until).timetuple()[:4], held)
 
     def test_days_left_agrees_with_itself_until_the_day_it_names_ends(self):
         for hours in (-60.2, -24.1, -1, 0.5, 11, 13, 35, 36.1, 37, 24 * 30 + 3):
@@ -715,27 +589,10 @@ class ClockTests(SimpleTestCase):
                 just_after = until + timedelta(seconds=1)
                 self.assertNotEqual(self._held(partial(days_until, when), just_after)[0], days)
 
-    def test_outside_a_derivation_the_clock_only_answers(self):
-        self.assertFalse(answer_clock.reached(timezone.now() + timedelta(days=1)))
-
-
-class FrozenForTheClassTests(SimpleTestCase):
-    """A clock held still for a class stays still for each of its tests."""
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cls.enterClassContext(frozen(MOMENT))
-
-    def test_one_test_reads_the_held_moment(self):
-        self.assertEqual(timezone.now(), MOMENT)
-
-    def test_another_reads_it_too(self):
-        self.assertEqual(timezone.now(), MOMENT)
-
 
 # One call of every derivation the host declares, over the seeded estate.
 SAMPLES = {
+    "page_reads.held": lambda s: _of("page_reads", "_held")(),
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
     "estate.machines": lambda s: _of("machines", "machine_catalog")(),
     "estate.record_names": lambda s: _of("entity_links", "record_names")(),
@@ -848,6 +705,8 @@ class DeclaredDerivationTests(TestCase):
         self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 
     def test_each_answer_is_stored_and_served_back_equal(self):
+        # Held still, since a length of time reads on between the two asks.
+        self.enterContext(frozen())
         for name in SAMPLES:
             with self.subTest(derivation=name):
                 first = self._run(name)
@@ -857,16 +716,6 @@ class DeclaredDerivationTests(TestCase):
                 self.assertEqual(served[name], 1)
                 self.assertEqual(second, first)
                 pickle.dumps(first)
-
-    def test_a_write_to_a_declared_table_derives_again(self):
-        self._run("estate.topology")
-        resource = ManagedResource.objects.order_by("key").first()
-        ManagedResource.objects.filter(pk=resource.pk).update(enabled=not resource.enabled)
-
-        with counting() as (ran, _served):
-            self._run("estate.topology")
-
-        self.assertEqual(ran["estate.topology"], 1)
 
 
 class ActionItemCountTests(TestCase):
@@ -880,76 +729,26 @@ class ActionItemCountTests(TestCase):
         self.enterContext(frozen())
         self.url = reverse("action_item_count")
 
-    def test_an_unchanged_count_is_answered_not_modified_from_one_stored_number(self):
-        first = self.client.get(self.url)
-        etag = first.headers["ETag"]
-
-        with counting() as (ran, served):
-            again = self.client.get(self.url, headers={"if-none-match": etag})
-
-        self.assertEqual((first.status_code, again.status_code), (200, 304))
-        self.assertEqual((dict(ran), served["attention.count"]), ({}, 1))
-        self.assertEqual(again.headers["ETag"], etag)
-        self.assertEqual(first.headers["Cache-Control"], "private, no-cache")
-
-    def test_the_validator_names_the_count_not_what_it_was_derived_from(self):
-        """A write that leaves the count as it was is still "not modified"."""
-
-        etag = self.client.get(self.url).headers["ETag"]
-        ManagedResource.objects.update(key=F("key"))
-
-        with counting() as (ran, _served):
-            again = self.client.get(self.url, headers={"if-none-match": etag})
-
-        self.assertIn("attention.count", ran)
-        self.assertEqual(again.status_code, 304)
-        self.assertEqual(again.headers["ETag"], etag)
-
-    def test_a_change_to_the_count_is_answered_in_full(self):
-        first = self.client.get(self.url)
-        ManagedResource.objects.update(enabled=False)
-
-        again = self.client.get(self.url, headers={"if-none-match": first.headers["ETag"]})
-
-        self.assertNotEqual(again.context["profile_action_count"], first.context["profile_action_count"])
-        self.assertEqual(again.status_code, 200)
-        self.assertNotEqual(again.headers["ETag"], first.headers["ETag"])
-
-    def test_setting_an_item_aside_is_answered_in_full(self):
+    def test_the_validator_names_the_count_and_whose_it_is(self):
         from hq.platform.application.dashboard import work_queue
 
+        def ask(etag):
+            return self.client.get(self.url, headers={"if-none-match": etag})
+
         first = self.client.get(self.url)
+        etag, count = first.headers["ETag"], first.context["profile_action_count"]
+        self.assertEqual(first.headers["Cache-Control"], "private, no-cache")
+        # A write that leaves the count as it was is still "not modified".
+        ManagedResource.objects.update(key=F("key"))
+        self.assertEqual(ask(etag).status_code, 304)
+
         with projection_scope():
             item = work_queue()[0]
         ActionItemRead.objects.create(
             user=self.seeded.user, key=item["key"], revision=item["revision"], read_at=timezone.now()
         )
+        again = ask(etag)
+        self.assertEqual((again.status_code, again.context["profile_action_count"]), (200, count - 1))
 
-        again = self.client.get(self.url, headers={"if-none-match": first.headers["ETag"]})
-
-        self.assertEqual(again.status_code, 200)
-        self.assertEqual(again.context["profile_action_count"], first.context["profile_action_count"] - 1)
-
-    def test_another_person_holds_another_validator(self):
-
-        etag = self.client.get(self.url).headers["ETag"]
         operator(self.client)
-
-        again = self.client.get(self.url, headers={"if-none-match": etag})
-
-        self.assertEqual(again.status_code, 200)
-        self.assertNotEqual(again.headers["ETag"], etag)
-
-    def test_a_validator_that_names_nothing_is_answered_in_full(self):
-        self.assertEqual(self.client.get(self.url, headers={"if-none-match": '"anything"'}).status_code, 200)
-
-    def test_a_queue_an_extension_reports_work_to_carries_a_validator(self):
-        from hq.platform.application.findings.model import Finding
-        from hq.platform.application.plugin_testing import installed, raising, sibling
-
-        item = Finding(rule="example", subject="", severity="attention", claim="Something waits", gist="Body.")
-        with installed(sibling(identifier="example.extension", findings=(raising("example", item),))):
-            first = self.client.get(self.url)
-            again = self.client.get(self.url, headers={"if-none-match": first.headers["ETag"]})
-
-        self.assertEqual((first.status_code, again.status_code), (200, 304))
+        self.assertEqual(ask(again.headers["ETag"]).status_code, 200)

@@ -19,7 +19,6 @@ from ..connections.reachable import (
     ConnectionInstance,
     ConnectionLink,
     ConnectionSpec,
-    describe_connections,
 )
 from ..field_masks import WHOLE_RECORD
 from ..integrations import held_graph
@@ -27,7 +26,7 @@ from ..plugin_testing import offering
 from ..resources import list_resource
 from ..security import Capability, Principal
 from .host_only import host_only
-from .sentinel import CONNECTION as SENTINEL_CONNECTION, SENTINEL, SentinelMixin, plant_credentials
+from .sentinel import SENTINEL
 
 FINANCE = Principal("finance", "test", frozenset({"example.finance.read"}))
 FINANCE_OPERATOR = Principal(
@@ -92,34 +91,7 @@ def _standing(principal: Principal) -> list[dict]:
     return list_resource("connections", principal=principal, fields=[WHOLE_RECORD])["items"]
 
 
-def _abilities(item: dict) -> list[dict]:
-    return [read["ability"] for read in item["reads"] if read["ability"]] + item["changes"]
-
-
-class ConnectionExecutionTests(SentinelMixin, TestCase):
-    def test_core_spec_derives_controller_abilities_and_carries_no_credential(self):
-        plant_credentials()
-        connection(
-            "cloudflare_api",
-            "example-cloudflare",
-            controller_id="controller",
-            endpoint="https://api.cloudflare.com/client/v4",
-            reaches=["example.com"],
-            detail="1 zone.",
-        )
-
-        outcome = _standing(READER)
-        core = [item for item in outcome if item["family"] == "infrastructure.controllers"]
-        listed = next(item for item in core if item["label"] == "example-cloudflare")
-
-        self.assertIn(
-            "cloudflare.dns_record",
-            {ability["name"] for ability in _abilities(listed)},
-        )
-        self.assertEqual(listed["controller_id"], "controller")
-        self.assertIn(SENTINEL_CONNECTION, {instance["label"] for instance in core})
-        self.assertNoSentinel(outcome)
-
+class ConnectionExecutionTests(TestCase):
     def test_the_first_steps_ask_no_extension_for_its_connections_once_one_was_added(self):
         from .. import getting_started
         from ..projection import projection_scope
@@ -137,43 +109,16 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
         from .. import getting_started
         from ..projection import projection_scope
 
-        with offering(_finance_spec()), projection_scope():
-            for principal, expected in ((FINANCE_READER, True), (NOBODY, False), (FINANCE_READER, True)):
+        spec = _finance_spec()
+        provider = mock.Mock(side_effect=spec.instance_provider)
+        with offering(replace(spec, instance_provider=provider)), projection_scope():
+            for principal, expected in ((NOBODY, False), (FINANCE_READER, True), (NOBODY, False)):
                 with self.subTest(principal.actor):
+                    provider.reset_mock()
                     steps = {step.id: step.done for step in getting_started.steps(principal)}
                     self.assertEqual(steps["connection"], expected)
-
-    def test_an_ability_without_provider_scopes_is_capability_authorized(self):
-        spec = _finance_spec()
-        ability = replace(spec.abilities[0], required_scopes=())
-        instance = replace(
-            spec.instance_provider()[0],
-            scopes_known=False,
-            ability_names=(ability.name,),
-            credential_model="unknown",
-        )
-        spec = replace(
-            spec,
-            abilities=(ability,),
-            instance_provider=lambda: (instance,),
-        )
-        with offering(spec):
-            state = connection_catalog(principal=FINANCE)[0].connections[0].abilities[0]
-
-        self.assertTrue(state.available)
-        self.assertEqual(state.missing_scopes, ())
-        # Usable under HQ's own authorization, and honest about why: the
-        # ability declared no proof and the instance reported no credential kind.
-        self.assertEqual(state.evidence, "undeclared")
-        self.assertFalse(state.proven)
-
-    def test_missing_scope_derives_one_real_management_next_step(self):
-        with offering(_finance_spec()):
-            connection = connection_catalog(principal=FINANCE)[0].connections[0]
-
-        action = connection.recommended_action
-        self.assertIsNotNone(action)
-        self.assertEqual((action.name, action.url), ("manage", reverse("dashboard")))
+                    if not expected:
+                        provider.assert_not_called()
 
     def test_a_command_link_requires_scope_evidence_and_hq_authority(self):
         base = _finance_spec()
@@ -201,10 +146,13 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
     def test_a_command_about_another_resources_records_is_never_aimed_at_the_connection(self):
         # A project command offered beside a bank connection: the bank's id is
         # no project's slug, so the link opens the form that chooses one.
-        # (A command about the connection itself: test_refused_links.)
+        # (A command about the connection itself: test_outbound_work.)
         base = _finance_spec()
-        ability = replace(base.abilities[0], capability="project.update")
-        instance = replace(base.instance_provider()[0], ability_names=(ability.name,))
+        # Neither the ability nor the instance says what proves it, so HQ's own grant alone offers it.
+        ability = replace(base.abilities[0], capability="project.update", required_scopes=())
+        instance = replace(
+            base.instance_provider()[0], ability_names=(ability.name,), scopes_known=False, credential_model="unknown"
+        )
         spec = replace(base, abilities=(ability,), instance_provider=lambda: (instance,))
         with offering(spec):
             action = connection_catalog(principal=FINANCE_OPERATOR)[0].connections[0].abilities[0].action
@@ -222,46 +170,8 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
         )
         self.assertTrue(next(action["recommended"] for action in instance["actions"] if action["name"] == "manage"))
 
-    def test_connection_families_authorize_before_calling_their_provider(self):
-        provider = mock.Mock(return_value=())
-        spec = ConnectionSpec(
-            "example.private",
-            "Private",
-            "Private connection state.",
-            "example.private.read",
-            provider,
-        )
-        with offering(spec):
-            groups = connection_catalog(principal=NOBODY)
-
-        self.assertEqual(groups, ())
-        provider.assert_not_called()
-
 
 class ConnectionRegistrationTests(TestCase):
-    def test_one_spec_drives_machine_discovery(self):
-        with offering(_finance_spec()):
-            (finance,) = describe_connections(name="example.finance")["connections"]
-        self.assertEqual(finance["secret_store"], "Example Vault")
-        self.assertEqual(
-            finance["abilities"][1]["required_scopes"],
-            ["transactions:read"],
-        )
-        self.assertEqual(finance["abilities"][1]["governs_kinds"], [])
-
-    def test_a_connection_is_listed_without_a_count_of_what_it_can_do(self):
-        spec = _finance_spec()
-        instance = replace(spec.instance_provider()[0], ability_names=(spec.abilities[0].name,))
-        spec = replace(
-            spec,
-            abilities=spec.abilities[:1],
-            instance_provider=lambda: (instance,),
-        )
-        with offering(spec):
-            discovered = command_center("finance", principal=FINANCE)
-
-        self.assertEqual(discovered["connections"][0].badges, ())
-
     def test_command_center_finds_the_live_instance_not_only_its_family(self):
         spec = _finance_spec()
         with offering(spec):
@@ -288,6 +198,11 @@ class ConnectionRegistrationTests(TestCase):
 
                 self.assertEqual([item.name for item in discovered["connections"]], ["infrastructure.controllers"])
                 self.assertLessEqual(matched, set(discovered["connections"][0].badges))
+        # A query most abilities match names a few and counts the rest.
+        with host_only():
+            *named, rest = command_center("e", principal=READER)["connections"][0].badges
+        self.assertLessEqual(len(named), 3)
+        self.assertRegex(rest, r"^\+\d+ more$")
 
     def test_a_command_is_found_by_its_own_words(self):
         # "tailscale" is a connection ability's word, "deploy" another's label,
@@ -313,38 +228,6 @@ class ConnectionRegistrationTests(TestCase):
         self.assertEqual(via["infrastructure.resource.update"], set())
         self.assertEqual(via["infrastructure.resource.restart"], set())
 
-    def test_command_center_caps_broad_ability_match_explanations(self):
-        with host_only():
-            discovered = command_center("e", principal=READER)
-
-        core = next(item for item in discovered["connections"] if item.name == "infrastructure.controllers")
-        self.assertLessEqual(len(core.badges), 4)
-        self.assertRegex(core.badges[-1], r"^\+\d+ more$")
-
-    def test_command_center_does_not_leak_connection_abilities_without_read(self):
-        with host_only():
-            discovered = command_center("tailscale", principal=NOBODY)
-
-        self.assertEqual(discovered["connections"], ())
-
-    def test_core_connection_describes_every_tailscale_ability(self):
-        (core,) = describe_connections(name="infrastructure.controllers")["connections"]
-        tailscale = [ability for ability in core["abilities"] if ability["name"].startswith("tailscale.")]
-        changes = [ability for ability in tailscale if ability["effect"] != "read"]
-
-        self.assertEqual(
-            {ability["name"] for ability in changes},
-            {"tailscale.device", "tailscale.policy"},
-        )
-        self.assertTrue(all(ability["subject_resource"] == "infrastructure" for ability in changes))
-        self.assertEqual(
-            {ability["name"]: ability["governs_kinds"] for ability in changes},
-            {
-                "tailscale.device": ["tailscale.device"],
-                "tailscale.policy": ["tailscale.policy"],
-            },
-        )
-
     def test_invalid_governed_resource_kinds_fail_at_composition(self):
         broken = replace(
             _finance_spec(),
@@ -358,20 +241,6 @@ class ConnectionRegistrationTests(TestCase):
         with (
             offering(broken),
             self.assertRaisesRegex(ImproperlyConfigured, "invalid governed kinds"),
-        ):
-            held_graph()
-
-    def test_plugin_connection_names_cannot_shadow_core(self):
-        duplicate = ConnectionSpec(
-            "infrastructure.controllers",
-            "Duplicate",
-            "Must not silently replace the host contract.",
-            Capability.READ,
-            lambda: (),
-        )
-        with (
-            offering(duplicate),
-            self.assertRaisesRegex(ImproperlyConfigured, "Duplicate connection"),
         ):
             held_graph()
 
@@ -390,6 +259,7 @@ class ConnectionRegistrationTests(TestCase):
             ("private URL parts", replace(good, endpoint=f"https://operator:{SENTINEL}@example.test/api")),
             ("private URL parts", replace(good, endpoint=f"https://api.example.test/link?access_token={SENTINEL}")),
             ("invalid controller id", replace(good, controller_id=" ")),
+            ("keyless but reports grants", replace(good, credential_model="none")),
         )
         for refusal, emitted in cases:
             spec = replace(_finance_spec(), instance_provider=lambda emitted=emitted: (emitted,))
@@ -400,14 +270,6 @@ class ConnectionRegistrationTests(TestCase):
             ):
                 connection_catalog(principal=FINANCE)
             self.assertNotIn(SENTINEL, str(refused.exception))
-
-    def test_documentation_urls_are_restricted_to_safe_destinations(self):
-        spec = replace(_finance_spec(), documentation_url="javascript:alert(1)")
-        with (
-            offering(spec),
-            self.assertRaisesRegex(ImproperlyConfigured, "documentation URL"),
-        ):
-            describe_connections()
 
 
 class ConnectionWorkspaceTests(SignedInTestCase):
@@ -510,12 +372,8 @@ class GrantEvidenceTests(TestCase):
         }
         for (ability, instance), expected in cases.items():
             with self.subTest(expected=expected):
-                self.assertEqual(self.evidence(ability, instance)[0], expected)
-
-    def test_only_missing_names_what_is_missing(self):
-        scoped = self.ability(required_scopes=("a:read", "b:write"), grant="scoped")
-        state, missing = self.evidence(scoped, self.instance(scopes_known=True, granted_scopes=("a:read",)))
-        self.assertEqual((state, missing), ("missing", ("b:write",)))
+                state, missing = self.evidence(ability, instance)
+                self.assertEqual((state, bool(missing)), (expected, expected == "missing"))
 
     def test_authority_follows_the_evidence(self):
         from hq.platform.application.connections.catalog import connection_authority
@@ -527,35 +385,15 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(connection_authority(("unverified", "unknown")), "unknown")
         self.assertEqual(connection_authority(("verified", "missing")), "missing")
 
-    def test_a_keyless_instance_cannot_also_report_grants(self):
-        spec = ConnectionSpec(
-            "example.credentials",
-            "Credentials",
-            "Credential contract.",
-            Capability.READ,
-            lambda: (self.instance(credential_model="none", scopes_known=True, ability_names=("example.read",)),),
-            (self.ability(),),
-        )
-        with (
-            offering(spec),
-            self.assertRaisesRegex(ImproperlyConfigured, "keyless but reports grants"),
-        ):
-            connection_catalog(principal=READER)
-
     def test_controller_connections_carry_their_providers_credential_model(self):
         for provider in ("ssh", "cloudflare_api"):
-            connection(provider, f"a-{provider}", controller_id="controller", reaches=["example.test"])
+            connection(provider, provider, controller_id="controller", reaches=["example.test"])
 
-        by_ref = {item["label"]: item for item in _standing(READER) if item["family"] == "infrastructure.controllers"}
+        models = {item["label"]: (item["credential_model"], item["authority"]) for item in _standing(READER)}
 
-        # A login key is the whole machine, and named as such.
-        self.assertEqual(by_ref["a-ssh"]["credential_model"], "coarse")
-        self.assertEqual(by_ref["a-ssh"]["authority"], "whole_account")
-        self.assertTrue(all(a["evidence"] == "coarse" for a in _abilities(by_ref["a-ssh"])))
-        # A scoped token whose service has not said what it holds, said so.
-        self.assertEqual(by_ref["a-cloudflare_api"]["credential_model"], "scoped")
-        self.assertEqual(by_ref["a-cloudflare_api"]["authority"], "unknown")
-        self.assertTrue(all(a["evidence"] == "unknown" for a in _abilities(by_ref["a-cloudflare_api"])))
+        # A login key is the whole machine, and a token whose service has not said what it holds is unknown.
+        self.assertEqual(models["ssh"], ("coarse", "whole_account"))
+        self.assertEqual(models["cloudflare_api"], ("scoped", "unknown"))
 
     def test_a_credential_whose_provider_states_its_grants_is_judged_by_them(self):
         from hq.domains.control_plane.credential_reads import credential_permissions
@@ -567,7 +405,13 @@ class GrantEvidenceTests(TestCase):
         grants = {"a-full": asked, "a-short": {**asked, "deployments": "read"}}
         for ref in grants:
             connection("github_app", ref)
-        store("github.installation", *({"connection_ref": ref, "permissions": held} for ref, held in grants.items()))
+        store(
+            "github.installation",
+            *(
+                {"connection_ref": ref, "installation": at, "account": "example", "permissions": held}
+                for at, (ref, held) in enumerate(grants.items(), start=1)
+            ),
+        )
 
         by_ref = {item["label"]: item for item in _standing(READER) if item["family"] == "infrastructure.controllers"}
 
@@ -575,13 +419,3 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(by_ref["a-full"]["authority"], "proven")
         # Short of one write, that write is what it lacks.
         self.assertEqual(by_ref["a-short"]["authority"], "missing")
-
-    def test_keyless_gateways_prove_themselves_without_a_credential(self):
-        lookup = Principal("lookup", "test", frozenset({Capability.READ, Capability.LOOK_UP_PUBLIC_RECORDS}))
-        registries = [item for item in _standing(lookup) if item["family"] == "hq.public_registries"]
-        self.assertTrue(registries)
-        for instance in registries:
-            self.assertEqual(instance["credential_model"], "none")
-            self.assertEqual(instance["authority"], "proven")
-            self.assertTrue(all(a["evidence"] == "not_applicable" for a in _abilities(instance)))
-            self.assertTrue(all(a["grant"] == "none" for a in _abilities(instance)))

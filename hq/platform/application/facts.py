@@ -1,39 +1,38 @@
 """The join engine: what HQ knows about a subject, and where from.
 
 A subject is a set of typed keys: DNS names, machine names, addresses and
-zones (a service name, a machine, a domain). Readings join only through their spec's declared keys,
-inventories through their provider's, tailnet devices and containers through
-their own readers, so nothing else parses a record to find a join key. How a
-page uses it is docs/Derived-Facts.md#facts-about-a-subject.
+zones (a service name, a machine, a domain). Every kind a sweep reads joins
+through the members its record types as keys (``observations.join_keys``), so
+nothing else parses a record to find one. How a page uses it is
+docs/Derived-Facts.md#facts-about-a-subject.
 """
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Mapping, Set
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import reduce
 from operator import or_
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 lazy from django.db.models import Q
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
-from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec
+from hq.domains.control_plane.observations.join_keys import JOIN_KEYS, JoinKey, Keys, joins_by, keys_of, spelled
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec, record_type
+from hq.domains.control_plane.providers import KIND_OF_RECORD, PROVIDERS, observed, record_spec, record_type
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
-lazy from hq.domains.control_plane import models
-lazy from hq.domains.control_plane.provider_inventory import ProviderInventory
+lazy from hq.domains.control_plane import models, provider_inventory
 
 from .entity_links import kind_label
 from .freshness import freshness
-from .locate import host_of
-from .moments import moment
 from .projection import projected, read_once
 from .ui import ended
+lazy from .problems import grouped
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,15 +44,17 @@ class Subject:
     name never joins a machine spelled the same, nor the other way round.
     ``zones`` names every hostname under each zone, the zone included;
     ``containers`` each container it is, by ``container_key``; ``keys``
-    each public key it holds the private half of.
+    each public key it holds the private half of; ``devices`` the tailnet
+    devices it is, by id, so two that share a hostname stay two.
     """
 
-    hostnames: frozenset[str]
-    addresses: frozenset[str]
+    hostnames: frozenset[str] = frozenset()
+    addresses: frozenset[str] = frozenset()
     machines: frozenset[str] = frozenset()
     zones: frozenset[str] = frozenset()
     containers: frozenset[str] = frozenset()
     keys: frozenset[str] = frozenset()
+    devices: frozenset[str] = frozenset()
 
     @classmethod
     def of(
@@ -64,18 +65,34 @@ class Subject:
         zones: Iterable[str] = (),
         containers: Iterable[str] = (),
         keys: Iterable[str] = (),
+        devices: Iterable[str] = (),
     ) -> Subject:
-        return cls(
-            containers=frozenset(key for key in containers if key),
-            keys=frozenset(key for key in keys if key),
-            hostnames=frozenset(_keys(hostnames)),
-            machines=frozenset(_keys(machines)),
-            addresses=frozenset(address for address in (host_of(a) for a in addresses) if address),
-            zones=frozenset(_keys(zones)),
-        )
+        given: dict[JoinKey, Iterable[str]] = {
+            "hostnames": hostnames,
+            "machines": machines,
+            "addresses": addresses,
+            "containers": containers,
+            "keys": keys,
+            "devices": devices,
+        }
+        held = {str(key): frozenset(spelled(key, values)) for key, values in given.items() if values}
+        return cls(**held, zones=frozenset(spelled("hostnames", zones) if zones else ()))
 
     def __bool__(self) -> bool:
-        return bool(self.hostnames or self.machines or self.addresses or self.zones or self.containers or self.keys)
+        return self != _NOTHING
+
+    def held(self, key: JoinKey) -> frozenset[str]:
+        """The values of ``key`` that name this subject, a zone's names apart.
+        Something forwards to it by any name or address it has."""
+
+        if key == "upstreams":
+            return self.hostnames | self.machines | self.addresses
+        return getattr(self, key)
+
+    def reached_by(self, key: JoinKey) -> bool:
+        """Whether a record's ``key`` could name this subject."""
+
+        return bool(self.held(key) or (key in _DNS_NAMES and self.zones))
 
     def matches(self, name: str) -> bool:
         """Whether one hostname key names this subject: exactly, by wildcard, or by zone."""
@@ -89,27 +106,35 @@ class Subject:
             return True
         return any(in_zone(key, zone) for zone in self.zones)
 
-    def names(self, hostnames: Iterable[str]) -> bool:
-        return any(self.matches(name) for name in hostnames)
+    def joined_on(self, keys: Keys) -> Keys:
+        """Those of a record's ``keys`` that name this subject: a resolver
+        list names other machines too."""
 
-    def holds(self, addresses: Iterable[str]) -> bool:
-        return any(host_of(address) in self.addresses for address in addresses)
+        return Keys(
+            **{key: tuple([value for value in held if self._named(key, value)]) for key, held in keys.each() if held}
+        )
+
+    def _named(self, key: JoinKey, value: str) -> bool:
+        return value in self.held(key) or (key in _DNS_NAMES and self.matches(value))
+
+
+_NOTHING = Subject()
+
+# The keys a DNS name is one of, which a wildcard and a zone reach too.
+_DNS_NAMES: frozenset[JoinKey] = frozenset({"hostnames", "upstreams"})
 
 
 @dataclass(frozen=True, slots=True)
-class Joined:
-    """One reading record joined to a subject, and the keys that joined it."""
+class Joined[R: ObservationRecord = ObservationRecord]:
+    """One reading record joined to a subject, ``on`` those of its ``keys`` that joined it."""
 
     spec: ObservationSpec
-    record: Mapping[str, Any] = field(compare=False)
+    record: R = field(compare=False)
     connection_ref: str
     observed_at: datetime | None
-    controller_id: str = ""
-    hostnames: tuple[str, ...] = ()
-    machines: tuple[str, ...] = ()
-    addresses: tuple[str, ...] = ()
-    containers: tuple[str, ...] = ()
-    keys: tuple[str, ...] = ()
+    controller_id: str
+    on: Keys
+    keys: Keys
 
     @property
     def kind(self) -> str:
@@ -124,31 +149,17 @@ class Joined:
         return self.spec.facet
 
     @property
-    def by_name(self) -> bool:
-        return bool(self.hostnames or self.machines)
-
-    @property
-    def by_address(self) -> bool:
-        return bool(self.addresses) and not self.by_name
-
-    @property
-    def by_container(self) -> bool:
-        return bool(self.containers) and not self.by_name and not self.addresses
-
-    @property
-    def by_key(self) -> bool:
-        return bool(self.keys) and not self.by_name and not self.addresses and not self.containers
-
-    @property
     def relation(self) -> str:
-        return self.spec.relation_to(by_address=self.by_address, by_container=self.by_container, by_key=self.by_key)
+        """The phrase of the first kind of key it joined on: by name before address."""
+
+        return self.spec.relation_to(next((key for key, _value in self.on), "hostnames"))
 
     @property
     def title(self) -> str:
         return self.spec.title(self.record)
 
     @property
-    def expires(self) -> str:
+    def expires(self) -> datetime | None:
         return self.spec.expires(self.record)
 
     @property
@@ -169,7 +180,7 @@ class Joined:
     def unread(self) -> str:
         """Why part of the record could not be read, as one line."""
 
-        unread = self.record.get("unread")
+        unread = getattr(self.record, "unread", None)
         if isinstance(unread, Mapping):
             return "; ".join(f"{part}: {reason}" for part, reason in unread.items())
         return str(unread or "")
@@ -191,46 +202,39 @@ class Unread:
 
 @dataclass(frozen=True, slots=True)
 class _Entry:
-    spec: ObservationSpec
-    snapshot: Any
-    record: Mapping[str, Any]
-    connection_ref: str
-    hostnames: tuple[str, ...]
-    addresses: tuple[str, ...]
-    machines: tuple[str, ...] = ()
-    containers: tuple[str, ...] = ()
-    keys: tuple[str, ...] = ()
+    kind: str
+    # None for a record of a kind HQ declares, whose relations its declaration draws.
+    spec: ObservationSpec | None
+    snapshot: ProviderInventory
+    record: ObservationRecord
+    keys: Keys
+
+    def joined(self, spec: ObservationSpec, on: Keys) -> Joined:
+        return Joined(
+            spec=spec,
+            record=self.record,
+            connection_ref=self.record.through,
+            observed_at=self.record.read or self.snapshot.observed_at,
+            controller_id=self.snapshot.controller_id,
+            on=on,
+            keys=self.keys,
+        )
 
 
 class Readings:
-    """Every stored reading record, indexed by its declared join keys."""
+    """Every stored record, indexed by the keys its members are typed as."""
 
-    def __init__(
-        self,
-        entries: Iterable[_Entry],
-        unread: Iterable[Unread],
-        fronted: Callable[[str], frozenset[str]] = lambda _kind: frozenset(),
-    ):
+    def __init__(self, entries: Iterable[_Entry], unread: Iterable[Unread] = ()):
         self._entries = tuple(entries)
         self._unread = tuple(unread)
-        self._fronted = fronted
-        self._fronted_by: dict[str, frozenset[str]] = {}
-        self._by_name: dict[str, list[int]] = {}
-        self._by_machine: dict[str, list[int]] = {}
-        self._by_address: dict[str, list[int]] = {}
-        self._by_container: dict[str, list[int]] = {}
-        self._by_key: dict[str, list[int]] = {}
+        self._fronted: dict[str, frozenset[str]] = {}
+        self._about: dict[Subject, tuple[int, ...]] = {}
+        self._of_kind: dict[str, list[_Entry]] = {}
+        self._index: dict[JoinKey, dict[str, list[int]]] = {key: {} for key in JOIN_KEYS}
         for index, entry in enumerate(self._entries):
-            for name in entry.hostnames:
-                self._by_name.setdefault(name, []).append(index)
-            for machine in entry.machines:
-                self._by_machine.setdefault(machine, []).append(index)
-            for address in entry.addresses:
-                self._by_address.setdefault(address, []).append(index)
-            for container in entry.containers:
-                self._by_container.setdefault(container, []).append(index)
-            for key in entry.keys:
-                self._by_key.setdefault(key, []).append(index)
+            self._of_kind.setdefault(entry.kind, []).append(entry)
+            for key, value in entry.keys:
+                self._index[key].setdefault(value, []).append(index)
 
     def about(
         self,
@@ -239,67 +243,72 @@ class Readings:
         kinds: Iterable[str] | None = None,
         facets: Iterable[str] | None = None,
     ) -> tuple[Joined, ...]:
-        """The records joined to ``subject``, in registry and record order."""
+        """The readings joined to ``subject``, in registry and record order."""
 
         wanted = _Wanted.of(kinds, facets)
-        entries = (self._entries[index] for index in sorted(self._indexes_about(subject)))
-        joined = (self._joined(entry, subject) for entry in entries if wanted.admits(entry.spec))
-        return tuple(item for item in joined if item is not None)
+        admitted = {
+            kind
+            for kind in (self._of_kind if wanted.kinds is None else wanted.kinds & self._of_kind.keys())
+            if (spec := self._of_kind[kind][0].spec) is not None and wanted.admits(spec)
+        }
+        return tuple(
+            [entry.joined(entry.spec, on) for entry, on in self._joined(subject, admitted) if entry.spec is not None]
+        )
+
+    def of[R: ObservationRecord](self, shape: type[R]) -> tuple[Joined[R], ...]:
+        """Every record of one reading, joined to all it names."""
+
+        held = self._of_kind.get(KIND_OF_RECORD[shape], ())
+        found = tuple([entry.joined(entry.spec, entry.keys) for entry in held if entry.spec is not None])
+        return cast("tuple[Joined[R], ...]", found)
+
+    def records[R: ObservationRecord](self, shape: type[R], subject: Subject) -> tuple[R, ...]:
+        """The records of one class joined to ``subject``, a reading's or a kind's HQ declares."""
+
+        found = self._joined(subject, {KIND_OF_RECORD[shape]})
+        return tuple([entry.record for entry, _on in found if isinstance(entry.record, shape)])
+
+    def joins(self, kind: str, subject: Subject) -> bool:
+        """Whether any record of ``kind`` names ``subject``."""
+
+        return any(True for _found in self._joined(subject, {kind}))
+
+    def _joined(self, subject: Subject, kinds: Set[str]) -> Iterator[tuple[_Entry, Keys]]:
+        """The entries of ``kinds`` that name ``subject``, each on the keys that do."""
+
+        if subject not in self._about:
+            self._about[subject] = tuple(sorted(self._indexes_about(subject)))
+        for index in self._about[subject]:
+            entry = self._entries[index]
+            if entry.kind not in kinds:
+                continue
+            on = subject.joined_on(entry.keys)
+            if entry.spec is not None and entry.spec.fronted_by and on.hostnames:
+                on = replace(on, hostnames=self._fronted_names(entry.spec.fronted_by, on.hostnames, subject))
+            if on:
+                yield entry, on
 
     def _indexes_about(self, subject: Subject) -> set[int]:
         """The entries any of ``subject``'s keys reach through the indexes: a
-        hostname or the wildcard over it, a name in one of its zones, a
-        machine name, an address, a container, a key."""
+        DNS name by the wildcard over it and by its zone too."""
 
         found: set[int] = set()
-        for hostname in subject.hostnames:
-            found.update(self._by_name.get(hostname, ()))
-            parent = hostname.partition(".")[2]
-            if parent:
-                found.update(self._by_name.get(f"*.{parent}", ()))
-        if subject.zones:
-            for name, indexes in self._by_name.items():
-                if any(in_zone(name, zone) for zone in subject.zones):
-                    found.update(indexes)
-        for machine in subject.machines:
-            found.update(self._by_machine.get(machine, ()))
-        for address in subject.addresses:
-            found.update(self._by_address.get(address, ()))
-        for container in subject.containers:
-            found.update(self._by_container.get(container, ()))
-        for key in subject.keys:
-            found.update(self._by_key.get(key, ()))
+        for key, index in self._index.items():
+            for value in subject.held(key):
+                found.update(index.get(value, ()))
+            if key not in _DNS_NAMES:
+                continue
+            for hostname in subject.hostnames:
+                if parent := hostname.partition(".")[2]:
+                    found.update(index.get(f"*.{parent}", ()))
+            if subject.zones:
+                for name, indexes in index.items():
+                    if any(in_zone(name, zone) for zone in subject.zones):
+                        found.update(indexes)
         return found
 
-    def _joined(self, entry: _Entry, subject: Subject) -> Joined | None:
-        """``entry`` joined to ``subject`` by the keys that name it, or None when none does."""
-
-        # Only the keys that name this subject: a resolver list names
-        # other machines too.
-        names = tuple(name for name in entry.hostnames if subject.matches(name))
-        if entry.spec.fronted_by and names:
-            names = self._fronted_names(entry, names, subject)
-        machines = tuple(machine for machine in entry.machines if machine in subject.machines)
-        addresses = tuple(address for address in entry.addresses if address in subject.addresses)
-        containers = tuple(key for key in entry.containers if key in subject.containers)
-        keys = tuple(key for key in entry.keys if key in subject.keys)
-        if not (names or machines or addresses or containers or keys):
-            return None
-        return Joined(
-            spec=entry.spec,
-            record=entry.record,
-            connection_ref=entry.connection_ref,
-            observed_at=record_read_at(entry.record) or entry.snapshot.observed_at,
-            controller_id=entry.snapshot.controller_id,
-            hostnames=names,
-            machines=machines,
-            addresses=addresses,
-            containers=containers,
-            keys=keys,
-        )
-
     def hostnames(self, *, names_services: bool = False, fronted_as: str = "") -> tuple[str, ...]:
-        """Every hostname key the stored records hold; with ``names_services``,
+        """Every hostname the stored readings hold; with ``names_services``,
         only those of kinds whose names are services; with ``fronted_as``, only
         those served as a proxied record of that kind."""
 
@@ -307,21 +316,27 @@ class Readings:
             dict.fromkeys(
                 name
                 for entry in self._entries
-                if (entry.spec.names_services or not names_services)
+                if entry.spec is not None
+                and (entry.spec.names_services or not names_services)
                 and (entry.spec.fronted_as == fronted_as or not fronted_as)
-                for name in entry.hostnames
+                for name in entry.keys.hostnames
             )
         )
 
-    def _fronted_names(self, entry: _Entry, names: tuple[str, ...], subject: Subject) -> tuple[str, ...]:
-        """The keys that apply: under a subject zone, or naming a subject
-        hostname that a record of ``fronted_by`` fronts."""
+    def _fronted_names(self, kind: str, names: tuple[str, ...], subject: Subject) -> tuple[str, ...]:
+        """Those of ``names`` that apply: under a subject zone, or naming a
+        subject hostname that a record of ``kind`` puts its provider in front of."""
 
-        kind = entry.spec.fronted_by
-        if kind not in self._fronted_by:
-            self._fronted_by[kind] = self._fronted(kind) | frozenset(self.hostnames(fronted_as=kind))
-        fronted = self._fronted_by[kind]
-        served = frozenset(name for name in subject.hostnames if name in fronted)
+        if kind not in self._fronted:
+            provider = PROVIDERS[kind]
+            self._fronted[kind] = frozenset(self.hostnames(fronted_as=kind)).union(
+                *(
+                    entry.keys.hostnames
+                    for entry in self._entries
+                    if entry.kind == kind and provider.in_front(vars(entry.record))
+                )
+            )
+        served = subject.hostnames & self._fronted[kind]
         return tuple(
             name
             for name in names
@@ -359,94 +374,26 @@ class _Wanted:
         return (self.kinds is None or spec.kind in self.kinds) and (self.facets is None or spec.facet in self.facets)
 
 
-def record_read_at(record: Mapping[str, Any]) -> datetime | None:
-    """When a record says it was read, for a reading carried across sweeps."""
-
-    return moment(record.get("read_at"), naive="keep")
-
-
 @projected
 def readings() -> Readings:
-    """Every connected reading kind, indexed once per projection."""
+    """Every connected kind a sweep reads, indexed once per projection."""
 
     entries: list[_Entry] = []
     unread: list[Unread] = []
-    for spec in OBSERVATIONS.values():
-        for snapshot in _inventory(spec.kind):
-            if not snapshot.reachable:
+    for kind in _swept_kinds():
+        spec = OBSERVATIONS.get(kind)
+        for snapshot in _inventory(kind):
+            if snapshot.reachable:
+                entries.extend(_Entry(kind, spec, snapshot, record, keys_of(record)) for record in snapshot.loaded)
+            elif spec is not None:
                 unread.append(Unread(spec, snapshot.error))
-                continue
-            # Stored records are already schema-filtered at ingest.
-            entries.extend(
-                _Entry(
-                    spec=spec,
-                    snapshot=snapshot,
-                    record=_frozen(record),
-                    connection_ref=str(record.get("connection_ref", "") or ""),
-                    hostnames=_keys(spec.hostnames(record)),
-                    machines=_keys(spec.machines(record)),
-                    addresses=tuple(
-                        dict.fromkeys(
-                            address for address in (host_of(item) for item in spec.addresses(record)) if address
-                        )
-                    ),
-                    containers=tuple(dict.fromkeys(spec.containers(record))),
-                    keys=tuple(dict.fromkeys(key for key in spec.keys(record) if key)),
-                )
-                for record in snapshot.records
-            )
-    return Readings(entries, unread, fronted_names)
+    return Readings(entries, unread)
 
 
-@projected
-def fronted_names(kind: str) -> frozenset[str]:
-    """Hostnames a swept record of ``kind`` puts its provider in front of.
+def could_join(kind: str, subject: Subject) -> bool:
+    """Whether a record of ``kind`` could say anything about ``subject``."""
 
-    Read through the provider's ``fronts``; a kind with none fronts nothing.
-    """
-
-    provider = PROVIDERS.get(kind)
-    if provider is None or (fronts := provider.fronts) is None or not provider.sweeps:
-        return frozenset()
-    hostnames = provider.hostnames
-
-    def fronted(spec: dict[str, Any]) -> tuple[str, ...]:
-        if not fronts(spec) or not hostnames:
-            return ()
-        return tuple(hostnames(spec))
-
-    found: set[str] = set()
-    for _snapshot, record in inventory_records(kind):
-        names = read_record(kind, record, fronted) or ()
-        found.update(name for name in (normalized_hostname(str(n)) for n in names) if name)
-    return frozenset(found)
-
-
-def reading_could_join(spec: ObservationSpec, subject: Subject) -> bool:
-    """Whether a record of ``spec`` could say anything about ``subject``."""
-
-    return bool(
-        (spec.joins_hostnames and (subject.hostnames or subject.zones))
-        or (spec.joins_machines and subject.machines)
-        or (spec.joins_addresses and subject.addresses)
-        or (spec.joins_keys and subject.keys)
-    )
-
-
-def inventory_could_join(kind: str, subject: Subject) -> bool:
-    """Whether a record of resource ``kind`` could say anything about ``subject``."""
-
-    if kind == CONTAINER_KIND:
-        return bool(subject.addresses)
-    provider = PROVIDERS.get(kind)
-    if provider is None or not provider.sweeps:
-        return False
-    by_name = provider.hostnames is not None or provider.identity is not None
-    by_address = provider.answers is not None or provider.origin is not None
-    return bool(
-        (by_name and (subject.hostnames or subject.zones))
-        or (by_address and (subject.addresses or subject.hostnames or subject.machines))
-    )
+    return any(subject.reached_by(key) for key in joins_by(record_type(kind)))
 
 
 def part_refusals(kinds: Iterable[str] | None = None) -> tuple[RefusedPart, ...]:
@@ -477,25 +424,14 @@ def refusals_about(subject: Subject, kinds: Iterable[str] | None = None) -> tupl
 
 def _refusal_about(refused: RefusedPart, subject: Subject) -> bool:
     if not refused.scope:
-        spec = OBSERVATIONS.get(refused.kind)
-        if spec is not None:
-            return reading_could_join(spec, subject)
-        return _stands_for(refused.kind, subject) or bool(inventory_about(refused.kind, subject))
+        if refused.kind in OBSERVATIONS:
+            return could_join(refused.kind, subject)
+        return readings().joins(refused.kind, subject)
     return (
         refused.holds(subject.addresses)
         or any(refused.covers(name) for name in subject.hostnames)
         or any(in_zone(refused.scope, zone) or in_zone(zone, refused.scope) for zone in subject.zones)
     )
-
-
-def _stands_for(kind: str, subject: Subject) -> bool:
-    """Whether a record of resource ``kind`` is one of ``subject``'s machines, as a tailnet's device is."""
-
-    provider = PROVIDERS.get(kind)
-    if provider is None or provider.stands_for is None:
-        return False
-    named = (provider.stands_for("", dict(record)) for _snapshot, record in inventory_records(kind))
-    return any(what == "machine" and normalized_hostname(name) in subject.machines for what, name in named)
 
 
 def unreadable_labels(subject: Subject | None = None) -> tuple[str, ...]:
@@ -506,26 +442,14 @@ def unreadable_labels(subject: Subject | None = None) -> tuple[str, ...]:
     kind that joins nothing a page is about cannot change that page.
     """
 
-    labels = {
-        item.spec.label for item in readings().unread() if subject is None or reading_could_join(item.spec, subject)
-    }
+    labels = {item.spec.label for item in readings().unread() if subject is None or could_join(item.spec.kind, subject)}
     labels.update(refused.part.label for refused in (part_refusals() if subject is None else refusals_about(subject)))
     for kind, provider in PROVIDERS.items():
-        if not provider.sweeps and kind != CONTAINER_KIND:
-            continue
-        if subject is not None and not inventory_could_join(kind, subject):
+        if not provider.sweeps or (subject is not None and not could_join(kind, subject)):
             continue
         if any(not snapshot.reachable for snapshot in _inventory(kind)):
             labels.add(kind_label(kind))
     return tuple(sorted(labels))
-
-
-def inventory_records(kind: str) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
-    """``(snapshot, record)`` for every record of a connected, reachable kind."""
-
-    return tuple(
-        (snapshot, record) for snapshot in _inventory(kind) if snapshot.reachable for record in snapshot.records
-    )
 
 
 def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ...]:
@@ -538,41 +462,44 @@ def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ..
     declared = record_type(snapshot.kind)
     if declared is None or not issubclass(declared, shape):
         raise TypeError(f"{snapshot.kind!r} is read as {declared and declared.__name__}, not {shape.__name__}.")
-    return snapshot.loaded
+    return cast("tuple[R, ...]", snapshot.loaded)
 
 
-def kept_by[R](kind: str, key: str, shape: type[R]) -> dict[str, R]:
-    """Each record of a reading kept per subject (one machine, one address),
-    by its ``key`` field (``inventory.keep``), as its kind's schema reads it."""
+def records_of[R: ObservationRecord](shape: type[R]) -> tuple[R, ...]:
+    """Every record of ``shape`` its connected, reachable kind holds."""
 
-    return {str(getattr(record, key)): record for row in _stored().get(kind, ()) for record in loaded(row, shape)}
-
-
-def inventory_about(kind: str, subject: Subject) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
-    """``(snapshot, record)`` for each record of one resource kind joined to ``subject``.
-
-    Joined through the provider's ``hostnames``, ``answers``, ``origin``, or an
-    ``identity`` of one name. Unreachable snapshots are left out; a record the
-    provider cannot read is skipped.
-    """
-
-    provider = PROVIDERS.get(kind)
-    if provider is None or not provider.sweeps:
-        return ()
-    found = []
-    for snapshot, record in inventory_records(kind):
-        keys = read_record(kind, record, lambda spec: _spec_keys(provider, spec, by_identity=True))
-        if keys is not None and _keys_about(subject, *keys):
-            found.append((snapshot, record))
-    return tuple(found)
+    return tuple([record for snapshot, record in last_held(shape) if snapshot.connected and snapshot.reachable])
 
 
-def _joined_kinds() -> tuple[str, ...]:
-    """The kinds read here other than the tailnet, which has its own reader."""
+def last_held[R: ObservationRecord](
+    shape: type[R], *, connected: bool = False
+) -> tuple[tuple[ProviderInventory, R], ...]:
+    """Every record of ``shape`` with the snapshot that holds it, whether or
+    not its last read answered; ``connected`` leaves out a kind nothing reads
+    any more."""
 
-    return (
-        tuple(OBSERVATIONS) + tuple(kind for kind, provider in PROVIDERS.items() if provider.sweeps) + (CONTAINER_KIND,)
+    return tuple(
+        [
+            (snapshot, record)
+            for snapshot in _stored().get(KIND_OF_RECORD[shape], ())
+            if snapshot.connected or not connected
+            for record in loaded(snapshot, shape)
+        ]
     )
+
+
+def kept_by[R: ObservationRecord](shape: type[R], key: str) -> dict[str, R]:
+    """Each record of a reading kept per subject (one machine, one address),
+    by its ``key`` field (``inventory.keep``)."""
+
+    return {str(getattr(record, key)): record for _snapshot, record in last_held(shape)}
+
+
+def _swept_kinds() -> tuple[str, ...]:
+    """The kinds joined here: every reading, then every kind HQ declares that a sweep reads."""
+
+    declared = (kind for kind, provider in PROVIDERS.items() if provider.sweeps)
+    return tuple(dict.fromkeys((*OBSERVATIONS, *declared)))
 
 
 def connection_facts(connection_ref: str, provider: str) -> tuple[tuple[str, str], ...]:
@@ -585,40 +512,50 @@ def connection_facts(connection_ref: str, provider: str) -> tuple[tuple[str, str
     for spec in OBSERVATIONS.values():
         if spec.provider != provider:
             continue
-        for record in records_for_connection(spec.kind, connection_ref):
+        for record in records_for_connection(spec.record, connection_ref):
             found.extend(fact for fact in spec.facts(record) if fact not in found)
     return tuple(found)
 
 
-def records_for_connection(kind: str, connection_ref: str) -> Iterator[Mapping[str, Any]]:
-    """The records of one kind's readable snapshots that speak for ``connection_ref``:
-    its own, and those naming no connection."""
+def records_for_connection[R: ObservationRecord](shape: type[R], connection_ref: str) -> tuple[R, ...]:
+    """The records of one class whose last read answered that speak for
+    ``connection_ref`` (``records_through``)."""
 
-    for snapshot in _inventory(kind):
-        if snapshot.reachable:
-            yield from records_through(snapshot.records, connection_ref)
-
-
-def records_through(records: Iterable[Any], connection_ref: str) -> list[Mapping[str, Any]]:
-    """The records that speak for ``connection_ref``: its own, and those
-    naming no connection, which speak for every connection of their provider;
-    every record for a blank ref, the provider as a whole."""
-
-    return [
-        record
-        for record in records or ()
-        if isinstance(record, dict)
-        and (not connection_ref or str(record.get("connection_ref", "") or "") in ("", connection_ref))
-    ]
+    return tuple(
+        [
+            record
+            for snapshot in _stored().get(KIND_OF_RECORD[shape], ())
+            if snapshot.connected and snapshot.reachable
+            for record in records_through(snapshot, shape, connection_ref)
+        ]
+    )
 
 
-def snapshots_of(kind: str) -> tuple[Any, ...]:
+def records_through[R: ObservationRecord](
+    snapshot: ProviderInventory, shape: type[R], connection_ref: str
+) -> tuple[R, ...]:
+    """A snapshot's records that speak for ``connection_ref``: its own, and
+    those naming no connection, which speak for every connection of their
+    provider; every record for a blank ref, the provider as a whole."""
+
+    if not connection_ref:
+        return loaded(snapshot, shape)
+
+    def by_connection() -> dict[str, tuple[R, ...]]:
+        records = [(record.through, record) for record in loaded(snapshot, shape)]
+        return {ref: tuple([record for through, record in records if through in ("", ref)]) for ref in dict(records)}
+
+    held = read_once(f"facts.through.{snapshot.kind}.{snapshot.controller_id}", by_connection)
+    return held.get(connection_ref, held.get("", ()))
+
+
+def snapshots_of(kind: str) -> tuple[ProviderInventory, ...]:
     """Connected snapshots of one kind the engine reads, from its one read."""
 
     return _inventory(kind)
 
 
-def stored_snapshots() -> Mapping[str, tuple[Any, ...]]:
+def stored_snapshots() -> Mapping[str, tuple[ProviderInventory, ...]]:
     """Every stored snapshot by kind, connected or not, from the same read."""
 
     return _stored()
@@ -650,7 +587,7 @@ def kinds_read() -> dict[str, datetime]:
     }
 
 
-def every_snapshot() -> Iterator[Any]:
+def every_snapshot() -> Iterator[ProviderInventory]:
     """Every stored snapshot, connected or not, from the same read."""
 
     for rows in _stored().values():
@@ -658,61 +595,18 @@ def every_snapshot() -> Iterator[Any]:
 
 
 @projected
-def _stored() -> dict[str, tuple[Any, ...]]:
+def _stored() -> dict[str, tuple[ProviderInventory, ...]]:
     """One read of every stored snapshot, shared by the joins and credential sight."""
 
-    grouped: dict[str, list[Any]] = {}
-    for snapshot in ProviderInventory.objects.all():
-        grouped.setdefault(snapshot.kind, []).append(snapshot)
-    return {name: tuple(rows) for name, rows in grouped.items()}
+    return grouped((each.kind, each) for each in provider_inventory.ProviderInventory.objects.all())
 
 
-def _inventory(kind: str) -> tuple[Any, ...]:
+def _inventory(kind: str) -> tuple[ProviderInventory, ...]:
     """Connected snapshots of one kind the engine joins, from the one read."""
 
-    if kind not in _joined_kinds():
+    if not observed(kind):
         return ()
     return tuple(snapshot for snapshot in _stored().get(kind, ()) if snapshot.connected)
-
-
-def _keys(names: Iterable[Any]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(name for name in (normalized_hostname(str(item)) for item in names) if name))
-
-
-def _frozen(record: Mapping[str, Any]) -> Mapping[str, Any]:
-    return frozendict(dict(record))
-
-
-def _spec_keys(provider, spec, *, by_identity: bool = False) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    """The hostnames, answers and origin a provider reads out of one record's spec.
-
-    With ``by_identity``, a record naming no hostname is named by its identity
-    when that is one name.
-    """
-
-    names = tuple(provider.hostnames(spec)) if provider.hostnames else ()
-    if by_identity and not names and provider.identity is not None:
-        identity = tuple(provider.identity(spec))
-        names = identity if len(identity) == 1 else ()
-    answers = tuple(provider.answers(spec)) if provider.answers else ()
-    origin = provider.origin(spec) if provider.origin else ""
-    return names, answers, origin
-
-
-def _keys_about(subject: Subject, names: tuple[str, ...], answers: tuple[str, ...], origin: str) -> bool:
-    """Whether a record's keys reach ``subject``: a name it has, an address it
-    holds, or an origin at either. An origin's host is whatever the record
-    forwards to, a DNS name or a machine's own name alike."""
-
-    host = host_of(origin) if origin else ""
-    return bool(
-        subject.names(names)
-        or subject.holds(answers)
-        or (
-            host
-            and (subject.holds((origin,)) or subject.names((host,)) or normalized_hostname(host) in subject.machines)
-        )
-    )
 
 
 # A kind its sweep lists whole (``ProviderSpec.listed_whole``) lists every
@@ -744,7 +638,7 @@ def emptied() -> tuple[Emptied, ...]:
         row = stored_snapshot(kind) if part is not None else None
         if part is None or row is None or not (row.connected and row.reachable) or row.observed_at is None:
             continue
-        specs = [spec for record in row.records if (spec := record_spec(kind, record)) is not None]
+        specs = [spec for record in row.loaded if (spec := record_spec(kind, record)) is not None]
         listings[kind] = (part, row.observed_at, {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs})
     if not listings:
         return ()

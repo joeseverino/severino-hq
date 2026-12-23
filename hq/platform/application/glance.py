@@ -583,8 +583,8 @@ def dashboard_panels(
     machine_resources = dashboard_machines()
     routes = machine_routes(machine_resources) if machine_resources else {}
     point = configuration.weather_point
-    telemetry = kept_by(MACHINE_KIND, "key", MachineReading)
-    weather = kept_by(WEATHER_KIND, "point", WeatherReading).get(point) if point else None
+    telemetry = kept_by(MachineReading, "key")
+    weather = kept_by(WeatherReading, "point").get(point) if point else None
     # Each panel a reading is on its way for: whether a person waits on it, and when it was asked.
     pending = {
         panel_id: (awaited, asked_at)

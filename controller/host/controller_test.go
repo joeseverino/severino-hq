@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,150 +17,143 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/runtime"
-	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
-// Values that may reach the container only inside the mounted document.
-const (
-	sentinel  = "sentinel-provider-token-value"
-	reference = "sentinel-connection"
-)
+// change is the privilege profile of the fixture's one login that escalates.
+const change = "example.change"
 
-// launchVariables is every variable the launcher may set: a path, a name, an
-// image or a nonce.
-var launchVariables = []string{
-	"HQ_CONTROLLER_RUNS", "SEVERINO_BRIDGE_SOCKET", "HQ_CONTROLLER_CONNECTIONS",
-	"HQ_CONTROLLER_SSH_DIR", "HQ_ACME_DIR", "HQ_SEAL_DIR", "HQ_CONTROLLER_IMAGE", "SEVERINO_HQ_SOURCE_REPOSITORY",
-	"HQ_CONTROLLER_CA_FILE",
-	heldEnv, "HQ_CONTROLLER_OUT", "SEVERINO_UNIT_SOCKET",
-	"SEVERINO_CONTROLLER_DOORBELL", ClientKeyEnv,
+// rendered is the renderer's tmpfs under root, as it leaves it: a document of
+// each kind of connection, each credential the word sentinel and its ref, and
+// the identity files of each.
+func rendered(t *testing.T, root string) string {
+	t.Helper()
+	secrets := filepath.Join(root, "secrets")
+	token := func(ref, provider string) connections.Connection {
+		return connections.Connection{Ref: ref, Provider: provider, Store: connections.Store{Vault: "Example", Item: ref},
+			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New("sentinel-" + ref)}}
+	}
+	login := func(ref, host, port, role, profile string) connections.Connection {
+		machine := ""
+		if role != "" {
+			machine = host
+		}
+		return connections.Connection{Ref: ref, Provider: "ssh", Store: connections.Store{Vault: "Example", Item: ref},
+			SSHTransport: &connections.SSHTransport{Host: host, Port: port, User: "example", HostKey: "ssh-ed25519 AAAA", Identity: ref, Role: role, Machine: machine, Profile: profile}}
+	}
+	events := token("example-events", string(runtime.ConnectionProviderCloudflareEvents))
+	events.APIToken.URL = "wss://events.example.com/socket"
+	write(t, secrets, connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{
+		token("example-portainer", "portainer"), login("example-ssh", "198.51.100.7", "7722", "", ""), token("example-dns", "cloudflare_api"), events,
+		login("example-edge", "198.51.100.7", "7722", connections.RunnerRole, connections.ReadProfile),
+		login("example-named", "named.example.com", "22", connections.RunnerRole, connections.ReadProfile),
+		login("example-server", "192.0.2.10", "22", connections.RunnerRole, connections.ReadProfile),
+		login("example-server-change", "192.0.2.10", "22", connections.RunnerRole, change),
+	}})
+	for _, name := range []string{"example-ssh", "example-edge", "example-named", "example-server", "example-server-change", "example-dns.key"} {
+		put(t, filepath.Join(secrets, "ssh", name), name+"\n")
+		if !strings.HasSuffix(name, ".key") {
+			put(t, filepath.Join(secrets, "ssh", name+".pub"), name+"\n")
+		}
+	}
+	put(t, filepath.Join(secrets, "ssh", "known_hosts"), "known_hosts\n")
+	put(t, filepath.Join(secrets, "web", hostcore.AppEnvName), "DJANGO_SECRET_KEY=sentinel-application\n")
+	t.Cleanup(func() {
+		if left, _ := filepath.Glob(filepath.Join(secrets, "*.*[0-9]*")); len(left) != 0 {
+			t.Errorf("a run left the secrets it copied: %v", left)
+		}
+	})
+	return secrets
 }
 
+// write is the connections document of the renderer's directory.
+func write(t *testing.T, secrets string, document connections.Document) {
+	t.Helper()
+	data, err := document.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(secrets, "controller-connections.json"), string(data))
+}
+
+// launch is a host that has everything a pass may be lent, but for a daemon
+// that answers.
 type launch struct {
 	f          *fakeHost
 	controller *Controller
-	args       []string
-	mounted    map[string][]byte
-	// lentFiles is every file in the ssh directory the container is lent.
-	lentFiles []string
-	locked    bool
-	order     []string
 	// container is what the pass does, given its out directory on the host.
 	container func(out string)
-	// loaded is whether an egress table was loaded.
-	loaded bool
 	// passDue is what HQ answers the ask of whether a pass is due.
 	passDue string
 }
-
-// listenerNetworkJSON is what `docker network inspect` says of the
-// listener's network, as Docker prints one it made.
-const listenerNetworkJSON = `{"Name":"severino-hq-listener","Id":"89abcdef","Scope":"local","Driver":"bridge","EnableIPv4":true,"EnableIPv6":false,` +
-	`"IPAM":{"Driver":"default","Options":null,"Config":[{"Subnet":"10.231.2.0/24","Gateway":"10.231.2.1"}]},"Internal":false,"Attachable":false,` +
-	`"Containers":{},"Options":{"com.docker.network.bridge.name":"hq-listener0"},"Labels":{}}`
 
 func newLaunch(t *testing.T) *launch {
 	t.Helper()
 	f := newFakeHost(t)
 	f.running = running
-	secrets := filepath.Join(f.root, "secrets")
-	for _, dir := range []string{filepath.Join(secrets, "ssh"), filepath.Join(f.root, RenovateSpool)} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	at := func(names ...string) string { return filepath.Join(append([]string{f.root}, names...)...) }
+	for path, body := range map[string]string{
+		at("unit", "unit.sock"): "", at("local", "listener.sock"): "", at("certs", "example.crt"): "ROOT\n",
+		at("keys", LocalEventsTokenName): "example-token-local", at("keys", "EXAMPLE_WEBHOOK_SECRET"): "sentinel-sender",
+		// The newest archive is the greatest name that is a file's.
+		at("backups", "severino-hq-20291230T031500Z.tar.gz.age"): "", at("backups", "severino-hq-20291231T031500Z.tar.gz.age"): "", at("backups", "severino-hq-notes.txt"): "",
+		at("op"): "",
+	} {
+		put(t, path, body)
 	}
-	if err := os.WriteFile(filepath.Join(secrets, "ssh", reference), []byte("an identity\n"), 0o600); err != nil {
+	if err := errors.Join(os.Symlink(at("elsewhere"), at("backups", "severino-hq-20991231T031500Z.tar.gz.age")), os.MkdirAll(at(RenovateSpool), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	document, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{
-		{Ref: reference, Provider: "cloudflare_api", Store: connections.Store{Vault: "Example", Item: "example"},
-			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
-	}}.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(secrets, "controller-connections.json"), document, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(secrets, "web"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(secrets, "web", hostcore.AppEnvName), []byte("DJANGO_SECRET_KEY=sentinel-application-secret\n"), 0o400); err != nil {
-		t.Fatal(err)
-	}
-
-	l := &launch{f: f, mounted: map[string][]byte{}, passDue: `{"ok":true,"due":true,"reason":"Work is queued."}`}
-	program := f.machine.Command
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "docker" && args[0] == "run" {
-			l.args = args
-			// The run's staging is gone once the launch returns: keep what
-			// was mounted while it is still there.
-			for i, arg := range args {
-				if arg != "--mount" {
-					continue
-				}
-				if source, target, ok := bind(args[i+1]); ok {
-					if data, err := os.ReadFile(source); err == nil {
-						l.mounted[target] = data
-					}
-					if entries, err := os.ReadDir(source); err == nil && (target == controllerSSH || target == heldTarget) {
-						for _, entry := range entries {
-							if target == controllerSSH {
-								l.lentFiles = append(l.lentFiles, entry.Name())
-							} else if data, err := os.ReadFile(filepath.Join(source, entry.Name())); err == nil {
-								l.mounted[filepath.Join(target, entry.Name())] = data
-							}
-						}
-					}
-					if target == controllerOut && l.container != nil {
-						l.container(source)
-					}
+	l := &launch{f: f, passDue: `{"ok":true,"due":true,"reason":"Work is queued."}`}
+	f.Over(func(c hosttest.Call) (bool, error) {
+		switch {
+		case c.Is("docker run ") && l.container != nil:
+			for _, arg := range c.Args {
+				if out, target, ok := bind(arg); ok && target == controllerOut {
+					l.container(out)
 				}
 			}
+		case c.Line == "docker exec "+hostcore.Container+" hq-controller pass-due":
+			return true, c.Says(l.passDue)
+		case c.Is("nft list ", "systemctl ", "busctl "):
+			return true, c.Fails("")
 		}
-		if name == "docker" && slices.Equal(args, []string{"exec", hostcore.Container, "hq-controller", "pass-due"}) {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", l.passDue)
-		}
-		if name == "docker" && slices.Equal(args[:2], []string{"network", "inspect"}) {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", listenerNetworkJSON)
-		}
-		if name == "nft" && slices.Equal(args, []string{"-f", "-"}) {
-			l.loaded = true
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
-		}
-		if name == "nft" || name == "systemctl" || name == "busctl" {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "exit 1")
-		}
-		return program(ctx, name, args...)
-	}
+		return false, nil
+	})
 	l.controller = &Controller{
 		Machine:        f.machine,
-		SecretDir:      secrets,
-		ACME:           filepath.Join(f.root, "acme"),
-		CertStore:      filepath.Join(f.root, "certs"),
-		Tailscaled:     filepath.Join(f.root, "absent.sock"),
-		UnitSocket:     filepath.Join(f.root, "unit", "unit.sock"),
+		SecretDir:      rendered(t, f.root),
+		ACME:           at("acme"),
+		CertStore:      at("certs"),
+		Tailscaled:     at("absent.sock"),
+		UnitSocket:     at("unit", "unit.sock"),
+		LocalEvents:    at("local", "listener.sock"),
+		LocalKeys:      at("keys"),
 		Grants:         []Grant{relocated(DependencyUpdates, f.root)},
-		DependencyRun:  filepath.Join(f.root, "state", "renovate", "dependency-run.json"),
-		MountTable:     filepath.Join(f.root, "absent-mounts"),
+		DependencyRun:  at("state", "renovate", "dependency-run.json"),
+		MountTable:     at("absent-mounts"),
 		Statfs:         func(string) (free, total uint64, err error) { return 59 << 20, 29 << 30, nil },
-		RebootRequired: filepath.Join(f.root, "reboot-required"),
+		RebootRequired: at("reboot-required"),
 		Born:           func(string) (time.Time, error) { return time.Date(2029, 12, 31, 18, 0, 0, 0, time.UTC), nil },
 		Connections:    func() error { return nil },
-		Lock: func(context.Context) (func(), error) {
-			l.locked = true
-			l.order = append(l.order, "lock")
-			return func() { l.locked = false; l.order = append(l.order, "unlock") }, nil
-		},
-		LookPath: func(string) (string, error) { return "", errors.New("absent") },
-		Now:      time.Now,
-		Stdout:   io.Discard, Stderr: io.Discard,
+		Lock:           func(context.Context) (func(), error) { return func() {}, nil },
+		LookPath:       func(name string) (string, error) { return at(name), nil },
+		Now:            time.Now,
+		Stdout:         io.Discard, Stderr: io.Discard,
 		Log: slog.New(slog.DiscardHandler),
 	}
 	return l
+}
+
+// box is the container the last pass ran, a zero one where none did.
+func (l *launch) box() ran {
+	if len(l.f.ran) == 0 {
+		return ran{}
+	}
+	return l.f.ran[len(l.f.ran)-1]
 }
 
 func bind(mount string) (source, target string, ok bool) {
@@ -180,254 +171,103 @@ func (l *launch) run(t *testing.T, pass Pass) {
 	}
 }
 
-func (l *launch) envs() []string {
-	var envs []string
-	for i, arg := range l.args {
-		if arg == "--env" {
-			envs = append(envs, l.args[i+1])
-		}
-	}
-	return envs
-}
-
-// An applying pass starts its container only when it has something to do: a
-// grant's token to mint, or what HQ says is due. One HQ cannot answer runs,
-// so a missed answer never strands work.
-func TestAnIdlePassStartsNoContainer(t *testing.T) {
-	idle := `{"ok":true,"due":false,"reason":""}`
-	cases := []struct {
-		name    string
-		answer  string
-		granted bool
-		starts  bool
+// An applying pass starts its container only when it has something to do, a
+// grant's token to mint or what HQ says is due, and one HQ cannot answer
+// runs, so a missed answer never strands work. Each ends with one line saying
+// why it ran and what each phase took, so its cost and cause are read from the
+// journal.
+func TestAPassRunsForWhatIsDueAndSaysWhy(t *testing.T) {
+	const idle = `{"ok":true,"due":false,"reason":""}`
+	for name, c := range map[string]struct {
+		answer, reason string
+		granted, runs  bool
 	}{
-		{"nothing is due", idle, false, false},
-		{"a grant's token is due", idle, true, true},
-		{"HQ does not answer", "", false, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		"HQ holds work":           {`{"ok":true,"due":true,"reason":"Work is queued."}`, `reason="Work is queued."`, false, true},
+		"nothing is due":          {idle, "", false, false},
+		"a grant's token is":      {idle, `reason="The example grant's token is due."`, true, true},
+		"HQ does not answer":      {"", `reason="HQ did not say whether a pass is due: `, false, true},
+		"HQ answers it is not ok": {`{"ok":false}`, `reason="HQ did not say whether a pass is due: `, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
 			l := newLaunch(t)
-			l.passDue = c.answer
+			l.passDue, l.f.source = c.answer, "https://github.com/example/app"
 			l.controller.Grants = nil
 			if c.granted {
 				l.controller.Grants = []Grant{{Name: "example", Repositories: []string{"example/playbooks"},
 					Permissions: map[string]string{"contents": "read"}, Path: filepath.Join(l.f.root, "absent-token")}}
 			}
-			l.run(t, Apply)
-			if started := l.args != nil; started != c.starts {
-				t.Errorf("the pass's container started: %v, want %v", started, c.starts)
-			}
-		})
-	}
-}
-
-// Each pass ends with one line saying why it ran and what each phase took, so
-// its cost and cause are read from the journal; the container is given the
-// repository the image HQ runs names as its source.
-func TestAPassEndsWithOneLineOfItsCauseAndPhases(t *testing.T) {
-	cases := []struct {
-		name, answer, reason string
-		phases               []string
-	}{
-		{"due", `{"ok":true,"due":true,"reason":"Work is queued."}`, `reason="Work is queued."`,
-			[]string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"}},
-		{"idle", `{"ok":true,"due":false,"reason":""}`, "", []string{"due", "took"}},
-		{"unanswered", "", `reason="HQ did not say whether a pass is due: `,
-			[]string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			l := newLaunch(t)
-			l.passDue = c.answer
-			l.controller.Grants = nil
-			l.f.source = "https://github.com/example/app"
 			var out bytes.Buffer
 			l.controller.Log = slog.New(slog.NewTextHandler(&out, nil))
+
 			l.run(t, Apply)
-			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-			if len(lines) != 1 {
-				t.Fatalf("the pass wrote %d lines: %q", len(lines), out.String())
+
+			if started := l.box().args != nil; started != c.runs || started && l.box().told()["SEVERINO_HQ_SOURCE_REPOSITORY"] != "example/app" {
+				t.Errorf("the pass's container ran: %v, told %v", started, l.box().told())
 			}
-			line := lines[0]
-			t.Log(line)
-			if !strings.Contains(line, "event=host.controller.pass") || !strings.Contains(line, "pass=apply") {
-				t.Errorf("the line does not name the pass: %s", line)
-			}
-			if c.reason != "" && !strings.Contains(line, c.reason) || c.reason == "" && strings.Contains(line, "reason=") {
-				t.Errorf("the line's reason is not %q: %s", c.reason, line)
+			line := out.String()
+			if strings.Count(line, "\n") != 1 || !strings.Contains(line, "event=host.controller.pass pass=apply") || !strings.Contains(line, c.reason) || c.reason == "" && strings.Contains(line, "reason=") {
+				t.Errorf("the pass says %q", line)
 			}
 			for _, phase := range []string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"} {
-				if got, want := regexp.MustCompile(` `+phase+`=\d`).MatchString(line), slices.Contains(c.phases, phase); got != want {
+				if got, want := regexp.MustCompile(` `+phase+`=\d`).MatchString(line), c.runs || phase == "due" || phase == "took"; got != want {
 					t.Errorf("the line holds %s: %v, want %v: %s", phase, got, want, line)
 				}
 			}
-			if l.args != nil && !slices.Contains(l.envs(), "SEVERINO_HQ_SOURCE_REPOSITORY=example/app") {
-				t.Errorf("the container is not given the image's source: %v", l.envs())
-			}
 		})
 	}
 }
 
-func TestConnectionsAreMountedAndNeverPassedAsEnvironment(t *testing.T) {
-	l := newLaunch(t)
-
-	l.run(t, Apply)
-
-	document, _ := os.ReadFile(filepath.Join(l.controller.SecretDir, "controller-connections.json"))
-	if string(l.mounted["/run/secrets/controller-connections.json"]) != string(document) {
-		t.Errorf("the mounted document is not the rendered one")
-	}
-	for _, env := range l.envs() {
-		name, _, found := strings.Cut(env, "=")
-		if !found || !slices.Contains(launchVariables, name) {
-			t.Errorf("--env %s is not one of the launcher's own", env)
+// The document is checked before anything is made for a pass, and again as it
+// is copied, under the renderer's lock, so a pass never runs on one refused
+// nor holds two generations.
+func TestAPassReadsOnlyADocumentCheckedUnderTheLock(t *testing.T) {
+	for _, refused := range []int{0, 1, 2} {
+		l := newLaunch(t)
+		var order []string
+		l.controller.Connections = func() error {
+			order = append(order, "check")
+			if refused != 0 && strings.Count(strings.Join(order, " "), "check") == refused {
+				return errors.New("the secret directory must be on tmpfs")
+			}
+			return nil
 		}
-	}
-	joined := strings.Join(l.args, "\n")
-	for _, absent := range []string{sentinel, reference, "--env-file"} {
-		if strings.Contains(joined, absent) {
-			t.Errorf("the launch carries %q", absent)
+		l.controller.Lock = func(context.Context) (func(), error) {
+			order = append(order, "lock")
+			return func() { order = append(order, "unlock") }, nil
 		}
-	}
-	if l.args[len(l.args)-1] != "--apply" || l.args[len(l.args)-2] != running {
-		t.Errorf("the launch ends %v", l.args[len(l.args)-2:])
-	}
-	if runs, _ := filepath.Glob(filepath.Join(l.controller.SecretDir, "run.*")); len(runs) != 0 {
-		t.Errorf("the run's staging was left: %v", runs)
-	}
-}
 
-func TestTheDocumentIsCopiedUnderTheSharedLock(t *testing.T) {
-	l := newLaunch(t)
-	checked := 0
-	l.controller.Connections = func() error {
-		checked++
-		if checked == 2 && !l.locked {
-			t.Error("the document was checked for the copy outside the lock")
+		err := l.controller.Run(context.Background(), Plan)
+
+		if (err == nil) != (refused == 0) || (l.box().args != nil) != (refused == 0) {
+			t.Errorf("a document refused at check %d: %v, and %d containers ran", refused, err, len(l.f.ran))
 		}
-		return nil
-	}
-
-	l.run(t, Plan)
-
-	if strings.Join(l.order, " ") != "lock unlock" {
-		t.Errorf("lock order %v", l.order)
-	}
-	if checked != 2 {
-		t.Errorf("the document was checked %d times, not before the run and again under the lock", checked)
-	}
-}
-
-// Of what HQ writes, an applying pass is given only the doorbell's
-// directory, read-only: a ring it hears, never one it rings.
-func TestNothingOfHQsOwnIsGivenToTheController(t *testing.T) {
-	l := newLaunch(t)
-
-	l.run(t, Apply)
-
-	joined := strings.Join(l.args, "\n")
-	for _, absent := range []string{"target=/data", hostcore.AppEnvName, "sentinel-application-secret", "docker.sock"} {
-		if strings.Contains(joined, absent) {
-			t.Errorf("the controller is given %q", absent)
-		}
-	}
-	for i, arg := range l.args {
-		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell").String() {
-			t.Errorf("the controller is given HQ's doorbells as %s", l.args[i+1])
-		}
-	}
-	if !slices.Contains(l.envs(), "SEVERINO_CONTROLLER_DOORBELL=/run/hq-doorbell/controller-doorbell") {
-		t.Errorf("the pass is not told where it hears its doorbell: %v", l.envs())
-	}
-	for _, volume := range Volumes {
-		if volume.Target != filepath.Dir(BridgeSocket) && strings.Contains(joined, volume.Name) {
-			t.Errorf("the controller is given HQ's volume %s", volume.Name)
+		if want := []string{"check", "lock", "check", "unlock"}; refused != 1 && !slices.Equal(order, want) {
+			t.Errorf("the pass went %v, want %v", order, want)
 		}
 	}
 }
 
-func TestTheBridgeIsTheWebContainersOwnReadOnly(t *testing.T) {
+// A host without what a pass may be lent lends none of it: docker refuses a
+// mount of what is not there, which would stop the pass.
+func TestABareHostLendsAPassWhatItHas(t *testing.T) {
 	l := newLaunch(t)
-
-	l.run(t, Apply)
-
-	var bridge []string
-	for _, arg := range l.args {
-		if strings.Contains(arg, "hq-bridge") || strings.Contains(arg, "_bridge") || strings.Contains(arg, "BRIDGE") {
-			bridge = append(bridge, arg)
+	for _, path := range []string{"unit", "certs", "backups", "local"} {
+		if err := os.RemoveAll(filepath.Join(l.f.root, path)); err != nil {
+			t.Fatal(err)
 		}
 	}
-	want := []string{
-		"type=volume,source=severino-hq_severino_bridge,target=/run/hq-bridge,readonly",
-		"SEVERINO_BRIDGE_SOCKET=" + BridgeSocket,
-	}
-	if !slices.Equal(bridge, want) {
-		t.Errorf("bridge arguments %v", bridge)
-	}
-	// The web container is told the same socket on the same volume.
-	web := strings.Join(Web{Image: running}.Args(), " ")
-	if !strings.Contains(web, "SEVERINO_BRIDGE_SOCKET="+BridgeSocket) || !strings.Contains(web, "source=severino-hq_severino_bridge,target=/run/hq-bridge") {
-		t.Error("the web container serves the bridge somewhere else")
-	}
-}
+	// It has the directory of its backups, and nothing in it is an archive.
+	put(t, filepath.Join(l.controller.Backups, "severino-hq-notes.txt"), "")
+	l.controller.LookPath = func(string) (string, error) { return "", errors.New("absent") }
 
-// The unit socket's directory reaches the controller's container and never
-// the web container, which faces the network and shares the account.
-func TestTheUnitSocketIsLentToTheControllerAlone(t *testing.T) {
-	l := newLaunch(t)
-	dir := filepath.Dir(l.controller.UnitSocket)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	for _, pass := range []Pass{Apply, Listen} {
+		l.run(t, pass)
 
-	l.run(t, Apply)
-
-	joined := strings.Join(l.args, "\n")
-	if !strings.Contains(joined, "type=bind,source="+dir+",target="+UnitSocketDir+"\n") {
-		t.Errorf("the controller is not lent the unit socket's directory: %v", l.args)
-	}
-	if !slices.Contains(l.envs(), "SEVERINO_UNIT_SOCKET="+UnitSocket) {
-		t.Errorf("the controller is not told where the unit socket is: %v", l.envs())
-	}
-	web := strings.Join(Web{Image: running}.Args(), " ")
-	if strings.Contains(web, UnitSocketDir) || strings.Contains(web, "SEVERINO_UNIT_SOCKET") {
-		t.Errorf("the web container reaches the unit socket: %s", web)
-	}
-}
-
-// A host whose socket unit is not installed yet lends nothing, since a bind
-// of a missing source would stop the pass.
-func TestNoUnitSocketIsLentWhereThereIsNone(t *testing.T) {
-	l := newLaunch(t)
-
-	l.run(t, Apply)
-
-	if joined := strings.Join(l.args, "\n"); strings.Contains(joined, "SEVERINO_UNIT_SOCKET") || strings.Contains(joined, UnitSocketDir) {
-		t.Errorf("a missing unit socket is lent: %v", l.args)
-	}
-}
-
-func TestAnUnsafeDocumentStopsTheLaunch(t *testing.T) {
-	l := newLaunch(t)
-	l.controller.Connections = func() error { return errors.New("controller secret directory must be on tmpfs") }
-
-	if err := l.controller.Run(context.Background(), Apply); err == nil {
-		t.Fatal("launched on a refused document")
-	}
-	if l.args != nil {
-		t.Error("docker run was called")
-	}
-}
-
-func TestAHostThatAddsNoTrustRootsIsLentNone(t *testing.T) {
-	l := newLaunch(t)
-
-	l.run(t, Plan)
-
-	for _, env := range l.envs() {
-		if strings.HasPrefix(env, "HQ_CONTROLLER_CA_FILE") {
-			t.Errorf("%s named with nothing read", env)
+		if lost := astray("controller "+pass.String(), l.f.plain(l.box())); len(lost) != 0 {
+			t.Errorf("a bare host's %s pass: %v", pass, lost)
+		}
+		if told := l.box().told(); told["HQ_CONTROLLER_CA_FILE"]+told["SEVERINO_BACKUP_ARCHIVE"] != "" {
+			t.Errorf("a bare host's %s pass is told of roots or an archive: %v", pass, told)
 		}
 	}
 }
@@ -455,46 +295,31 @@ func tailnetDaemon(t *testing.T, answer []byte) string {
 }
 
 // Root asks each real filesystem its space and hands the container the
-// answer, never the mount table it read it from.
+// answer. A mount whose name holds the bar a fact row splits on is left out.
 func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
-	table := "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\n/dev/sdb1 /srv/example|data ext4 rw 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n"
-	if err := os.WriteFile(l.controller.MountTable, []byte(table), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, l.controller.MountTable, "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\n/dev/sdb1 /srv/example|data ext4 rw 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n")
 
 	l.run(t, Plan)
 
 	found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The mount whose name holds the bar a fact row splits on is left out.
-	if len(found) != 1 || found[0].ReadAt == "" || found[0].Mount != "/" || found[0].FreeBytes != 59<<20 || found[0].TotalBytes != 29<<30 {
-		t.Errorf("mounted %+v", found)
-	}
-	if joined := strings.Join(l.args, "\n"); strings.Contains(joined, "/dev/sda2") || strings.Contains(joined, "source="+l.controller.MountTable) {
-		t.Errorf("the mount table reached the container: %v", l.args)
+	if err != nil || len(found) != 1 || found[0].ReadAt == "" || found[0].Mount != "/" || found[0].FreeBytes != 59<<20 || found[0].TotalBytes != 29<<30 {
+		t.Errorf("mounted %+v (%v)", found, err)
 	}
 }
 
 // Root reads the restart flag and asks logind, and hands the container what
-// they said, never the flag's directory or the bus it asked on.
+// they said, less a package no dpkg name can be.
 func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
-	if err := os.WriteFile(l.controller.RebootRequired, []byte("*** System restart required ***\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(l.controller.RebootRequired+".pkgs", []byte("linux-image-example\nNot|A package\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	faked := l.controller.Command
-	l.controller.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "busctl" {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' '{"type":"(st)","data":["reboot",1893466800000000]}'`)
+	put(t, l.controller.RebootRequired, "*** System restart required ***\n")
+	put(t, l.controller.RebootRequired+".pkgs", "linux-image-example\nNot|A package\n")
+	l.f.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("busctl ") {
+			return false, nil
 		}
-		return faked(ctx, name, args...)
-	}
+		return true, c.Says(`{"type":"(st)","data":["reboot",1893466800000000]}`)
+	})
 
 	l.run(t, Plan)
 
@@ -502,126 +327,47 @@ func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("mounted %+v (%v)", found, err)
 	}
-	// The package no dpkg name can be is left out.
-	reading := found[0]
-	if !reading.Pending || reading.Since != "2029-12-31T18:00:00Z" || !slices.Equal(reading.Packages, []string{"linux-image-example"}) ||
+	if reading := found[0]; !reading.Pending || reading.Since != "2029-12-31T18:00:00Z" || !slices.Equal(reading.Packages, []string{"linux-image-example"}) ||
 		reading.ScheduledAction != "reboot" || reading.ScheduledAt != "2030-01-01T03:00:00Z" {
 		t.Errorf("mounted %+v", reading)
-	}
-	if joined := strings.Join(l.args, "\n"); strings.Contains(joined, "source="+l.controller.RebootRequired) || strings.Contains(joined, "dbus") {
-		t.Errorf("the flag or the bus reached the container: %v", l.args)
-	}
-}
-
-// A pass is lent the newest archive alone, read-only: never an older one, a
-// file that is not an archive, or a link that names one.
-func TestOnlyTheNewestArchiveIsLentAndReadOnly(t *testing.T) {
-	l := newLaunch(t)
-	dir := l.controller.Backups
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	older, newest := "severino-hq-20291230T031500Z.tar.gz.age", "severino-hq-20291231T031500Z.tar.gz.age"
-	for _, name := range []string{older, newest, "severino-hq-notes.txt"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("ciphertext"), 0o640); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join(l.f.root, "elsewhere"), filepath.Join(dir, "severino-hq-20991231T031500Z.tar.gz.age")); err != nil {
-		t.Fatal(err)
-	}
-
-	l.run(t, Plan)
-
-	target := backupTarget + "/" + newest
-	if !slices.Contains(l.args, readOnly(filepath.Join(dir, newest), target).String()) || !slices.Contains(l.envs(), "SEVERINO_BACKUP_ARCHIVE="+target) {
-		t.Errorf("the newest archive was not lent read-only: %v", l.args)
-	}
-	lent := 0
-	for _, arg := range l.args {
-		if strings.Contains(arg, "source="+dir) {
-			lent++
-		}
-	}
-	if lent != 1 {
-		t.Errorf("lent %d files of the backups, want the newest alone: %v", lent, l.args)
-	}
-}
-
-func TestHostRootsAndTheOpCLIAreLent(t *testing.T) {
-	l := newLaunch(t)
-	if err := os.MkdirAll(l.controller.CertStore, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(l.controller.CertStore, "example.crt"), []byte("ROOT\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	l.controller.LookPath = func(string) (string, error) { return "/usr/bin/op", nil }
-
-	l.run(t, Plan)
-
-	if string(l.mounted["/run/secrets/severino_controller_ca.pem"]) != "ROOT\n" {
-		t.Error("the host's roots were not lent")
-	}
-	if !slices.Contains(l.args, "type=bind,source=/usr/bin/op,target=/usr/bin/op,readonly") {
-		t.Error("op was not lent read-only")
 	}
 }
 
 func TestReportedIsEveryUnitWithAStateOfItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "paths.target.d"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	files := map[string]string{
+	for name, body := range map[string]string{
 		"a.service":                    "",
 		"job@.service":                 "",
 		"a.timer":                      "[Timer]\nUnit=job@one.service\n",
 		"b.timer":                      "[Timer]\nUnit=other@one.service\n",
 		"a.path":                       "[Path]\nUnit=a.service\n",
 		"paths.target.d/10-wants.conf": "[Unit]\nWants=job@two.service  job@.service job@$(id).service a.service\n",
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	} {
+		put(t, filepath.Join(dir, name), body)
 	}
 	shipped, _ := Shipped(dir)
 
 	reported, err := Reported(dir, shipped)
 
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"a.path", "a.service", "a.timer", "b.timer", "job@one.service", "job@two.service"}
-	if !slices.Equal(reported, want) {
-		t.Errorf("reported %v", reported)
+	if want := []string{"a.path", "a.service", "a.timer", "b.timer", "job@one.service", "job@two.service"}; err != nil || !slices.Equal(reported, want) {
+		t.Errorf("reported %v (%v)", reported, err)
 	}
 }
 
-func TestTheFirewallIsDistilled(t *testing.T) {
+// Whatever nft prints, the reading is the one record of two answers and when
+// they were read: nothing of the chain's own text reaches HQ.
+func FuzzReadFirewall(f *testing.F) {
 	bound := []byte("chain input {\n\tiifname \"tailscale0\" tcp dport 8000 accept\n\tiifname != \"tailscale0\" tcp dport 8000 drop\n}\n")
 	open := []byte("chain input {\n\ttcp dport 8000 accept\n}\n")
-	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-
-	for name, chain := range map[string][]byte{"bound": bound, "open": open} {
-		reading := ReadFirewall(chain, at)
-		if reading.AcceptRequiresInterface != (name == "bound") || reading.ForeignInterfaceDropped != (name == "bound") {
-			t.Errorf("%s: %+v", name, reading)
-		}
-		if reading.ReadAt != "2026-01-02T03:04:05Z" || reading.Record != "interface-binding" {
-			t.Errorf("%s: %+v", name, reading)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("example", -3600))
+	for want, chain := range map[bool][]byte{true: bound, false: open} {
+		if reading := ReadFirewall(chain, at); reading.AcceptRequiresInterface != want || reading.ForeignInterfaceDropped != want {
+			f.Errorf("%s reads as %+v", chain, reading)
 		}
 	}
-}
-
-// Whatever nft prints, the reading is the one record of two answers and
-// when they were read: nothing of the chain's own text reaches HQ.
-func FuzzReadFirewall(f *testing.F) {
-	f.Add([]byte("chain input {\n\tiifname \"tailscale0\" tcp dport 8000 accept\n\tiifname != \"tailscale0\" tcp dport 8000 drop\n}\n"))
-	f.Add([]byte("chain input {\n\ttcp dport 8000 accept\n}\n"))
+	f.Add(bound)
+	f.Add(open)
 	f.Add([]byte("chain input {\n\tiifname != \"tailscale0\" drop comment \"\\\"},{\\\"x\\\":1\"\n}\n"))
-	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("example", -3600))
 	f.Fuzz(func(t *testing.T, chain []byte) {
 		reading := ReadFirewall(chain, at)
 		fixed := runtime.HostFirewallRecord{Record: "interface-binding", Interface: "tailscale0", ReadAt: "2026-01-02T04:04:05Z",
@@ -632,126 +378,49 @@ func FuzzReadFirewall(f *testing.F) {
 	})
 }
 
-func TestTheCertificateStateIsTheControllersWithoutFollowingLinks(t *testing.T) {
+// Every file a pass is given is the controller's: its certificate state,
+// whose links are never followed, and each file of its run, the directory it
+// hands work back in open to it alone.
+func TestWhatAPassIsGivenIsTheControllers(t *testing.T) {
 	l := newLaunch(t)
-	if err := os.MkdirAll(filepath.Join(l.controller.ACME, "certificate", "example"), 0o700); err != nil {
+	put(t, filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), "key")
+	// Of the secrets, only what a run killed long ago left is removed.
+	web, killed := filepath.Join(l.controller.SecretDir, "web"), filepath.Join(l.controller.SecretDir, "run.killed")
+	old := time.Now().Add(-24 * time.Hour)
+	if err := errors.Join(os.Mkdir(killed, 0o700), os.Chtimes(killed, old, old), os.Chtimes(web, old, old)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), []byte("key"), 0o600); err != nil {
+	if err := os.Symlink(t.TempDir(), filepath.Join(l.controller.ACME, "escape")); err != nil {
 		t.Fatal(err)
 	}
-	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(l.controller.ACME, "escape")); err != nil {
-		t.Fatal(err)
-	}
-	var owned []string
+	owned := map[string]bool{}
 	l.controller.Owner = func(root *os.Root, name string) error {
-		if root.Name() == l.controller.ACME {
-			owned = append(owned, name)
-		}
+		owned[filepath.Join(root.Name(), name)] = true
 		return nil
+	}
+	l.container = func(out string) {
+		if info, err := os.Lstat(out); err != nil || info.Mode() != os.ModeDir|0o700 {
+			t.Errorf("the out directory is %v (%v)", info, err)
+		}
+		if err := filepath.WalkDir(filepath.Dir(out), func(path string, _ os.DirEntry, err error) error {
+			if !owned[path] {
+				t.Errorf("%s is not the controller's", path)
+			}
+			return err
+		}); err != nil {
+			t.Error(err)
+		}
 	}
 
 	l.run(t, Plan)
 
-	slices.Sort(owned)
-	want := []string{".", "certificate", "certificate/example", "certificate/example/privkey.pem", "escape"}
-	if !slices.Equal(owned, want) {
-		t.Errorf("owned %v", owned)
+	if !exists(web) || exists(killed) {
+		t.Errorf("the web's secrets are kept: %v; a killed run's: %v", exists(web), exists(killed))
 	}
-}
-
-// glanceDocument is a rendered document with a connection of each kind a
-// glance reads, the listener's, and one neither reads.
-func glanceDocument(t *testing.T, l *launch) {
-	t.Helper()
-	store := connections.Store{Vault: "Example", Item: "example"}
-	document, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{
-		{Ref: "example-portainer", Provider: "portainer", Store: store,
-			APIToken: &connections.APIToken{URL: "https://portainer.example.com", APIToken: secret.New("portainer-token")}},
-		{Ref: "example-ssh", Provider: "ssh", Store: store,
-			SSHTransport: &connections.SSHTransport{Host: "192.0.2.10", User: "example", HostKey: "key", Identity: "example-ssh", Port: "22"}},
-		{Ref: "example-dns", Provider: "cloudflare_api", Store: store,
-			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
-		{Ref: "example-events", Provider: string(runtime.ConnectionProviderCloudflareEvents), Store: store,
-			APIToken: &connections.APIToken{URL: "wss://events.example.com/socket", APIToken: secret.New("socket-token")}},
-	}}.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rendered := filepath.Join(l.controller.SecretDir, "controller-connections.json")
-	if err := os.Remove(rendered); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rendered, document, 0o400); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A glance pass is given the connections it reads a machine through and the
-// identities they name, the listener the events connection alone, and
-// neither any of the rest.
-func TestAPartialPassIsGivenOnlyTheConnectionsItReads(t *testing.T) {
-	for _, c := range []struct {
-		pass       Pass
-		refs       []string
-		role, last string
-	}{
-		{Glance, []string{"example-portainer", "example-ssh"}, "glance", "--glance"},
-		{Listen, []string{"example-events"}, "listener", "listen"},
-	} {
-		t.Run(c.role, func(t *testing.T) {
-			l := newLaunch(t)
-			glanceDocument(t, l)
-
-			l.run(t, c.pass)
-
-			document, err := connections.Decode(l.mounted[controllerConnections])
-			if err != nil {
-				t.Fatal(err)
-			}
-			var refs []string
-			for _, connection := range document.Connections {
-				refs = append(refs, connection.Ref)
-			}
-			if !slices.Equal(refs, c.refs) {
-				t.Errorf("the pass is given %v", refs)
-			}
-			if strings.Contains(string(l.mounted[controllerConnections]), sentinel) {
-				t.Error("the pass is given a credential it does not read")
-			}
-			if l.args[len(l.args)-1] != c.last || l.args[len(l.args)-2] != running {
-				t.Errorf("the launch ends %v", l.args[len(l.args)-2:])
-			}
-			if !slices.Contains(l.args, "severino-hq.role="+c.role) {
-				t.Errorf("the pass's container is not labeled as one: %v", l.args)
-			}
-		})
-	}
-}
-
-// The listener faces the internet, so its container reaches only public
-// addresses, on a network its table confines, and HQ only through the
-// socket that serves the events action alone.
-func TestTheListenerReachesOnlyPublicAddressesAndTheEventsBridge(t *testing.T) {
-	l := newLaunch(t)
-	glanceDocument(t, l)
-
-	l.run(t, Listen)
-
-	if !l.loaded {
-		t.Error("the listener's egress table was not loaded")
-	}
-	if network := l.args[slices.Index(l.args, "--network")+1]; network != ListenerNetwork {
-		t.Errorf("the listener runs on %s", network)
-	}
-	for i, arg := range l.args {
-		if arg == "--dns" && !slices.Contains(PublicResolvers, l.args[i+1]) {
-			t.Errorf("the listener resolves with %s", l.args[i+1])
+	for _, name := range []string{".", "certificate", "certificate/example", "certificate/example/privkey.pem", "escape"} {
+		if !owned[filepath.Join(l.controller.ACME, name)] {
+			t.Errorf("%s of the certificate state is not the controller's", name)
 		}
-	}
-	if slices.ContainsFunc(l.args, func(arg string) bool { return strings.Contains(arg, filepath.Dir(BridgeSocket)+",") }) {
-		t.Errorf("the listener is lent the controller's bridge: %v", l.args)
 	}
 }
 
@@ -759,193 +428,12 @@ func TestTheListenerReachesOnlyPublicAddressesAndTheEventsBridge(t *testing.T) {
 // listener stays until it is stopped.
 func TestAListenerWithNoEventsConnectionStartsNothing(t *testing.T) {
 	l := newLaunch(t)
+	l.controller.LocalEvents = ""
+	write(t, l.controller.SecretDir, connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{}})
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 
-	if err := l.controller.Run(stopped, Listen); err != nil {
-		t.Fatal(err)
-	}
-
-	if l.args != nil {
-		t.Errorf("a listener with nothing to hold started %v", l.args)
-	}
-}
-
-// A host that runs the events Worker for its senders lends the listener that
-// Worker's socket and token, events connection or none, and nothing else of
-// the keys beside the token.
-func TestAListenerIsLentThisHostsWorkerWhereItRuns(t *testing.T) {
-	l := newLaunch(t)
-	keys, sockets := filepath.Join(l.f.root, "keys"), filepath.Join(l.f.root, "local")
-	for _, dir := range []string{keys, sockets} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, key := range map[string]string{LocalEventsTokenName: "example-local-token", "EXAMPLE_WEBHOOK_SECRET": sentinel} {
-		if err := os.WriteFile(filepath.Join(keys, name), []byte(key), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	l.controller.LocalEvents, l.controller.LocalKeys = filepath.Join(sockets, "listener.sock"), keys
-	if err := os.WriteFile(l.controller.LocalEvents, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	l.run(t, Listen)
-
-	if string(l.mounted[controllerLocalToken]) != "example-local-token" {
-		t.Errorf("the listener is lent %q as its token", l.mounted[controllerLocalToken])
-	}
-	if !slices.Contains(l.args, "SEVERINO_LOCAL_EVENTS_SOCKET="+l.controller.LocalEvents) ||
-		!slices.Contains(l.args, "type=bind,source="+sockets+",target="+sockets) {
-		t.Errorf("the listener is not lent the socket: %v", l.args)
-	}
-	for _, data := range l.mounted {
-		if strings.Contains(string(data), sentinel) {
-			t.Error("the listener is lent a sender's key")
-		}
-	}
-}
-
-// The automation worker's connection, and its identity, never reach a
-// controller or glance pass, and a pass holds only the identities of the
-// connections it is given.
-func TestNoPassHoldsTheAutomationWorkersKey(t *testing.T) {
-	for _, pass := range []Pass{Plan, Apply, Glance, Listen} {
-		t.Run(pass.String(), func(t *testing.T) {
-			l := newLaunch(t)
-			glanceDocument(t, l)
-			withRunnerConnection(t, l.controller.SecretDir)
-
-			l.run(t, pass)
-
-			document, err := connections.Decode(l.mounted[controllerConnections])
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, connection := range document.Connections {
-				if connection.Ref == "example-machine" {
-					t.Errorf("the pass is given %s", connection)
-				}
-			}
-			slices.Sort(l.lentFiles)
-			want := map[Pass][]string{
-				Glance: {"example-ssh", "example-ssh.pub", "known_hosts"},
-				Listen: {"known_hosts"},
-			}[pass]
-			if !pass.partial() {
-				want = []string{"example-dns.key", "example-ssh", "example-ssh.pub", "known_hosts"}
-			}
-			if !slices.Equal(l.lentFiles, want) {
-				t.Errorf("the pass holds %v, want %v", l.lentFiles, want)
-			}
-		})
-	}
-}
-
-func TestThePinnedHostKeysAreTheRenderersFile(t *testing.T) {
-	if knownHosts != project.KnownHosts {
-		t.Errorf("a run is lent %s, the renderer writes %s", knownHosts, project.KnownHosts)
-	}
-}
-
-// withRunnerConnection adds the automation worker's connection to the
-// rendered document, and the files the renderer writes for the document's
-// connections: each SSH identity, a signing key, the pinned host keys.
-func withRunnerConnection(t *testing.T, secrets string) {
-	t.Helper()
-	rendered := filepath.Join(secrets, "controller-connections.json")
-	data, err := os.ReadFile(rendered)
-	if err != nil {
-		t.Fatal(err)
-	}
-	document, err := connections.Decode(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	document.Connections = append(document.Connections, connections.Connection{
-		Ref: "example-machine", Provider: "ssh", Store: connections.Store{Vault: "Example", Item: "example-machine"},
-		SSHTransport: &connections.SSHTransport{Host: "192.0.2.20", User: "example-read", HostKey: "key", Identity: "example-machine", Port: "22", Role: "runner",
-			Machine: "example-machine", Profile: connections.ReadProfile},
-	})
-	if data, err = document.Encode(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(rendered); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rendered, data, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(secrets, "ssh")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(secrets, "ssh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"example-machine", "example-machine.pub", "example-ssh", "example-ssh.pub", "example-dns.key", "known_hosts"} {
-		if err := os.WriteFile(filepath.Join(secrets, "ssh", name), []byte(name+"\n"), 0o400); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// A glance or listener pass is given less than a controller pass: no
-// certificate state, unit socket, reading of this host, delivery or way to
-// hand root work.
-func TestAPartialPassIsGivenNothingElseOfTheControllers(t *testing.T) {
-	for _, pass := range []Pass{Glance, Listen} {
-		t.Run(pass.String(), func(t *testing.T) {
-			l := newLaunch(t)
-			glanceDocument(t, l)
-			for _, dir := range []string{filepath.Dir(l.controller.UnitSocket), l.controller.CertStore} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.WriteFile(filepath.Join(l.controller.CertStore, "example.crt"), []byte("ROOT\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(l.controller.Backups, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(l.controller.Backups, "severino-hq-20291231T031500Z.tar.gz.age"), []byte("ciphertext"), 0o640); err != nil {
-				t.Fatal(err)
-			}
-			l.controller.LookPath = func(string) (string, error) { return "/usr/bin/op", nil }
-
-			l.run(t, pass)
-
-			var names []string
-			for _, env := range l.envs() {
-				name, _, _ := strings.Cut(env, "=")
-				names = append(names, name)
-			}
-			slices.Sort(names)
-			bridge, variable := BridgeSocket, "SEVERINO_BRIDGE_SOCKET"
-			if pass == Listen {
-				bridge, variable = EventsBridgeSocket, "SEVERINO_EVENTS_BRIDGE_SOCKET"
-			}
-			want := []string{"HQ_CONTROLLER_CA_FILE", "HQ_CONTROLLER_CONNECTIONS", "HQ_CONTROLLER_RUNS", "HQ_CONTROLLER_SSH_DIR", variable}
-			if !slices.Equal(names, want) {
-				t.Errorf("the pass is told %v, want %v", names, want)
-			}
-			var targets []string
-			for i, arg := range l.args {
-				if arg == "--mount" {
-					_, target, _ := strings.Cut(l.args[i+1], ",target=")
-					target, _, _ = strings.Cut(target, ",")
-					targets = append(targets, target)
-				}
-			}
-			slices.Sort(targets)
-			if want := []string{filepath.Dir(bridge), controllerConnections, controllerSSH, controllerCA, RunsDir}; !slices.Equal(targets, slices.Sorted(slices.Values(want))) {
-				t.Errorf("the pass mounts %v", targets)
-			}
-			if string(l.mounted[controllerCA]) != "ROOT\n" {
-				t.Error("the host's roots were not lent to the pass")
-			}
-		})
+	if err := l.controller.Run(stopped, Listen); err != nil || l.box().args != nil {
+		t.Errorf("a listener with nothing to hold started %v (%v)", l.box().args, err)
 	}
 }

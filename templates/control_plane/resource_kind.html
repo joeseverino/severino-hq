@@ -1,8 +1,0 @@
-{% extends "page.html" %}
-{% block page %}
-{% comment %}
-Listed from the provider registry, so a provider added to it appears here with
-its own name and description: no edit to this page.
-{% endcomment %}
-{% include "partials/_record_list.html" with rows=choices label="Things to add" only %}
-{% endblock %}

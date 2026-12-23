@@ -85,7 +85,11 @@ func (r *Registry) handOffGrant(ctx context.Context, c githubConnection, grant s
 	}
 	covering := map[string]int{}
 	for _, installation := range installations {
-		if account, err := installation.Account.AsSimpleUser(); err == nil && account.Login != "" {
+		account, err := githubNamed(installation.Account)
+		if err != nil {
+			return nil, err
+		}
+		if account.Login != "" {
 			covering[strings.ToLower(account.Login)] = installation.ID
 		}
 	}

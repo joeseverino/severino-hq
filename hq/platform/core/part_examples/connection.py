@@ -14,7 +14,6 @@ lazy from hq.platform.application.request.identity import Identity
 lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
 lazy from hq.platform.application.standards import Measurement, measure
 lazy from hq.platform.application.tailnet import Device
-lazy from hq.platform.application.tailnet_presence import Presence
 
 
 def _connection(
@@ -31,10 +30,11 @@ def _connection(
     read otherwise, or one read and not holding when ``failing``, each end
     leading to its machine when ``linked``."""
 
-    laptop = Device("example-laptop", addresses=("192.0.2.10",), user="example-person@example.com")
-    hq = Device("example-hq", addresses=("192.0.2.20",))
+    laptop = Device(name="example-laptop", addresses=("192.0.2.10",), user="example-person@example.com")
+    hq = Device(name="example-hq", addresses=("192.0.2.20",))
     presence = (
-        Presence(
+        Device(
+            name=laptop.name,
             public_key="example-key",
             last_handshake="2026-01-01T00:00:00Z",
             direct_endpoint="198.51.100.40:41641" if path == "direct" else "",
@@ -50,7 +50,7 @@ def _connection(
         channel=channel,
         device=laptop if tailnet else None,
         serving=ServingDeviceResolution(hq if tailnet else None, verified=tailnet, basis="example"),
-        identity=Identity(username="example", tailnet_user=laptop.user if tailnet else ""),
+        identity=Identity(username="example", tailnet_user=(laptop.user or "") if tailnet else ""),
         secure=True,
         host="hq.example.com",
         presence=presence,

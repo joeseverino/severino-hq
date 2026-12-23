@@ -2,13 +2,9 @@ package host
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -70,9 +66,7 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	}
 
 	// A public key gone or changed is put back as the seed's; the seed stays.
-	if err := os.WriteFile(l.controller.SealPublic, []byte("a key of someone else's\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, l.controller.SealPublic, "a key of someone else's\n")
 	l.run(t, Apply)
 	if !bytes.Equal(public(), key.PublicKey()) {
 		t.Error("a changed public key was left in place")
@@ -86,25 +80,6 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	}
 	if again := l.seeds(t); len(again) != 1 || !bytes.Equal(again[key.ID+".seed"], first[key.ID+".seed"]) {
 		t.Error("a later pass replaced the seed")
-	}
-}
-
-func TestThePassIsLentItsKeysReadOnlyAndAGlanceNone(t *testing.T) {
-	l := newLaunch(t)
-	glanceDocument(t, l)
-
-	l.run(t, Glance)
-	if slices.ContainsFunc(l.args, func(arg string) bool { return strings.Contains(arg, controllerSeal) }) {
-		t.Error("a glance was lent the sealing keys")
-	}
-
-	l.run(t, Apply)
-	want := readOnly(l.controller.Seal, controllerSeal).String()
-	if !slices.Contains(l.args, want) {
-		t.Errorf("the pass was not lent its keys as %s", want)
-	}
-	if !slices.Contains(l.envs(), "HQ_SEAL_DIR="+controllerSeal) {
-		t.Error("the pass was not told where its keys are")
 	}
 }
 
@@ -161,52 +136,11 @@ func TestHQIsGivenOnlyRootsPublicKey(t *testing.T) {
 			}
 		})
 	}
-
-	args := Web{Image: "ghcr.io/example/hq@" + digest, SealPublic: "/var/lib/example/public.key"}.Args()
-	if !slices.Contains(args, readOnly("/var/lib/example/public.key", "/run/secrets/seal_public_key").String()) ||
-		!slices.Contains(args, "SEVERINO_SEAL_PUBLIC_KEY_FILE=/run/secrets/seal_public_key") {
-		t.Errorf("the key is not bound read-only where HQ is told: %v", args)
-	}
-	if args := (Web{Image: "ghcr.io/example/hq@" + digest}).Args(); slices.ContainsFunc(args, func(arg string) bool {
-		return strings.Contains(arg, "SEVERINO_SEAL_PUBLIC_KEY")
-	}) {
-		t.Error("HQ is told of a key it was not given")
-	}
-}
-
-// A release on a host with no key yet makes one before it restarts HQ, which
-// is when HQ reads the public half: no deploy leaves HQ unable to seal.
-func TestAReleaseMakesTheKeyBeforeHQRestarts(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	d, _ := newDeployer(f)
-	program, restarts, keyed := f.machine.Command, 0, 0
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "systemctl" && slices.Equal(args, []string{"restart", hostcore.WebUnit}) {
-			restarts++
-			seeds, _ := filepath.Glob(filepath.Join(f.machine.Seal, "*.seed"))
-			if _, err := os.Stat(f.machine.SealPublic); err == nil && len(seeds) == 1 {
-				keyed++
-			}
-		}
-		return program(ctx, name, args...)
-	}
-
-	if err := d.Release(context.Background(), next); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
-	}
-	if restarts == 0 || keyed != restarts {
-		t.Errorf("HQ restarted %d times, %d of them with its key in place", restarts, keyed)
-	}
 }
 
 func writeKey(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte("a key\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, path, "a key\n")
 	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}

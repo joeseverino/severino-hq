@@ -7,10 +7,11 @@ a fresh key, a refused write leaves its key free, a person without the grant
 is refused on the form, and a post without a key is refused.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date
-from typing import Any, ClassVar
+from typing import Any
 from unittest import mock
 
 from django import forms
@@ -18,6 +19,7 @@ from django.contrib.messages import get_messages
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.db import transaction
+from django.db.models import Model
 from django.http import HttpResponse
 from django.template import RequestContext, Template
 from django.test import RequestFactory, TestCase
@@ -91,198 +93,80 @@ def without_the_grant(capability: str) -> Principal:
     return Principal("operator", "web", OPERATOR_CAPABILITIES - set(command_spec(capability).required_capabilities))
 
 
-class SignedIn(TestCase):
-    def setUp(self):
-        self.person = operator(self.client)
-
-
+@dataclass(frozen=True)
 class Site:
     """One form's write as a person posts it from its page, on rows of its own."""
 
-    # The capability its post runs.
-    runs: ClassVar[str]
-    # A valid form, without its key.
-    data: ClassVar[dict[str, Any]] = {}
+    # The capability its post runs, the rows it writes, and where it goes once it lands.
+    runs: str
+    rows: Callable[[], list[dict[str, Any]]]
+    went: Callable[[], str]
+    # Where it posts: an address, or a view no route reaches.
+    at: str | type
+    # A valid form, without its key, and what sends the same key with another request:
+    # fields of its own, or the address of another record.
+    data: dict[str, Any]
+    other: dict[str, Any] | str
     # The form on its page that carries the key.
-    form: ClassVar[tuple[str, str]] = ("class", "form")
-
-    def __init__(self, case: SignedIn) -> None:
-        self.case = case
-
-    @property
-    def url(self) -> str:
-        raise NotImplementedError
-
-    def post(self, data: dict[str, Any]) -> HttpResponse:
-        return self.case.client.post(self.url, data)
-
-    def other(self, posted: dict[str, Any]) -> HttpResponse:
-        """``posted``'s key sent with another request."""
-
-        raise NotImplementedError
-
-    def rows(self) -> list[dict[str, Any]]:
-        """What its write changes, as stored now."""
-
-        raise NotImplementedError
-
-    def went(self) -> str:
-        """Where its write goes once it lands."""
-
-        raise NotImplementedError
+    form: tuple[str, str] = ("class", "form")
 
     def said(self, response: HttpResponse) -> str:
         """The refusal ``response`` says where the person reads it: above the form."""
 
-        return " ".join(response.context["form"].non_field_errors())
-
-    def replayed(self, again: HttpResponse) -> None:
-        """What a site's resend says beyond where it goes."""
-
-
-class EntryCreate(Site):
-    runs = "calendar.entry.create"
-    data = ENTRY
-
-    @property
-    def url(self) -> str:
-        return reverse("calendar:entry_new")
-
-    def other(self, posted):
-        return self.post({**posted, "title": "Dentist"})
-
-    def rows(self):
-        return list(Entry.objects.values())
-
-    def went(self):
-        return Entry.objects.get().get_absolute_url()
-
-    def replayed(self, again):
-        created = AuditLog.objects.get(action=AuditLog.Action.CREATED, object_id=str(Entry.objects.get().pk))
-        self.case.assertEqual(created.metadata["operation"], self.runs)
+        if self.form == CONFIRM:
+            # The confirmation page draws no form of its own, so a refusal is a message.
+            return " ".join(str(message) for message in get_messages(response.wsgi_request))
+        return " ".join(each.words for each in with_class(response, "nonfield"))
 
 
-class EntryEdit(EntryCreate):
-    runs = "calendar.entry.update"
+def _site(runs: str, model: type[Model], at: str | type, data, other, went: str = "", **more) -> Site:
+    """A site writing ``model``, which goes to ``went`` or else to the one record it leaves."""
 
-    def __init__(self, case):
-        super().__init__(case)
-        self.entry = _entry()
-
-    @property
-    def url(self):
-        return reverse("calendar:entry_edit", args=[self.entry.uid])
-
-    def went(self):
-        # The event's address names its day, which the edit moved.
-        return Entry.objects.get(pk=self.entry.pk).get_absolute_url()
-
-    def replayed(self, again):
-        pass
+    return Site(
+        runs,
+        lambda: list(model.objects.values()),
+        lambda: went or model.objects.get().get_absolute_url(),
+        at,
+        data,
+        other,
+        **more,
+    )
 
 
-class _Deleting(Site):
-    form = CONFIRM
-
-    def said(self, response):
-        # The confirmation page draws no form of its own, so a refusal is a message.
-        return " ".join(str(message) for message in get_messages(response.wsgi_request))
+def entry_create() -> Site:
+    return _site("calendar.entry.create", Entry, reverse("calendar:entry_new"), ENTRY, {"title": "Dentist"})
 
 
-class EntryDelete(_Deleting):
-    runs = "calendar.entry.delete"
-
-    def __init__(self, case):
-        super().__init__(case)
-        self.entry, self.another = _entry(title="Kept"), _entry(title="Other")
-
-    @property
-    def url(self):
-        return reverse("calendar:entry_delete", args=[self.entry.uid])
-
-    def other(self, posted):
-        return self.case.client.post(reverse("calendar:entry_delete", args=[self.another.uid]), posted)
-
-    def rows(self):
-        return list(Entry.objects.values())
-
-    def went(self):
-        return reverse("calendar:month")
+def entry_edit() -> Site:
+    # The event's address names its day, which the edit moves.
+    at = reverse("calendar:entry_edit", args=[_entry().uid])
+    return _site("calendar.entry.update", Entry, at, ENTRY, {"title": "Dentist"})
 
 
-class ExpenseCreate(Site):
-    runs = "expense.create"
-    data = EXPENSE
-
-    @property
-    def url(self):
-        return reverse("expenses:create")
-
-    def other(self, posted):
-        return self.post({**posted, "item": "Charger"})
-
-    def rows(self):
-        return list(Expense.objects.values())
-
-    def went(self):
-        return Expense.objects.get().get_absolute_url()
+def entry_delete() -> Site:
+    kept, other = (reverse("calendar:entry_delete", args=[_entry(title=title).uid]) for title in ("Kept", "Other"))
+    return _site("calendar.entry.delete", Entry, kept, {}, other, reverse("calendar:month"), form=CONFIRM)
 
 
-class ExpenseEdit(ExpenseCreate):
-    runs = "expense.update"
-    data = {**EXPENSE, "item": "Charger"}
-
-    def __init__(self, case):
-        super().__init__(case)
-        self.expense = _expense()
-
-    @property
-    def url(self):
-        return reverse("expenses:edit", args=[self.expense.pk])
-
-    def other(self, posted):
-        return self.post({**posted, "item": "Adapter"})
+def expense_create() -> Site:
+    return _site("expense.create", Expense, reverse("expenses:create"), EXPENSE, {"item": "Charger"})
 
 
-class ProjectCreate(Site):
+def expense_edit() -> Site:
+    at = reverse("expenses:edit", args=[_expense().pk])
+    return _site("expense.update", Expense, at, {**EXPENSE, "item": "Charger"}, {"item": "Adapter"})
+
+
+def expense_delete() -> Site:
+    kept, other = (reverse("expenses:delete", args=[_expense(item=item).pk]) for item in ("Kept", "Other"))
+    return _site("expense.delete", Expense, kept, {}, other, reverse("expenses:list"), form=CONFIRM)
+
+
+def project_create() -> Site:
     """A record whose resend the first post made invalid: its slug is now taken."""
 
-    runs = "project.create"
     data = {"name": "Example", "slug": "example", "category": "other", "status": "idea"}
-
-    @property
-    def url(self):
-        return reverse("projects:create")
-
-    def other(self, posted):
-        return self.post({**posted, "name": "Other", "slug": "other"})
-
-    def rows(self):
-        return list(Project.objects.values())
-
-    def went(self):
-        return Project.objects.get().get_absolute_url()
-
-
-class ExpenseDelete(_Deleting):
-    runs = "expense.delete"
-
-    def __init__(self, case):
-        super().__init__(case)
-        self.expense, self.another = _expense(item="Kept"), _expense(item="Other")
-
-    @property
-    def url(self):
-        return reverse("expenses:delete", args=[self.expense.pk])
-
-    def other(self, posted):
-        return self.case.client.post(reverse("expenses:delete", args=[self.another.pk]), posted)
-
-    def rows(self):
-        return list(Expense.objects.values())
-
-    def went(self):
-        return reverse("expenses:list")
+    return _site("project.create", Project, reverse("projects:create"), data, {"name": "Other", "slug": "other"})
 
 
 class ExpenseCommandForm(forms.Form):
@@ -308,67 +192,54 @@ def _command_view():
     return ExpenseCommandView
 
 
-class Command(Site):
+def command(view: type | None = None) -> Site:
     """The published ``CapabilityCommandMixin``: its command through the runner."""
 
-    runs = "expense.create"
     data = {"date": "2026-07-25", "vendor": "Example Store", "item": "Cable"}
-
-    def __init__(self, case, view: type | None = None):
-        super().__init__(case)
-        self.view = view or _command_view()
-
-    def post(self, data):
-        request = RequestFactory().post("/example/expense/", data)
-        request.user = self.case.person
-        SessionMiddleware(lambda request: HttpResponse()).process_request(request)
-        request._messages = FallbackStorage(request)
-        self.request = request
-        return self.view.as_view()(request)
-
-    def said(self, response):
-        # No route reaches the page, so the refusal is read from what it drew.
-        return " ".join(each.words for each in with_class(response, "nonfield"))
-
-    def other(self, posted):
-        return self.post({**posted, "item": "Charger"})
-
-    def rows(self):
-        return list(Expense.objects.values())
-
-    def went(self):
-        return reverse("expenses:list")
-
-    def replayed(self, again):
-        said = [str(message) for message in get_messages(self.request)]
-        self.case.assertEqual(len(said), 1)
-        self.case.assertIn(str(Expense.objects.get()), said[0])
+    at, listed = view or _command_view(), reverse("expenses:list")
+    return _site("expense.create", Expense, at, data, {"item": "Charger"}, listed)
 
 
 # A site of every form mixin: CapabilityFormMixin, CapabilityDeleteMixin,
 # RecordFormMixin, RecordDeleteMixin and CapabilityCommandMixin.
-SITES: tuple[type[Site], ...] = (
-    EntryCreate,
-    EntryEdit,
-    EntryDelete,
-    ExpenseCreate,
-    ExpenseEdit,
-    ProjectCreate,
-    ExpenseDelete,
-    Command,
+SITES: tuple[Callable[[], Site], ...] = (
+    entry_create,
+    entry_edit,
+    entry_delete,
+    expense_create,
+    expense_edit,
+    project_create,
+    expense_delete,
+    command,
 )
+
+
+class SignedIn(TestCase):
+    def setUp(self):
+        self.person = operator(self.client)
+
+    def post(self, at: str | type, data: dict[str, Any]) -> HttpResponse:
+        if isinstance(at, str):
+            return self.client.post(at, data)
+        request = RequestFactory().post("/example/expense/", data)
+        request.user = self.person
+        SessionMiddleware(lambda request: HttpResponse()).process_request(request)
+        request._messages = FallbackStorage(request)
+        response = at.as_view()(request)
+        response.wsgi_request = request
+        return response
 
 
 class FormWriteOnceTests(SignedIn):
     @contextmanager
-    def at(self, kind: type[Site]) -> Iterator[Site]:
+    def at(self, kind: Callable[[], Site]) -> Iterator[Site]:
         """``kind`` as a subtest, signed in afresh so no message carries over,
         and what it wrote rolled back on leaving."""
 
         with self.subTest(site=kind.__name__), transaction.atomic():
             self.client = self.client_class()
             self.client.force_login(self.person)
-            yield kind(self)
+            yield kind()
             transaction.set_rollback(True)
 
     def assertRedrawnRefusing(self, site: Site, response, code: int, posted: dict[str, Any] | None = None):
@@ -386,24 +257,30 @@ class FormWriteOnceTests(SignedIn):
                 posted = form_keyed(site.data)
                 before = site.rows()
 
-                first = site.post(posted)
+                first = self.post(site.at, posted)
                 written = site.rows()
-                again = site.post(posted)
+                again = self.post(site.at, posted)
 
                 self.assertNotEqual(written, before)
                 self.assertRedirects(first, site.went(), fetch_redirect_response=False)
                 self.assertEqual((again.status_code, again["Location"]), (first.status_code, first["Location"]))
                 self.assertEqual(site.rows(), written)
-                site.replayed(again)
+                self.assertTrue(AuditLog.objects.filter(metadata__operation=site.runs).exists())
+                if not isinstance(site.at, str):
+                    (said,) = [str(message) for message in get_messages(again.wsgi_request)]
+                    self.assertIn(str(Expense.objects.get()), said)
 
     def test_the_same_key_on_another_request_is_refused_on_the_form(self):
         for kind in SITES:
             with self.at(kind) as site:
                 posted = form_keyed(site.data)
-                site.post(posted)
+                self.post(site.at, posted)
                 written = site.rows()
 
-                changed = site.other(posted)
+                elsewhere = isinstance(site.other, str)
+                changed = self.post(
+                    site.other if elsewhere else site.at, posted if elsewhere else {**posted, **site.other}
+                )
 
                 self.assertRedrawnRefusing(site, changed, 409, posted)
                 self.assertIn("different request", site.said(changed))
@@ -416,9 +293,9 @@ class FormWriteOnceTests(SignedIn):
                 before = site.rows()
 
                 with refused_once():
-                    refused = site.post(posted)
+                    refused = self.post(site.at, posted)
                     self.assertEqual(site.rows(), before)
-                    landed = site.post(posted)
+                    landed = self.post(site.at, posted)
 
                 self.assertIn("Refused by the capability.", site.said(refused))
                 self.assertRedirects(landed, site.went(), fetch_redirect_response=False)
@@ -430,7 +307,7 @@ class FormWriteOnceTests(SignedIn):
                 before = site.rows()
 
                 with as_principal(without_the_grant(site.runs)):
-                    refused = site.post(form_keyed(site.data))
+                    refused = self.post(site.at, form_keyed(site.data))
 
                 self.assertEqual(refused.status_code, 403)
                 self.assertTrue(site.said(refused))
@@ -441,7 +318,7 @@ class FormWriteOnceTests(SignedIn):
             with self.at(kind) as site:
                 before = site.rows()
 
-                refused = site.post(dict(site.data))
+                refused = self.post(site.at, dict(site.data))
 
                 self.assertRedrawnRefusing(site, refused, 400)
                 self.assertEqual(site.rows(), before)
@@ -475,6 +352,14 @@ class FormWriteTests(SignedIn):
         self.assertEqual([replayed for _, replayed in seen], [False, True])
         self.assertEqual(Entry.objects.count(), 2)
 
+    def test_a_form_drawn_again_after_its_write_draws_a_fresh_key(self):
+        posted = form_keyed({"name": "Example", "slug": "example-redrawn"})
+
+        self.client.post("/commands/project.create/", posted, follow=True)
+        again = self.client.get("/commands/project.create/")
+
+        self.assertNotEqual(drawn_key(again, "data-command-form"), posted[RETRY_KEY_FIELD])
+
     def test_a_refusal_naming_a_field_lands_beside_it(self):
         posted = form_keyed(EXPENSE)
         beside = {
@@ -493,10 +378,10 @@ class FormWriteTests(SignedIn):
             def target(self):
                 return 7
 
-        site = Command(self, OnOne)
+        site = command(OnOne)
 
         with mock.patch.object(writes, "run_posted", return_value=Ran({"ok": True})) as ran:
-            landed = site.post(form_keyed(site.data))
+            landed = self.post(site.at, form_keyed(site.data))
 
         self.assertRedirects(landed, reverse("expenses:list"), fetch_redirect_response=False)
         self.assertEqual((ran.call_args.args[1], ran.call_args.kwargs["target"]), ("expense.create", 7))

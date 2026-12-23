@@ -6,6 +6,7 @@ from typing import Annotated, Any, TypedDict, override
 from django.db.models import Q
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.platform.core.tracing import chain_of
 
@@ -13,6 +14,7 @@ from .answer_fields import DateTime
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ResourceSpec
 from .labels import field_label
+from .page_reads import here
 from .projection import guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
@@ -116,9 +118,10 @@ def item_of(event: InboundEvent) -> dict[str, Any]:
 
 
 def _providers() -> list[tuple[str, str]]:
-    """Each provider that tells HQ of events, by the name its pages give it."""
+    """Each provider the install has that tells HQ of events, by the name its pages give it."""
 
-    return sorted(((name, provider_label(name)) for name in INBOUND), key=lambda each: each[1])
+    told = (name for name in INBOUND if name not in CONNECTION_KINDS or here((name,)))
+    return sorted(((name, provider_label(name)) for name in told), key=lambda each: each[1])
 
 
 def _entry(provider: str, event: str) -> str:

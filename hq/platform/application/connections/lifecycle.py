@@ -13,6 +13,7 @@ from typing import Any
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
 lazy from hq.domains.control_plane.models import InboundSource, ManagedResource
 lazy from hq.domains.control_plane.providers import PROVIDERS
+lazy from hq.platform.core.network import host_of
 
 from ..freshness import OUT_OF_DATE, freshness
 from ..labels import say
@@ -24,7 +25,7 @@ lazy from ..automation_logins import refusing_machines
 lazy from ..cadence import heard
 lazy from ..certificates import served
 lazy from ..inbound_events import channel
-lazy from ..locate import host_of, machines_index
+lazy from ..locate import machines_index
 lazy from .credential_sight import credential_refusals, sight_by_connection, stale_readings, unread
 lazy from .rows import connection_rows
 

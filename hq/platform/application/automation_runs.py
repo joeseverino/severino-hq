@@ -44,6 +44,7 @@ from .record_errors import HostRefusal
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
+lazy from .action_links import Press
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
 lazy from .automation_verdict import (
@@ -539,7 +540,7 @@ def apply_action(run: Mapping[str, Any]) -> PageAction | None:
 
     if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
         return None
-    return pages.PageAction.post(APPLY, sends={"operation_id": str(run["id"])}, primary=True)
+    return pages.PageAction.of(Press(APPLY, sends={"operation_id": str(run["id"])}), primary=True)
 
 
 def _apply_spec() -> CapabilitySpec:

@@ -147,51 +147,29 @@ class ServedFontTests(SimpleTestCase):
         )
         self.assertLessEqual(asked, _layout_features(SERVED))
 
-    def test_a_character_printed_anywhere_hq_prints_from_is_found(self):
-        # U+22EF MIDLINE HORIZONTAL ELLIPSIS: in no Inter release, so never in the font.
-        planted = {
-            "templates/menu.html": "<summary>&#x22EF;</summary>",
-            "hq/copy.py": '# \u2603 a comment is never printed\nMORE = "\\u22ef"\n',
-            "hq/tests/test_copy.py": 'SNOW = "\u2603"\n',
-            "static/js/menu.js": 'button.textContent = "\\u22EF";\n',
-            "static/css/app/menu.css": '/* \u2603 */ .more::after { content: "\\22EF"; }\n',
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name, text in planted.items():
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text(text, encoding="utf-8")
-            (root / "hq_sdk").mkdir()
-            missing = undrawn(root, SERVED)
-        self.assertEqual(set(missing), {"\u22ef"})
-
     def test_each_file_kind_is_read_for_what_it_prints(self):
+        # Characters in no Inter release; a comment's is never printed, but a script's is not told apart.
         cases = {
-            "menu.html": ("<p>&rarr; Next&nbsp;page</p>", {"\u2192", "\u00a0"}),
-            "copy.py": ('# \u2603\nA = "\\u2212"\nB = f"{A}\u2026"\n', {"\u2212", "\u2026"}),
-            "menu.js": ('// \u2603\nconst a = "\\u2192", b = "\\u{2026}";\n', {"\u2192", "\u2026", "\u2603"}),
-            "menu.css": (
-                # An escape ends with its string, so "\00d7" and the "D" that follows are two characters.
+            "templates/menu.html": ("<p>&#x22EF; \u2745</p>", "\u22ef\u2745"),
+            "hq/copy.py": ('# \u2603\nA = "\\u22d9"\nB = f"{A}\u22d8"\n', "\u22d9\u22d8"),
+            "hq/tests/test_copy.py": ('SNOW = "\u2603"\n', ""),
+            "static/js/menu.js": ('a = "\\u22d0", b = "\\u{22D1}";\n', "\u22d0\u22d1"),
+            "static/css/menu.css": (
+                # An escape ends with its string, so "\\22DA" and the "D" that follows are two characters.
                 (
-                    '/* \u2603 */ a::after { content: "\\00a0\\2197"; } b { align-content: center; }'
-                    ' c::before { content: "\\00d7" / ""; } d::before { content: "Dismissed"; }'
+                    '/* \u2603 */ a::after { content: "\\00a0\\22DB"; } b { align-content: center; }'
+                    ' c::before { content: "\\22DA" / ""; } d::before { content: "Dismissed"; }'
                 ),
-                {"\u00a0", "\u2197", "\u00d7"},
+                "\u22da\u22db",
             ),
         }
-        readers = {
-            ".html": lambda path: html.unescape(path.read_text()),
-            ".py": lambda path: "".join(_python_strings(path).values()),
-            ".js": _script_text,
-            ".css": _stylesheet_content,
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            for name, (text, expected) in cases.items():
-                with self.subTest(name=name):
-                    path = Path(directory, name)
-                    path.write_text(text, encoding="utf-8")
-                    found = {character for character in readers[path.suffix](path) if ord(character) > 0x7E}
-                    self.assertEqual(found, expected)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "hq_sdk").mkdir()
+        for name, (text, _) in cases.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        expected = {character: Path(name) for name, (_, characters) in cases.items() for character in characters}
+        self.assertEqual(undrawn(root, SERVED), expected)
 
     def test_an_invisible_character_asks_no_font_for_a_glyph(self):
         for character in ("\u2060", "\u00ad", "\u200b", "\ufeff", "\n"):
@@ -204,7 +182,6 @@ class StylesheetFeatureTests(SimpleTestCase):
     def test_a_feature_is_read_from_settings_and_variants(self):
         css = '/* font-variant-numeric: oldstyle-nums */ a { font-feature-settings: "cv11", "ss01" 1; } b { font-variant-numeric: tabular-nums slashed-zero; }'
         self.assertEqual(stylesheet_features(css), {"cv11", "ss01", "tnum", "zero"})
-
-    def test_a_variant_with_no_known_feature_fails_rather_than_going_without(self):
+        # One with no known feature fails rather than going without.
         with self.assertRaises(ValueError):
             stylesheet_features("a { font-variant-east-asian: jis78; }")

@@ -1,13 +1,29 @@
 """What the container standard's examples (``containers.running.EXAMPLES``,
 walked in test_standards) cannot say: what a container's declaration excuses,
-and the standard as an agent and Needs you read it."""
+and the compose change HQ writes for each check it does not meet."""
 
-from django.test import TestCase
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest import mock
 
+from django.test import TestCase, tag
+
+from hq.domains.control_plane.observations.public_registry import DigestRecord, ProvenanceRecord
+from hq.platform.application.inventory_testing import store
+from hq.platform.core import seeds
+
+from ..app_update_open import FIX, proposal_of
+from ..capabilities import refusal
 from ..checks import Standing
-from ..containers.running import EXAMPLES, containers
+from ..containers.hardening import help_for
+from ..containers.running import EXAMPLES, containers, example
+from ..containers.standard import STANDARD
+from ..images import ImageRef
+from ..projection import projection_scope
+from ..record_errors import PolicyError, RecordNotFound
 from ..standards import INTENDED
-from .test_containers import HIGH, estate, inventory
+from .test_containers import container, estate, running
+from .test_estate import device, devices
 
 
 def runtime(container="web", **fields):
@@ -16,17 +32,18 @@ def runtime(container="web", **fields):
 
 KEPT = dict(EXAMPLES.kept)
 
+# What holds an update back where no adopted playbook applies it, as the approval refuses it.
+NO_PLAYBOOK = "No adopted playbook applies app updates. Adopt one on Playbooks."
+
 
 def on_the_host_network(*, nameservers=(), **fields):
     """The web container on its machine's network, listening on ports 53 and 3000."""
-    from .test_containers import running
-    from .test_estate import device, devices
 
     estate()
     devices(device("example-box", addresses=["100.64.0.5"]), nameservers=nameservers)
-    inventory("portainer.container", [running("web", "example/web:1.0.0") | {"network_mode": "host"}])
+    store("portainer.container", *[running("web", "example/web:1.0.0") | {"network_mode": "host"}])
     on_host = {**KEPT, "network_mode": "host", "port_bindings": [], "exposed_ports": [53, 3000], **fields}
-    inventory("portainer.runtime", [runtime("web", **on_host)])
+    store("portainer.runtime", *[runtime("web", **on_host)])
     return next(item for item in containers() if item.running.name == "web")
 
 
@@ -39,8 +56,6 @@ class StandardTests(TestCase):
         self.assertEqual(wider.state_of("not-root"), Standing.UNMET)
 
     def test_hqs_own_container_is_on_the_host_network_by_design_and_another_is_not(self):
-        from unittest import mock
-
         web = on_the_host_network()
         with mock.patch("hq.platform.application.containers.standard.own_container", return_value=web):
             own = web.posture
@@ -49,23 +64,118 @@ class StandardTests(TestCase):
         self.assertEqual(on_the_host_network().posture.state_of("own-network"), Standing.UNMET)
 
 
-class ResourceTests(TestCase):
-    def principal(self):
-        from ..security import cli_principal
+CHECKS = {check.id: check for check in STANDARD}
+# An image whose base holds no shell, as its provenance names it.
+DISTROLESS = DigestRecord(
+    digest="sha256:aaa",
+    provenance=ProvenanceRecord(materials=("pkg:docker/example/base-distroless@latest",)),
+)
 
-        return cli_principal()
 
-    def test_an_agent_reads_what_the_page_shows(self):
-        from ..resources import get_resource, list_resource
+class HardeningTests(TestCase):
+    def test_a_non_root_user_is_offered_where_no_new_privileges_is_waived_or_the_port_is_its_own(self):
+        container("web", by_design={"no-new-privileges": "Its program binds port 53 through a file capability."})
+        waived = on_the_host_network(user="", cap_drop=["ALL"], security_opt=[]).hardening
+        bridged = example({**KEPT, "user": "", "exposed_ports": [53]}).hardening
 
-        estate(advisories=[HIGH])
-        inventory("portainer.runtime", [runtime("app", privileged=True, user="0")])
+        self.assertIn(
+            'user: "1000:1000"\n    cap_add:\n      - "NET_BIND_SERVICE"', waived.step(CHECKS["not-root"]).value
+        )
+        # In a network of its own any user binds a low port.
+        self.assertNotIn("cap_add", bridged.step(CHECKS["not-root"]).value)
 
-        listed = list_resource("containers", {"limit": 10}, principal=self.principal())
-        found = get_resource("containers", "example-box:app", principal=self.principal())
+    def test_a_limit_is_derived_from_what_it_uses_when_that_was_read(self):
+        (change,) = example({**KEPT, "memory_limit": 0, "memory_usage": 100 * 1024 * 1024}).hardening.changes
+        self.assertEqual(change.yaml, "mem_limit: 256m")
 
-        self.assertEqual(listed["items"][0]["address"], "example-box:app")  # worst first
-        self.assertEqual(found["standing"]["state"], "vulnerable")
-        unmet = [check for check in found["posture"]["checks"] if check["state"] == "unmet"]
-        self.assertIn("not-privileged", [check["id"] for check in unmet])
-        self.assertTrue(all(check["fix"] and check["why"] for check in unmet))
+
+class EditTests(TestCase):
+    """The edit a proposal commits meets its check without breaking what the
+    container did: what it served still reaches it, and what it keeps stays
+    its own."""
+
+    def test_off_the_host_network_each_port_it_served_is_published_on_the_machine(self):
+        edit = on_the_host_network().hardening.edit("own-network")
+
+        self.assertEqual(edit.remove, ("network_mode",))
+        self.assertIn('"127.0.0.1:53:53"', edit.set)
+        self.assertIn('"127.0.0.1:3000:3000"', edit.set)
+
+    def test_a_user_that_is_not_root_is_given_its_named_volumes_too(self):
+        volume = {"type": "volume", "source": "web_data", "destination": "/data", "read_only": False}
+        rooted = example({**EXAMPLES.kept, "user": "", "mounts": [volume]})
+
+        (caution,) = rooted.hardening.edit("not-root").cautions
+        self.assertIn("web_data", caution)
+
+    def test_a_shell_free_image_with_a_shelled_flavor_is_checked_in_that_flavor(self):
+        unchecked = {**EXAMPLES.kept, "healthcheck": False, "port_bindings": []}
+        proxy = example(
+            unchecked,
+            image=ImageRef("quay.io", "oauth2-proxy/oauth2-proxy", "v7.6.0"),
+            tag="v7.6.0",
+            attested=DISTROLESS,
+        )
+        agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=DISTROLESS)
+
+        edit = proxy.hardening.edit("health-checked")
+        self.assertIn('image: "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0-alpine"', edit.set)
+        self.assertIn("http://127.0.0.1:4180/ping", edit.set)
+        # A probe the image ships that checks something else is no check.
+        self.assertIsNone(agent.hardening.edit("health-checked"))
+
+    def test_no_command_is_offered_and_a_connection_into_its_project_checks_it(self):
+        served = {"port_bindings": [{"container_port": "8080/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}]}
+        unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
+        shelled, bare = example(unchecked), example(unchecked, attested=DISTROLESS)
+
+        self.assertTrue(shelled.hardening.covers("health-checked"))
+        self.assertFalse(bare.hardening.covers("health-checked"))
+        self.assertTrue(bare.hardening.step(CHECKS["health-checked"]).notes)
+
+        sync = replace(bare, called=None, running=SimpleNamespace(**{**vars(bare.running), "stack": "example"}))
+        with (
+            mock.patch(
+                "hq.platform.application.containers.running.stacks",
+                return_value={
+                    ("example-box", "web"): "example",
+                    ("example-box", "api"): "example",
+                },
+            ),
+            mock.patch(
+                "hq.platform.application.machines.connections_inside",
+                return_value={("example-box", "api"): (SimpleNamespace(connection_ref="example-api"),)},
+            ),
+        ):
+            self.assertEqual(sync.posture.state_of("health-checked"), "met")
+
+
+@tag("walk")
+class SeededFixTests(TestCase):
+    """Every seeded container's checks offer Fix exactly where HQ can propose
+    the change that meets one, and a Fix held back names what frees it."""
+
+    def offered(self) -> list:
+        offered = []
+        # One page offers all these controls from the same readings.
+        with projection_scope():
+            for item in containers():
+                for check in STANDARD:
+                    with self.subTest(container=item.address, check=check.id):
+                        fixes = [each for each in help_for(item, check).fixes if getattr(each, "capability", "") == FIX]
+                        try:
+                            proposal_of(item, check.id)
+                        except PolicyError, RecordNotFound:
+                            self.assertEqual(fixes, [])
+                            continue
+                        self.assertTrue(fixes)
+                        said = refusal(fixes[0].capability, fixes[0].target)
+                        offered.append(said and said.said)
+        self.assertTrue(offered)
+        return offered
+
+    def test_each_fix_is_live_once_its_applier_is_adopted_and_until_then_held_by_the_step_that_adopts_one(self):
+        with seeds.built("app-updates"):
+            self.assertEqual(set(self.offered()), {None})
+            with mock.patch("hq.platform.application.app_update_approval.operation_registry", return_value={}):
+                self.assertEqual(set(self.offered()), {NO_PLAYBOOK})

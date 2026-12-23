@@ -52,8 +52,14 @@
 .field:has(> input[type=checkbox]) > :not(label, input) { grid-column: 1 / -1; }
 /* A group of boxes reads across, not one per line. */
 .field > div:not(.choice-cards):has(> div input[type=checkbox], > div input[type=radio]) { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
-/* A choice's words wrap beside its box, never under it. */
-.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--space-2); }
+/* Boxes in named groups stand in columns every group shares, each as wide as
+   the longest choice asks. */
+/* stylelint-disable-next-line declaration-property-value-disallowed-list -- a form's choices, a column to each group */
+.field > div:not(.choice-cards):has(> div > div input:is([type=checkbox], [type=radio])) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-5) var(--space-8); }
+/* A choice's words wrap beside its box, never under it, and stand lighter
+   than the name over them. */
+.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: baseline; column-gap: var(--space-3); min-block-size: var(--target-min); font-weight: 400; }
+.field > div:not(.choice-cards) label > :is(input[type=checkbox], input[type=radio]) { margin: 0; }
 .field { margin-bottom: var(--space-7); }
 /* A control inside a table cell or a row, where the gap that separates stacked
    form fields is just a taller row. `.field` has to stay the wrapper: the
@@ -190,9 +196,10 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   width: min(520px, calc(100vw - 32px));
 }
 .modal::backdrop { background: var(--scrim); }
-.modal-panel { padding: var(--space-9) var(--space-10) var(--space-10); }
+.modal-panel { --section-side: 0px; padding: var(--space-9) var(--space-10) var(--space-10); }
 .modal-panel:focus { outline: none; }
-.modal-head { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-2); }
+.modal-head { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-6); }
+.modal-head:has(+ .modal-lede) { margin-bottom: var(--space-2); }
 .modal-head h2 { margin: 0; flex: 1; font-size: var(--text-xl); letter-spacing: -.01em; }
 .modal-close {
   display: inline-flex; align-items: center; min-height: var(--control-size); padding: 0 var(--space-3);
@@ -223,7 +230,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   /* Cover the panel's top padding too, or what scrolls under the title
      paints in the strip above it on mobile Safari. */
   padding: var(--space-9) 0 var(--space-5);
-  margin-top: calc(var(--space-9) * -1);
+  margin-block: calc(var(--space-9) * -1) var(--space-2);
   background: var(--ground);
 }
 
@@ -334,8 +341,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   .command-center-footer span:nth-child(2) { display: none; }
 }
 
-.list-rows .row-empty { color: var(--muted); }
-
 /* A chip is a record's name, any length: one box, which wraps its words past its line, or cuts them in a held value (cuts.css). */
 .tag { padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
 /* The margin parts a chip from the next; the last has none to part, so it takes the whole of its line, and a value in it is cut only past its cell's edge. */
@@ -364,7 +369,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    light one. */
 .command-code > [data-copy] { position: absolute; inset-block: 0; margin-block: auto; height: fit-content; inset-inline-end: var(--space-2); color: var(--code-muted); }
 .command-code > [data-copy]:is(:hover, :focus-visible, :active) { color: var(--code-ink); background: color-mix(in srgb, var(--code-ink) 16%, transparent); }
-/* The code wraps rather than scrolling: selecting it copies it whole. */
+/* The code wraps rather than scrolling: selecting it copies it whole. Its line is a whole number of pixels, so the button centered on it stands on its words' line. */
 .operator-command {
   width: fit-content;
   max-width: 100%;
@@ -375,6 +380,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   -webkit-user-select: all;
   user-select: all;
   font-size: var(--text-xs);
+  line-height: 1.5;
 }
 
 /* ── Filter bar ─────────────────────────────────────────────────── */
@@ -502,6 +508,10 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 :is(.ask-in-head, .ask-in-menu) > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
 .ask-in-menu > .ask-said { padding: 0 var(--space-5); }
 .ask-in-menu.is-refused > .ask-said { line-height: var(--target-min); }
+/* A step's press (`stands="step"`) says it on the button's own line, after
+   it, so an idle one leaves no empty line under it. */
+.ask-in-step:not(.is-refused) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
+.ask-in-step:not(.is-refused) > .ask-said { flex: 0 1 auto; min-block-size: 0; contain: none; }
 /* Beside the title its note stands on one line in the gap the head keeps
    beneath it, at its end (the head is its containing block, page.css): drawn
    over nothing and taking no room, so a press moves nothing. A long one is cut

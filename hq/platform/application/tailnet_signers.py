@@ -42,22 +42,21 @@ def signers() -> tuple[Signer, ...]:
     """Every key the last lock reading trusts to sign, in its order; none while lock is off."""
 
     lock = policy().lock
-    if not lock.get("enabled"):
+    if lock is None or not lock.enabled:
         return ()
     index = readings()
     held: dict[str, Any] = {}
     for machine in machine_catalog():
         for joined in index.about(machine.subject, kinds=(TAILNET_LOCK_KIND,)):
-            for key in joined.keys:
+            for key in joined.on.keys:
                 held.setdefault(key, machine)
     found = []
-    for signer in lock.get("signers") or ():
-        key = str(signer.get("key", ""))
-        holder = held.get(key)
+    for signer in lock.signers:
+        holder = held.get(signer.key)
         found.append(
             Signer(
-                key=key,
-                votes=int(signer.get("votes") or 0),
+                key=signer.key,
+                votes=signer.votes,
                 machine=holder.name if holder is not None else "",
                 server=holder is not None and holder.is_server,
             )

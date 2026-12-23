@@ -28,6 +28,7 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/go-tpm-tools/simulator"
 	"github.com/google/go-tpm/tpm2"
 	"github.com/google/go-tpm/tpm2/transport"
@@ -49,6 +50,7 @@ const (
 	// As an operator may write it: Pocket ID stores it without the slash.
 	walkDeclared = "https://hq.example.com/api/"
 	walkAgent    = "example-agent"
+	walkWaiting  = "example-waiting-agent"
 	walkPublic   = "example-public-agent"
 	walkPhone    = "example-phone"
 	builtInAPI   = "00000000-0000-0000-0000-000000000000"
@@ -297,10 +299,16 @@ func TestPocketIDWalk(t *testing.T) {
 		scopes = append(scopes, id)
 	}
 	admin.do("PUT", "/api/admin/apis/"+builtInAPI+"/clients/"+pocketIDManager, map[string]any{"clientAccess": true, "clientPermissionIds": scopes}, http.StatusOK)
-	agent := admin.do("POST", "/api/admin/clients", map[string]any{"id": walkAgent, "name": "Example agent", "isPublic": false}, http.StatusCreated)
-	secret, _ := agent["createdSecret"].(map[string]any)
-	if secret == nil {
-		t.Fatal("Pocket ID made no secret for a client created confidential")
+	// Two agents that sign in as themselves, registered as the Agents page's
+	// steps say: Public, then Confidential with a credential HQ's address
+	// issues, its Subject and Audience left empty. HQ grants one of them.
+	agentKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	agentJWK, _ := (&jose.JSONWebKey{Key: agentKey.Public(), KeyID: walkAgent, Algorithm: "ES256", Use: "sig"}).MarshalJSON()
+	for _, id := range []string{walkAgent, walkWaiting} {
+		admin.do("POST", "/api/admin/clients", map[string]any{"id": id, "name": "Named " + id, "isPublic": true}, http.StatusCreated)
+		admin.do("PUT", "/api/admin/clients/"+id, map[string]any{"name": "Named " + id, "isPublic": false, "credentials": map[string]any{
+			"federatedIdentities": []any{map[string]any{"issuer": walkOrigin, "publicKeys": []any{json.RawMessage(agentJWK)}, "replayProtection": true}},
+		}}, http.StatusOK)
 	}
 	for _, id := range []string{walkPublic, walkPhone} {
 		admin.do("POST", "/api/admin/clients", map[string]any{"id": id, "name": id, "isPublic": true, "callbackURLs": []any{"http://127.0.0.1/callback"}}, http.StatusCreated)
@@ -326,6 +334,19 @@ func TestPocketIDWalk(t *testing.T) {
 		t.Errorf("the first apply reported the public clients %v", status.Public)
 	}
 	step(t, started, "pocketIDReconcile applied: %s (held by %s)", applied.Message, status.HeldBy)
+	holds := map[string][]string{}
+	for _, agent := range status.Agents {
+		if agent.Itself {
+			holds[agent.Client] = agent.Holds
+		}
+	}
+	if len(holds) != 2 || len(holds[walkWaiting]) != 0 || !slices.Equal(holds[walkAgent], []string{"view_infrastructure"}) {
+		t.Errorf("the agents that sign in as themselves read %v", holds)
+	}
+	if status.Names[walkWaiting] != "Named "+walkWaiting || status.Names[walkSignIn] != "Severino HQ" {
+		t.Errorf("the clients are named %v", status.Names)
+	}
+	step(t, started, "each agent that signs in as itself listed, one granted nothing yet: %v", holds)
 
 	found := admin.do("GET", "/api/admin/apis?search="+url.QueryEscape("hq.example.com"), nil, http.StatusOK)
 	listed := found["data"].([]any)
@@ -383,8 +404,18 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "pocketIDReconcile again, a public agent and the phone's standing beside it: %s", again.Message)
 
+	signs, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: agentKey, KeyID: walkAgent}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertion, err := jwt.Signed(signs).Claims(jwt.Claims{
+		Issuer: walkOrigin, Subject: walkAgent, Audience: jwt.Audience{issuer}, ID: rand.Text(), Expiry: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+	}).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
 	answer, err := client.Request(ctx, issuer+"/api/oidc/token", "POST", nil, url.Values{
-		"grant_type": {"client_credentials"}, "client_id": {walkAgent}, "client_secret": {secret["secret"].(string)},
+		"grant_type": {"client_credentials"}, "client_assertion_type": {pocketIDAssertionType}, "client_assertion": {assertion},
 		"resource": {resource}, "scope": {"view_infrastructure"},
 	})
 	if err != nil {
@@ -445,11 +476,14 @@ func TestPocketIDWalk(t *testing.T) {
 	unknown := maps.Clone(changed)
 	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
 	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"run_operation"}}
-	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held, true)
-	if err == nil || !strings.Contains(err.Error(), "example-unknown (404)") {
+	gone, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held, true)
+	if err != nil {
 		t.Fatalf("a grant to a client Pocket ID does not have: %v", err)
 	}
-	step(t, started, "a grant to a client Pocket ID does not have, refused in its words: %v", err)
+	if granted := gone.Status.(runtime.PocketIDAPIStatus).Granted; !slices.Equal(granted, []string{walkAgent, walkPublic}) {
+		t.Errorf("beside a grant to a client Pocket ID does not have, granted %v", granted)
+	}
+	step(t, started, "a grant to a client Pocket ID does not have, left out of the granted, which are applied")
 
 	minted := signer.Serve(sign.Manager, strings.NewReader(sign.Assertion+"\n")).Assertion
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {
@@ -492,7 +526,7 @@ func TestPocketIDWalk(t *testing.T) {
 	code, verifier := authorizationCode(t, admin)
 	step(t, started, "a person signed in and Pocket ID issued an authorization code for the sign-in client")
 	out := hq(t, issuer, signInExchange, "SEVERINO_CLIENT_KEY=tpm:"+webSocket, "WALK_CODE="+code, "WALK_VERIFIER="+verifier, "WALK_REDIRECT="+walkCallback)
-	step(t, started, "HQ's sign-in exchange (HQOIDCAuthenticationBackend.get_token): %s", out)
+	step(t, started, "HQ's sign-in and its session's renewal (HQOIDCAuthenticationBackend.get_token): %s", out)
 }
 
 const checkAudience = `
@@ -512,15 +546,19 @@ print("aud", claims["aud"])
 
 const signInExchange = `
 import os
+from django.http import HttpRequest
 from hq.platform.core import outbound_allowed
 from hq.platform.core.oidc import HQOIDCAuthenticationBackend
-payload = {
-    "client_id": os.environ["SEVERINO_OIDC_CLIENT_ID"], "client_secret": None, "grant_type": "authorization_code",
-    "code": os.environ["WALK_CODE"], "redirect_uri": os.environ["WALK_REDIRECT"], "code_verifier": os.environ["WALK_VERIFIER"],
-}
+backend = HQOIDCAuthenticationBackend()
+backend.request = HttpRequest()
+client = {"client_id": os.environ["SEVERINO_OIDC_CLIENT_ID"], "client_secret": None}
 with outbound_allowed.allowed("oidc"):
-    token = HQOIDCAuthenticationBackend().get_token(payload)
-print("Pocket ID answered with", ", ".join(sorted(token)))
+    signed_in = backend.get_token(client | {
+        "grant_type": "authorization_code", "code": os.environ["WALK_CODE"],
+        "redirect_uri": os.environ["WALK_REDIRECT"], "code_verifier": os.environ["WALK_VERIFIER"],
+    })
+    renewed = backend.get_token(client | {"grant_type": "refresh_token", "refresh_token": backend.request.refresh_token})
+print("signed in with", ", ".join(sorted(signed_in)), "and renewed with", ", ".join(sorted(renewed)))
 `
 
 func authorizationCode(t *testing.T, admin walkAdmin) (code, verifier string) {
@@ -653,7 +691,7 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	for _, agent := range read.Agents {
 		agents[agent.Client] = agent
 	}
-	if len(agents[walkAgent].Secrets) != 1 || !agents[walkAgent].DeviceCode {
+	if len(agents[walkAgent].Secrets) != 0 || !agents[walkAgent].DeviceCode {
 		t.Errorf("the agent read %+v", agents[walkAgent])
 	}
 	shown := []string{}

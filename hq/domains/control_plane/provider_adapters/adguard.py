@@ -36,8 +36,8 @@ def _origin(spec: dict[str, Any]) -> str:
     return answers[0] if answers else ""
 
 
-def _from_record(record: dict[str, Any]) -> dict[str, Any]:
-    return {"domain": record["domain"], "answer": record["answer"]}
+def _from_record(record: readings.RewriteRecord) -> dict[str, Any]:
+    return {"domain": record.domain, "answer": record.answer}
 
 
 def _seed(context: Any) -> dict[str, Any]:

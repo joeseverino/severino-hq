@@ -25,6 +25,7 @@ lazy from hq.domains.control_plane.providers import STORED_KINDS
 from . import cadence, readings
 from .answer_clock import reached
 from .moments import Span
+from .projection import projected
 from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
 lazy from . import release_snapshots
@@ -170,15 +171,22 @@ def _clock_due(kind: str) -> bool:
     run out since a pass last read it in full, or none ever did."""
 
     clock = cadence.own_clock(kind)
-    whole = readings.stored(_WHOLE + kind)
-    return clock is not None and (whole is None or reached(whole.observed_at + clock))
+    whole = _noted().get(_WHOLE + kind)
+    return clock is not None and (whole is None or reached(whole + clock))
 
 
 def step_tried(step: SweepStep) -> datetime | None:
     """When a pass was last told to run ``step``, or None for never."""
 
-    found = readings.stored(_TRIED + step)
-    return found.observed_at if found is not None else None
+    return _noted().get(_TRIED + step)
+
+
+@projected
+def _noted() -> dict[str, datetime]:
+    """When each step was last tried and each kind on its own clock last read
+    in full, by its key: one read for every one of them asked about."""
+
+    return readings.observed(_TRIED, _WHOLE)
 
 
 def _held() -> list[tuple[str, datetime]]:

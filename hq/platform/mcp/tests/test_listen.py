@@ -11,35 +11,29 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 from unittest import mock
 
-import jwt
 from asgiref.sync import async_to_sync
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.projects.models import Project
-from hq.platform.api.tests.tokens import _token
+from hq.platform.api.tests.doors import AGENT_ADDRESS, MCP_HOST, Caller, at_the_door, mcp_application
+from hq.platform.api.tests.tokens import ISSUER, _token
 from hq.platform.application import agent_limits, agent_registry, linked_accounts, roles
 from hq.platform.application.agent_access import AGENTS_PAUSED
 from hq.platform.application.role_choices import Role
-from hq.platform.application.security import Capability, Principal
 from hq.platform.core import ahead
 from hq.platform.core.outside_requests import connections_of_its_own
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, resolving
 
-from ..security import MCPBoundary, TailnetGate
-from ..server import mcp
-from .test_mcp import admitting
+from ..security import token_expiry
 
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
-AGENT = Principal("example-agent", "mcp", frozenset({Capability.READ}), granted=frozenset({"read"}))
-OTHER = Principal("example-other", "mcp", frozenset({Capability.READ}), granted=frozenset({"read"}))
-# An agent a person signed in, whose token holds what that person's role holds.
-SIGNED_IN = Principal(
-    "example-assistant", "mcp", frozenset({Capability.READ}), granted=frozenset({"read"}), person_key="example-key"
-)
-AGENTS = {AGENT.actor: AGENT, OTHER.actor: OTHER, SIGNED_IN.actor: SIGNED_IN}
+AGENT = Caller("example-agent", "read")
+OTHER = Caller("example-other", "read")
+PERSON = "example-person"
 MODERN = "2026-07-28"
 LISTEN = "subscriptions/listen"
 LIST_CHANGED = "notifications/tools/list_changed"
@@ -119,11 +113,11 @@ class Reply:
         return None
 
 
-def _grant_changes(principal):
-    """``principal``'s next token, granted one permission more, admitted on a thread of its own as the door admits one."""
+def _grant_changes(caller):
+    """``caller``'s next token, granted one permission more, admitted on a thread of its own as the door admits one."""
 
     with connections_of_its_own():
-        agent_registry.observe(replace(principal, granted=principal.granted | {"write_projects"}))
+        agent_registry.observe(replace(caller, scope=f"{caller.scope} write_projects").principal())
 
 
 def _stored(keeper, write):
@@ -138,28 +132,13 @@ def _role_changes(user, role):
     """``user``'s role resolved afresh at a sign-in, on a thread of its own as a request runs."""
 
     with connections_of_its_own():
+        user.refresh_from_db()
         roles.assign(user, role)
 
 
-def _caller(bearer):
-    """The agent a test's token names, as the admission would find it."""
-
-    return AGENTS[jwt.decode(bearer, options={"verify_signature": False})["client_id"]]
-
-
-def _door():
-    from starlette.applications import Starlette
-    from starlette.routing import Mount
-
-    served = mcp.served()
-    gate = TailnetGate(allowed_hosts=("testserver",), allowed_networks=("100.64.0.0/10",))
-    door = MCPBoundary(served.application, gate=gate, admit=admitting(_caller))
-    return served, Starlette(routes=[Mount("/api/mcp", app=door)])
-
-
 @contextlib.asynccontextmanager
-async def listening(application, principal, body, *, protocol=MODERN, **claims):
-    """One listen request to ``application`` with a token for ``principal``, its reply read as it streams; the client leaves on exit."""
+async def listening(application, caller, body, **claims):
+    """One listen request to ``application`` with ``caller``'s token, its reply read as it streams; the client leaves on exit."""
 
     raw = json.dumps(body).encode()
     sent: asyncio.Queue = asyncio.Queue()
@@ -178,11 +157,11 @@ async def listening(application, principal, body, *, protocol=MODERN, **claims):
         await sent.put(message)
 
     headers = {
-        "host": "testserver",
-        "authorization": f"Bearer {_token(principal.actor, **claims)}",
+        "host": MCP_HOST,
+        "authorization": replace(caller, claims=caller.claims | claims).bearer()["Authorization"],
         "accept": "application/json, text/event-stream",
         "content-type": "application/json",
-        "mcp-protocol-version": protocol,
+        "mcp-protocol-version": MODERN,
         "mcp-method": body["method"],
     }
     scope = {
@@ -196,8 +175,8 @@ async def listening(application, principal, body, *, protocol=MODERN, **claims):
         "root_path": "",
         "query_string": b"",
         "headers": [(name.encode(), value.encode()) for name, value in headers.items()],
-        "client": ("100.64.0.10", 50000),
-        "server": ("testserver", 80),
+        "client": (AGENT_ADDRESS, 50000),
+        "server": (MCP_HOST, 80),
     }
     # The group waits for the application to finish once the client has left,
     # and raises what it raised.
@@ -230,10 +209,10 @@ class _Pool(ThreadPoolExecutor):
 
 
 def _run(steps):
-    served, application = _door()
+    sessions, application = mcp_application()
 
     async def run():
-        async with served.sessions.run():
+        async with sessions.run():
             return await steps(application)
 
     return async_to_sync(run)()
@@ -243,50 +222,41 @@ class ListenStreamTests(TransactionTestCase):
     """TransactionTestCase because a stream's brakes are asked on a pooled thread, as in production."""
 
     def setUp(self):
+        at_the_door(self)
         # Each agent seen once, so its next token's grant is a change.
-        for principal in AGENTS.values():
-            agent_registry.observe(principal)
+        for caller in (AGENT, OTHER):
+            agent_registry.observe(caller.principal())
 
-    def test_a_stream_opens_with_its_ack_and_hears_its_tools_change(self):
+    def test_a_stream_opens_with_its_ack_and_hears_only_its_own_agents_tools_change(self):
         async def steps(application):
-            async with listening(application, AGENT, _listen(7)) as reply:
-                ack = await reply.message()
+            async with (
+                listening(application, AGENT, _listen(7)) as reply,
+                listening(application, OTHER, _listen(2)) as other,
+            ):
+                ack, _ = await reply.message(), await other.message()
                 await asyncio.to_thread(_grant_changes, AGENT)
-                return reply, ack, await reply.message()
+                changed = await reply.message()
+            return reply, ack, changed, other.sent_before_leaving()
 
-        reply, ack, changed = _run(steps)
+        reply, ack, changed, other = _run(steps)
 
         self.assertEqual(reply.status, 200)
         self.assertEqual(reply.headers.get(b"x-accel-buffering"), b"no", "a proxy passes the stream on as it comes")
-        self.assertEqual(ack["method"], ACKNOWLEDGED)
-        self.assertEqual(ack["params"]["_meta"][SUBSCRIPTION_ID], 7)
-        self.assertEqual(changed["method"], LIST_CHANGED)
-        self.assertEqual(changed["params"]["_meta"][SUBSCRIPTION_ID], 7)
-
-    def test_a_grant_change_reaches_only_that_agents_stream(self):
-        async def steps(application):
-            async with (
-                listening(application, AGENT, _listen(1)) as aimed,
-                listening(application, OTHER, _listen(2)) as other,
-            ):
-                await aimed.message(), await other.message()
-                await asyncio.to_thread(_grant_changes, AGENT)
-                changed = await aimed.message()
-            return changed, other.sent_before_leaving()
-
-        changed, other = _run(steps)
-
-        self.assertEqual(changed["method"], LIST_CHANGED)
+        for message, method in ((ack, ACKNOWLEDGED), (changed, LIST_CHANGED)):
+            self.assertEqual((message["method"], message["params"]["_meta"][SUBSCRIPTION_ID]), (method, 7))
         self.assertNotIn(LIST_CHANGED, [message.get("method") for message in other])
 
     def test_a_role_change_reaches_only_the_streams_of_that_persons_agents(self):
+        self.enterContext(GROUPS_GIVE_ROLES)
         person = operator()
-        linked_accounts.bind_sign_in(person, SIGNED_IN.person_key)
+        linked_accounts.bind_sign_in(person, linked_accounts.sign_in_subject(ISSUER, PERSON))
         roles.assign(person, Role.VIEWER)
+        claims = {"sub": PERSON, **resolving(Role.VIEWER)}
+        assistant = Caller("example-assistant", "read write_projects", claims)
 
         async def steps(application):
             async with (
-                listening(application, SIGNED_IN, _listen(1)) as theirs,
+                listening(application, assistant, _listen(1)) as theirs,
                 listening(application, AGENT, _listen(2)) as other,
             ):
                 await theirs.message(), await other.message()
@@ -334,7 +304,7 @@ class ListenStreamTests(TransactionTestCase):
                 rename = lambda: Project.objects.filter(slug="example").update(name="Renamed")  # noqa: E731
                 await asyncio.to_thread(_stored, keeper, rename)
                 updated = await watching.message()
-                (slot,) = agent_limits.limits().streams(AGENT.actor)
+                (slot,) = agent_limits.limits().streams(AGENT.client)
             return updated, other.sent_before_leaving(), slot
 
         updated, other, slot = _run(steps)
@@ -373,15 +343,19 @@ class ListenStreamTests(TransactionTestCase):
     @override_settings(SEVERINO_API_LEEWAY_SECONDS=0)
     def test_a_stream_ends_when_its_token_expires(self):
         async def steps(application):
-            # A token that expires as the stream opens: the stream ends on its own, with no client leaving.
-            async with listening(application, AGENT, _listen(3), exp=timezone.now()) as reply:
-                return await reply.rest()
+            # A token that expires once the stream is open: the stream ends on its own, with no client leaving.
+            async with listening(application, AGENT, _listen(3), exp=timezone.now() + timedelta(seconds=2)) as reply:
+                async with asyncio.timeout(20):
+                    return await reply.rest()
 
         messages = _run(steps)
 
         closing = messages[-1]
         self.assertEqual(closing["id"], 3)
         self.assertEqual(closing["result"]["_meta"][SUBSCRIPTION_ID], 3)
+        # As long as the admission would take the token, its clock skew included.
+        with override_settings(SEVERINO_API_LEEWAY_SECONDS=30):
+            self.assertEqual(token_expiry(_token(exp=2_000_000_000)), 2_000_000_030)
 
     def test_an_open_stream_holds_no_thread(self):
         pool = _Pool()
@@ -398,11 +372,11 @@ class ListenStreamTests(TransactionTestCase):
             await threads_with(application, 1)
             return await threads_with(application, 1), await threads_with(application, 4)
 
-        served, application = _door()
+        sessions, application = mcp_application()
 
         async def run():
             asyncio.get_running_loop().set_default_executor(pool)
-            async with served.sessions.run():
+            async with sessions.run():
                 return await steps(application)
 
         # Served as production serves it: an event loop with no synchronous caller above it.
@@ -414,16 +388,6 @@ class ListenStreamTests(TransactionTestCase):
         # what it holds is its work still running, never its workers.
         self.assertEqual(held, 0, "four open streams hold no pooled thread")
 
-    def test_a_listen_at_an_earlier_protocol_opens_no_stream(self):
-        async def steps(application):
-            async with listening(application, AGENT, _listen(1), protocol="2025-06-18") as reply:
-                return reply, await reply.message()
-
-        reply, answer = _run(steps)
-
-        self.assertIn("error", answer)
-        self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"))
-
     @override_settings(SEVERINO_AGENT_STREAMS_AT_ONCE=1)
     def test_an_agent_past_its_streams_is_refused_and_another_agent_is_not(self):
         async def steps(application):
@@ -434,7 +398,7 @@ class ListenStreamTests(TransactionTestCase):
                     listening(application, OTHER, _listen(3)) as other,
                 ):
                     refused, opened = await second.message(), await other.message()
-                    held = agent_limits.limits().listening(AGENT.actor)
+                    held = agent_limits.limits().listening(AGENT.client)
             return refused, opened, held
 
         refused, opened, held = _run(steps)

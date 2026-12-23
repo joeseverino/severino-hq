@@ -7,7 +7,6 @@ only, a short timeout, and only a value the service checked is a hostname or an
 address. No credential travels with it, which is why it runs here.
 """
 
-import json
 from urllib.parse import urlsplit
 
 import httpx2
@@ -18,7 +17,8 @@ from hq.platform.application.connections.contracts import (
     ConnectionInstance,
     ConnectionSpec,
 )
-from hq.platform.application.http_read import UNREACHABLE, fetch, redirect_target
+from hq.platform.application.http_read import redirect_target
+from hq.platform.application.outside_service import OutsideService
 from hq.platform.application.reach import public_host
 from hq.platform.application.security import Capability
 from hq.platform.application.url_query import with_query
@@ -108,6 +108,9 @@ class LookupNotFound(LookupUnavailable):
     """The registry answered, and holds no record of what was asked."""
 
 
+REGISTRY = OutsideService("the registry", LookupUnavailable)
+
+
 def _https_public_redirects(response: httpx2.Response) -> None:
     """Follow a registry's redirect, but never down to plain HTTP.
 
@@ -158,35 +161,22 @@ def _get(url: str, *, timeout: int | None = None, accept: str) -> dict:
     never on which kind it is.
     """
 
-    seconds = timeout or settings.SEVERINO_LOOKUP_TIMEOUT_SECONDS
-    try:
-        response, raw = fetch(
-            "GET",
-            url,
-            headers={"Accept": accept},
-            timeout=seconds,
-            limit=MAX_ANSWER_BYTES,
-            follow_redirects=True,
-            on_response=(_https_public_redirects,),
-        )
-    except UNREACHABLE as exc:
-        raise LookupUnavailable("The registry could not be reached.") from exc
+    answer = REGISTRY.ask(
+        url,
+        headers={"Accept": accept},
+        timeout=timeout or settings.SEVERINO_LOOKUP_TIMEOUT_SECONDS,
+        limit=MAX_ANSWER_BYTES,
+        follow_redirects=True,
+        on_response=(_https_public_redirects,),
+    )
     # 404 from RDAP means the address is not allocated to anyone the
     # registries know, which is an answer rather than a fault, and the
     # service above reads the absence.
-    if response.status_code == 404:
+    if answer.response.status_code == 404:
         raise LookupNotFound("The registry has no record of that.")
-    if response.status_code != 200:
+    if answer.response.status_code != 200:
         raise LookupUnavailable("The registry answered unexpectedly.")
-    if len(raw) > MAX_ANSWER_BYTES:
-        raise LookupUnavailable("The registry's answer was too large.")
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except ValueError as exc:
-        raise LookupUnavailable("The registry's answer was not JSON.") from exc
-    if not isinstance(payload, dict):
-        raise LookupUnavailable("The registry's answer was not a JSON object.")
-    return payload
+    return answer.json_object()
 
 
 def resolve(path: str, params: dict[str, str], *, timeout: int | None = None) -> dict:

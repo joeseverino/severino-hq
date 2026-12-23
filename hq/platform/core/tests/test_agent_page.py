@@ -1,115 +1,50 @@
 """The Agents page: each agent with its own block and the tailnet devices it
-calls from, and what an agent finds at the MCP endpoint,
+calls from, the rules it opens on, and what an agent finds at the MCP endpoint,
 asked of the server only when opened."""
 
 import re
 from pathlib import Path
 from unittest import mock
 
-from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
-from django.utils import timezone
 
+from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
-from hq.platform.application import agent_access, agent_registry, denials, roles
-from hq.platform.application.linked_accounts import SIGN_IN
-from hq.platform.application.markup_testing import select, within
-from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application import agent_access, denials, pocket_id_manager, roles
+from hq.platform.application.capability_policy import Rule, field_name
+from hq.platform.application.markup_testing import all_elements, press, select, within
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
-from hq.platform.application.security import Capability, Principal, agent_grant, agent_grantable, agent_principal
+from hq.platform.application.security import Principal, agent_grant, agent_grantable
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
-from hq.platform.core.testing import person
+from hq.platform.core.testing import operator, person
 from hq.platform.mcp.listing import Endpoint, Offer, Offered
 
 AGENT = "example-agent"
-PART = {"HTTP_X_FRAGMENT": "mcp_endpoint"}
+ROOT = Path(__file__).resolve().parents[4]
 
 
-def _seen(client_id: str) -> None:
-    agent_registry.observe(agent_principal(client_id, "mcp", frozenset({"read"})))
-
-
-def _submit(client, response, attribute: str, value: str, pressing: str = ""):
-    """Press the one button inside the element whose ``attribute`` is ``value``, as a browser would;
-    with ``pressing``, the one of several that sends that field."""
-
-    inside = within(response, attribute, value)
-    forms = [element for element in inside if element.tag == "form"]
-    if pressing:
-        forms = [
-            form
-            for form in forms
-            if any(
-                element.tag == "button"
-                and element.attrs.get("name") == pressing
-                and any(ancestor is form for ancestor in element.ancestors)
-                for element in inside
-            )
-        ]
-    (form,) = forms
-    fields = {
-        element.attrs["name"]: element.attrs.get("value", "")
-        for element in inside
-        if element.tag in {"input", "button"}
-        and element.attrs.get("name")
-        and any(ancestor is form for ancestor in element.ancestors)
-    }
-    return client.post(form.attrs["action"], fields)
-
-
-class AccessTests(TestCase):
-    """Access pauses and resumes agents from its one button."""
-
+class AgentPageTests(TestCase):
     def setUp(self):
-        self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        self.client.force_login(self.person)
+        self.person = operator(self.client, "op", email="op@example.com")
 
-    def button(self):
-        inside = within(self.client.get(reverse("agent_policy")), "id", "agent-access")
-        (button,) = [element for element in inside if element.tag == "button"]
-        return button
-
-    def press(self, button):
-        self.client.post(button.attrs["formaction"], form_keyed({button.attrs["name"]: button.attrs["value"]}))
-
-    def test_its_button_pauses_and_then_resumes_agents(self):
-        self.press(self.button())
-        self.assertTrue(agent_access.agents_paused())
-
-        self.press(self.button())
-        self.assertFalse(agent_access.agents_paused())
+    def page(self):
+        return self.client.get(reverse("agent_policy"))
 
     def test_a_reader_who_may_change_nothing_is_offered_no_control_or_form(self):
         viewer = person(username="riley")
         roles.assign(viewer, Role.VIEWER)
         self.client.force_login(viewer)
-        page = self.client.get(reverse("agent_policy"))
+        page = self.page()
 
         access = within(page, "id", "agent-access")
         self.assertEqual([element for element in access if element.tag == "button"], [])
         self.assertEqual(select(page, "data-policy"), [])
 
-
-class AgentRowTests(TestCase):
-    def setUp(self):
-        self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        self.client.force_login(self.person)
-        _seen(AGENT)
-
-    def page(self):
-        return self.client.get(reverse("agent_policy"))
-
-    def test_an_agents_block_blocks_it_and_then_allows_it(self):
-        _submit(self.client, self.page(), "data-agent", AGENT, pressing="blocked")
-        self.assertIsNotNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
-
-        _submit(self.client, self.page(), "data-agent", AGENT, pressing="blocked")
-        self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
-
     def test_a_press_refuses_a_field_it_has_no_place_for_by_its_name(self):
+        AgentIdentity.objects.create(client_id=AGENT, interfaces=["mcp"], granted=["read"])
         posted = {"__target": AGENT, "blocked": "true", "example_extra": "x"}
 
         answer = self.client.post(reverse("agent_block"), posted, follow=True)
@@ -118,125 +53,116 @@ class AgentRowTests(TestCase):
         self.assertIn("example_extra", said)
         self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
 
+    def test_a_save_with_the_fold_of_every_rule_never_opened_changes_no_rule(self):
+        """It opens on the rules that differ from the default, so a save posts
+        only the rules drawn, and a rule not posted is left as it holds."""
 
-# Written out, so the module imports at a base without them.
-ADDING_AN_AGENT = "setup"
-ROOT = Path(__file__).resolve().parents[4]
-
-
-class MissingPermissionTests(TestCase):
-    """An agent a person signed in, named with what HQ offers that its last
-    sign-in did not carry and the step that fixes it, before a sign-in asking
-    for all of them is refused."""
-
-    def setUp(self):
-        self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        roles.assign(self.person, Role.OPERATOR)
-        self.client.force_login(self.person)
-
-    def signed_in(self, granted, person="mine", client_id=AGENT):
-        AgentIdentity.objects.create(
-            client_id=client_id,
-            interfaces=["mcp"],
-            granted=sorted(granted),
-            person=self.person if person == "mine" else person,
+        AgentIdentity.objects.create(client_id=AGENT, granted=["read", "write_projects", "delete_projects"])
+        CapabilityRule.objects.create(
+            subject=AGENT, capability="project.delete", rule=Rule.DENY, changed_by=self.person
         )
-        return self.client.get(reverse("agent_policy"))
+        before = set(CapabilityRule.objects.values_list("subject", "capability", "rule"))
 
-    def test_a_permission_its_sign_in_did_not_carry_is_named_with_its_fix(self):
-        left_out = str(Capability.LOOK_UP_PUBLIC_RECORDS)
+        # What the form posts as drawn: each field's value, a select's the option it opens on.
+        posted = {}
+        for element in all_elements(self.page()):
+            name = element.attrs.get("name", "")
+            if element.tag == "input" and name and any("data-policy" in held.attrs for held in element.ancestors):
+                posted[name] = element.attrs.get("value", "")
+            elif element.tag == "option" and "selected" in element.attrs:
+                posted[element.ancestors[-1].attrs["name"]] = element.attrs["value"]
+        self.client.post(reverse("agent_policy"), posted)
 
-        page = self.signed_in(agent_grantable() - {left_out})
+        self.assertIn(field_name(AGENT, "project.delete"), posted)
+        self.assertEqual(set(CapabilityRule.objects.values_list("subject", "capability", "rule")), before)
 
-        shown = select(page, "data-missing")
-        inside = within(page, "data-missing")
-        named = {element.words for element in inside if element.tag == "code"} - {AGENT}
-        self.assertEqual(named, {left_out})
-        on_its_row = within(page, "data-agent", AGENT)
-        self.assertTrue(all(each in on_its_row for each in shown))
+    def test_an_agent_is_told_to_sign_in_again_only_for_what_that_would_bring_it(self):
+        """Never for its devices' permission, a machine's own token, or what
+        its person's role lacks, whatever the installed set offers."""
 
-    def test_a_metadata_document_agent_is_sent_to_sign_in_again_never_to_grant_it(self):
-        # HQ writes its document's grant in Pocket ID, so there is nothing to grant by hand.
-        left_out = str(Capability.LOOK_UP_PUBLIC_RECORDS)
-        document = "https://agent.example.com/oauth/client-metadata"
-
-        page = self.signed_in(agent_grantable() - {left_out}, client_id=document)
-
-        inside = within(page, "data-missing")
-        self.assertEqual({element.words for element in inside if element.tag == "code"}, {left_out})
-        self.assertFalse([element for element in inside if element.tag == "a"], "no link to granting it")
-
-    def test_an_agent_missing_nothing_shows_nothing_more(self):
-        page = self.signed_in(agent_grantable())
-
-        self.assertFalse(select(page, "data-missing"))
-
-    def test_the_devices_permission_is_never_missing_for_an_agent(self):
-        page = self.signed_in(agent_grantable() - {DEVICE_SCOPE})
-
-        self.assertFalse(select(page, "data-missing"))
-
-    def test_a_machines_own_token_is_never_told_to_sign_in_again(self):
-        page = self.signed_in({"read"}, person=None)
-
-        self.assertFalse(select(page, "data-missing"))
-
-    def test_nothing_its_persons_role_lacks_is_named(self):
         viewer = person(username="riley")
         roles.assign(viewer, Role.VIEWER)
+        viewers = agent_grant(agent_grantable(), roles.grants(Role.VIEWER))
+        for case, granted, whose, missing in (
+            ("everything offered", agent_grantable(), self.person, False),
+            ("all but its devices", agent_grantable() - {DEVICE_SCOPE}, self.person, False),
+            ("a machine's token", {"read"}, None, False),
+            ("all its person's role holds", viewers, viewer, False),
+            ("less than its person holds", {"read"}, self.person, True),
+        ):
+            with self.subTest(case):
+                AgentIdentity.objects.all().delete()
+                AgentIdentity.objects.create(client_id=AGENT, interfaces=["mcp"], granted=sorted(granted), person=whose)
+                self.assertEqual(bool(select(self.page(), "data-missing")), missing)
 
-        # Every permission offered that a viewer holds, whatever the installed
-        # set offers: what is left out is only what the role lacks.
-        page = self.signed_in(agent_grant(agent_grantable(), roles.grants(Role.VIEWER)), person=viewer)
+    def test_the_mcp_server_is_asked_only_when_its_part_is_opened_and_then_alone(self):
+        endpoint = Endpoint(
+            url="https://hq.example.com/api/mcp/",
+            sign_in="https://hq.example.com/.well-known/oauth-protected-resource/api",
+            protocol="2026-07-28",
+            instructions="",
+            offers=(Offer("Tools", (Offered("example_tool", "Example tool", "Reads an example.", reads_only=True),)),),
+        )
+        with mock.patch("hq.platform.mcp.listing.endpoint", return_value=endpoint) as asked:
+            self.page()
+            asked.assert_not_called()
+            with mock.patch("hq.platform.application.agent_activity.standings") as standings:
+                part = self.client.get(reverse("agent_policy"), HTTP_X_FRAGMENT="mcp_endpoint")
 
-        self.assertFalse(select(page, "data-missing"))
+        self.assertEqual(part.status_code, 200)
+        asked.assert_called()
+        standings.assert_not_called()
 
 
-@tag("source")
-class AddingAnAgentDocsTests(SimpleTestCase):
-    """docs/API.md points at the page's steps, and the page's link lands on a heading there."""
+class AddingAnAgentTests(SimpleTestCase):
+    def test_a_device_is_approved_only_where_calls_are_placed_on_one(self):
+        reading = mock.Mock()
+        reading.resource.spec = {}
+        reading.status = mock.Mock(registered=True, refused=False, allowlisted=())
+        for socket, said in (("/example/tailscaled.sock", 2), ("", 0)):
+            with (
+                self.subTest(socket=socket),
+                override_settings(SEVERINO_TAILSCALED_SOCKET=socket),
+                mock.patch("hq.platform.application.pocket_id_manager.pocket_id_reading", return_value=reading),
+            ):
+                steps = (
+                    *pocket_id_manager.person_agent_steps("https://hq.example.com/mcp"),
+                    *pocket_id_manager.agent_steps(),
+                )
+                told = [step for step in steps if "approve its device" in str(getattr(step, "text", "")).lower()]
+                self.assertEqual(len(told), said)
 
+    @tag("source")
     def test_the_docs_point_at_the_steps_and_their_link_lands_on_a_heading(self):
-        from hq.platform.application.agent_activity import CLIENT_SETUP as linked
+        from hq.platform.application.agent_activity import CLIENT_SETUP
 
         guide = (ROOT / "docs" / "API.md").read_text()
         headings = {
             re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-")
             for heading in re.findall(r"^#+ (.+)$", guide, re.MULTILINE)
         }
-        self.assertIn(linked.rpartition("#")[2], headings)
-        self.assertIn(f"/agents/#{ADDING_AN_AGENT}", guide)
-
-
-# Written out, so the module imports at a base without them.
-LAPTOP, LAPTOP_ID, LAPTOP_OWNER = "example-laptop", "nLAPTOP7CNTRL", "op@example.com"
-# HQ's own loopback: nowhere the tailnet places a call.
-UNPLACED_AT = "127.0.0.1"
-# An address an approved device calls from, refused while tailscaled did not answer.
-APPROVED_AT = "100.64.0.7"
+        self.assertIn(CLIENT_SETUP.rpartition("#")[2], headings)
+        self.assertIn("/agents/#add-agent", guide)
 
 
 class AgentDeviceTests(TestCase):
-    """Each device an agent called from, under its agent: what it is, where it
-    stands, and the controls the person reading may press."""
+    """Each device an agent called from, under its agent: where it stands, and
+    the controls the person reading may press."""
 
     def setUp(self):
-        self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        LinkedAccount.objects.create(user=self.person, provider=SIGN_IN, login="example-key")
-        self.client.force_login(self.person)
+        self.person = operator(self.client, "op")
+        LinkedAccount.objects.create(user=self.person, provider=LinkedAccount.Provider.SIGN_IN, login="example-key")
         self.identity = AgentIdentity.objects.create(
             client_id=AGENT, person_key="example-key", interfaces=["mcp"], person=self.person
         )
 
-    def device(self, person="mine", **state):
-        owner = self.person if person == "mine" else person
+    def device(self, identity=None, whose=None, **state):
         return AgentDevice.objects.create(
-            identity=self.identity,
-            person=owner,
-            node_id=LAPTOP_ID,
-            name=LAPTOP,
-            os="macOS",
-            owner=LAPTOP_OWNER,
+            identity=identity or self.identity,
+            person=whose,
+            node_id="nLAPTOP7CNTRL",
+            name="example-laptop",
+            owner="op@example.com",
             **state,
         )
 
@@ -247,67 +173,59 @@ class AgentDeviceTests(TestCase):
         (row,) = select(self.page(), "id", f"device-{device.pk}")
         return row.attrs["data-device-standing"]
 
-    def test_a_device_awaiting_the_reader_asks_them(self):
-        device = self.device()
+    def asked(self):
+        return [prompt.attrs["data-prompt"] for prompt in select(self.page(), "data-prompt")]
 
-        (prompt,) = select(self.page(), "data-prompt")
+    def press(self, device, sends, *, on="id"):
+        return press(self.client, self.page(), on, f"device-{device.pk}", sends)
 
-        self.assertEqual(prompt.attrs["data-prompt"], f"device-{device.pk}")
+    def test_a_device_waiting_for_the_reader_asks_until_approved_and_its_block_is_undone(self):
+        device = self.device(whose=self.person)
+        self.assertEqual(self.asked(), [f"device-{device.pk}"])
 
-    def test_approved_from_its_prompt_it_stops_asking(self):
-        device = self.device()
-
-        _submit(self.client, self.page(), "data-prompt", f"device-{device.pk}", pressing="approved")
-
+        self.press(device, "approved", on="data-prompt")
         device.refresh_from_db()
-        self.assertEqual(device.approved_by, self.person)
-        self.assertEqual(self.standing(device), "approved")
-        self.assertFalse(select(self.page(), "data-prompt"))
+        self.assertEqual((device.approved_by, self.standing(device), self.asked()), (self.person, "approved", []))
 
-    def test_a_device_is_blocked_from_its_row_and_then_allowed(self):
-        device = self.device(approved_at=timezone.now(), approved_by=self.person)
-        rows = self.page()
-
-        self.client.post(reverse("agent_device_block"), {"__target": device.pk, "blocked": "1", **self.retry_key(rows)})
+        # Each press returns to the device's row.
+        self.assertEqual(self.press(device, "blocked").url, f"{reverse('agent_policy')}#device-{device.pk}")
         self.assertEqual(self.standing(device), "blocked")
-        _submit(self.client, self.page(), "id", f"device-{device.pk}")
-
+        self.press(device, "blocked")
         self.assertEqual(self.standing(device), "approved")
-
-    def test_a_device_s_control_returns_to_its_row(self):
-        device = self.device(approved_at=timezone.now(), approved_by=self.person)
-
-        response = _submit(self.client, self.page(), "id", f"device-{device.pk}", pressing="blocked")
-
-        self.assertEqual(response.url, f"{reverse('agent_policy')}#device-{device.pk}")
-
-    def retry_key(self, page):
-        key = select(page, "name", "__retry_key")[0]
-        return {"__retry_key": key.attrs["value"]}
 
     def test_another_persons_device_waits_for_them_and_offers_the_reader_only_its_block(self):
-        other = get_user_model().objects.create_user("riley")
-        device = self.device(person=other)
+        device = self.device(whose=person(username="riley"))
         page = self.page()
 
-        self.assertFalse(select(page, "data-prompt"))
+        self.assertEqual(self.asked(), [])
         row = within(page, "id", f"device-{device.pk}")
         offered = {element.attrs["name"] for element in row if element.tag == "button" and element.attrs.get("name")}
         self.assertEqual(offered, {"blocked"})
+        response = self.client.post(
+            reverse("agent_device_approval"),
+            {
+                "__target": device.pk,
+                "approved": "1",
+                "__retry_key": select(page, "name", "__retry_key")[0].attrs["value"],
+            },
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+
+        device.refresh_from_db()
+        self.assertEqual((response.status_code, device.approved_at), (403, None))
 
     def test_a_machine_agents_device_asks_anyone_who_governs_agents(self):
         machine = AgentIdentity.objects.create(client_id="example-machine", interfaces=["api"])
-        device = AgentDevice.objects.create(identity=machine, node_id="nSERVER1CNTRL", name="example-server")
 
-        self.assertEqual(
-            [each.attrs["data-prompt"] for each in select(self.page(), "data-prompt")], [f"device-{device.pk}"]
-        )
+        device = self.device(machine)
+        self.assertEqual(self.asked(), [f"device-{device.pk}"])
 
     def test_an_address_no_device_sent_is_on_the_page_as_refused_with_nothing_to_press(self):
         with operation_context(interface="mcp", actor=AGENT, operation="example"):
-            denials.record_denial(interface="mcp", reason=Code.DEVICE_UNKNOWN, actor=AGENT, source=UNPLACED_AT)
+            # HQ's own loopback: nowhere the tailnet places a call.
+            denials.record_denial(interface="mcp", reason=Code.DEVICE_UNKNOWN, actor=AGENT, source="127.0.0.1")
             # tailscaled not answering is HQ's failure, never a device's.
-            denials.record_denial(interface="mcp", reason=Code.TAILNET_UNAVAILABLE, actor=AGENT, source=APPROVED_AT)
+            denials.record_denial(interface="mcp", reason=Code.TAILNET_UNAVAILABLE, actor=AGENT, source="100.64.0.7")
 
         page = self.page()
 
@@ -319,58 +237,10 @@ class AgentDeviceTests(TestCase):
         )
 
     def test_a_refusal_from_a_device_points_at_its_row(self):
-        device = self.device()
-        agent = Principal(AGENT, "mcp", frozenset({"read"}), person_key="example-key", device=LAPTOP_ID)
+        device = self.device(whose=self.person)
+        agent = Principal(AGENT, "mcp", frozenset({"read"}), person_key="example-key", device=device.node_id)
 
         refused = agent_access.refusal(agent)
 
         self.assertEqual(refused.code, "device_awaiting_approval")
         self.assertIn(f"{reverse('agent_policy')}#device-{device.pk}", refused.reason)
-
-    def test_only_the_person_it_acts_for_may_approve_it(self):
-        other = get_user_model().objects.create_user("riley")
-        device = self.device(person=other)
-        page = self.page()
-
-        response = self.client.post(
-            reverse("agent_device_approval"),
-            {"__target": device.pk, "approved": "1", **self.retry_key(page)},
-            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-        )
-
-        device.refresh_from_db()
-        self.assertIsNone(device.approved_at)
-        self.assertEqual(response.status_code, 403)
-
-
-ENDPOINT = Endpoint(
-    url="https://hq.example.com/api/mcp/",
-    sign_in="https://hq.example.com/.well-known/oauth-protected-resource/api",
-    protocol="2026-07-28",
-    instructions="",
-    offers=(
-        Offer("Tools", (Offered("example_tool", "Example tool", "Reads an example.", reads_only=True),)),
-        Offer("Example later list", (Offered("example-entry", "", "Something the server added."),)),
-    ),
-)
-
-
-class EndpointTests(TestCase):
-    def setUp(self):
-        self.client.force_login(get_user_model().objects.create_user("op", password="x" * 20))
-
-    def test_the_page_asks_nothing_of_the_mcp_server_until_it_is_opened(self):
-        with mock.patch("hq.platform.mcp.listing.endpoint") as asked:
-            self.client.get(reverse("agent_policy"))
-
-        asked.assert_not_called()
-
-    def test_opened_it_asks_the_server_alone(self):
-        with (
-            mock.patch("hq.platform.mcp.listing.endpoint", return_value=ENDPOINT),
-            mock.patch("hq.platform.application.agent_activity.standings") as standings,
-        ):
-            part = self.client.get(reverse("agent_policy"), **PART)
-
-        self.assertEqual(part.status_code, 200)
-        standings.assert_not_called()

@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -174,9 +174,6 @@ func readUntrusted(root *os.Root, name string, limit int64) ([]byte, error) {
 	if _, links, ok := hostcore.Ownership(info); !ok || links != 1 {
 		return nil, errors.New("a file with another name")
 	}
-	if info.Size() > limit {
-		return nil, errors.New("larger than a handoff can be")
-	}
 	file, err := root.Open(name)
 	if err != nil {
 		return nil, err
@@ -186,14 +183,7 @@ func readUntrusted(root *os.Root, name string, limit int64) ([]byte, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, errors.New("replaced while it was read")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("larger than a handoff can be")
-	}
-	return data, nil
+	return bounded.Read(file, limit, errors.New("larger than a handoff can be"))
 }
 
 // prepareOut makes the run's out directory, the controller's alone.

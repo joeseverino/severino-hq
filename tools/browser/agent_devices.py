@@ -91,8 +91,7 @@ class AgentDeviceBrowserTests(BrowserGate):
         self.page.goto(f"{ORIGIN}{self.page_path}", wait_until="load")
         self.assertEqual(self.row().get_attribute("data-device-standing"), "awaiting")
 
-        prompt = self.page.locator(self.css(SELECTORS["device_prompt"]))
-        self.assertEqual(prompt.get_attribute("data-prompt"), self.anchor)
+        prompt = self.page.locator(f'{self.css(SELECTORS["device_prompt"])}[data-prompt="{self.anchor}"]')
         with self.page.expect_navigation():
             prompt.get_by_role("button", name=capability_words(APPROVE_AGENT_DEVICE, "on")).click()
 
@@ -100,9 +99,7 @@ class AgentDeviceBrowserTests(BrowserGate):
         self.assertEqual((approved.get("__target"), approved.get("approved")), ([self.device], ["1"]))
         self.assertTrue(approved["next"][0].endswith(f"#{self.anchor}"), "the press returns to the device's row")
         self.assertEqual(self.row().get_attribute("data-device-standing"), "approved")
-        self.assertEqual(
-            self.page.locator(self.css(SELECTORS["device_prompt"])).count(), 0, "nothing waits for the owner now"
-        )
+        self.assertEqual(prompt.count(), 0, "its prompt has gone")
 
         with self.page.expect_navigation():
             self.row().get_by_role("button", name=capability_words(BLOCK_AGENT_DEVICE, "on")).click()

@@ -23,6 +23,12 @@ def _namespaces() -> frozenset[str]:
     )
 
 
+def _mounted(route) -> bool:
+    """Whether an installed extension routes it."""
+
+    return bool(route.mounts) and route.mounts[0].namespace in _namespaces()
+
+
 def _extensions(path: str) -> bool:
     try:
         namespaces = resolve(path).namespaces
@@ -35,17 +41,13 @@ class InstalledPageTests(test_rendered.RenderedPageTests):
     def follows(self, at, to):
         return _extensions(at) or _extensions(to)
 
-    def assert_reached(self, crawled):
-        self.assertTrue(any(map(_extensions, crawled)), "The crawl reached no page of the installed extension.")
+    def expects(self, route):
+        return _mounted(route) and super().expects(route)
 
 
 class InstalledRouteTests(test_rendered.GetHasNoEffectTests):
     def walked(self):
-        walked = [
-            (route, path)
-            for route, path in super().walked()
-            if route.mounts and route.mounts[0].namespace in _namespaces()
-        ]
+        walked = [(route, path) for route, path in super().walked() if _mounted(route)]
         self.assertTrue(walked, "The walk found no route of the installed extension.")
         return walked
 

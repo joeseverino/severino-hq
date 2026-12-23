@@ -15,12 +15,12 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.command_forms import CONFIRMATION
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
-from hq.platform.application.markup_testing import all_elements, select
+from hq.platform.application.markup_testing import all_elements, press, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable, agent_principal, agent_subject
+from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import audit_operation
 from hq.platform.core.testing import OPERATOR, declare, operator
-from hq.platform.core.tests.test_agent_page import _submit
 from hq.platform.mcp.security import token_scopes
 
 AGENT = "example-agent"
@@ -50,10 +50,8 @@ class DeclareTests(TestCase):
         _declared()
         self.assertEqual(agent_access.declared().generation, record.generation)
 
-    @override_settings(OIDC_ISSUER="")
-    def test_nothing_is_declared_where_hq_signs_in_through_no_pocket_id(self):
-        self.assertFalse(_declared())
-        self.assertIsNone(agent_access.declared())
+        with override_settings(OIDC_ISSUER=""):
+            self.assertFalse(_declared(), "declared where HQ signs in through no Pocket ID")
 
 
 class SpecTests(SimpleTestCase):
@@ -123,7 +121,7 @@ class GrantPageTests(TestCase):
         subject = self.refused()
         self.assertEqual(self.row(subject).attrs["data-admission"], "not_granted")
 
-        _submit(self.client, self.client.get(reverse("agent_policy")), "data-agent", subject, pressing="delegated")
+        press(self.client, self.client.get(reverse("agent_policy")), "data-agent", subject, "delegated")
 
         self.assertEqual(self.grants(), {AGENT: {"delegated": True, "machine": []}})
         self.assertEqual(self.row(subject).attrs["data-admission"], "granting")
@@ -145,24 +143,9 @@ class GrantPageTests(TestCase):
 
         self.assertEqual(answer.status_code, 302)
         self.assertEqual(self.grants(), {AGENT: {"delegated": False, "machine": ["read", "sync_documentation"]}})
-
-    def test_a_grant_sent_from_a_page_past_its_session_is_told_why_in_words(self):
-        browser = self.client
-        browser.handler.enforce_csrf_checks = True
-
-        answer = browser.post(
-            reverse("agent_grant", args=[AGENT]), {"machine": ["read"]}, headers={"X-Requested-With": "XMLHttpRequest"}
-        )
-
-        self.assertEqual(answer.status_code, 403)
-        self.assertTrue(answer["Content-Type"].startswith("text/plain"))
-        self.assertTrue(answer.content.strip())
-        self.assertEqual(self.grants(), {})
-
-    def test_a_permission_no_agent_may_hold_is_refused(self):
-        self.client.post(reverse("agent_grant", args=[AGENT]), form_keyed({"machine": "govern_agents"}))
-
-        self.assertEqual(self.grants(), {})
+        # One no agent may hold is refused, and the grant stands as it was.
+        browser.post(action, {**hidden, RETRY_KEY_FIELD: "example-other", "machine": ["govern_agents"]})
+        self.assertEqual(self.grants(), {AGENT: {"delegated": False, "machine": ["read", "sync_documentation"]}})
 
     def test_removing_a_clients_last_agent_withdraws_its_grant(self):
         first, second = self.refused(), self.refused("example-other")

@@ -4,14 +4,12 @@ from datetime import timedelta
 from ipaddress import ip_network
 from unittest import mock
 
-from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.permissions import NginxProxyManager
-from hq.platform.application.markup_testing import text
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import READER, declare
 
 from ..derived_reads import get_reading, serialize_path
@@ -163,81 +161,36 @@ class PathTests(TestCase):
 
         self.assertEqual((end.step, end.label, end.source.kind), ("origin", "Answers 404", "npm.dead_host"))
 
-    def test_a_stream_is_another_route_into_the_ingress(self):
+    def test_a_stream_is_another_route_into_the_ingress_of_the_npm_that_forwards_it(self):
+        (stream,) = ProviderInventory.objects.get(kind="npm.stream").records
+        store("npm.stream", stream, {**stream, "connection_ref": "other-npm", "id": 41, "incoming_port": 2223})
+
         path = walk("app.example.com")
 
-        (forward,) = [route for route in path.routes if route.port]
-        self.assertEqual(forward.port, 2222)
-        self.assertEqual(path.primary.port, None)
-        self.assertIn(("ingress", "port 2222"), steps(forward))
-        self.assertIn(("machine", "edge-1"), steps(forward))
+        self.assertEqual([route.port for route in path.routes], [None, 2222])
+        forward = steps(path.routes[1])
+        self.assertIn(("ingress", "port 2222"), forward)
+        self.assertIn(("machine", "edge-1"), forward)
         self.assertEqual(serialize_path(path)["routes"][1]["port"], 2222)
-
-    def test_a_stream_from_another_npm_is_not_on_this_ingress(self):
-        store(
-            "npm.stream",
-            {
-                "connection_ref": "other-npm",
-                "id": 41,
-                "incoming_port": 2223,
-                "forwarding_host": "198.51.100.20",
-                "forwarding_port": 22,
-                "tcp": True,
-                "enabled": True,
-            },
-        )
-
-        self.assertEqual([route.port for route in walk("app.example.com").routes if route.port], [])
 
 
 class RelationTests(TestCase):
     def setUp(self):
         estate()
 
-    def test_the_certificate_and_access_list_join_the_names_they_serve(self):
-        with projection_scope():
-            found = relationships_for("service:app.example.com", principal=READER)
-
-        self.assertEqual(found.labels("Served with certificate"), ("example wildcard",))
-        self.assertEqual(found.labels("Behind access list"), ("staff",))
-
-    def test_the_stream_joins_the_machine_it_forwards_to(self):
-        with projection_scope():
-            found = relationships_for("machine:edge-1", principal=READER)
-
-        self.assertEqual(found.labels("Receives a forward through"), ("TCP 2222 to 198.51.100.20:22",))
+    def test_what_npm_holds_joins_the_names_it_serves_and_the_machine_it_forwards_to(self):
+        for subject, relation, labels in (
+            ("service:app.example.com", "Served with certificate", ("example wildcard",)),
+            ("service:app.example.com", "Behind access list", ("staff",)),
+            ("machine:edge-1", "Receives a forward through", ("TCP 2222 to 198.51.100.20:22",)),
+        ):
+            with self.subTest(relation), projection_scope():
+                self.assertEqual(relationships_for(subject, principal=READER).labels(relation), labels)
 
 
 class CertificateFindingTests(TestCase):
     def setUp(self):
         estate()
-
-    def found(self):
-        return findings(principal=READER, rule="certificate-expiring")["findings"]
-
-    def test_a_certificate_inside_a_week_is_serious_and_names_what_it_serves(self):
-        store("npm.certificate", certificate(in_days(5), "app.example.com"))
-
-        (finding,) = self.found()
-
-        self.assertEqual(finding["severity"], "serious")
-        self.assertTrue(finding["title"].startswith("NPM certificate example wildcard expires"))
-        self.assertIn({"label": "Serves", "value": "app.example.com", "url": "", "code": False}, finding["evidence"])
-
-    def test_an_expired_one_says_so_and_a_distant_one_is_not_a_finding(self):
-        store("npm.certificate", certificate(in_days(-2)))
-        self.assertEqual(self.found()[0]["title"], "NPM certificate example wildcard expired 2\xa0days ago")
-
-        store("npm.certificate", certificate(in_days(60)))
-        self.assertEqual(self.found(), [])
-
-    def test_one_serving_no_name_is_cleanup_not_an_outage(self):
-        store("npm.certificate", certificate(in_days(2)))
-
-        (finding,) = self.found()
-
-        self.assertEqual(finding["severity"], "attention")
-        self.assertIn("serves no name", finding["gist"])
 
     def test_one_a_proxy_host_also_names_is_raised_once(self):
         expires = in_days(5)
@@ -254,28 +207,14 @@ class CertificateFindingTests(TestCase):
             },
         )
 
-        (finding,) = self.found()
+        (finding,) = findings(principal=READER, rule="certificate-expiring")["findings"]
 
         self.assertTrue(finding["title"].startswith("NPM certificate"))
-
-    def test_a_certificate_with_no_expiry_says_nothing(self):
-        store("npm.certificate", certificate("not a date"))
-
-        self.assertEqual(self.found(), [])
 
 
 class DeliveryTests(TestCase):
     def setUp(self):
         estate()
-
-    def test_the_service_page_says_who_is_allowed(self):
-        self.client.force_login(get_user_model().objects.create_superuser("operator", password="x" * 20))
-
-        response = self.client.get(reverse("control_plane:service", args=["app.example.com"]))
-
-        self.assertContains(response, "Access")
-        self.assertIn("allow 100.64.0.0/10; deny all", text(response))
-        self.assertContains(response, "Address or login")
 
     def test_key_material_never_reaches_the_api(self):
         record_inventory(

@@ -1,34 +1,19 @@
 package runtime
 
 import (
-	"bytes"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 )
 
-func TestBoundedBufferKeepsTheLimitAndNotesTheRest(t *testing.T) {
+// The copy is from a reader that writes nothing itself, so a buffer that lent
+// io.Copy a ReadFrom of its own would be filled past its limit.
+func TestABoundedBufferKeepsItsLimitAndNotesTheRest(t *testing.T) {
 	buffer := BoundedBuffer{Limit: 4}
-	if n, err := buffer.Write([]byte("abcdef")); n != 6 || err != nil {
-		t.Fatalf("%d %v", n, err)
-	}
-	if buffer.String() != "abcd" || !buffer.Overflow {
-		t.Fatalf("%q %v", buffer.String(), buffer.Overflow)
-	}
-}
-
-// The buffer is not embedded: an embedded bytes.Buffer lends io.Copy its
-// ReadFrom, which skips Write and with it the limit on the bridge's output.
-func TestBoundedBufferCapHoldsUnderIOCopy(t *testing.T) {
-	buffer := BoundedBuffer{Limit: 1024}
-	if _, ok := any(&buffer).(io.ReaderFrom); ok {
-		t.Fatal("BoundedBuffer must not implement io.ReaderFrom")
-	}
-	if _, err := io.Copy(&buffer, bytes.NewReader(make([]byte, 1<<20))); err != nil {
-		t.Fatal(err)
-	}
-	if len(buffer.Bytes()) != 1024 || !buffer.Overflow {
-		t.Fatalf("kept %d bytes, overflow %v", len(buffer.Bytes()), buffer.Overflow)
+	taken, err := io.Copy(&buffer, io.LimitReader(strings.NewReader("abcdef"), 6))
+	if err != nil || taken != 6 || buffer.String() != "abcd" || !buffer.Overflow {
+		t.Fatalf("took %d, kept %q, overflow %v: %v", taken, buffer.String(), buffer.Overflow, err)
 	}
 }
 

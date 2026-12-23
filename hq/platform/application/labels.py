@@ -74,20 +74,24 @@ def adding(noun: str) -> str:
 # A day as HQ writes one, which opens on its month's name.
 _DAY = re.compile(r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s\d")
 
+# A word with a capital or a dot inside it, which an acronym or a name has and
+# a word of a sentence never does.
+_NAMED = re.compile(r"[\w*-]+(?:[A-Z]|\.\w)")
+
 
 def _as_written(text: object) -> bool:
     """Whether a first letter keeps its case whatever place the text takes: a
     ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
     own words) by its kind, a day ("Oct 3") by its month's name, and a word
-    whose second letter is a capital ("HQ", "TLS", "IPv6", "iOS"), an
-    acronym, by its own spelling. A ``Phrase``
+    with a capital or a dot inside ("HQ", "iOS", "MagicDNS", "example.com")
+    by its own spelling. A ``Phrase``
     of such a value keeps its kind beside its tone, and a run (``Listed``)
     its first item's."""
 
     return (
         isinstance(text, Code | Quoted)
         or getattr(text, "as_written", False) is True
-        or (isinstance(text, str) and (text[1:2].isupper() or bool(_DAY.match(text))))
+        or (isinstance(text, str) and bool(_DAY.match(text) or _NAMED.match(text)))
     )
 
 

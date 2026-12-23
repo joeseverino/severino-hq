@@ -135,11 +135,11 @@ class Refers:
 
 @dataclass(frozen=True, slots=True)
 class AmongNow:
-    """A record-naming field whose form offers only the records ``values``
-    answers as the form is drawn, beside its ``Names`` and any ``Among``: what
-    the records' state allows at that moment (the machines a worker reaches)
-    rather than what the command's type declares. Never in the schema, since
-    the answer moves; the command's handler refuses any other on every path."""
+    """A record-naming field, or one of a fixed set, whose form offers only
+    what ``values`` answers as the form is drawn, beside its ``Names`` and any
+    ``Among``: what the records' state allows at that moment (the machines a
+    worker reaches) rather than what the command's type declares. Never in the schema, since
+    the answer moves; whether any other is refused is the command's handler's to say."""
 
     values: Callable[[], Iterable[str]]
 

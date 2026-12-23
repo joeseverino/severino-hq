@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 )
 
 // The two files a certificate bundle holds, as the edge serves them.
@@ -84,8 +86,8 @@ func ReadBundle(payload []byte) (fullchain, privateKey []byte, err error) {
 			irregular = true
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(reader, budget+1))
-		if err != nil || int64(len(data)) > budget {
+		data, err := bounded.Read(reader, budget, ErrBundleInvalid)
+		if err != nil {
 			return nil, nil, ErrBundleInvalid
 		}
 		budget -= int64(len(data))

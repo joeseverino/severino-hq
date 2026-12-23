@@ -2,21 +2,25 @@
 # One extension package's contract check against this host, as its CI runs
 # it. Run by path where there is no mise (the installer image, the reusable
 # workflow); `mise run plugin:check` is the same program.
-#   tools/pipeline/check-plugin.sh [--plugin-root PATH]
+#   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own]
+# With --own it ends at the package's own lint, types and tests: what a landing
+# asks, where CI also walks the host's checks over it and installs its wheel.
 # The plugin reference and Django app are read from the package
 # (tools/pipeline/plugin_identity.py), where they are declared once.
 set -eu
 unset CDPATH
 
 usage() {
-    echo "usage: $0 [--plugin-root PATH]" >&2
+    echo "usage: $0 [--plugin-root PATH] [--own]" >&2
     exit 2
 }
 
 plugin_root=.
+own=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --plugin-root) [ "$#" -ge 2 ] || usage; plugin_root=$2; shift 2 ;;
+        --own) own=1; shift ;;
         *) usage ;;
     esac
 done
@@ -37,7 +41,7 @@ if [ -z "${HQ_PLUGIN_CHECK_VERDICT:-}" ]; then
     plugin_root=$(pwd)
     cd "$hq_root"
     exec env HQ_PLUGIN_CHECK_VERDICT=1 HQ_GATE_TREE="$plugin_root" python3 -m tools.gate.verdict "plugin-check:$django_app" \
-        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root"
+        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root" ${own:+--own}
 fi
 if ! grep -q '^\[tool\.mypy\]' pyproject.toml; then
     echo "pyproject.toml declares no [tool.mypy]: every extension declares its type check there (docs/Plugins.md)." >&2
@@ -89,7 +93,7 @@ uv pip install --quiet --python "$python" --require-hashes -r "$host_requirement
 "$python" -m ruff check --no-cache --config "$hq_root/tools/pipeline/extension-imports.toml" src
 
 export DJANGO_DEBUG=true
-# Each template read once, as the host's gates and production read them.
+# Each host template read once, as the host's gates and production read them.
 export DJANGO_TEMPLATE_CACHE=1
 export DJANGO_SETTINGS_MODULE=hq.config.settings
 # A check never opens the host checkout's own database.
@@ -102,10 +106,9 @@ export DJANGO_SECRET_KEY
 # in nowhere, so it names the file holder, which makes a key only when asked.
 export SEVERINO_CLIENT_KEY=file
 export PYTHONPATH="$hq_root"
-# The package's templates are held to the host's declarations, and each of
-# its files to the host's file rules, read from this host's tree with no
-# extension installed: -P keeps the package root off
-# the path, so nothing the package ships can stand in for the host's.
+# Each of the package's files is held to the host's file rules, read from this
+# host's tree with no extension installed: -P keeps the package root off the
+# path, so nothing the package ships can stand in for the host's.
 SEVERINO_HQ_PLUGINS='' "$python" -P -m hq.platform.core.plugin_validation src
 export SEVERINO_HQ_PLUGINS="$plugin_reference"
 # The package's own mypy against the host's typed hq_sdk; its django-stubs
@@ -118,8 +121,11 @@ export SEVERINO_HQ_PLUGINS="$plugin_reference"
 MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 "$python" "$hq_root/manage.py" check
 "$python" "$hq_root/manage.py" makemigrations --check --dry-run "$django_app"
-# The template checks read every template Django loads, so they hold the
-# plugin's wording and markup as they hold the host's; the view checks read
+if [ -n "$own" ]; then
+    "$python" "$hq_root/manage.py" test "$django_app"
+    exit
+fi
+# The words checks hold the plugin's as they hold the host's; the view checks read
 # every routed view's source, the plugin's included, and the POST walk holds
 # each routed view that takes a post to the shared write views, and the index
 # check every model's indexes. A package keeps no copy

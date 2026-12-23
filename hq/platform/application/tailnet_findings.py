@@ -205,6 +205,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "tailnet-dns-off-tailnet",
@@ -219,6 +220,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot change the tailnet's DNS settings.",
         ),
         bars={Tone.ATTENTION: "the tailnet's nameserver is not a tailnet address"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "devices-join-without-approval",
@@ -230,6 +232,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot change this setting.",
         ),
         bars={Tone.ATTENTION: "a new device can join the tailnet without anyone approving it"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "empty-group-granted",
@@ -245,6 +248,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
+        tools=("tailscale",),
     ),
     FindingRule(
         GRANT_REACHES_ONLY_LOOPBACK,
@@ -264,6 +268,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
+        tools=("tailscale",),
     ),
     FindingRule(
         "trusted-wider-than-tailnet",
@@ -278,5 +283,6 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot change its own deploy settings.",
         ),
         bars={Tone.NEUTRAL: "HQ trusts addresses beyond the tailnet's"},
+        tools=("tailscale",),
     ),
 )

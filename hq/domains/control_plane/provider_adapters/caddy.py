@@ -11,29 +11,17 @@ from hq.platform.application.describe import Describe
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
-from ..observations.caddy import CaddyRouteRecord
+from ..observations.caddy import CaddyRouteRecord, decided_per_request
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 from .contracts import ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
 
 
-# A Caddy placeholder: text Caddy replaces while it handles each request.
-_PLACEHOLDER = re.compile(r"\{[^{}\s]+\}")
 # The placeholders that stand for the host the request itself names; its group
 # is the fixed port, when one follows.
 REQUESTED_HOST = r"^\{http\.request\.host(?:port)?\}(?::([0-9]{1,5}))?$"
 _REQUESTED_HOST = re.compile(REQUESTED_HOST)
-
-
-def decided_per_request(upstream: Any) -> bool:
-    """Whether an upstream is a placeholder Caddy fills in for each request.
-
-    Such an upstream names no machine, container or port of its own, so it is
-    never an address to resolve or locate.
-    """
-
-    return bool(_PLACEHOLDER.search(str(upstream or "")))
 
 
 def _hands_off_to(upstream: str) -> str:
@@ -50,15 +38,14 @@ def _hands_off_to(upstream: str) -> str:
     return upstream
 
 
-def served_certificate(record: dict[str, Any]) -> ServedCertificate | None:
+def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
     """The certificate a route record serves its name with, or why it cannot say."""
 
-    domain = normalized_hostname(record.get("domain"))
-    certificate = record.get("certificate") or {}
-    if isinstance(certificate, dict) and certificate.get("name"):
-        return ServedCertificate((domain,), certificate, issuer=authority_name(certificate.get("provider")))
-    unread = str(record.get("certificate_unread", "") or "")
-    return ServedCertificate((domain,), {}, unread=unread) if unread else None
+    names, held = (record.domain,), record.certificate
+    if held is not None and held.name:
+        return ServedCertificate(names, held.name, held.expires_on, issuer=authority_name(held.provider))
+    unread = record.certificate_unread
+    return ServedCertificate(names, unread=unread) if unread else None
 
 
 # What may reach the Caddyfile from a declaration. The file is text, so a value
@@ -165,6 +152,7 @@ DEFINITION = ProviderSpec(
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CaddyRouteStatus},
     label="Caddy route",
+    opens_named=True,
     connection_providers=("ssh",),
     facet="proxy",
     hostnames=lambda spec: (spec["domain"],),
@@ -172,9 +160,9 @@ DEFINITION = ProviderSpec(
     served_certificate=served_certificate,
     identity=_identity,
     _from_record=lambda record: {
-        "connection_ref": str(record.get("connection_ref", "") or ""),
-        "domain": str(record.get("domain", "") or ""),
-        "upstream": str(record.get("upstream", "") or ""),
+        "connection_ref": record.connection_ref,
+        "domain": record.domain,
+        "upstream": record.upstream,
     },
     key_hint=lambda spec: f"{normalized_hostname(str(spec.get('domain', '') or ''))}-caddy",
     readout=lambda spec, _status: (

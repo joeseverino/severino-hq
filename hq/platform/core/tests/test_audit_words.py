@@ -1,21 +1,24 @@
 """Every audit update says what someone changed, a secret field only that it
-did, and none of what HQ keeps for its own use."""
+did, and none of what HQ keeps for its own use; and one record's rows are one address."""
 
 import re
 from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.tests import bridge_client
 from hq.domains.expenses.models import Expense
 from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.markup_testing import text
 from hq.platform.application.security import cli_principal
 from hq.platform.core import audit
 from hq.platform.core.audit import audited_labels, register_audit
+from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import managing_everything
+from hq.platform.core.testing import declare, managing_everything, operator
 
 KEY = "example-rewrite"
 REWRITE = {"domain": "app.example.com", "answer": "192.0.2.10"}
@@ -92,3 +95,30 @@ class UpdateMessageTests(TestCase):
             with self.subTest(row=f"{row.object_type} {row.object_repr}"):
                 self.assertTrue(row.message, row.metadata.get("changes"))
                 self.assertNotRegex(f"{row.message} {row.metadata.get('changes')}", DIGEST)
+
+    def test_an_instance_read_with_no_capture_claims_no_change(self):
+        expense = Expense.objects.get(pk=self.an_expense().pk)
+        del expense.__dict__["_audit_snapshot"]
+        for vendor in ("Unknown before", "Known before"):
+            expense.vendor = vendor
+            expense.save()
+
+        rows = AuditLog.objects.filter(object_type=audited_labels()[Expense], object_id=str(expense.pk))
+        self.assertEqual(list(rows.values_list("action", flat=True)), [AuditLog.Action.CREATED])
+
+    def test_only_an_audited_model_can_be_withdrawn_from_auditing(self):
+        before = audited_labels()
+        with self.assertRaises(LookupError), audit.withdrawn(Expense, AuditLog):
+            pass
+        self.assertEqual(audited_labels(), before)
+
+    def test_about_a_record_shows_its_rows_and_no_other_records(self):
+        operator(self.client, "owner")
+        with operation_context(interface="cli", actor="op", operation="example.one"):
+            declare("example-mine", "example.record")
+            declare("example-other", "example.record")
+
+        shown = text(self.client.get(reverse("core:audit_list"), {"about": "example-mine"}))
+
+        self.assertIn("example-mine", shown)
+        self.assertNotIn("example-other", shown)

@@ -58,7 +58,7 @@ from .absence import NOT_SET_UP
 from .action_links import READ_NOW_CAPABILITY
 from .answer_clock import reached
 from .asks import Asked, AskedAnswer, Standing, asked_read
-from .command_fields import Choices, Describe, Names
+from .command_fields import AmongNow, Choices, Describe, Names
 from .contracts import Effect
 from .derivations import asked_ahead
 from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
@@ -76,11 +76,16 @@ lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
 lazy from .inbound_events import SILENT_AFTER as CHANNEL_SILENT_AFTER, covers, falls_silent
+lazy from .page_reads import here
 lazy from .sweep_verdict import oldest_sweep, sweep_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
 # the command loads no registry.
 type SweptKind = Annotated[str, Choices([(kind, registry_label(kind)) for kind in sorted({*OBSERVATIONS, *PROVIDERS})])]
+
+
+def _kinds_here() -> Iterable[str]:
+    return (kind for kind in STORED_KINDS if here((kind,)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +106,7 @@ class ControllerSweepCommand:
     kinds: Annotated[
         tuple[SweptKind, ...],
         Names("readings"),
+        AmongNow(_kinds_here),
         Field(title="Types of reading"),
         Describe("The types of reading to read now, from every connection."),
     ] = ()
@@ -496,6 +502,7 @@ def carried_connections(controller_id: str, *, failing: bool = False) -> list[st
         controller_id=controller_id,
         provider__in=LOGS_IN,
         probed=True,
+        unreported_at=None,
         observed_at__gte=fresh_since,
     )
     if not failing:

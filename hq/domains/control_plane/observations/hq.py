@@ -30,13 +30,13 @@ class ArrivalRecord(ObservationRecord):
     window_start: str = ""
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         ARRIVAL_KIND,
         PROVIDER,
         "Requests reaching HQ",
         ArrivalRecord,
-        title=lambda record: str(record.get("device") or record.get("address") or ""),
+        title=lambda record: str(record.device or record.address or ""),
         relation="Reached HQ",
         read_by="request",
     ),

@@ -3,55 +3,111 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
-
-	"github.com/joeseverino/severino-hq/controller/runtime"
+	"testing/synctest"
+	"time"
 )
 
-func TestIsIPAddress(t *testing.T) {
-	for value, want := range map[string]bool{"192.0.2.1": true, "[::1]:8000": true, "192.0.2.1:9001": true, "::1": true, "example.invalid": false, "": false} {
-		if isIPAddress(value) != want {
-			t.Errorf("isIPAddress(%q) = %v", value, !want)
-		}
-	}
-}
-
-func TestUnixStamp(t *testing.T) {
-	for seconds, want := range map[int64]string{1767355200: "2026-01-02T12:00:00Z", 0: "", -5: ""} {
-		if got := unixStamp(seconds); got != want {
-			t.Errorf("unixStamp(%d) = %q, want %q", seconds, got, want)
-		}
-	}
-}
+const dockerAPI = "GET portainer.example.com/api/endpoints/1/docker/"
 
 func TestAnAddressResolvesNamesAndKeepsAddresses(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{routes: map[string]any{}, fail: map[string]error{}})
+	r := newEstate(t).controller()
 	r.Resolve = func(_ context.Context, host string) (string, error) {
 		if host == "named.example" {
 			return "192.0.2.7", nil
 		}
 		return "", errors.New("does not resolve")
 	}
-	for host, want := range map[string]string{"named.example": "192.0.2.7", "other.example": "other.example", "192.0.2.1": "192.0.2.1"} {
+	for host, want := range map[string]string{"named.example": "192.0.2.7", "other.example": "other.example", "192.0.2.1": "192.0.2.1", "[::1]:8000": "[::1]:8000"} {
 		if got := r.anAddress(t.Context(), host); got != want {
 			t.Errorf("anAddress(%q) = %q, want %q", host, got, want)
 		}
 	}
 }
 
-func TestPortainerCoverage(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
-	for _, action := range []string{"restart", "start", "stop"} {
-		if r.actions[actionKey{runtime.ResourceKindPortainerContainer, action}] == nil {
-			t.Errorf("no portainer.container:%s action", action)
+// The sweep leaves out the containers of hq-host's runs in flight, a deploy's
+// as well as its own, by the nonces root registered, so a container cannot
+// hide by wearing the label with a value of its choosing. A run that ended
+// between the list and the look at its nonce removed its container first, so
+// one Docker no longer has is left out, and one it still has is reported.
+func TestPortainerSweepSkipsOnlyHostRuns(t *testing.T) {
+	const pass, rehearsal, ended = "AAAAAAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCCCCCC"
+	byID := func(id string) string {
+		return dockerAPI + "containers/json?all=1&filters=" + url.QueryEscape(`{"id":["`+id+`"]}`)
+	}
+	e := newEstate(t, replies{
+		dockerAPI + "containers/json?all=1": []byte(`[
+			{"Id":"aaaaaaaaaaaaaaaa","Names":["/hq-controller"],"Labels":{"severino-hq.run":"` + pass + `"},"State":"running"},
+			{"Id":"bbbbbbbbbbbbbbbb","Names":["/severino-hq-rehearsal"],"Labels":{"severino-hq.run":"` + rehearsal + `"},"State":"running"},
+			{"Id":"dddddddddddddddd","Names":["/stranger"],"Labels":{"severino-hq.run":"` + ended + `"},"State":"running"},
+			{"Id":"ffffffffffffffff","Names":["/severino-hq-automation-x"],"Labels":{"severino-hq.run":"` + ended + `"},"State":"running"},
+			{"Id":"eeeeeeeeeeeeeeee","Names":["/climber"],"Labels":{"severino-hq.run":"../beside"},"State":"running"},
+			{"Id":"cccccccccccccccc","Names":["/web"],"State":"running"}]`),
+		byID("dddddddddddddddd"): []byte(`[{"Id":"dddddddddddddddd","Names":["/stranger"],"State":"running"}]`),
+		byID("ffffffffffffffff"): []byte(`[]`),
+	})
+	root := t.TempDir()
+	e.env.Runs = filepath.Join(root, "runs")
+	if err := os.Mkdir(e.env.Runs, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(e.env.Runs, pass), filepath.Join(e.env.Runs, rehearsal), filepath.Join(root, "beside")} {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	for _, kind := range []string{"portainer.compose_project", "portainer.container", "portainer.environment", "portainer.image", "portainer.network", "portainer.runtime", "portainer.volume"} {
-		if r.readers[kind] == nil {
-			t.Errorf("no %s reader", kind)
+	records, err := e.controller().portainerContainerRecords(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, record := range records {
+		names = append(names, record.Name)
+	}
+	if !slices.Equal(names, []string{"stranger", "climber", "web"}) {
+		t.Fatalf("swept %v", names)
+	}
+}
+
+// The inspects sleep on a synthetic clock: the bubble advances it only once
+// every goroutine is blocked, so the limit is reached exactly and nothing
+// waits. One that fails leaves the records before it, in the list's order.
+func TestPortainerInspectsRunTogetherInOrder(t *testing.T) {
+	const count, failed = 40, 35
+	listed, over := []string{}, replies{}
+	for i := range count {
+		listed = append(listed, fmt.Sprintf(`{"Id":"c%02d","Names":["/n%02d"]}`, i, i))
+		over[fmt.Sprintf("%scontainers/c%02d/json", dockerAPI, i)] = []byte(`{}`)
+	}
+	over[dockerAPI+"containers/json?all=1"] = []byte("[" + strings.Join(listed, ",") + "]")
+	e := newEstate(t, over)
+	inflight, peak := 0, 0
+	e.refuse = func(ask asked) bool {
+		if !strings.Contains(ask.request, "/containers/c") || strings.Contains(ask.request, "containers/json") {
+			return false
 		}
+		inflight++
+		peak = max(peak, inflight)
+		e.mu.Unlock()
+		time.Sleep(time.Millisecond)
+		e.mu.Lock()
+		inflight--
+		return strings.Contains(ask.request, fmt.Sprintf("/c%02d/", failed))
 	}
-	if r.probes[runtime.ConnectionProviderPortainer] == nil {
-		t.Error("no portainer probe")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		found, err := e.controller().portainerRuntime(t.Context(), portainerSite{ConnectionRef: "portainer", EnvironmentID: 1})
+		names := []string{}
+		for _, record := range found {
+			names = append(names, record.Container)
+		}
+		if err == nil || len(names) != failed || !slices.IsSorted(names) || peak != portainerInspectLimit {
+			t.Fatalf("%v, %v, %d at once", names, err, peak)
+		}
+	})
 }

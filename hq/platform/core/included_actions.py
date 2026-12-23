@@ -9,7 +9,6 @@ ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
     purpose=Purpose.CONTROLS,
-    public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
     from an `Ask` (`hq/platform/application/asks.py`). It stands where a `PageAction` does, in a page
@@ -22,8 +21,9 @@ ASK = _part(
     line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
     one stands as it does everywhere (below). Its copy in
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
-    head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
-    section's heading (a queue's Refresh) it says it on its button's line, before the button.
+    head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. An
+    operator's step (`step`) says it after its button, on the same line. Beside a section's heading
+    (a queue's Refresh) it says it on its button's line, before the button.
 
     **A wait ends.** A read asked of the controller waits as long as a read request lives
     (`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
@@ -161,11 +161,11 @@ RUN_EVIDENCE = _part(
     What a run of automation shows for itself is a declared row's `evidence` (`Row(evidence=)`), which its open
     line lists. That is its machines, its correlation id, its lease while a worker holds it, and
     each task's outcome, each under its label. Runs draws it in a
-    run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
+    run's row, and a section's rows draw it through its `Row(evidence=)`, so a machine's page and
     a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts
     (`run_pages.pieces`). A section shows it only to a reader who may open Runs
     (`service_context.recent_work`). A section's rows end with what may be done to each record
-    through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
+    through `Row(actions=)`, drawn as a row's actions as Runs draws a run's Cancel
     button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
     for them.
     """,

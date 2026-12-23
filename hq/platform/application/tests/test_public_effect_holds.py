@@ -1,8 +1,7 @@
-"""An agent's change the public internet would see waits for a person, as its delete does.
+"""An agent's change to a kind the public internet sees, or that stands behind access, waits for a person.
 
-What counts as public is the provider's ``public_effect``, the host's one
-definition of it, so a kind that gains it is held without anything here
-naming it.
+Which kinds those are is the provider's own declaration (``public_effect``, ``requires_approval``),
+so a kind that gains it is held without anything here naming it.
 """
 
 from itertools import count
@@ -18,6 +17,7 @@ from ..capabilities import capability_registry, execute_capability, refused_now
 from ..default_hold import may_be_held_by_default
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, could_hold
+from .test_approvals import policy_document
 from .writers import keyed
 
 EVERYTHING = frozenset(str(capability) for capability in Capability)
@@ -30,14 +30,16 @@ SPECS = {
         "content": "203.0.113.10",
     },
     "cloudflare.zone": {"zone": "example.com"},
+    "cloudflare.zone_tls": {"zone": "example.com", "ssl": "strict", "min_tls_version": "1.2"},
+    "cloudflare.workers_dev": {"account_id": "example", "worker": "example"},
+    "cloudflare.access_names": {"account_id": "example", "app_id": "example", "removed": ["old.example.com"]},
+    "tailscale.policy": {"document": policy_document()},
 }
 _keys = count()
 
 
-def public_kinds() -> list[str]:
-    """The kinds held only for what the public sees, so nothing else explains a hold."""
-
-    return [kind for kind, provider in PROVIDERS.items() if provider.public_effect and not provider.requires_approval]
+def waiting_kinds() -> list[str]:
+    return [kind for kind, provider in PROVIDERS.items() if provider.public_effect or provider.requires_approval]
 
 
 def fresh_key() -> str:
@@ -95,10 +97,10 @@ def reaching_a_record() -> list[tuple[str, object, set[str]]]:
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class HoldTests(TestCase):
-    def test_every_change_an_agent_asks_for_on_a_public_kind_waits(self):
+    def test_every_change_an_agent_asks_for_on_a_waiting_kind_waits(self):
         managing_everything()
-        self.assertTrue(public_kinds() and reaching_a_record(), "nothing here for the hold to guard")
-        for kind in public_kinds():
+        self.assertTrue(waiting_kinds() and reaching_a_record(), "nothing here for the hold to guard")
+        for kind in waiting_kinds():
             for name, spec, fields in reaching_a_record():
                 with self.subTest(kind=kind, capability=name):
                     resource = declared(kind)

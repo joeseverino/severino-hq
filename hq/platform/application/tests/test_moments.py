@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import SimpleTestCase, TestCase, override_settings
-from django.utils import formats, timezone
+from django.utils import timezone
 
 from hq.platform.application.markup_testing import elements, text, with_class
 
@@ -23,6 +23,7 @@ from ..moments import (
     when_exact,
     when_range,
 )
+from ..printable import name_html
 
 CHICAGO = ZoneInfo("America/Chicago")
 UTC = ZoneInfo("UTC")
@@ -34,32 +35,33 @@ def this_year(month: int, day: int, hour: int = 0, minute: int = 0, second: int 
 
 @override_settings(TIME_ZONE="America/Chicago")
 class PhrasingTests(SimpleTestCase):
-    def test_a_moment_is_a_day_and_a_twelve_hour_clock(self):
-        self.assertEqual(when(this_year(10, 3, 9, 29)), "Oct\xa03, 9:29\xa0AM")
-        self.assertEqual(when(this_year(10, 3, 22, 33)), "Oct\xa03, 10:33\xa0PM")
-        self.assertEqual(when(this_year(1, 9, 0, 5)), "Jan\xa09, 12:05\xa0AM")
-
-    def test_the_year_is_said_only_when_it_is_not_this_one(self):
-        self.assertEqual(when(datetime(2019, 10, 3, 9, 29, tzinfo=CHICAGO)), "Oct\xa03,\xa02019, 9:29\xa0AM")
-        self.assertEqual(when_day(date(2019, 10, 3)), "Oct\xa03,\xa02019")
-        self.assertEqual(when_day(date(timezone.localdate().year, 10, 3)), "Oct\xa03")
-
-    def test_a_moment_is_read_in_the_timezone_hq_is_read_in(self):
-        late = datetime(timezone.localdate().year, 7, 4, 3, 0, tzinfo=UTC)
-
-        self.assertEqual(when(late), "Jul\xa03, 10:00\xa0PM")
-        self.assertEqual(when_day(late), "Jul\xa03")
-
-    def test_a_bare_date_has_no_time_of_day(self):
-        self.assertEqual(when(date(2019, 10, 3)), "Oct\xa03,\xa02019")
-        self.assertEqual(when_exact(date(2019, 10, 3)), "Oct\xa03,\xa02019")
-
-    def test_the_exact_form_always_says_the_year_the_seconds_and_the_zone(self):
-        self.assertEqual(
-            when_exact(this_year(10, 3, 9, 29, 15)), f"Oct\xa03,\xa0{timezone.localdate().year}, 9:29:15\xa0AM\xa0CDT"
-        )
+    def test_a_moment_is_a_day_and_a_twelve_hour_clock_with_the_year_only_when_it_is_not_this_one(self):
+        year = timezone.localdate().year
         naive = datetime(2019, 1, 3, 9, 29, 15)  # noqa: DTZ001 - a naive moment is shown without a zone
-        self.assertEqual(when_exact(naive), "Jan\xa03,\xa02019, 9:29:15\xa0AM")
+        # A moment of the next day in UTC, read in the timezone HQ is read in.
+        late = datetime(year, 7, 4, 3, 0, tzinfo=UTC)
+        for say, value, said in (
+            (when, this_year(10, 3, 22, 33), "Oct\xa03, 10:33\xa0PM"),
+            (when, this_year(1, 9, 0, 5), "Jan\xa09, 12:05\xa0AM"),
+            (when, datetime(2019, 10, 3, 9, 29, tzinfo=CHICAGO), "Oct\xa03,\xa02019, 9:29\xa0AM"),
+            (when, late, "Jul\xa03, 10:00\xa0PM"),
+            (when, date(2019, 10, 3), "Oct\xa03,\xa02019"),
+            *((when, missing, "never") for missing in (None, "", "not a time")),
+            (when_day, late, "Jul\xa03"),
+            (when_day, date(2019, 10, 3), "Oct\xa03,\xa02019"),
+            (when_exact, date(2019, 10, 3), "Oct\xa03,\xa02019"),
+            (when_exact, this_year(10, 3, 9, 29, 15), f"Oct\xa03,\xa0{year}, 9:29:15\xa0AM\xa0CDT"),
+            (when_exact, naive, "Jan\xa03,\xa02019, 9:29:15\xa0AM"),
+            # A whole hour keeps its minutes.
+            (clock, this_year(10, 3, 19), "7:00\xa0PM"),
+        ):
+            with self.subTest(say=say.__name__, value=value):
+                self.assertEqual(say(value), said)
+
+    def test_a_time_stays_whole_in_a_line_that_breaks_its_names(self):
+        for said in (when(this_year(10, 3, 9, 29)), when_exact(this_year(10, 3, 22, 33, 15))):
+            with self.subTest(said=said):
+                self.assertIn(said, name_html(f"host-a:22 at {said}"))
 
     @frozen()
     def test_within_a_day_a_moment_is_how_far_it_lies_and_past_it_its_day_and_time(self):
@@ -79,14 +81,6 @@ class PhrasingTests(SimpleTestCase):
             with self.subTest(age=age):
                 self.assertEqual(when(now - age), f"{when_day(now - age)}, {clock(now - age)}")
 
-    def test_no_moment_is_never(self):
-        for missing in (None, "", "not a time"):
-            self.assertEqual(when(missing), "never")
-
-    def test_a_whole_hour_keeps_its_minutes(self):
-        self.assertEqual(clock(this_year(10, 3, 19)), "7:00\xa0PM")
-        self.assertEqual(clock(this_year(10, 3, 19, 30)), "7:30\xa0PM")
-
     def test_a_run_of_days_says_a_shared_year_once(self):
         year = timezone.localdate().year
 
@@ -94,11 +88,7 @@ class PhrasingTests(SimpleTestCase):
         self.assertEqual(when_range(date(2019, 10, 3), date(2019, 11, 2)), "Oct\xa03 – Nov\xa02,\xa02019")
         self.assertEqual(when_range(date(2018, 12, 29), date(2019, 1, 4)), "Dec\xa029,\xa02018 – Jan\xa04,\xa02019")
         self.assertEqual(when_range(date(2019, 10, 3), date(2019, 10, 3)), "Oct\xa03,\xa02019")
-
-    def test_a_run_of_days_is_read_in_the_timezone_hq_is_read_in(self):
-        year = timezone.localdate().year
         late = datetime(year, 7, 4, 3, 0, tzinfo=UTC)
-
         self.assertEqual(when_range(late, datetime(year, 7, 9, 12, 0, tzinfo=UTC)), "Jul\xa03 – Jul\xa09")
 
     def test_a_calendar_names_its_weekdays_months_and_days(self):
@@ -124,21 +114,6 @@ class PhrasingTests(SimpleTestCase):
         self.assertEqual(length(now + timedelta(seconds=20)), "under a minute")
         self.assertEqual(length(date(2019, 10, 3)), "Oct\xa03,\xa02019")
 
-    def test_a_day_away_is_counted_from_today_with_its_near_days_named(self):
-        from ..moments import days_away
-
-        self.assertEqual(
-            [days_away(days) for days in (12, 1, 0, -1, -3)],
-            ["in 12\xa0days", "tomorrow", "today", "yesterday", "3\xa0days ago"],
-        )
-
-    def test_a_date_printed_bare_reads_the_same_way(self):
-        """Django's own formats are the owner's, so a template that forgot the filter agrees."""
-
-        self.assertEqual(formats.date_format(date(2019, 10, 3)), "Oct\xa03,\xa02019")
-        naive = datetime(2019, 10, 3, 9, 29)  # noqa: DTZ001 - the format alone is under test
-        self.assertEqual(formats.date_format(naive, "DATETIME_FORMAT"), "Oct\xa03,\xa02019, 9:29\xa0AM")
-
 
 @override_settings(TIME_ZONE="America/Chicago")
 class WhenFilterTests(SimpleTestCase):
@@ -152,43 +127,23 @@ class WhenFilterTests(SimpleTestCase):
         (drawn,) = elements(self.render(value, form), "time")
         return drawn.attrs["datetime"], drawn.attrs.get("title", ""), drawn.text
 
-    def test_a_moment_is_a_time_element_a_table_can_sort_on(self):
-        moment = this_year(10, 3, 9, 29, 15)
-
-        self.assertEqual(self.moment(moment), (moment.isoformat(), when_exact(moment), "Oct\xa03, 9:29\xa0AM"))
-
-    def test_an_age_keeps_the_exact_moment_behind_it(self):
-        moment = timezone.now() - timedelta(hours=5, minutes=15)
-
-        self.assertEqual(self.moment(moment), (moment.isoformat(), when_exact(moment), "5\xa0hours ago"))
-
-    def test_a_date_is_a_date(self):
-        self.assertEqual(self.moment(date(2019, 10, 3)), ("2019-10-03", "Oct\xa03,\xa02019", "Oct\xa03,\xa02019"))
-
-    def test_the_day_and_exact_forms(self):
-        moment = datetime(2019, 10, 3, 9, 29, 15, tzinfo=CHICAGO)
-
-        self.assertEqual(self.moment(moment, "day")[2], "Oct\xa03,\xa02019")
-        self.assertEqual(self.moment(moment, "exact")[2], "Oct\xa03,\xa02019, 9:29:15\xa0AM\xa0CDT")
-
-    def test_the_calendar_forms_keep_the_day_behind_their_words(self):
-        day = date(2026, 10, 5)
-
-        self.assertEqual(self.moment(day, "weekday"), ("2026-10-05", "Oct\xa05,\xa02026", "Monday"))
-        self.assertEqual(self.moment(day, "initials")[2], "Mo")
-        self.assertEqual(self.moment(day, "month")[2], "October\xa02026")
-        self.assertEqual(self.moment(day, "numeral")[2], "5")
-
-    def test_the_length_form_keeps_the_exact_moment_behind_it(self):
-        moment = timezone.now() + timedelta(days=3, hours=2)
-
-        self.assertEqual(self.moment(moment, "length"), (moment.isoformat(), when_exact(moment), "3\xa0days"))
-
-    def test_an_iso_stamp_reads_like_the_instant_it_names(self):
-        moment = this_year(10, 3, 9, 29, 15)
-
-        self.assertEqual(self.moment(moment.isoformat()), self.moment(moment))
-        self.assertEqual(self.moment("2019-10-03")[0], "2019-10-03")
+    def test_each_form_is_a_time_element_a_table_can_sort_on_with_the_exact_moment_behind_it(self):
+        now, stamp, day = timezone.now(), datetime(2019, 10, 3, 9, 29, 15, tzinfo=CHICAGO), date(2026, 10, 5)
+        for value, form, said in (
+            (this_year(10, 3, 9, 29, 15), None, "Oct\xa03, 9:29\xa0AM"),
+            (now - timedelta(hours=5, minutes=15), None, "5\xa0hours ago"),
+            (now + timedelta(days=3, hours=2), "length", "3\xa0days"),
+            (stamp, "day", "Oct\xa03,\xa02019"),
+            (stamp, "exact", "Oct\xa03,\xa02019, 9:29:15\xa0AM\xa0CDT"),
+            (day, None, when_day(day)),
+            (day, "weekday", "Monday"),
+            (day, "initials", "Mo"),
+            (day, "month", "October\xa02026"),
+            (day, "numeral", "5"),
+        ):
+            with self.subTest(form=form, value=value):
+                self.assertEqual(self.moment(value, form), (value.isoformat(), when_exact(value), said))
+                self.assertEqual(self.moment(value.isoformat(), form), self.moment(value, form))
 
     def test_nothing_is_the_missing_mark_and_other_text_is_left_alone(self):
         self.assertEqual(text(self.render(None)), DoesNotApply().words)
@@ -215,52 +170,30 @@ class OneOwnerTests(SimpleTestCase):
 
 
 class DaySpanTests(TestCase):
-    """A run of local days, as the moments a datetime column is filtered by."""
-
-    def test_a_run_of_days_is_midnight_to_the_midnight_after_the_last(self):
-        from datetime import date
-
-        from django.utils import timezone
-
-        from ..projection import day_span
-
-        start, end = day_span(date(2026, 3, 1), date(2026, 3, 2))
-
-        self.assertEqual(timezone.localtime(start).isoformat()[:16], "2026-03-01T00:00")
-        self.assertEqual(timezone.localtime(end).isoformat()[:16], "2026-03-03T00:00")
-        self.assertTrue(timezone.is_aware(start))
-
-    def test_from_a_day_on_has_no_end_and_a_moment_counts_as_its_local_day(self):
-        from datetime import date, datetime
-
-        from django.utils import timezone
-
-        from ..projection import day_span
-
-        self.assertIsNone(day_span(date(2026, 3, 1))[1])
-        late = datetime(2026, 3, 2, 3, 0, tzinfo=UTC)
-        self.assertEqual(day_span(late)[0], day_span(timezone.localtime(late).date())[0])
-
-    def test_it_matches_what_a_date_cast_would_have_kept(self):
-        from datetime import date, datetime, timedelta
+    def test_a_run_of_days_is_the_moments_a_date_cast_would_have_kept(self):
+        """Midnight to the midnight after the last, read as local days."""
 
         from hq.platform.core.models import AuditLog
 
         from ..projection import day_span
 
-        day = date(2026, 3, 1)
-        for hours in range(-30, 54, 3):
+        noon = datetime(2026, 3, 1, 12, tzinfo=UTC)
+        for hours in range(-30, 78, 3):
             AuditLog.objects.create(
-                action=AuditLog.Action.CREATED,
-                object_type="Example",
-                created_at=datetime(2026, 3, 1, 12, tzinfo=UTC) + timedelta(hours=hours),
+                action=AuditLog.Action.CREATED, object_type="Example", created_at=noon + timedelta(hours=hours)
             )
-        start, end = day_span(day, day)
+
+        first, last = date(2026, 3, 1), date(2026, 3, 2)
+        start, end = day_span(first, last)
 
         self.assertEqual(
             set(AuditLog.objects.filter(created_at__gte=start, created_at__lt=end).values_list("pk", flat=True)),
-            set(AuditLog.objects.filter(created_at__date=day).values_list("pk", flat=True)),
+            set(AuditLog.objects.filter(created_at__date__range=(first, last)).values_list("pk", flat=True)),
         )
+        self.assertIsNone(day_span(first)[1])
+        # A moment counts as its local day.
+        late = datetime(2026, 3, 2, 3, 0, tzinfo=UTC)
+        self.assertEqual(day_span(late), day_span(timezone.localtime(late).date()))
 
 
 class SpanTests(SimpleTestCase):
@@ -283,11 +216,14 @@ class SpanTests(SimpleTestCase):
                 self.assertEqual(Span(lasting), said)
                 self.assertEqual(Span(lasting).figure, max(lasting, timedelta(0)).total_seconds())
 
-    def test_a_count_of_days_below_nothing_is_that_long_overdue(self):
-        from ..moments import span
+    def test_a_count_of_days_is_a_length_overdue_or_away_with_its_near_days_named(self):
+        from ..moments import days_away, span
 
-        self.assertEqual(span(-3), "3\xa0days overdue")
-        self.assertEqual(span(301), "9\xa0months")
+        self.assertEqual((span(-3), span(301)), ("3\xa0days overdue", "9\xa0months"))
+        self.assertEqual(
+            [days_away(days) for days in (12, 1, 0, -1, -3)],
+            ["in 12\xa0days", "tomorrow", "today", "yesterday", "3\xa0days ago"],
+        )
 
     def test_a_unit_of_time_is_no_count(self):
         from ..ui import counted

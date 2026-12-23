@@ -177,6 +177,9 @@ const (
 	// the durable sign that this host has a tailnet, there while the daemon
 	// restarts and after a reboot.
 	TailscaledEnabledUnit = "/etc/systemd/system/multi-user.target.wants/tailscaled.service"
+	// NftablesEnabledUnit is the same link for the unit that loads the host's
+	// firewall.
+	NftablesEnabledUnit = "/etc/systemd/system/sysinit.target.wants/nftables.service"
 
 	// RenovateSpool is root's directory on /run's tmpfs that a valid
 	// dependency handoff waits in, and each run stages its environment files

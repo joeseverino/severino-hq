@@ -10,7 +10,6 @@ import (
 	"go/printer"
 	"go/token"
 	"os"
-	"strings"
 )
 
 type Wrapper struct {
@@ -30,8 +29,6 @@ type Result struct {
 	Delegations map[string]string
 	Tables      map[string]Table
 	Functions   map[string]bool
-	Generated   bool
-	Directives  []string
 }
 
 func show(n ast.Node) string {
@@ -419,7 +416,7 @@ func main() {
 		os.Exit(1)
 	}
 	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, os.Args[1], nil, parser.ParseComments|parser.AllErrors)
+	file, err := parser.ParseFile(fs, os.Args[1], nil, parser.AllErrors)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -449,16 +446,6 @@ func main() {
 				continue
 			}
 			declarations[f.Name.Name] = f
-		}
-	}
-	for _, comments := range file.Comments {
-		for _, c := range comments.List {
-			if c.Pos() < file.Package && strings.HasPrefix(c.Text, "// Code generated ") && strings.HasSuffix(c.Text, " DO NOT EDIT.") {
-				r.Generated = true
-			}
-			if after, ok := strings.CutPrefix(c.Text, "//go:generate "); ok {
-				r.Directives = append(r.Directives, after)
-			}
 		}
 	}
 	for name, f := range declarations {

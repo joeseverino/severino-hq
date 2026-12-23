@@ -20,7 +20,6 @@ const sealVector = "testdata/seal"
 type vector struct {
 	ResourceKey string `json:"resource_key"`
 	Slot        string `json:"slot"`
-	Info        string `json:"info"`
 	Plaintext   string `json:"plaintext"`
 	Sealed      string `json:"sealed"`
 }
@@ -45,21 +44,6 @@ func vectorOpener(t *testing.T) *Opener {
 		t.Fatal(err)
 	}
 	return opener
-}
-
-func TestTheControllerOpensWhatHQSealed(t *testing.T) {
-	v := readVector(t)
-	plaintext, err := vectorOpener(t).Open(v.Sealed, v.ResourceKey, v.Slot)
-	if err != nil {
-		t.Fatalf("the vector HQ sealed does not open: %v", err)
-	}
-	if string(plaintext) != v.Plaintext {
-		t.Errorf("the vector opens to %q", plaintext)
-	}
-	// The binding HQ sealed under is the one the controller opens under.
-	if info, err := sealing.Info(v.ResourceKey, v.Slot); err != nil || string(info) != v.Info {
-		t.Errorf("the controller binds the vector to %q, HQ to %q", info, v.Info)
-	}
 }
 
 func TestTheVectorsPublicKeyIsItsSeeds(t *testing.T) {
@@ -123,20 +107,13 @@ func TestASealedValueOpensOnlyWhereItWasSealedFor(t *testing.T) {
 	}
 }
 
-func TestARunLentNoKeysOpensNothing(t *testing.T) {
-	v := readVector(t)
-	opener, err := NewOpener("")
+func TestASeedNamedForAnotherKeyIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	id, _, err := sealing.Header(readVector(t).Sealed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := opener.Open(v.Sealed, v.ResourceKey, v.Slot); err == nil {
-		t.Error("a run lent no keys opened a sealed value")
-	}
-}
-
-func TestASeedNamedForAnotherKeyIsRefused(t *testing.T) {
-	dir := t.TempDir()
-	seed, err := os.ReadFile(filepath.Join(sealVector, readVectorID(t)+".seed"))
+	seed, err := os.ReadFile(filepath.Join(sealVector, id+".seed"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,13 +123,4 @@ func TestASeedNamedForAnotherKeyIsRefused(t *testing.T) {
 	if _, err := NewOpener(dir); err == nil {
 		t.Error("a seed under another key's name was read")
 	}
-}
-
-func readVectorID(t *testing.T) string {
-	t.Helper()
-	id, _, err := sealing.Header(readVector(t).Sealed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

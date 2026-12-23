@@ -10,9 +10,7 @@ import (
 
 func TestTheTreeIsTheImagesSealed(t *testing.T) {
 	f := newFakeHost(t)
-	if err := os.WriteFile(filepath.Join(f.machine.Lib, "previous-release"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(f.machine.Lib, "previous-release"), "")
 
 	if err := f.machine.Sync(context.Background(), next); err != nil {
 		t.Fatal(err)
@@ -40,64 +38,49 @@ func TestTheTreeIsTheImagesSealed(t *testing.T) {
 	}
 }
 
-func TestATreeWithALinkIsRefused(t *testing.T) {
-	f := newFakeHost(t)
-	if err := os.Symlink("/etc/shadow", filepath.Join(f.image, "deploy", "bin", "planted")); err != nil {
-		t.Fatal(err)
+// A tree that could lead root outside itself, or whose units name what it
+// lacks, is refused with the live tree as it was, and an image that is not on
+// the host is never opened.
+func TestATreeRootCouldNotTrustIsRefused(t *testing.T) {
+	unit := func(program string) func(*testing.T, *fakeHost) string {
+		return func(t *testing.T, f *fakeHost) string {
+			// Beside the tree being staged, in the tree it replaces.
+			put(t, filepath.Join(f.machine.Lib, "outside"), "")
+			named := strings.Replace(Lib+program, "<lib>", filepath.Base(f.machine.Lib), 1)
+			put(t, filepath.Join(f.image, "deploy", "systemd", "severino-hq-example.service"), "[Service]\nExecStart="+named+"\n")
+			return strings.TrimPrefix(named, Lib+"/deploy/")
+		}
 	}
+	for name, change := range map[string]func(*testing.T, *fakeHost) (says string){
+		"a link": func(t *testing.T, f *fakeHost) string {
+			if err := os.Symlink("/etc/shadow", filepath.Join(f.image, "deploy", "bin", "planted")); err != nil {
+				t.Fatal(err)
+			}
+			return "holds a link"
+		},
+		"a unit naming what it lacks":     unit("/deploy/bin/absent"),
+		"a unit naming a path outside it": unit("/../<lib>/outside"),
+		"an image that is not here": func(_ *testing.T, f *fakeHost) string {
+			f.fail = []string{"docker image inspect"}
+			return ""
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeHost(t)
+			says := change(t, f)
+			live := filepath.Join(f.machine.Lib, "live")
+			put(t, live, "")
 
-	err := f.machine.Sync(context.Background(), next)
-
-	if err == nil || !strings.Contains(err.Error(), "link") {
-		t.Fatalf("got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err == nil {
-		t.Error("the refused tree was swapped in")
-	}
-}
-
-func TestAUnitNamingWhatTheTreeLacksIsRefused(t *testing.T) {
-	f := newFakeHost(t)
-	if err := os.WriteFile(filepath.Join(f.image, "deploy", "systemd", "severino-hq-orphan.service"),
-		[]byte("[Service]\nExecStart=/usr/local/lib/severino-hq/deploy/bin/absent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	err := f.machine.Sync(context.Background(), next)
-
-	if err == nil || !strings.Contains(err.Error(), "deploy/bin/absent") {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestAUnitNamingAPathOutsideTheTreeIsRefused(t *testing.T) {
-	f := newFakeHost(t)
-	// The file is there, beside the tree being staged, in the tree it replaces.
-	if err := os.WriteFile(filepath.Join(f.machine.Lib, "outside"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	named := "/usr/local/lib/severino-hq/../" + filepath.Base(f.machine.Lib) + "/outside"
-	if err := os.WriteFile(filepath.Join(f.image, "deploy", "systemd", "severino-hq-escape.service"),
-		[]byte("[Service]\nExecStart="+named+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	err := f.machine.Sync(context.Background(), next)
-
-	if err == nil || !strings.Contains(err.Error(), named) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestAnImageThatIsNotHereIsNotSynced(t *testing.T) {
-	f := newFakeHost(t)
-	f.fail = []string{"docker image inspect"}
-
-	if err := f.machine.Sync(context.Background(), next); err == nil {
-		t.Fatal("synced an image that is not on the host")
-	}
-	if f.called("docker create") {
-		t.Error("an image was opened after it was not found")
+			if err := f.machine.Sync(context.Background(), next); err == nil || !strings.Contains(err.Error(), says) {
+				t.Fatalf("got %v, which does not name %s", err, says)
+			}
+			if !exists(live) {
+				t.Error("the refused tree was swapped in")
+			}
+			if len(f.fail) > 0 && f.called("docker create") {
+				t.Error("an image was opened after it was not found")
+			}
+		})
 	}
 }
 

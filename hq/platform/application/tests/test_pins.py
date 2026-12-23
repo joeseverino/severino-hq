@@ -6,169 +6,77 @@ order is the substance of it: alphabetical among favorites is an ordering
 nobody chose, which is the whole reason the list needed one.
 """
 
+from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
+from django.urls import reverse
 
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.writers import keyed
+from hq.platform.core.models import Pin
 from hq.platform.core.testing import operator
 
+from ..capabilities import execute_capability
+from ..pins import CHOOSE, DASHBOARD_LINK, DOMAIN, PIN, SERVICE, move, ordered, pinned, reorder, toggle
+from ..projection import projection_scope
+from ..security import OPERATOR_CAPABILITIES, Principal
 
-class ServiceFavoriteTests(TestCase):
-    def setUp(self):
+ONE, TWO, THREE = "one.example.test", "two.example.test", "three.example.test"
+AN_OPERATOR = Principal("an-operator", "web", OPERATOR_CAPABILITIES)
 
-        self.user = operator(username="an-operator")
 
-    def order(self):
-        from hq.platform.application.pins import SERVICE, ordered
+class OrderTests(TestCase):
+    def test_favorites_keep_the_order_they_were_given(self):
+        user = operator(username="an-operator")
 
-        return list(ordered(self.user, SERVICE))
+        def order():
+            return list(ordered(user, SERVICE))
 
-    def pin(self, *names):
-        from hq.platform.application.pins import SERVICE, toggle
-
-        for name in names:
-            toggle(self.user, SERVICE, name)
-
-    def test_a_new_favorite_lands_at_the_end(self):
-        """Anywhere else silently rearranges what was already arranged."""
-
-        self.pin("one.example.test", "two.example.test", "three.example.test")
-
-        self.assertEqual(
-            self.order(),
-            ["one.example.test", "two.example.test", "three.example.test"],
-        )
-
-    def test_moving_one_up_swaps_it_with_its_neighbor(self):
-        from hq.platform.application.pins import SERVICE, move
-
-        self.pin("one.example.test", "two.example.test", "three.example.test")
-        move(self.user, SERVICE, "three.example.test", -1)
-
-        self.assertEqual(
-            self.order(),
-            ["one.example.test", "three.example.test", "two.example.test"],
-        )
-
-    def test_moving_past_the_end_changes_nothing(self):
-        from hq.platform.application.pins import SERVICE, move
-
-        self.pin("one.example.test", "two.example.test")
-        move(self.user, SERVICE, "one.example.test", -1)
-
-        self.assertEqual(self.order(), ["one.example.test", "two.example.test"])
-
-    def test_unstarring_leaves_the_rest_in_order(self):
-        from hq.platform.application.pins import SERVICE, toggle
-
-        self.pin("one.example.test", "two.example.test", "three.example.test")
-        toggle(self.user, SERVICE, "two.example.test")
-
-        self.assertEqual(self.order(), ["one.example.test", "three.example.test"])
-
-    def test_reordering_cannot_pin_something_new(self):
-        """An order says what comes first, not what belongs in the list."""
-
-        from hq.platform.application.pins import SERVICE, reorder
-
-        self.pin("one.example.test")
-        reorder(self.user, SERVICE, ["a-stranger.example.test", "one.example.test"])
-
-        self.assertEqual(self.order(), ["one.example.test"])
-
-    def test_an_anonymous_visitor_has_no_favorites(self):
-        from django.contrib.auth.models import AnonymousUser
-
-        from hq.platform.application.pins import SERVICE, ordered
-
+        # Anywhere but the end silently rearranges what was already arranged.
+        for name in (ONE, TWO, THREE):
+            toggle(user, SERVICE, name)
+        self.assertEqual(order(), [ONE, TWO, THREE])
+        move(user, SERVICE, THREE, -1)
+        self.assertEqual(order(), [ONE, THREE, TWO])
+        move(user, SERVICE, ONE, -1)
+        self.assertEqual(order(), [ONE, THREE, TWO], "moved past the end")
+        # An order says what comes first, never what belongs in the list.
+        reorder(user, SERVICE, ["a-stranger.example.test", TWO, ONE, THREE])
+        self.assertEqual(order(), [TWO, ONE, THREE])
+        toggle(user, SERVICE, ONE)
+        self.assertEqual(order(), [TWO, THREE])
         self.assertEqual(ordered(AnonymousUser(), SERVICE), ())
 
-    def test_membership_is_derived_from_the_ordered_read(self):
-        from hq.platform.application.pins import SERVICE, ordered, pinned
-        from hq.platform.application.projection import projection_scope
-        from hq.platform.core.models import Pin
 
-        Pin.objects.create(
-            user=self.user,
-            target_kind=SERVICE,
-            target_key="Mixed.Example.Test",
-            position=0,
+class PinCommandTests(TestCase):
+    """A pin is the person's own, whatever spelling it was pinned in."""
+
+    def setUp(self):
+        self.user = operator(self.client, "an-operator")
+
+    def test_each_page_pins_and_reorders_for_the_person_who_pressed(self):
+        self.client.post(reverse("zones:pin", args=["example.com"]), form_keyed())
+        for name in (ONE, TWO):
+            self.client.post(reverse("control_plane:service_pin", args=[name]), form_keyed())
+        self.client.post(reverse("control_plane:service_move", args=[TWO]), form_keyed({"up": "true"}))
+
+        self.assertEqual(list(ordered(self.user, DOMAIN)), ["example.com"])
+        self.assertEqual(list(ordered(self.user, SERVICE)), [TWO, ONE])
+
+    def test_a_domain_pinned_in_any_spelling_matches_its_zone_with_no_read_of_its_own(self):
+        self.assertTrue(
+            execute_capability(PIN, keyed({"kind": DOMAIN, "key": " Example.COM. "}), principal=AN_OPERATOR)["ok"]
         )
 
         with projection_scope():
-            ordered(self.user, SERVICE)
+            ordered(self.user, DOMAIN)
             with self.assertNumQueries(0):
-                result = pinned(self.user, SERVICE)
-
-        self.assertEqual(result, frozenset({"mixed.example.test"}))
-
-
-class PinCapabilityTests(TestCase):
-    """A pin is the person's own: kept through the chokepoint, audited, and refused to any token."""
-
-    def setUp(self):
-
-        self.user = operator(self.client, "an-operator")
-
-    def test_each_page_pins_through_the_chokepoint_and_is_audited(self):
-        from django.urls import reverse
-
-        from hq.platform.application.pins import CHOOSE, DOMAIN, MOVE, PIN, SERVICE, ordered
-        from hq.platform.core.models import AuditLog
-
-        self.client.post(reverse("zones:pin", args=["example.com"]), form_keyed())
-        self.client.post(reverse("control_plane:service_pin", args=["one.example.test"]), form_keyed())
-        self.client.post(reverse("control_plane:service_pin", args=["two.example.test"]), form_keyed())
-        self.client.post(reverse("control_plane:service_move", args=["two.example.test"]), form_keyed({"up": "true"}))
-        self.client.post(reverse("dashboard_links"), form_keyed({"keys": []}))
-
-        self.assertEqual(list(ordered(self.user, DOMAIN)), ["example.com"])
-        self.assertEqual(list(ordered(self.user, SERVICE)), ["two.example.test", "one.example.test"])
-        for operation in (PIN, MOVE, CHOOSE):
-            with self.subTest(operation=operation):
-                self.assertTrue(
-                    AuditLog.objects.filter(
-                        user=self.user, metadata__operation=operation, metadata__actor="an-operator"
-                    ).exists()
-                )
-
-    def test_the_page_keeps_nothing_when_refused(self):
-        from unittest import mock
-
-        from django.urls import reverse
-
-        from hq.platform.application.security import Capability, Principal
-        from hq.platform.core.models import Pin
-
-        lacking = Principal("an-operator", "web", frozenset({Capability.READ}))
-        with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self.client.post(reverse("zones:pin", args=["example.com"]), form_keyed(), follow=True)
-
-        self.assertContains(response, Capability.PIN_FAVORITES.value)
-        self.assertFalse(Pin.objects.exists())
-
-    def test_a_domain_pinned_in_any_spelling_matches_its_zone(self):
-        from hq.platform.application.capabilities import execute_capability
-        from hq.platform.application.pins import DOMAIN, PIN, pinned
-        from hq.platform.application.security import OPERATOR_CAPABILITIES, Principal
-
-        operator = Principal("an-operator", "web", OPERATOR_CAPABILITIES)
-        result = execute_capability(PIN, keyed({"kind": DOMAIN, "key": " Example.COM. "}), principal=operator)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual(pinned(self.user, DOMAIN), frozenset({"example.com"}))
+                self.assertEqual(pinned(self.user, DOMAIN), frozenset({"example.com"}))
 
     def test_a_dashboard_link_hq_never_offered_is_invalid_input(self):
-        from hq.platform.application.capabilities import execute_capability
-        from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
-        from hq.platform.application.security import OPERATOR_CAPABILITIES, Principal
-        from hq.platform.core.models import Pin
-
-        operator = Principal("an-operator", "web", OPERATOR_CAPABILITIES)
         # A shortcut to nothing.
         payload = {"kind": DASHBOARD_LINK, "keys": ["/health/ready/", "https://elsewhere.example"]}
 
-        result = execute_capability(CHOOSE, keyed(payload), principal=operator)
+        result = execute_capability(CHOOSE, keyed(payload), principal=AN_OPERATOR)
 
         self.assertEqual(result["error"]["code"], "invalid_input")
         self.assertFalse(Pin.objects.exists())

@@ -83,7 +83,11 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if err != nil {
 		return record, err
 	}
-	record.Subject = githubHead(commit).Message
+	head, err := githubHead(commit)
+	if err != nil {
+		return record, err
+	}
+	record.Subject = head.Message
 	record.PullRequest, err = g.mergedPull(ctx, record.Sha)
 	return record, err
 }

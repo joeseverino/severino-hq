@@ -30,7 +30,7 @@ from .domains import (
     provided,
     reader_variant,
 )
-from .findings.derived import finding_key, offered_finding
+from .findings.derived import finding_key, offered_finding, raised_findings
 from .findings.fold import said_beneath
 from .findings.model import ITS_KIND, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
@@ -295,6 +295,23 @@ def estate_rows(findings: Iterable[Finding], reader: Principal) -> list[QueueIte
         if why := work[finding_key(row["finding"])].held_back:
             row["facts"].append(written_fact(AUDIT_LABEL, why))
     return offered_rows(rows, reader)
+
+
+def rows_by_key(keys: Iterable[str], reader: Principal) -> dict[str, Mapping[str, Any]]:
+    """The rows ``keys`` name that ``reader`` may be told of, by key: those of
+    their queue, what follows from one of them too, then those of the estate's
+    findings, one the queue holds back among them. A row a page words for
+    itself (a check of its own, a step of the request) is none of them."""
+
+    asked = set(keys)
+    told = _told(reader) if asked else ()
+    found: dict[str, Mapping[str, Any]] = {
+        each["key"]: each for row in told for each in (row, *row["consequences"]) if each["key"] in asked
+    }
+    if rest := asked - found.keys():
+        named = (f for f in raised_findings(principal=reader) if item_key(raising_section(f), finding_key(f)) in rest)
+        found |= {row["key"]: row for row in readable_by(reader, estate_rows(named, reader))}
+    return found
 
 
 def _section_label(section: str) -> str:

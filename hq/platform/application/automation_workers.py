@@ -8,18 +8,19 @@ The Playbooks page and the HQ page draw this one projection, and the finding
 that one is absent (``automation_findings``) reads it too.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 
 from . import readings
 from .cadence import WorkerStanding, automation_profiles, automation_standing
-from .labels import Listed
 from .projection import read_once
-from .tables import Cell, DataTable, Field
+from .tables import Cell, DataTable, Field, links
 lazy from .entity_links import entity_link
 lazy from .infrastructure import declared_resources
 lazy from .playbook_reach import runner_reaches
+lazy from .problems import grouped
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,16 +51,13 @@ def _workers() -> tuple[ProfileWorker, ...]:
 def reached_by_profile() -> dict[str, tuple[str, ...]]:
     """Each machine each profile's logins reach, as the newest scan said, A to Z."""
 
-    found: dict[str, list[str]] = {}
-    for machine, profile in sorted(runner_reaches()):
-        found.setdefault(profile, []).append(machine)
-    return {profile: tuple(machines) for profile, machines in found.items()}
+    return grouped((profile, machine) for machine, profile in sorted(runner_reaches()))
 
 
-def machines_cell(machines: tuple[str, ...]) -> Cell:
+def machines_cell(machines: Iterable[str]) -> Cell:
     """Each of ``machines`` linked, run on one line as far as it holds."""
 
-    return Cell(parts=Listed(*(Cell.of(entity_link("machine", name)) for name in machines)), fit=True)
+    return replace(links(entity_link("machine", name) for name in machines), fit=True)
 
 
 def workers_table(workers: tuple[ProfileWorker, ...]) -> DataTable:

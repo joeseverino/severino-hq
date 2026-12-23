@@ -19,47 +19,10 @@ from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 lazy from hq.platform.application.tables import Cell, DataTable, Field, quiet
-lazy from hq.platform.application.ui import ended
 
 register = template.Library()
 
 register.filter("tone_class", tone_class)
-
-
-def _value(thing: object, name: str) -> object:
-    """A queue item's field, from its projection (a mapping) or a record."""
-
-    return thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
-
-
-def _field(thing: object, name: str) -> str:
-    """A queue item's field in words."""
-
-    return str(_value(thing, name) or "")
-
-
-@register.filter
-def urgency_tone(item: object) -> str:
-    """A queue item's tone: a notice reads as news, the rest as how urgent."""
-
-    notice, status = _field(item, "notice") not in ("", "False"), _field(item, "status")
-    return Urgency.of(status, notice=notice).tone if notice or status else ""
-
-
-@register.filter
-def origin_tip(item: object, mark: str = "") -> str:
-    """What a queue item's urgency says on hover: how urgent on a row's mark
-    (``item|origin_tip:"mark"``), then why, as its panel leads with it."""
-
-    why = ended(_field(_value(item, "origin") or {}, "why"))
-    return f"{f'{_field(item, "urgency")}. ' if mark else ''}{why} ⌘-click for more."
-
-
-@register.filter
-def drift_tip(reading: Any) -> str:
-    """A drifted reading in a sentence: what HQ expects and what is live."""
-
-    return f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}"
 
 
 def status(
@@ -166,7 +129,6 @@ slotted(
                 "Words from data carry their own tone, a Phrase or a Toned member: {% status state %}."
             ),
         ),
-        public=True,
         example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
         states={
             "in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()}),

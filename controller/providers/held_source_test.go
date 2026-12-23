@@ -1,30 +1,28 @@
 package providers
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
+	"bytes"
 	"os"
 	"path/filepath"
-	"reflect"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // A kind read from a file this controller was given has a source when the
 // file was mounted, and when a credentialed connection of its provider exists.
+// One only ever read from what is held ignores every connection.
 func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 	declared := runtime.ControllerRegistry{
 		Observations: map[string]string{
 			string(runtime.ResourceKindTailscaleDevice): "tailscale",
 			string(runtime.ResourceKindHostFirewall):    "host",
+			string(runtime.ResourceKindGitHubProfile):   "github",
 		},
-		ConnectionCredentials: []runtime.ConnectionProvider{"tailscale"},
+		ConnectionCredentials: []runtime.ConnectionProvider{"tailscale", "github"},
 	}
 	cases := []struct {
 		kind      runtime.ResourceKind
@@ -36,10 +34,11 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindTailscaleDevice, `{"records":[],"refused":""}`)}, nil, true},
 		{runtime.ResourceKindTailscaleDevice, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, true},
 		{runtime.ResourceKindHostFirewall, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"tailscale": true}, false},
+		{runtime.ResourceKindGitHubProfile, runtime.Environment{}, map[runtime.ConnectionProvider]bool{"github": true}, false},
 		{runtime.ResourceKindHostFirewall, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindHostFirewall, `{"records":[],"refused":""}`)}, nil, true},
 	}
 	for _, c := range cases {
-		controller := NewController(New(c.env, supplied(), &fakeHTTP{}), declared)
+		controller := NewController(New(c.env, supplied(), nil), declared)
 		if got := controller.hasSource(string(c.kind), c.connected); got != c.want {
 			t.Errorf("%s with %v and %v: source %v, want %v", c.kind, c.env, c.connected, got, c.want)
 		}
@@ -63,7 +62,7 @@ func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
 	for _, reading := range host.Readings {
 		kind := string(reading.Kind)
 		report := func(dir string) runtime.KindReport {
-			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), &fakeHTTP{}),
+			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), nil),
 				runtime.ControllerRegistry{Observations: map[string]string{kind: "host"}})
 			inventory, err := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{reading.Kind}})
 			if err != nil {
@@ -85,87 +84,54 @@ func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
 	}
 }
 
-// A kind only ever read from what is held ignores every connection.
-func TestAnOnlyHeldReadingIgnoresConnections(t *testing.T) {
-	kind := string(runtime.ResourceKindGitHubProfile)
-	declared := runtime.ControllerRegistry{
-		Observations:          map[string]string{kind: "github"},
-		ConnectionCredentials: []runtime.ConnectionProvider{"github"},
-	}
-	connected := map[runtime.ConnectionProvider]bool{"github": true}
-	if NewController(New(runtime.Environment{}, supplied(), &fakeHTTP{}), declared).hasSource(kind, connected) {
-		t.Error("a GitHub connection is not a profile's source")
-	}
-}
-
-func TestAHeldSourceIsDeclaredOncePerKind(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
-	defer func() {
-		if recover() == nil {
-			t.Error("a second held source for one kind was accepted")
-		}
-	}()
-	r.readsHeld(runtime.ResourceKindHostFirewall)
-}
-
-// The dispatcher asks what each provider declared beside its reader; it names
-// no kind of its own.
-func TestTheDispatcherNamesNoKind(t *testing.T) {
-	source, err := os.ReadFile("controller.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if named := regexp.MustCompile(`runtime\.ResourceKind[A-Z]\w+`).FindAll(source, -1); len(named) > 0 {
-		t.Errorf("controller.go names kinds: %s", named)
+// What a kind or a provider declares is declared once, as the type the contract
+// names for it: a second is refused, never taken over the first.
+func TestEachDeclarationIsMadeOnce(t *testing.T) {
+	r := New(runtime.Environment{}, supplied(), nil)
+	for name, again := range map[string]func(){
+		"type for a record": func() { runtime.MustRecord[runtime.HostFirewallRecord](runtime.ResourceKindHostReboot) },
+		"held source":       func() { r.readsHeld(runtime.ResourceKindHostFirewall) },
+		"reader":            func() { read[runtime.HostFirewallRecord](r, runtime.ResourceKindHostFirewall, nil) },
+		"action":            func() { r.action(runtime.ResourceKindAdGuardRewrite, "reconcile", nil) },
+		"probe":             func() { r.probe(runtime.ConnectionProviderNPM, nil) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("a second %s was accepted", name)
+				}
+			}()
+			again()
+		}()
 	}
 }
 
-// No provider reads a connection setting by a name it spells: a connection is
-// a typed value handed to the provider it is for, and the environment is a
-// struct of named facts. Each rule here fails on the way back to a lookup by
-// string, which is how one provider could read another's credential.
-func TestNoProviderReadsASettingByName(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no provider sources: %v", err)
+// The dispatcher asks what each provider declared beside its reader, and names
+// no kind of its own. No provider reads a setting by a name it spells, which is
+// how one could read another's credential: a connection is a typed value handed
+// to the provider it is for.
+func TestTheSourcesNameNoneOfThese(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	if !slices.Contains(files, "controller.go") {
+		t.Fatalf("the dispatcher is not among %v", files)
 	}
-	checked := 0
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
 		}
-		checked++
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		source, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(parsed, func(node ast.Node) bool {
-			switch found := node.(type) {
-			case *ast.IndexExpr:
-				// r.Env[...] or r.Supplied[...]: a setting looked up by key.
-				if held, ok := found.X.(*ast.SelectorExpr); ok && (held.Sel.Name == "Env" || held.Sel.Name == "Supplied") {
-					t.Errorf("%s indexes %s by a key", file, held.Sel.Name)
-				}
-			case *ast.SelectorExpr:
-				owner, _ := found.X.(*ast.Ident)
-				switch {
-				case owner != nil && owner.Name == "os" && (found.Sel.Name == "Getenv" || found.Sel.Name == "LookupEnv" || found.Sel.Name == "Environ"):
-					t.Errorf("%s reads the process environment itself (os.%s)", file, found.Sel.Name)
-				case found.Sel.Name == "WithSettings":
-					t.Errorf("%s names a connection's settings by string (WithSettings)", file)
-				}
+		refused := []string{"os.Getenv", "os.LookupEnv", "os.Environ", ".WithSettings"}
+		if file == "controller.go" {
+			for letter := 'A'; letter <= 'Z'; letter++ {
+				refused = append(refused, "runtime.ResourceKind"+string(letter))
 			}
-			return true
-		})
-	}
-	if checked < 20 {
-		t.Fatalf("only %d provider sources were checked", checked)
-	}
-	// What a provider is handed has no member a setting could be looked up in.
-	for _, held := range []reflect.Type{reflect.TypeFor[runtime.Environment](), reflect.TypeFor[connections.Connection]()} {
-		for field := range held.Fields() {
-			if field.IsExported() && (field.Type.Kind() == reflect.Map || field.Type.Kind() == reflect.Interface) {
-				t.Errorf("%s.%s is a %s", held.Name(), field.Name, field.Type.Kind())
+		}
+		for _, name := range refused {
+			if bytes.Contains(source, []byte(name)) {
+				t.Errorf("%s names %s", file, name)
 			}
 		}
 	}

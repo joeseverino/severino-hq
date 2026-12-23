@@ -30,7 +30,6 @@ from .projection import projected
 from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
-lazy from .card_items import ListRow
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
@@ -705,12 +704,6 @@ class Mentions:
 
     heading: str
     items: tuple[Mention, ...]
-
-    @property
-    def rows(self) -> tuple[ListRow, ...]:
-        """The items as the record list part draws them."""
-
-        return tuple(ListRow(item.link, meta=item.note) for item in self.items)
 
 
 def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Mentions, ...]:

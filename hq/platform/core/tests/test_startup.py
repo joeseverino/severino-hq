@@ -4,15 +4,12 @@ A module loaded at start is memory every process holds, idle or not; a module
 first needed by one kind of request loads on that request.
 """
 
-import json
 import os
-import subprocess
-import sys
 
 from django.db import connection
 from django.test import SimpleTestCase, TransactionTestCase, tag
 
-from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
+from hq.platform.core.tests.test_settings_env import answered
 
 # How many modules each start loads, the host alone as production starts it
 # (DEBUG off, imports lazy): about a tenth above what it loads today, a ceiling
@@ -47,23 +44,13 @@ print(json.dumps(asyncio.run(served())))
 
 
 def started_modules(probe: str, database: str = os.devnull) -> list[str]:
-    result = subprocess.run(
-        [sys.executable, "-c", probe],
-        cwd=REPO_ROOT,
-        env=subprocess_env(
-            drop=("DJANGO_DEBUG", "SEVERINO_DATABASE_PATH"),
-            DJANGO_SECRET_KEY="startup-probe-key-not-a-real-secret-only-for-this-test",
-            SEVERINO_DATABASE_PATH=database,
-            DJANGO_SETTINGS_MODULE="hq.config.settings",
-        ),
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+    return answered(
+        probe,
+        drop=("DJANGO_DEBUG", "SEVERINO_DATABASE_PATH"),
+        DJANGO_SECRET_KEY="startup-probe-key-not-a-real-secret-only-for-this-test",
+        SEVERINO_DATABASE_PATH=database,
+        DJANGO_SETTINGS_MODULE="hq.config.settings",
     )
-    if result.returncode != 0:
-        raise AssertionError(result.stderr)
-    return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 # A start loads the shipped code, never a test, and what the lock installs.

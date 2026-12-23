@@ -132,10 +132,6 @@ INTERACTIVE_INTERFACES = frozenset({WEB_INTERFACE, DEVICE_INTERFACE})
 # Operators: a person, or the host's own shell.
 OPERATOR_INTERFACES = INTERACTIVE_INTERFACES | {CLI_INTERFACE}
 
-# The interfaces with no thread that outlives the request: work asked for
-# there runs to its end before the answer, since nothing would be left to run it.
-WAITING_INTERFACES = frozenset({CLI_INTERFACE})
-
 # HQ reading its own records, on nobody's behalf (``internal_principal``).
 INTERNAL_INTERFACE = "internal"
 
@@ -212,8 +208,9 @@ class AuthorizationError(PermissionError):
 
 
 class InsufficientScope(AuthorizationError):
-    """Refused because the token did not carry ``scope``, a permission its person
-    holds and the identity provider could grant: a new sign-in gets it through.
+    """Refused because ``principal``'s token did not carry ``scope``, a permission
+    its person holds and a token could: a new one gets it through. HQ declares
+    what a client is granted, so what to do about it starts on the Agents page.
 
     RFC 6750's ``insufficient_scope``, on both doors. A refusal a new sign-in
     cannot fix (the person's role, ``HELD_ONLY_AT``, HQ's own rules) stays a
@@ -222,8 +219,17 @@ class InsufficientScope(AuthorizationError):
 
     code = Code.INSUFFICIENT_SCOPE
 
-    def __init__(self, reason: str, scope: str) -> None:
-        super().__init__(reason)
+    def __init__(self, principal: Principal, scope: str) -> None:
+        # A machine's own grant is chosen permission by permission. A person's
+        # agent or device is granted every one, and its sign-in asks for them.
+        if not has_a_person(principal):
+            fix = f"Grant it {scope!r} on HQ's Agents page, then get it a new token."
+        else:
+            again = "sign in on it again." if principal.interface == DEVICE_INTERFACE else "sign it in again."
+            fix = f"Check that it is granted on HQ's Agents page, then {again}"
+        super().__init__(
+            f"{principal.interface} principal {principal.actor!r} lacks {scope!r}: its token does not carry it. {fix}"
+        )
         self.scope = scope
 
 
@@ -321,11 +327,7 @@ class Principal:
         # A Capability is a StrEnum, equal to and hashed as its value, so the
         # held set answers for a name as it stands.
         if name in self.grantable:
-            raise InsufficientScope(
-                f"{self.interface} principal {self.actor!r} lacks {name!r}: its token does not carry it. "
-                f"Grant {name!r} to the client {self.actor!r} in Pocket ID, then sign in again.",
-                name,
-            )
+            raise InsufficientScope(self, name)
         if name not in self.capabilities:
             raise AuthorizationError(f"{self.interface} principal {self.actor!r} lacks {name!r}.")
         if not could_hold(self.interface, (name,)):

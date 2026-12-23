@@ -1,26 +1,9 @@
 #!/bin/sh
 #MISE description="Every shell file parses and passes shellcheck; the shell suites pass"
-#MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 #MISE hide=true
-#MISE tags=["fast", "heavy"]
-#MISE sources=[".github/workflows/**", ".github/actions/**", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env", "tools/gate/shell_sources.py", "tools/task.py"]
-#MISE outputs=[]
 set -eu
-# One token: the suites' tree holds no more memory than one token, and each suite that runs heavy tasks or locks runs them in a
-# state directory of its own (tests/shell/mise-state.sh), never on the
-# machine's turn. So fast runs it beside its tests in its share, and a run of
-# its own waits only for a token.
-turn_share=1
-turn_bound=30m
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
-# Through a file, so a failed listing fails the gate. Each step runs whatever
-# the one before found, so one run reports every failure.
-sources="$(mktemp)"
-trap 'rm -f "${sources}"' EXIT
+# The suites run whatever the scripts gate found, so one run reports every failure.
 failed=0
-uv run python -m tools.gate.shell_sources >"${sources}" || failed=1
-# A file that does not parse in the dialect its first line names fails shellcheck.
-shellcheck -x --files-from="${sources}" || failed=1
+mise run lint:shell:scripts || failed=1
 mise run lint:shell:suites tests/shell/test-*.sh || failed=1
 exit "${failed}"

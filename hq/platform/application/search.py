@@ -13,6 +13,7 @@ from hq.platform.search_index.registry import by_scope
 from .alike import alike
 from .integration_specs import ListRead, ResourceSpec
 from .projection import MAX_PAGE_SIZE, projection_scope
+from .quoted import Quoted
 from .resources import TopQuery, resource_search_capabilities
 from .security import Capability, Principal
 lazy from . import derived_reads
@@ -136,7 +137,8 @@ def _global_items(
     found: list[dict[str, Any]] = [
         {
             "id": object_id,
-            "title": definition.title(record),
+            # A record's name is its author's, shown as written.
+            "title": Quoted(definition.title(record)),
             "badge": definition.badge(record),
             "url": definition.url(record),
             "timestamp": definition.timestamp(record),

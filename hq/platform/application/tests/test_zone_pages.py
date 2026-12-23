@@ -1,48 +1,54 @@
-"""The zone and DNS resource pages: what they show and the verbs they offer."""
+"""The zone and DNS resource pages, what they show and the verbs they offer, and publishing a name from one."""
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.platform.application.markup_testing import hrefs
+from hq.platform.application.markup_testing import all_elements, hrefs
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything, operator
 
+from ..derivation_testing import frozen
 from ..infrastructure import managed
 from ..security import cli_principal
+from .finding_examples import AT, visited
+from .test_zone_fixes import domain, swept
 from .zone_records import DNS_CONNECTIONS, RECORD_KIND, ZONE_KIND, record, sweep
 
 
 class ZonePageTests(TestCase):
-    def setUp(self):
+    def test_every_address_of_a_managed_domain_leads_to_its_one_page(self):
         sweep()
         operator(self.client, "op")
+        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, status={"connection_ref": "example-dns-api"})
+        page = reverse("zones:detail", kwargs={"zone": "example.com"})
 
-    def test_the_index_goes_straight_to_a_managed_domain(self):
-        declare("example-com", ZONE_KIND, {"zone": "example.com"}, enabled=True)
-        response = self.client.get(reverse("zones:index"))
-        self.assertRedirects(response, reverse("zones:detail", kwargs={"zone": "example.com"}))
-
-    def test_an_unknown_domain_is_a_404_not_an_empty_page(self):
-        response = self.client.get(reverse("zones:detail", kwargs={"zone": "nope.example"}))
-        self.assertEqual(response.status_code, 404)
-
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-    def test_a_domain_s_record_page_sends_it_to_its_zone_page(self):
-        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
-        response = self.client.get(reverse("control_plane:detail", kwargs={"key": "a-domain"}))
-
-        self.assertRedirects(response, reverse("zones:detail", args=["example.com"]), fetch_redirect_response=False)
-
-    def test_stopping_tracking_a_domain_states_the_connection_serving_it(self):
-        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
-        ManagedResource.objects.filter(key="a-domain").update(
-            status={"zone": "example.com", "connection_ref": "example-dns-api"}
+        for address in (reverse("zones:index"), reverse("control_plane:detail", kwargs={"key": "a-domain"})):
+            self.assertRedirects(self.client.get(address), page)
+        self.assertEqual(self.client.get(reverse("zones:detail", kwargs={"zone": "nope.example"})).status_code, 404)
+        # Stopping tracking it says the connection that serves it.
+        self.assertContains(
+            self.client.get(reverse("control_plane:remove", kwargs={"key": "a-domain"})), "example-dns-api"
         )
-        response = self.client.get(reverse("control_plane:remove", kwargs={"key": "a-domain"}))
 
-        self.assertContains(response, "example-dns-api")
+    def test_the_domains_security_card_leads_with_the_weaker_posture_in_its_tone(self):
+        """A card never reads calm over an open problem about what it says."""
+
+        self.enterContext(frozen(AT))
+        visited("example.com")
+        swept(
+            {"zone": "example.com", "posture": {"ssl": "full", "min_tls_version": "1.0"}},
+            {"zone": "example.net", "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
+        )
+        domain()
+        domain("example.net")
+        operator(self.client)
+
+        page = all_elements(self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"})))
+
+        (security,) = [each for each in page if "fact" in each.classes and each.words.startswith("Security")]
+        self.assertIn("tone-attention", security.classes)
+        self.assertIn("weaker TLS", security.words)
 
 
 class PublicDnsOffTests(TestCase):
@@ -53,11 +59,7 @@ class PublicDnsOffTests(TestCase):
     def setUp(self):
         managing_everything(*DNS_CONNECTIONS)
         sweep(records=[record("app.example.com", "A", "203.0.113.1", rid="r1")])
-        ManagedResource.objects.get_or_create(
-            key="example-com",
-            kind=ZONE_KIND,
-            defaults={"spec": {"zone": "example.com"}, "enabled": True},
-        )
+        declare("example-com", ZONE_KIND, {"zone": "example.com"})
         # A record HQ manages, so its row carries the controls that change it.
         declare(
             "example-com-app",
@@ -82,158 +84,105 @@ class PublicDnsOffTests(TestCase):
         forget = reverse("control_plane:remove", args=["example-com"])
         return [href for href in hrefs(response) if "/edit/" in href or ("/remove/" in href and href != forget)]
 
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-    def test_with_changes_on_the_records_and_the_domain_offer_them(self):
-        offered = self.changes_offered()
-        edit = reverse("control_plane:edit", args=["example-com-app"])
-        remove = reverse("control_plane:remove", args=["example-com-app"])
+    def test_a_record_offers_its_changes_only_while_public_dns_may_change(self):
+        with self.settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False):
+            self.assertEqual(self.changes_offered(), [])
 
-        self.assertTrue(any(href.startswith(edit) for href in offered), offered)
-        self.assertIn(remove, offered)
+        with self.settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True):
+            offered = self.changes_offered()
+        self.assertTrue(
+            any(href.startswith(reverse("control_plane:edit", args=["example-com-app"])) for href in offered)
+        )
+        self.assertIn(reverse("control_plane:remove", args=["example-com-app"]), offered)
         # The domain is all a domain's declaration says, so it has no edit.
         domain_edit = reverse("control_plane:edit", args=["example-com"])
         self.assertFalse(any(href.startswith(domain_edit) for href in offered), offered)
         self.assertEqual(self.client.get(domain_edit).status_code, 404)
 
-    @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
-    def test_with_changes_off_nothing_offers_a_change_it_would_refuse(self):
-        self.assertEqual(self.changes_offered(), [])
-
 
 class CertificateEditFormTests(TestCase):
-    """A certificate's edit form asks what it is, and folds what it tunes."""
-
-    def _form(self, **initial):
+    def test_editing_a_certificate_asks_what_it_is_and_folds_a_setting_still_at_its_default(self):
         from ..provider_forms import spec_form_class
 
-        return spec_form_class("tls.certificate", lock_identity=True)(initial=initial)
+        def form(**initial):
+            drawn = spec_form_class("tls.certificate", lock_identity=True)(
+                initial={"certificate_name": "wildcard", **initial}
+            )
+            return {field.name for field in drawn.primary}, {field.name for field in drawn.advanced}
 
-    def test_editing_asks_what_defines_the_certificate_and_a_changed_default(self):
-        form = self._form(certificate_name="wildcard", domains=["example.com"])
-        changed = self._form(certificate_name="wildcard", renewal_window_days=45)
-
-        self.assertEqual(
-            {"certificate_name", "domains", "install_on"},
-            {field.name for field in form.primary},
-        )
-        self.assertIn("renewal_window_days", [f.name for f in changed.primary])
-
-    def test_a_field_still_at_its_default_stays_folded_away(self):
-        """Nobody arrives at a certificate to adjust how early it renews.
-
-        HQ renews on its own, so the window is a knob rather than a question,
-        and it holds the answer the model would have given anyway.
-        """
-
-        form = self._form(certificate_name="wildcard", renewal_window_days=30)
-
-        self.assertIn("renewal_window_days", [f.name for f in form.advanced])
-
-
-class NewVerbReadinessTests(TestCase):
-    """A new controller verb needs no new view class."""
-
-    def test_the_routes_carry_the_verb_rather_than_the_class(self):
-        """A press runs its verb, and says so in the words its button uses."""
-
-        from django.contrib.messages import get_messages
-
-        from ..capabilities import capability_words
-        from ..resource_operations import ACTION_CAPABILITY
-
-        managing_everything()
-        operator(self.client, "op")
-        declare(
-            "a-rewrite",
-            "adguard.rewrite",
-            {"domain": "app.example.com", "answer": "10.0.0.1"},
-            enabled=True,
-            generation=1,
-        )
-
-        response = self.client.post(reverse("control_plane:reconcile", kwargs={"key": "a-rewrite"}), form_keyed())
-
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(OperationRequest.objects.filter(action=OperationRequest.Action.RECONCILE).exists())
-        said = [str(message) for message in get_messages(response.wsgi_request)]
-        self.assertEqual(len(said), 1)
-        self.assertIn(capability_words(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE]), said[0])
-        self.assertIn("a-rewrite", said[0])
+        asked, _ = form(domains=["example.com"])
+        self.assertEqual(asked, {"certificate_name", "domains", "install_on"})
+        self.assertIn("renewal_window_days", form(renewal_window_days=45)[0])
+        self.assertIn("renewal_window_days", form(renewal_window_days=30)[1])
 
 
 class PendingRemovalTests(TestCase):
-    """A resource with a deletion in flight is on its way out.
+    """A resource with a deletion in flight is on its way out: an apply queued
+    now would race the deletion waiting for the same controller."""
 
-    Shown unchanged, the page invited an operator to edit something about to
-    stop existing, and to queue a convergence racing the deletion already
-    waiting for the same controller.
-    """
-
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-        operator(self.client, "op")
-        self.resource = declare(
-            "going", "adguard.rewrite", {"domain": "app.example.com", "answer": "10.0.0.1"}, enabled=True, generation=1
-        )
-
-    def _page(self):
-        return self.client.get(reverse("control_plane:detail", kwargs={"key": "going"}))
-
-    def _offered(self, response):
-        return {action.url for action in response.context["page"].actions}
-
-    def test_it_offers_the_usual_actions_while_nothing_is_pending(self):
-        response = self._page()
-
-        self.assertIn(reverse("control_plane:reconcile", kwargs={"key": "going"}), self._offered(response))
-        self.assertFalse(response.context["resource"]["removal"]["pending"])
-
-    def test_a_queued_removal_withdraws_them_and_leaves_the_report(self):
-        from ..resource_operations import OperationCommand, request_removal
-
-        request_removal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=managed().record("going"),
-        )
-
-        response = self._page()
-
-        self.assertTrue(response.context["resource"]["removal"]["pending"])
-        self.assertNotIn(reverse("control_plane:reconcile", kwargs={"key": "going"}), self._offered(response))
-
-    def test_the_topology_withdraws_them_too(self):
+    def test_a_queued_removal_withdraws_the_usual_actions_from_the_page_and_the_topology(self):
         from ..resource_operations import OperationCommand, request_removal
         from ..topology import derive_topology
 
-        request_removal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=managed().record("going"),
+        managing_everything()
+        operator(self.client, "op")
+        declare("going", "adguard.rewrite", {"domain": "app.example.com", "answer": "10.0.0.1"})
+
+        def offered():
+            page = self.client.get(reverse("control_plane:detail", kwargs={"key": "going"})).context
+            nodes = derive_topology(principal=cli_principal()).nodes
+            node = next(node for node in nodes if node.id == "resource:going")
+            return (
+                page["view"].record["removal"]["pending"],
+                reverse("control_plane:reconcile", kwargs={"key": "going"})
+                in {each.url for each in page["page"].actions},
+                "reconcile" in {action.name for action in node.actions},
+            )
+
+        self.assertEqual(offered(), (False, True, True))
+
+        request_removal(OperationCommand(), consented=consented(cli_principal()), current=managed().record("going"))
+
+        self.assertEqual(offered(), (True, False, False))
+
+
+class PublishAServiceTests(TestCase):
+    """Starting from a name, which is the only thing HQ cannot work out.
+
+    The name is typed once and seeds every resource the service needs.
+    """
+
+    def setUp(self):
+        operator(self.client, "op")
+
+    def test_a_name_is_all_it_asks_for_and_what_is_none_is_refused(self):
+        start = reverse("control_plane:service_start")
+        self.assertRedirects(
+            self.client.get(start, {"hostname": "New.Example.com."}),
+            reverse("control_plane:service", kwargs={"hostname": "new.example.com"}),
+        )
+        for sent in ("not a hostname", "an_app.example.com", "192.0.2.10"):
+            with self.subTest(sent=sent):
+                response = self.client.get(start, {"hostname": sent})
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("hostname", response.context["form"].errors)
+
+    def test_saving_returns_to_the_service_being_built(self):
+        """Landing on each resource's own page made the next step a navigation
+        problem. The service page is the thing being assembled."""
+
+        managing_everything()
+        response = self.client.post(
+            reverse("control_plane:create") + "?kind=adguard.rewrite&hostname=new.example.com",
+            {
+                "domain": "new.example.com",
+                "answer": "10.0.0.7",
+                **form_keyed(),
+            },
         )
 
-        node = next(node for node in derive_topology(principal=cli_principal()).nodes if node.id == "resource:going")
-        self.assertNotIn("reconcile", {action.name for action in node.actions})
-
-
-class CardProblemTests(TestCase):
-    """A domain's card leads with an open problem about what it says, in the
-    problem's tone, so a card never reads calm over one."""
-
-    def test_the_security_card_leads_with_the_weaker_posture(self):
-        from hq.platform.application.markup_testing import all_elements
-        from hq.platform.core import seeds
-        from hq.platform.core.example_estate.names import ZONE
-        from hq.platform.core.example_estate.testing import throwaway_media
-
-        with throwaway_media(), seeds.built("neglected-domain") as owner:
-            self.client.force_login(owner)
-            page = all_elements(self.client.get(reverse("zones:detail", kwargs={"zone": ZONE})))
-
-        security = next(
-            element for element in page if "fact" in element.classes and element.words.startswith("Security")
+        self.assertRedirects(
+            response,
+            reverse("control_plane:service", kwargs={"hostname": "new.example.com"}),
         )
-        self.assertIn("tone-attention", security.classes)
-        self.assertIn("weaker TLS", security.words)

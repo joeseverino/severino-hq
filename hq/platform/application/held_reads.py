@@ -212,8 +212,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         # request only, so any caller that asked may: a person decides nothing here.
         CapabilitySpec(
             approvals.WITHDRAW,
-            "Take back a change you asked for that still waits for approval, so no operator is asked to decide it. "
-            "Send the `approval.id` its held answer carried.",
+            "Take back a change you asked for that still waits for approval, so no operator is asked to decide it.",
             Effect.REMOTE_WRITE,
             Capability.READ,
             approvals.WithdrawCommand,

@@ -7,7 +7,6 @@ where there is one and anonymously where not, on a clock of its own since
 GitHub rations calls by the hour (its ``every``, ``observations.github``).
 """
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
@@ -18,30 +17,14 @@ from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.models import LinkedAccount
 
 from .answer_clock import reached
-from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
-from .command_fields import Describe
-from .contracts import Effect
 from .freshness import RETRY_AFTER, freshness
-from .integration_specs import CapabilitySpec
-from .linked_accounts import GITHUB
 from .quoted import Quoted
-from .record_errors import RecordNotFound
-from .security import Capability
-lazy from .cadence import CONTROLLER_REFRESH, ask
-lazy from .capabilities import command_spec
 lazy from .facts import loaded, stored_snapshot
 lazy from .moments import moment
 lazy from .read_requests import asked_at
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-READ_NOW = "github.profile.read"
-
-
-@dataclass(frozen=True, slots=True)
-class ProfileReadCommand:
-    login: Annotated[str, Describe(api="The GitHub login whose profile to read.")]
 
 
 def _snapshot() -> ProviderInventory | None:
@@ -88,7 +71,7 @@ def profile(login: str) -> dict[str, Any] | None:
     # The page lists the newest stars, so the newest leads whatever order a reading held.
     watched.sort(key=lambda repo: repo["starred"] or datetime.min.replace(tzinfo=UTC), reverse=True)
     return {
-        **dict(value),
+        **vars(value),
         "watched": watched,
         "since": value.created_at,
         "reading": freshness(KIND, snapshot.observed_at),
@@ -105,7 +88,13 @@ def accounts() -> tuple[str, ...]:
     """Every GitHub account a sign-in names, once each."""
 
     return tuple(
-        sorted(set(LinkedAccount.objects.filter(provider=GITHUB).exclude(login="").values_list("login", flat=True)))
+        sorted(
+            set(
+                LinkedAccount.objects.filter(provider=LinkedAccount.Provider.GITHUB)
+                .exclude(login="")
+                .values_list("login", flat=True)
+            )
+        )
     )
 
 
@@ -127,56 +116,6 @@ def plan() -> dict[str, Any]:
     held = {login.lower() for login in profiles()}
     behind = freshness(KIND, snapshot.observed_at).due or any(login.lower() not in held for login in wanted)
     return {"accounts": list(wanted), "due": behind and reached(snapshot.read_at + RETRY_AFTER)}
-
-
-def standing() -> Standing:
-    """How a read somebody asked for stands; idle when nobody is waiting on one."""
-
-    return kind_read_standing(KIND)
-
-
-class ProfileReadRequested(AskedAnswer):
-    """A read of a GitHub profile, asked for now."""
-
-    login: Annotated[str, Describe("The GitHub account to read, by its login.")]
-
-
-def request_read(command: ProfileReadCommand) -> ProfileReadRequested:
-    """Ask the controller to read a profile now: the ``github.profile.read``
-    capability, answering when it was asked.
-
-    A read spends GitHub's hourly allowance and says what HQ is asking about,
-    so asking for one is gated like every other public lookup, and waking the
-    controller is gated as Refresh is.
-    """
-
-    if command.login not in accounts():
-        raise RecordNotFound("No sign-in names that GitHub account.")
-    at = ask(reads=(KIND,), activity=True)
-    said = command_spec(READ_NOW).requested(f"@{command.login}")
-    return {**asked_read((KIND,), at, message=said).answer(), "login": command.login}
-
-
-def capabilities() -> tuple[CapabilitySpec, ...]:
-    return (
-        CapabilitySpec(
-            READ_NOW,
-            "",
-            Effect.READ_REQUEST,
-            # A public lookup that spends GitHub's allowance, and a wake of the
-            # controller, as Refresh is.
-            (Capability.LOOK_UP_PUBLIC_RECORDS, Capability.MANAGE_INFRASTRUCTURE),
-            ProfileReadCommand,
-            request_read,
-            execution_notes=(
-                "Refuse a login no sign-in names.",
-                "Ask for the profile reading now; the controller reads GitHub with its own credentials.",
-            ),
-            label="Refresh a GitHub profile",
-            reached_from="watching",
-            verb=CONTROLLER_REFRESH.words(),
-        ),
-    )
 
 
 @MESSAGE

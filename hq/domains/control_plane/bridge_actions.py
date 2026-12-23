@@ -36,6 +36,12 @@ from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
 from hq.platform.application.certificates import Material, material_for
+from hq.platform.application.connections.rows import (
+    ConnectionRecord,
+    StepFailure,
+    record_connections,
+    record_step_failures,
+)
 from hq.platform.application.contracts import DOTTED_NAME
 from hq.platform.application.controller import (
     ControllerReport,
@@ -55,7 +61,6 @@ from hq.platform.application.inbound import apply_events
 from hq.platform.application.inbound_events import InboundBatch
 from hq.platform.application.infrastructure import Contract, Resource, controller_contract
 from hq.platform.application.input_errors import pydantic_refusal
-from hq.platform.application.inventory import ConnectionRecord, StepFailure, record_connections, record_step_failures
 from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER, Int64
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
 from hq.platform.application.record_errors import CertificateError

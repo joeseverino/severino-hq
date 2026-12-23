@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 )
 
@@ -222,12 +223,12 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 		refusal.Body, _ = io.ReadAll(io.LimitReader(response.Body, maxRefusalBytes))
 		return answer, refusal
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, MaxResponseBytes+1))
+	data, err := bounded.Read(response.Body, MaxResponseBytes, &ProviderError{Message: "the service's response was over 32 MB"})
+	if larger, ok := errors.AsType[*ProviderError](err); ok {
+		return Answer{}, larger
+	}
 	if err != nil {
 		return Answer{}, &ProviderError{Message: "the service's answer could not be read", Failure: FailureClassNetwork}
-	}
-	if len(data) > MaxResponseBytes {
-		return Answer{}, &ProviderError{Message: "the service's response was over 32 MB"}
 	}
 	if len(data) == 0 {
 		return answer, nil

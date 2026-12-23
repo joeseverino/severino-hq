@@ -6,9 +6,9 @@ person and an agent read one answer, each blocker an id an agent can act on.
 HQ's own image is never upgraded from here: only its signed pipeline deploys it.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from django.utils.text import get_text_list
 
@@ -26,6 +26,16 @@ lazy from . import exposure
 lazy from .app_updates import plan_for
 lazy from .containers.standard import DOCKER_SOCKETS, runtime_path, system_path
 lazy from .exposure import LEVELS
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.portainer import RuntimeMount
+    from hq.domains.control_plane.observations.public_registry import (
+        AdvisoryRecord,
+        ReleaseRecord,
+        VulnerabilitiesRecord,
+        Vulnerability,
+        VulnerabilityFinding,
+    )
 
 PATCH = "patch"
 MINOR = "minor"
@@ -50,10 +60,10 @@ class Plan:
     change: str
     # Of what makes the running version vulnerable, what the target is clear
     # of, and what known vulnerability the target would bring of its own.
-    fixes: tuple[Mapping[str, Any], ...]
-    introduces: tuple[Mapping[str, Any], ...]
+    fixes: tuple[Vulnerability, ...]
+    introduces: tuple[Vulnerability, ...]
     # Writable mounts holding the data it keeps.
-    data: tuple[Mapping[str, Any], ...]
+    data: tuple[RuntimeMount, ...]
     verified_by: tuple[str, ...]
     blockers: tuple[Blocker, ...]
     # Why it would not apply on its own, though it may by a person's approval.
@@ -68,7 +78,7 @@ class Plan:
         return self.aim.digest
 
     @property
-    def release(self) -> Mapping[str, Any] | None:
+    def release(self) -> ReleaseRecord | None:
         return self.aim.release
 
     @property
@@ -107,7 +117,7 @@ class Plan:
 
         if not self.data:
             return Answer("Keeps no data", ("It has no writable mount",))
-        sources = tuple(Code(str(mount.get("source", ""))) for mount in self.data)
+        sources = tuple(Code(mount.source) for mount in self.data)
         return Answer(
             Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
         )
@@ -182,21 +192,21 @@ def change_between(running: str, target: str) -> str:
     return UNKNOWN_CHANGE
 
 
-def data_of(mounts) -> tuple[Mapping[str, Any], ...]:
+def data_of(mounts: Iterable[RuntimeMount] | None) -> tuple[RuntimeMount, ...]:
     """The writable mounts that hold what the container keeps."""
 
     return tuple(
         mount
         for mount in mounts or ()
-        if not mount.get("read_only")
-        and mount.get("type") in ("volume", "bind")
-        and mount.get("source") not in DOCKER_SOCKETS
+        if not mount.read_only
+        and mount.type in ("volume", "bind")
+        and mount.source not in DOCKER_SOCKETS
         # A socket is a way to talk to something, not something kept.
-        and not str(mount.get("source", "")).endswith(".sock")
-        and not (mount.get("type") == "bind" and system_path(str(mount.get("source", ""))))
+        and not mount.source.endswith(".sock")
+        and not (mount.type == "bind" and system_path(mount.source))
         # A runtime directory is emptied by every boot: a doorbell or a lock
         # file there is state for this run, never data to keep.
-        and not (mount.get("type") == "bind" and runtime_path(str(mount.get("source", ""))))
+        and not (mount.type == "bind" and runtime_path(mount.source))
     )
 
 
@@ -227,46 +237,45 @@ def plan_to(item: Container, reference: str) -> Plan | None:
     )
 
 
-def _found(checked: Mapping[str, Any] | None) -> dict[tuple[str, str], Mapping[str, Any]]:
-    return {(str(item.get("id")), str(item.get("package"))): item for item in (checked or {}).get("findings") or ()}
+def _found(checked: VulnerabilitiesRecord) -> dict[tuple[str, str], VulnerabilityFinding]:
+    return {(item.id, item.package): item for item in checked.findings}
 
 
 def weigh(
-    standing: Any, target: str, advisories, checked: Mapping[str, Any] | None
-) -> tuple[tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...]]:
+    standing: Any, target: str, advisories: Iterable[AdvisoryRecord], checked: VulnerabilitiesRecord | None
+) -> tuple[tuple[Vulnerability, ...], tuple[Vulnerability, ...]]:
     """What moving what runs (``standing``) to the version ``target`` fixes,
     and what it brings of its own: ``advisories`` are those against the target
     and ``checked`` its packages checked against OSV, None where not scanned.
     The one judge of a move, whether HQ found the release or a pull request pins it."""
 
-    running = {str(advisory.get("id", "")) for advisory in standing.advisories}
-    introduces = ranked(
-        (*(advisory for advisory in advisories if advisory.get("id") not in running), *_brought(standing, checked))
+    running = {advisory.id for advisory in standing.advisories}
+    brought: tuple[Vulnerability, ...] = (
+        *(advisory for advisory in advisories if advisory.id not in running),
+        *_brought(standing, checked),
     )
-    return fixed(standing, target, checked), introduces
+    return fixed(standing, target, checked), ranked(brought)
 
 
-def _brought(standing: Any, checked: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], ...]:
+def _brought(standing: Any, checked: VulnerabilitiesRecord | None) -> tuple[VulnerabilityFinding, ...]:
     """Serious vulnerabilities in the target that what runs does not have."""
 
     if standing.checked is None or checked is None:
         return ()
     before = _found(standing.checked)
-    return ranked(
-        item for key, item in _found(checked).items() if key not in before and item.get("severity") in SERIOUS
-    )
+    return ranked(item for key, item in _found(checked).items() if key not in before and item.severity in SERIOUS)
 
 
 def _unvetted(aim: Aim) -> tuple[Blocker, ...]:
     """What is not yet known about the target: its build, and its packages."""
 
     attested = aim.attested
-    if attested is None or attested.get("unread"):
+    if attested is None or attested.unread:
         return (Blocker("target-unread", "The new version's package list and build record have not been read yet."),)
     found = []
-    if not attested.get("provenance"):
+    if attested.provenance is None:
         found.append(Blocker("no-provenance", "The new version has no build provenance."))
-    if not attested.get("packages"):
+    if not attested.packages:
         found.append(
             Blocker(
                 "no-package-list", "The new version has no package list, so it cannot be checked for vulnerabilities."
@@ -281,7 +290,7 @@ def _verified_by(item: Container) -> tuple[str, ...]:
     """What would say a new version works: its own health check, as its
     inspect or its status reports one, and a request to each name it serves."""
 
-    checked = bool((item.runtime or {}).get("healthcheck")) or bool(item.running.check)
+    checked = bool((item.runtime and item.runtime.healthcheck) or item.running.check)
     return tuple(
         what
         for what, present in (
@@ -319,7 +328,7 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
     return tuple(found)
 
 
-def fixes_said(fixes: tuple[Mapping[str, Any], ...]) -> Answer:
+def fixes_said(fixes: tuple[Vulnerability, ...]) -> Answer:
     """What a move fixes, counted, listing each."""
 
     fixed = counted(len(fixes), "known vulnerability", "known vulnerabilities")

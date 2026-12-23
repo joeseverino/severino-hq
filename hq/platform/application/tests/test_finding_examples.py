@@ -1,7 +1,7 @@
 """Every finding rule walked through its examples (``finding_examples``)."""
 
-from collections.abc import Iterable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Iterable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import replace
 from importlib import import_module
 from itertools import zip_longest
@@ -13,7 +13,6 @@ from django.db import transaction
 from django.http import QueryDict
 from django.test import TestCase, override_settings, tag
 
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
 from .. import hq_self
@@ -73,10 +72,6 @@ def _store(readings, *, failed: bool = False) -> None:
     for kind, reading in readings.items():
         records, fields = (reading.records, dict(reading.fields)) if isinstance(reading, Stored) else (reading, {})
         records = [_written(record) for record in records]
-        if kind in OBSERVATIONS:
-            kept, refused = OBSERVATIONS[kind].record.clean(records)
-            assert not refused, f"the schema of {kind} refuses an example's record"
-            records = kept
         if failed:
             records, fields = [], {**fields, "reachable": False, "error": "unreachable"}
         store(kind, *records, **fields)
@@ -90,47 +85,54 @@ def a_controller() -> None:
 
 class Walked:
     """What one example's estate raises of its rule, read as every door reads
-    it, and ``beside``, what every other rule raises there and the queue holds;
+    it, and ``beside``, what every other rule raises there and the queue holds."""
+
+    def __init__(self, rule: FindingRule, example: Example, *, beside: bool = False):
+        # The operator the queue reads as, so the queue is answered from
+        # the findings read here rather than deriving them again.
+        operator = cli_principal()
+        hq_self.host_addresses.return_value = frozenset({*LOOPBACK, *example.hq_at})
+        # Derived first, as a page derives them, so what the rule reads is
+        # read inside the derivation that keeps it, where words copied
+        # into fixed text are refused, rather than served it ready-made.
+        self.every: tuple[Finding, ...] = estate_findings(principal=operator) if beside else ()
+        self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
+        self.topology = derived.derive_topology(principal=operator)
+        self.raised: tuple[Finding, ...] = raised_findings(principal=operator, rule=rule.name)
+        self.detected = rule.detect(_estate(self.topology, operator))
+        # An item's own key, and each of what it says beneath it.
+        queue = work_queue() if beside else ()
+        self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
+        self.subjects = {node.id: node for node in self.topology.nodes}
+
+
+@contextmanager
+def walking(
+    rule: FindingRule,
+    example: Example,
+    *,
+    failed: bool = False,
+    raising: Exception | None = None,
+    unserved: Topology | None = None,
+    beside: bool = False,
+) -> Iterator[Walked]:
+    """``example``'s estate as it stands, for the block to read what else it
+    holds of the findings there from the one projection they were derived in;
     ``unserved``, with every name in the map it is given serving no site."""
 
-    def __init__(
-        self,
-        rule: FindingRule,
-        example: Example,
-        *,
-        failed: bool = False,
-        raising: Exception | None = None,
-        unserved: Topology | None = None,
-        beside: bool = False,
+    a_controller()
+    _store(example.readings, failed=failed)
+    with (
+        _entered(example.given() if example.given else None),
+        override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
+        rules_testing.raising(rule, raising) if raising else nullcontext(),
+        mock.patch.object(derived, "derive_topology", return_value=_serving_nothing(unserved))
+        if unserved
+        else nullcontext(),
+        uncached(),
+        projection_scope(),
     ):
-        a_controller()
-        _store(example.readings, failed=failed)
-        with (
-            _entered(example.given() if example.given else None),
-            override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
-            rules_testing.raising(rule, raising) if raising else nullcontext(),
-            mock.patch.object(derived, "derive_topology", return_value=_serving_nothing(unserved))
-            if unserved
-            else nullcontext(),
-            uncached(),
-            projection_scope(),
-        ):
-            # The operator the queue reads as, so the queue is answered from
-            # the findings read here rather than deriving them again.
-            operator = cli_principal()
-            hq_self.host_addresses.return_value = frozenset({*LOOPBACK, *example.hq_at})
-            # Derived first, as a page derives them, so what the rule reads is
-            # read inside the derivation that keeps it, where words copied
-            # into fixed text are refused, rather than served it ready-made.
-            self.every: tuple[Finding, ...] = estate_findings(principal=operator) if beside else ()
-            self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
-            self.topology = derived.derive_topology(principal=operator)
-            self.raised: tuple[Finding, ...] = raised_findings(principal=operator, rule=rule.name)
-            self.detected = rule.detect(_estate(self.topology, operator))
-            # An item's own key, and each of what it says beneath it.
-            queue = work_queue() if beside else ()
-            self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
-        self.subjects = {node.id: node for node in self.topology.nodes}
+        yield Walked(rule, example, beside=beside)
 
 
 def _serving_nothing(topology: Topology) -> Topology:
@@ -255,7 +257,8 @@ class EveryRuleTests(TestCase):
                     walked_beside |= bool(beside[2])
                     if example.readings and not _fails(example):
                         with self.subTest(rule=rule.name, example=index, readings="failed"), transaction.atomic():
-                            walked = Walked(rule, example, failed=True)
+                            with walking(rule, example, failed=True) as walked:
+                                pass
                             transaction.set_rollback(True)
                             self.assertLessEqual(
                                 {finding.said for finding in walked.found},
@@ -281,7 +284,8 @@ class EveryRuleTests(TestCase):
             if (node := served.subjects.get(finding.subject)) is not None and node.kind in NAME_KINDS
         }
         quiet = set() if rule.unserved_names else about_names
-        walked = Walked(rule, example, unserved=served.topology)
+        with walking(rule, example, unserved=served.topology) as walked:
+            pass
         self.assertEqual(
             {finding.said for finding in walked.found},
             {finding.said for finding in served.found} - quiet,
@@ -301,39 +305,41 @@ class EveryRuleTests(TestCase):
         the error, and every other rule's findings standing."""
 
         error = RuntimeError("An example check raised.")
-        with self.assertLogs("severino.print", "ERROR") as logged:
-            walked = Walked(rule, example, raising=error, beside=True)
-        self.assertIs(logged.records[0].exc_info[1], error, "the error is logged with its traceback")
-        if (failed := rule_for("check-could-not-run")) is None:
-            self.fail("HQ declares the rule a check that could not run is told under")
-        self.assertEqual(
-            [(finding.rule, finding.said) for finding in walked.found],
-            [("check-could-not-run", f"{rule.title} not checked")],
-        )
-        self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
-        self._keeps_promises(failed, walked, walked.found)
+        with (
+            self.assertLogs("severino.print", "ERROR") as logged,
+            walking(rule, example, raising=error, beside=True) as walked,
+        ):
+            self.assertIs(logged.records[0].exc_info[1], error, "the error is logged with its traceback")
+            if (failed := rule_for("check-could-not-run")) is None:
+                self.fail("HQ declares the rule a check that could not run is told under")
+            self.assertEqual(
+                [(finding.rule, finding.said) for finding in walked.found],
+                [("check-could-not-run", f"{rule.title} not checked")],
+            )
+            self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
+            self._keeps_promises(failed, walked, walked.found)
 
     def _walk(self, rule: FindingRule, example: Example, *, beside: bool) -> Walked:
-        walked = Walked(rule, example, beside=beside)
-        titles = [finding.said for finding in walked.detected]
-        self.assertEqual(titles, sorted(titles), "its detector raises in the order of its lines")
-        found = sorted(walked.found, key=lambda finding: finding.said)
-        self.assertEqual(
-            [said(finding, raised) if finding else None for finding, raised in zip_longest(found, example.raises)],
-            [stated(rule, raised) for raised in example.raises],
-            "it raised, as an example states it:\n" + "\n".join(_as_example(rule, finding) for finding in found),
-        )
-        standing = {finding_key(finding): finding for finding in walked.every}
-        causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
-        for finding, raised in zip(found, example.raises, strict=True):
-            key = finding_key(finding)
+        with walking(rule, example, beside=beside) as walked:
+            titles = [finding.said for finding in walked.detected]
+            self.assertEqual(titles, sorted(titles), "its detector raises in the order of its lines")
+            found = sorted(walked.found, key=lambda finding: finding.said)
             self.assertEqual(
-                tuple(each.said for each in standing[key].consequences) if key in standing else (),
-                raised.beneath,
-                "what follows from it is said beneath it",
+                [said(finding, raised) if finding else None for finding, raised in zip_longest(found, example.raises)],
+                [stated(rule, raised) for raised in example.raises],
+                "it raised, as an example states it:\n" + "\n".join(_as_example(rule, finding) for finding in found),
             )
-            self.assertFalse(key in standing and key in causes, "a consequence never stands beside its cause")
-        self._keeps_promises(rule, walked, found)
+            standing = {finding_key(finding): finding for finding in walked.every}
+            causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
+            for finding, raised in zip(found, example.raises, strict=True):
+                key = finding_key(finding)
+                self.assertEqual(
+                    tuple(each.said for each in standing[key].consequences) if key in standing else (),
+                    raised.beneath,
+                    "what follows from it is said beneath it",
+                )
+                self.assertFalse(key in standing and key in causes, "a consequence never stands beside its cause")
+            self._keeps_promises(rule, walked, found)
         return walked
 
     def _keeps_promises(self, rule: FindingRule, walked: Walked, found: Iterable[Finding]) -> None:

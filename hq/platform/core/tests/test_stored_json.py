@@ -25,33 +25,27 @@ def _checked() -> tuple[str, bool]:
 
 
 class StoredValuesTests(TestCase):
-    def test_a_catalog_stored_with_fields_its_shape_retired_is_refused_by_name(self):
+    def test_a_stored_value_its_shape_refuses_is_named_by_its_row_and_field(self):
         with throwaway_media(), seeds.built("standard"):
             catalog = AdoptedCatalog.objects.order_by("-id").first()
-            self.assertIsNotNone(catalog)
+            proxy = ManagedResource.objects.filter(kind="npm.proxy_host").first()
+            # Fields the catalog's shape retired, and a reconcile's report where a sweep's belongs.
             stored = [{**procedure, "compose_updates": True, "compose_images": []} for procedure in catalog.procedures]
             AdoptedCatalog.objects.filter(pk=catalog.pk).update(procedures=stored)
-
-            said, refused = _checked()
-
-        self.assertTrue(refused)
-        (line,) = [line for line in said.splitlines() if f"/{catalog.pk}/" in line]
-        self.assertIn(AdoptedCatalog._meta.db_table, line)
-        self.assertIn(f"{AdoptedCatalog._meta.label}.procedures", line)
-        self.assertIn("compose_updates", line)
-
-    def test_a_swept_record_holding_its_reconciles_report_is_refused_by_name(self):
-        with throwaway_media(), seeds.built("standard"):
-            proxy = ManagedResource.objects.filter(kind="npm.proxy_host").first()
-            self.assertIsNotNone(proxy)
             reported = {"domain_names": proxy.spec["domain_names"], "forward": "http://192.0.2.10:80"}
             ManagedResource.objects.filter(pk=proxy.pk).update(status=reported)
 
             said, refused = _checked()
 
         self.assertTrue(refused)
-        (line,) = [line for line in said.splitlines() if f"/{proxy.pk}/" in line]
-        self.assertIn(f"{ManagedResource._meta.label}.status", line)
+        for row, named in (
+            (catalog, (AdoptedCatalog._meta.db_table, f"{AdoptedCatalog._meta.label}.procedures", "compose_updates")),
+            (proxy, (f"{ManagedResource._meta.label}.status",)),
+        ):
+            with self.subTest(row=row):
+                (line,) = [line for line in said.splitlines() if f"/{row.pk}/" in line and named[0] in line]
+                for part in named:
+                    self.assertIn(part, line)
 
     def test_a_status_its_kind_s_reported_type_refuses_is_refused(self):
         typed = {

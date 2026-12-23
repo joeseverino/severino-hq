@@ -168,11 +168,11 @@ def client(
 
 # Every read through the tailnet's connection answered.
 TAILNET_READ = {
-    "tailscale.dns": ({"connection_ref": "example-tailnet", "record": "dns"},),
-    "tailscale.settings": ({"connection_ref": "example-tailnet", "record": "settings"},),
-    "tailscale.user": ({"connection_ref": "example-tailnet", "id": "example-user"},),
-    "tailscale.device": ({"connection_ref": "example-tailnet", "name": "example-device", "key_expires": ""},),
-    "tailscale.policy": ({"connection_ref": "example-tailnet", "document": "{}"},),
+    "tailscale.dns": ({"record": "dns"},),
+    "tailscale.settings": ({"record": "settings"},),
+    "tailscale.user": ({"id": "example-user"},),
+    "tailscale.device": ({"name": "example-device", "key_expires": ""},),
+    "tailscale.policy": ({"document": "{}"},),
 }
 # Its key's scopes as a credential that may not read them is answered: unread.
 UNREAD_KEY = {

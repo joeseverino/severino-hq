@@ -33,8 +33,7 @@ def start_session(request: HttpRequest, user) -> None:
     """Sign ``user`` in on ``request``'s session, as a development server's own sign-in does."""
 
     login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
-    # With single sign-on on, an ID token with no expiry counts as expired
-    # and the next page asks the provider again; this session has none.
+    # With single sign-on on, a session with nothing to renew with ends once its renewal is due.
     request.session["oidc_id_token_expiration"] = request.session.get_expiry_date().timestamp()
 
 

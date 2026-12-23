@@ -2589,14 +2589,15 @@ type CloudflareDNSRecordDeleteStatus struct {
 
 // CloudflareDNSRecordRecord One DNS record as Cloudflare holds it.
 type CloudflareDNSRecordRecord struct {
-	Content    string `json:"content"`
-	Name       string `json:"name"`
-	Priority   *int   `json:"priority,omitempty"`
-	Proxied    bool   `json:"proxied"`
-	RecordID   string `json:"record_id"`
-	RecordType string `json:"record_type"`
-	TTL        int    `json:"ttl"`
-	Zone       string `json:"zone"`
+	ConnectionRef string `json:"connection_ref"`
+	Content       string `json:"content"`
+	Name          string `json:"name"`
+	Priority      *int   `json:"priority,omitempty"`
+	Proxied       bool   `json:"proxied"`
+	RecordID      string `json:"record_id"`
+	RecordType    string `json:"record_type"`
+	TTL           int    `json:"ttl"`
+	Zone          string `json:"zone"`
 }
 
 // CloudflareDNSRecordSpec One DNS record in a Cloudflare zone, as HQ keeps it.
@@ -3915,6 +3916,7 @@ type NPMCertificateRecord struct {
 	Name          string   `json:"name"`
 	Provider      string   `json:"provider"`
 	Serves        []string `json:"serves"`
+	StreamPorts   []int    `json:"stream_ports"`
 }
 
 // NPMCertificateSummary The certificate a proxy host serves its names with.
@@ -3951,6 +3953,7 @@ type NPMProxyHostRecord struct {
 	CachingEnabled        bool                   `json:"caching_enabled"`
 	Certificate           *NPMCertificateSummary `json:"certificate,omitempty"`
 	ClientMaxBodySize     *int                   `json:"client_max_body_size,omitempty"`
+	ConnectionRef         string                 `json:"connection_ref"`
 	DomainNames           []string               `json:"domain_names"`
 	Enabled               bool                   `json:"enabled"`
 	ForwardHost           string                 `json:"forward_host"`
@@ -4182,7 +4185,7 @@ type PocketIDAPIStatus struct {
 	// Accepted The permission keys Pocket ID lists for the API.
 	Accepted []string `json:"accepted"`
 
-	// Agents Each client HQ granted that Pocket ID lists, as the last read found it.
+	// Agents Each client HQ granted, or that signs in to HQ as itself, that Pocket ID lists.
 	Agents []PocketIDClient `json:"agents"`
 
 	// Allowlisted The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.
@@ -4206,7 +4209,7 @@ type PocketIDAPIStatus struct {
 	// ManagerClient HQ's manager client, as the last read found it.
 	ManagerClient PocketIDClient `json:"manager_client"`
 
-	// Names The name each agent named by a metadata document gives itself there, by its client id.
+	// Names The name Pocket ID lists each client by, by its client id.
 	Names map[string]string `json:"names"`
 
 	// Policy Pocket ID's default claim-mapping policy.
@@ -4271,6 +4274,12 @@ type PocketIDClient struct {
 
 	// HeldReplay Whether an apply has read Replay protection on before.
 	HeldReplay bool `json:"held_replay"`
+
+	// Holds The permissions it holds as itself on HQ's API, each by its key.
+	Holds []string `json:"holds"`
+
+	// Itself Whether it is an agent that signs in as itself: confidential, and holding HQ's API as itself or a federated credential whose issuer is HQ's address.
+	Itself bool `json:"itself"`
 
 	// Keys The RFC 7638 thumbprint of each public key its federated credentials pin.
 	Keys []string `json:"keys"`

@@ -494,8 +494,6 @@ def expiry_words(when: date | int) -> Phrase:
 
     ``when`` is the moment it runs out, a day read as its start, or the days
     left as ``days_until`` counts them. A past expiry is a past tense, never a count below nothing.
-    The controller's ``expiryWords`` says the same, and
-    ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
 
     return Phrase(_expiry_words(when)) if isinstance(when, int) else Reworded(_expiry_words, when)

@@ -7,6 +7,8 @@ only derives it.
 
 from dataclasses import dataclass
 
+from hq.domains.control_plane.observations.tailscale import PolicyGrant
+
 from .projection import projected
 from .tailnet import policy
 from .tailnet_ports import Port, grant_machines, single_port, tailnet_ports
@@ -57,28 +59,27 @@ def loopback_grants() -> tuple[LoopbackGrant, ...]:
     held = tailnet_ports()
     out = []
     for grant in found.grants:
-        machines = grant_machines(grant.get("dst") or ())
+        machines = grant_machines(grant.dst)
         ports = []
-        for entry in grant.get("ip") or ():
+        for entry in grant.ip:
             one = single_port(entry)
             on = tuple(held[key] for item in machines if one and (key := (item.name, one[1])) in held)
             if one and on and len(on) == len(machines) and all(port.loopback_only(one[0]) for port in on):
-                ports.append(LoopbackPort(str(entry), one[0], on))
+                ports.append(LoopbackPort(entry, one[0], on))
         if ports:
             out.append(LoopbackGrant(_as_written(grant, found.written_grants), tuple(ports)))
     return tuple(out)
 
 
-def _as_written(grant: dict, written: tuple[dict, ...]) -> dict:
+def _as_written(grant: PolicyGrant, written: tuple[dict, ...]) -> dict:
     """The document's own grant for one the reading extracted, or that one when none matches."""
 
-    def same(item: dict) -> bool:
-        return all(
-            sorted(map(str, item.get(key) or ())) == sorted(map(str, grant.get(key) or ()))
-            for key in ("src", "dst", "ip")
-        )
+    read = {"src": grant.src, "dst": grant.dst, "ip": grant.ip}
 
-    return next((item for item in written if same(item)), grant)
+    def same(item: dict) -> bool:
+        return all(sorted(map(str, item.get(key) or ())) == sorted(names) for key, names in read.items())
+
+    return next((item for item in written if same(item)), grant.stored())
 
 
 def moved_tests(grants: tuple[LoopbackGrant, ...], tests: list) -> dict[int, dict]:

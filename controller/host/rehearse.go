@@ -155,7 +155,7 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
-	if free, err := d.Free(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
 		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
@@ -476,20 +476,16 @@ func (r *rehearsing) visited(ctx context.Context) bool {
 	ctx, stop := context.WithTimeout(ctx, rehearsalPagesBound)
 	defer stop()
 	command := r.Command(ctx, "docker", "logs", "--follow", rehearsalName)
-	log, err := command.StdoutPipe()
-	if err != nil {
-		return false
-	}
-	command.Stderr = command.Stdout
-	if err := command.Start(); err != nil {
-		return false
-	}
+	log, out := io.Pipe()
+	command.Stdout, command.Stderr = out, out
+	go func() { out.CloseWithError(command.Run()) }()
 	ended := false
 	for lines := bufio.NewScanner(log); !ended && lines.Scan(); {
 		ended = strings.Contains(lines.Text(), rehearsalVisited)
 	}
 	stop()
-	_ = command.Wait()
+	// What it still writes is left unread until it has ended.
+	_, _ = io.Copy(io.Discard, log)
 	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n", rehearsalName, ended)
 	return ended
 }
@@ -723,7 +719,7 @@ func (r *rehearsing) web() Web {
 }
 
 // docker runs docker as a host step does.
-func (r *rehearsing) docker(ctx context.Context, args ...string) *exec.Cmd {
+func (r *rehearsing) docker(ctx context.Context, args ...string) *hostcore.Cmd {
 	return r.Command(ctx, "docker", args...)
 }
 

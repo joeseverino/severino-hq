@@ -28,9 +28,8 @@ def walked(*pages: str) -> dict:
     return json.loads(out.getvalue().strip().splitlines()[-1])
 
 
-# A session whose ID token has aged out is sent to the identity provider for a new one, as
-# production's is.
-@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRefresh"})
+# A session whose renewal is due ends where nothing renews it, as production's does.
+@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRenewal"})
 class PageCostsTests(TestCase):
     def test_a_page_answers_the_operator_under_production_settings(self):
         user = operator()
@@ -57,18 +56,14 @@ class PageCostsTests(TestCase):
 
         self.assertEqual(said["extensions"], [{"id": "example.alpha", "version": "0.0.0"}])
 
-    def test_with_no_operator_nothing_is_read(self):
+    def test_a_walk_nothing_signs_in_reads_nothing_and_says_so(self):
         said = walked()
-
-        self.assertEqual(said["pages"], {})
-        self.assertEqual(said["unread"], "no active operator to sign in as")
+        self.assertEqual((said["pages"], said["unread"]), ({}, "no active operator to sign in as"))
         self.assertEqual(page_costs.visit_listed(), 0)
 
-    def test_a_walk_its_session_does_not_sign_in_is_unread(self):
         operator()
         with as_production(), mock.patch.object(page_costs, "_session", return_value=SessionStore()):
             said = walked("/")
-
         self.assertEqual(said["pages"], {})
         self.assertTrue(said["unread"])
 

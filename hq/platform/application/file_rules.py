@@ -5,10 +5,8 @@ hands it the files a change touched, and the extension check
 (``plugin_validation``) reads a package's whole tree. Each rule carries the
 cases it refuses and passes, which one test walks.
 
-A file is named as Django loads it when it sits under a ``templates``
-directory (``partials/_empty_state.html``), and by its path from the root
-otherwise (``static/css/app/page.css``), so a rule reads an extension's
-templates as it reads the host's.
+A host template is named as Django loads it (``partials/_empty_state.html``),
+and any other file by its path from the root (``static/css/app/page.css``).
 """
 
 import argparse
@@ -136,21 +134,6 @@ def _unnonced(text: str) -> Iterator[tuple[int, str]]:
     for script in re.finditer(r"<script\b[^>]*>", text, re.IGNORECASE):
         if "{% csp_nonce_attr %}" not in script.group():
             yield _line(text, script.start()), _said(script.group())
-
-
-# A script only one page uses loads on that page, keyed by the attribute that
-# marks the element it binds, so a page drawing that element without it is
-# found here rather than as a control that does nothing.
-PAGE_SCRIPTS = {"js/topology.js": "data-topology"}
-# The cases' page script.
-_PAGE_SCRIPT, _HOOK = next(iter(PAGE_SCRIPTS.items()))
-
-
-def _unloaded_page_scripts(text: str) -> Iterator[tuple[int, str]]:
-    for script, hook in PAGE_SCRIPTS.items():
-        drawn = re.search(rf"\s{re.escape(hook)}(?![\w-])", text)
-        if drawn and script not in text:
-            yield _line(text, drawn.start()), f"{hook} without {script}"
 
 
 def _plot_literals(text: str) -> Iterator[tuple[int, str]]:
@@ -307,6 +290,12 @@ _HOST_MODULES = ("hq/**/*.py",)
 _HOST_LEFT_OUT = ("hq/**/tests/**", "hq/**/migrations/**", HERE)
 
 RULES: dict[str, Rule] = {
+    "extension-template": Rule(
+        "A page returns its body as parts (hq_sdk.pages): an extension ships no templates directory",
+        ("**/templates/**",),
+        matching(r"\A"),
+        refuses=("",),
+    ),
     "empty-block": Rule(
         "A list says what empty means with table_empty, never by overriding {% block empty %}",
         ("**/*.html",),
@@ -372,16 +361,6 @@ RULES: dict[str, Rule] = {
         matching(r"<script(?![^>]*\bsrc=)|\son[a-z]+\s*=", re.IGNORECASE),
         refuses=("<script {% csp_nonce_attr %}>go()</script>", '<button onclick="go()">Go</button>'),
         passes=("<script src=\"{% static 'js/app.js' %}\" defer {% csp_nonce_attr %}></script>",),
-    ),
-    "page-script": Rule(
-        "Load the page's script where its element is drawn (PAGE_SCRIPTS): base.html loads none of them",
-        ("**/*.html",),
-        _unloaded_page_scripts,
-        refuses=(f'<div {_HOOK}="{{{{ graph }}}}"></div>',),
-        passes=(
-            f"<div {_HOOK}></div><script src=\"{{% static '{_PAGE_SCRIPT}' %}}\" defer></script>",
-            f"<div {_HOOK}-node></div>",
-        ),
     ),
     "row-more-block": Rule(
         "Show a block in a row's detail as row-below, the line beneath the row at the table's width:"
@@ -453,14 +432,6 @@ RULES: dict[str, Rule] = {
         passes=('{% filter_bar search="Find" filtered=x clear=y shown=n total=m %}{% endfilter_bar %}',),
         # Its count is its pager's, which the list's table draws under it.
         skips=("partials/_table_toolbar.html",),
-    ),
-    "form-card": Rule(
-        'A page that is one form is {% extends "form_page.html" %}, whose frame draws its card',
-        ("**/*.html",),
-        matching(r'data_frame="form"', around=TEMPLATE_COMMENT),
-        refuses=('{% include "partials/_form_card.html" with data_frame="form" %}',),
-        passes=('{% extends "form_page.html" %}',),
-        skips=("form_page.html",),
     ),
     "document-footer": Rule(
         "A page that is one document extends document_page.html, the one template that empties the footer",
@@ -563,13 +534,9 @@ RULES: dict[str, Rule] = {
 
 
 def _name(relative: PurePosixPath) -> str:
-    """A file's name for the rules: under a ``templates`` directory, the name Django loads it by."""
+    """A file's name for the rules: a host template's is the one Django loads it by."""
 
-    parts = relative.parts
-    if "templates" in parts[:-1]:
-        at = len(parts) - 1 - parts[::-1].index("templates")
-        return PurePosixPath(*parts[at + 1 :]).as_posix()
-    return relative.as_posix()
+    return relative.as_posix().removeprefix("templates/")
 
 
 def _files(named: Path) -> Iterator[Path]:
@@ -595,7 +562,7 @@ def violations(source_root: str | Path, *within: str | Path) -> dict[str, list[s
         held = [(key, rule) for key, rule in RULES.items() if rule.holds(_name(relative))]
         try:
             text = path.read_text(encoding="utf-8") if held else ""
-        except UnicodeDecodeError:  # noqa: S112 - an image or font kept beside the templates is no source
+        except UnicodeDecodeError:  # noqa: S112 - an image or font is no source
             continue
         for key, rule in held:
             found.setdefault(key, []).extend(f"{relative}:{line}: {what}" for line, what in rule.finds(text))

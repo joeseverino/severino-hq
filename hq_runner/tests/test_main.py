@@ -78,30 +78,17 @@ class DrainTests(unittest.TestCase):
         self.assertEqual(run.logins[fakes.APP].identity, self.root / "ssh" / f"{fakes.APP}-{fakes.PRIVILEGE}")
         self.assertEqual(list((self.root / "scratch").iterdir()), [])
 
-    def test_a_host_without_a_runner_connection_is_refused_before_it_runs(self):
-        answer = fakes.pending(revision=self.revision)
-        answer["input"]["hosts"] = ["other.example.com"]
-        bridge = fakes.Bridge(answer)
-        runner = fakes.Runner()
-
-        self.drain(bridge, runner)
-
-        self.assertEqual(runner.runs, [])
-        self.assertEqual(bridge.reports[0]["outcome"]["ending"], "refused")
-
-    def test_a_run_of_another_profile_than_the_worker_s_is_refused_before_it_runs(self):
-        """Its login is in the connections document, which every worker reads,
-        and its identity is another worker's to hold."""
-
-        answer = fakes.pending(revision=self.revision, privilege="example.other")
-        bridge = fakes.Bridge(answer)
-        runner = fakes.Runner()
-
-        self.drain(bridge, runner)
-
-        self.assertEqual(runner.runs, [])
-        self.assertEqual(bridge.reports[0]["outcome"]["ending"], "refused")
-        self.assertEqual(bridge.calls[0][1]["profile"], fakes.PRIVILEGE)
+    def test_a_run_no_login_of_the_worker_reaches_is_refused_before_it_runs(self):
+        elsewhere = fakes.pending(revision=self.revision)
+        elsewhere["input"]["hosts"] = ["other.example.com"]
+        # Its login is in the connections document, which every worker reads,
+        # and its identity is another worker's to hold.
+        another = fakes.pending(revision=self.revision, privilege="example.other")
+        for case, claim in (("a host with no login", elsewhere), ("another worker's profile", another)):
+            with self.subTest(case):
+                bridge, runner = fakes.Bridge(claim), fakes.Runner()
+                self.drain(bridge, runner)
+                self.assertEqual((runner.runs, bridge.reports[0]["outcome"]["ending"]), ([], "refused"))
 
     def test_the_token_and_the_key_path_never_reach_a_report(self):
         leaky = fakes.recorded("Fail", "runner_on_failed")

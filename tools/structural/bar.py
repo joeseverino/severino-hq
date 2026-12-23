@@ -102,13 +102,12 @@ def build_inspector(directory: Path) -> Path:
 
 
 def main(asked: Usage) -> int:
-    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
     # Only the repository's ignore rules apply, so every machine reads the same files.
     tree = working_tree(ROOT, user_ignores=False, leaving=[str(BASELINE.relative_to(ROOT))])
-    key = inputs_key(tracked, tree)
+    key = inputs_key(tree)
     current = cached(key)
     if current is None:
-        current = measure(tree, tracked)
+        current = measure(tree)
         if current is None:
             return 1
         keep(key, current)
@@ -129,7 +128,7 @@ def main(asked: Usage) -> int:
     return compare(unexplained)
 
 
-def measure(tree: str, tracked: bytes) -> dict[str, str | None] | None:
+def measure(tree: str) -> dict[str, str | None] | None:
     """Every pair outside tests with what explains it, from a graph of
     ``tree``; None when the classifier refuses the graph."""
 
@@ -149,7 +148,7 @@ def measure(tree: str, tracked: bytes) -> dict[str, str | None] | None:
         fcntl.flock(held, fcntl.LOCK_EX)
         store = Path(scratch)
         (store / "run").mkdir(mode=0o700)
-        check_out(tree, tracked)
+        check_out(tree)
         cli(store, "index_repository", {"repo_path": str(COPY), "mode": "full", "name": project})
         try:
             return similar_pairs(COPY, build_inspector(store), graph_pages(store, project))
@@ -158,12 +157,11 @@ def measure(tree: str, tracked: bytes) -> dict[str, str | None] | None:
             return None
 
 
-def check_out(tree: str, tracked: bytes) -> None:
+def check_out(tree: str) -> None:
     """Make COPY hold ``tree`` as git checks it out: a file whose content and
     stat the last checkout recorded is left alone, so the graph's incremental
     route sees only what moved; one changed, missing or gone is rewritten or
-    removed. Its index lists what the checkout tracks, which the graph and the
-    classifier ask git for."""
+    removed."""
 
     meta = COPY / ".git"
     if not meta.is_dir():
@@ -178,35 +176,19 @@ def check_out(tree: str, tracked: bytes) -> None:
     ).stdout.strip()
     (meta / "objects" / "info").mkdir(parents=True, exist_ok=True)
     (meta / "objects" / "info" / "alternates").write_text(f"{common}/objects\n")
-
-    def git(index: str, *args: str, given: bytes | None = None) -> bytes:
-        env = os.environ | {"GIT_DIR": str(meta), "GIT_WORK_TREE": str(COPY), "GIT_INDEX_FILE": str(meta / index)}
-        return subprocess.run(["git", *args], cwd=COPY, env=env, input=given, check=True, capture_output=True).stdout
-
-    git("checked-out", "read-tree", "--reset", "-u", tree)
-    names = set(tracked.split(b"\0"))
-    entries = git("checked-out", "ls-tree", "-r", "-z", tree).split(b"\0")
-    (meta / "index").unlink(missing_ok=True)
-    git(
-        "index",
-        "update-index",
-        "-z",
-        "--index-info",
-        given=b"".join(entry + b"\0" for entry in entries if entry and entry.split(b"\t", 1)[1] in names),
-    )
+    env = os.environ | {"GIT_DIR": str(meta), "GIT_WORK_TREE": str(COPY)}
+    subprocess.run(["git", "read-tree", "--reset", "-u", tree], cwd=COPY, env=env, check=True, capture_output=True)
 
 
-def inputs_key(tracked: bytes, tree: str) -> str:
+def inputs_key(tree: str) -> str:
     """Everything the pairs depend on, as one digest: the graph and Go
-    releases that read the tree, which files are tracked (the classifier
-    trusts only tracked generator provenance), and the tree of every file git
-    sees, the bar's own among them, which the graph indexes. The baseline is
-    left out: it is compared after."""
+    releases that read the tree, and the tree of every file git sees, the
+    bar's own among them, which the graph indexes. The baseline is left out:
+    it is compared after."""
 
     digest = hashlib.sha256()
     for command in ([TOOL, "--version"], ["go", "version"]):
         digest.update(subprocess.run(command, cwd=ROOT, check=True, capture_output=True).stdout)
-    digest.update(tracked)
     digest.update(tree.encode())
     return digest.hexdigest()
 

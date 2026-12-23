@@ -156,5 +156,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.ATTENTION: f"the newest off-site backup is older than {_ALLOWED}"},
         clears=f"a copy newer than {_ALLOWED} arrives",
+        tools=("r2",),
     ),
 )

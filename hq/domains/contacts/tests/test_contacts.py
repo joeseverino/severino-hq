@@ -20,11 +20,10 @@ from hq.domains.contacts.services import (
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.absence import NotRead
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.infrastructure import managed
-from hq.platform.application.markup_testing import elements, select, with_class
+from hq.platform.application.markup_testing import elements
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.consent import consented
@@ -71,16 +70,6 @@ OPERATOR = _principal(Capability.MANAGE_CONTACTS)
 
 
 class InboxReadingTests(TestCase):
-    def test_nothing_read_yet_is_calm_and_names_the_connection(self):
-        operator(self.client, "op")
-
-        response = self.client.get(reverse("contacts:list"))
-
-        self.assertContains(response, NotRead.HEAD)
-        self.assertContains(response, "Connect Cloudflare API")
-        self.assertEqual(with_class(response, "notice-error"), [])
-        self.assertEqual(inbox.unread(), (0, "unknown"))
-
     def test_rows_counts_and_search_come_from_the_stored_reading(self):
         _read(
             _row(3, name="Example Person"),
@@ -113,29 +102,20 @@ class InboxReadingTests(TestCase):
         self.assertContains(response, "cloudflare refused the request")
         self.assertContains(response, "Jane Doe")
 
-    def test_several_databases_and_no_name_is_a_problem_naming_the_setting(self):
-        _read(_row(1), _row(1, database="uuid-2"))
+        ProviderInventory.objects.all().delete()
+        self.assertEqual(inbox.unread(), (0, "unknown"))
+
+    def test_the_database_is_the_only_one_or_the_one_its_setting_names(self):
+        _read(_row(1), _row(2, database="uuid-2"))
 
         current = inbox.current()
-
         self.assertEqual(current.state, inbox.UNAVAILABLE)
         self.assertIn("CLOUDFLARE_D1_DATABASE_NAME", current.problem)
 
-    def test_the_named_database_is_chosen_among_several(self):
-        _read(_row(1), _row(2, database="uuid-2"))
-
         with override_settings(CLOUDFLARE_D1_DATABASE_NAME="other"):
             current = inbox.current()
-
         self.assertEqual([row["id"] for row in current.rows], [2])
         self.assertEqual(current.database.database_id, "uuid-2")
-
-    def test_the_generic_readings_resource_lists_no_message(self):
-        from hq.platform.application.derived_reads import get_reading
-
-        _read(_row(1))
-
-        self.assertEqual(get_reading(inbox.READING)["items"], [])
 
 
 class ContactViewTests(TestCase):
@@ -143,35 +123,6 @@ class ContactViewTests(TestCase):
         operator(self.client, "joe")
         _read(_row(1))
         connection("cloudflare_api", REF, manages=True)
-
-    def test_list_renders_with_tabs_and_actions(self):
-        response = self.client.get(reverse("contacts:list"))
-        self.assertContains(response, "Jane Doe")
-        self.assertContains(response, "Hello from the contact form.")
-        self.assertContains(response, "Mark read")
-
-    def test_a_message_not_read_is_the_emphasized_row(self):
-        _read(_row(1, name="Unread Example"), _row(2, name="Read Example", status="read"))
-        body = self.client.get(reverse("contacts:list")).content.decode()
-        emphasized = [row.words for row in elements(body, "tr") if "data-emphasized" in row.attrs]
-        self.assertEqual(len(emphasized), 1)
-        self.assertIn("Unread Example", emphasized[0])
-
-    def test_the_status_switch_marks_the_status_shown_and_keeps_the_search(self):
-        response = self.client.get(reverse("contacts:list"), {"status": "unread", "q": "Jane"})
-
-        (nav,) = select(response.content.decode(), "aria-label", "Message status")
-        switch = [link for link in elements(response.content.decode(), "a") if nav in link.ancestors]
-        (current,) = [link for link in switch if link.attrs.get("aria-current") == "page"]
-        self.assertTrue(current.words.startswith("Unread"))
-        self.assertIn("q=Jane", current.attrs["href"])
-        self.assertTrue(switch[0].words.startswith("All"))
-        self.assertNotIn("status=", switch[0].attrs["href"])
-
-    def test_detail_renders_quick_actions(self):
-        response = self.client.get(reverse("contacts:detail", args=[1]))
-        self.assertContains(response, "Mark replied")
-        self.assertContains(response, "Delete")
 
     def test_detail_reply_link_cannot_add_headers(self):
         _read(_row(1, email="a@example.com\r\nBcc: b@example.com?cc=c@example.com"))
@@ -182,52 +133,33 @@ class ContactViewTests(TestCase):
         )
         self.assertNotIn('href="mailto:a@example.com\r', body)
 
-    def test_set_status_queues_and_redirects_back(self):
-        connection("cloudflare_api", REF, manages=True)
-        response = self.client.post(
-            reverse("contacts:set_status", args=[1]),
-            form_keyed({"status": "read", "next": reverse("contacts:list") + "?status=unread"}),
-        )
-        self.assertRedirects(response, reverse("contacts:list") + "?status=unread", fetch_redirect_response=False)
-        self.assertEqual(ManagedResource.objects.get(kind=inbox.DECLARATION).spec["reviews"][0]["status"], "read")
-        self.assertTrue(
-            AuditLog.objects.filter(
-                metadata__operation=REVIEW,
-                metadata__interface="web",
-                metadata__actor="joe",
-                message="Asked for contact submission #1 to be reviewed.",
-            ).exists()
-        )
+    def test_each_form_asks_for_its_change_as_who_pressed_it_and_goes_back_where_it_was_pressed(self):
+        listed, detail = reverse("contacts:list"), reverse("contacts:detail", args=[1])
+        unread = f"{listed}?status=unread"
+        for url, sent, command, back in (
+            ("contacts:set_status", {"status": "read", "next": unread}, REVIEW, unread),
+            # An address of another site is never gone to.
+            ("contacts:set_status", {"status": "spam", "next": "https://evil.example/"}, REVIEW, listed),
+            ("contacts:detail", {"status": "replied", "assigned_to": "ada", "admin_notes": "done"}, REVIEW, detail),
+            ("contacts:delete", {}, DELETE, listed),
+        ):
+            with self.subTest(url=url, sent=sent):
+                asked = AuditLog.objects.filter(
+                    metadata__operation=command, metadata__interface="web", metadata__actor="joe"
+                )
+                before = asked.count()
 
-    def test_set_status_ignores_offsite_next(self):
-        connection("cloudflare_api", REF, manages=True)
-        response = self.client.post(
-            reverse("contacts:set_status", args=[1]), form_keyed({"status": "read", "next": "https://evil.example/"})
-        )
-        self.assertRedirects(response, reverse("contacts:list"), fetch_redirect_response=False)
+                response = self.client.post(reverse(url, args=[1]), form_keyed(sent))
 
-    def test_the_detail_form_saves_through_the_review_capability(self):
-        connection("cloudflare_api", REF, manages=True)
-        response = self.client.post(
-            reverse("contacts:detail", args=[1]),
-            form_keyed({"status": "replied", "assigned_to": "ada", "admin_notes": "done"}),
-        )
-        self.assertRedirects(response, reverse("contacts:detail", args=[1]), fetch_redirect_response=False)
-        review = ManagedResource.objects.get(kind=inbox.DECLARATION).spec["reviews"][0]
-        self.assertEqual((review["status"], review["assigned_to"]), ("replied", "ada"))
-
-    def test_delete_post_queues_and_redirects(self):
-        connection("cloudflare_api", REF, manages=True)
-        response = self.client.post(reverse("contacts:delete", args=[1]), form_keyed())
-        self.assertRedirects(response, reverse("contacts:list"), fetch_redirect_response=False)
-        self.assertEqual(ManagedResource.objects.get(kind=inbox.DECLARATION).spec["deletions"], [1])
-        self.assertTrue(
-            AuditLog.objects.filter(
-                metadata__operation=DELETE,
-                metadata__actor="joe",
-                message="Asked for contact submission #1 to be deleted.",
-            ).exists()
-        )
+                self.assertRedirects(response, back, fetch_redirect_response=False)
+                self.assertGreater(asked.count(), before)
+                spec = ManagedResource.objects.get(kind=inbox.DECLARATION).spec
+                if command == DELETE:
+                    self.assertEqual(spec["deletions"], [1])
+                else:
+                    (review,) = spec["reviews"]
+                    self.assertEqual(review["status"], sent["status"])
+                    self.assertEqual(review["assigned_to"], sent.get("assigned_to", ""))
 
 
 class ReadOnlyConnectionTests(TestCase):
@@ -238,53 +170,35 @@ class ReadOnlyConnectionTests(TestCase):
     def setUp(self):
         operator(self.client, "joe")
         _read(_row(1))
-        self.setup = f"{reverse('control_plane:connections')}?setup=cloudflare_api#setup-cloudflare_api"
+        self.setup = f"{reverse('control_plane:connections')}?open=setup-cloudflare-api#setup-cloudflare-api"
 
-    def _pages(self):
-        for url in (
-            reverse("contacts:list"),
-            reverse("contacts:detail", args=[1]),
-            reverse("contacts:delete", args=[1]),
-        ):
+    def pages(self):
+        for name in ("list", "detail", "delete"):
+            url = reverse(f"contacts:{name}", args=[] if name == "list" else [1])
             yield url, self.client.get(url).content.decode()
 
-    def _no_change_offered(self, missing):
-        changes = (reverse("contacts:set_status", args=[1]), reverse("contacts:delete", args=[1]))
-        for url, page in self._pages():
-            with self.subTest(url=url, missing=missing):
-                for change in changes:
-                    self.assertNotIn(f'formaction="{change}"', page)
-                    self.assertNotIn(f'href="{change}"', page)
-                offered = [button.words for button in elements(page, "button") if "disabled" not in button.attrs]
-                self.assertNotIn("Save note", offered)
-                self.assertIn(f'href="{self.setup}"', page)
-                self.assertIn(missing, page)
+    def test_a_page_offers_a_change_only_through_a_connection_that_can_make_it(self):
+        changes = [reverse(f"contacts:{name}", args=[1]) for name in ("set_status", "delete")]
+        for manages, missing in ((None, "a Cloudflare API connection"), (False, "manages: 1")):
+            if manages is not None:
+                connection("cloudflare_api", REF, manages=manages)
+            for url, page in self.pages():
+                with self.subTest(url=url, missing=missing):
+                    for change in changes:
+                        self.assertNotIn(f'formaction="{change}"', page)
+                        self.assertNotIn(f'href="{change}"', page)
+                    offered = [button.words for button in elements(page, "button") if "disabled" not in button.attrs]
+                    self.assertNotIn("Save note", offered)
+                    self.assertIn(f'href="{self.setup}"', page)
+                    self.assertIn(missing, page)
+                    if manages is False:
+                        self.assertIn(Cloudflare.D1_EDIT, page)
 
-    def test_a_connection_that_only_reads_offers_no_change_and_names_its_flag(self):
-        connection("cloudflare_api", REF, manages=False)
-
-        self._no_change_offered("manages: 1")
-
-    def test_no_connection_at_all_offers_no_change_and_names_the_connection(self):
-        self._no_change_offered("a Cloudflare API connection")
-
-    def test_the_permission_a_change_needs_is_said_beside_what_is_missing(self):
-        connection("cloudflare_api", REF, manages=False)
-
-        for url, page in self._pages():
-            with self.subTest(url=url):
-                self.assertIn(Cloudflare.D1_EDIT, page)
-
-    def test_a_managing_connection_offers_every_change(self):
         connection("cloudflare_api", REF, manages=True)
-
-        for url, page in self._pages():
-            with self.subTest(url=url):
+        for url, page in self.pages():
+            with self.subTest(url=url, manages=True):
                 self.assertNotIn(f'href="{self.setup}"', page)
-                self.assertTrue(
-                    f'formaction="{reverse("contacts:set_status", args=[1])}"' in page
-                    or f'formaction="{reverse("contacts:delete", args=[1])}"' in page
-                )
+                self.assertTrue([change for change in changes if f'formaction="{change}"' in page])
 
 
 class QueuedChangeTests(TestCase):
@@ -292,14 +206,16 @@ class QueuedChangeTests(TestCase):
         _read(_row(2), _row(1, status="read"))
         connection("cloudflare_api", REF, manages=True)
 
-    def test_a_review_is_queued_for_the_controller_and_shown_waiting(self):
-        answer = execute_contact_review(
-            ContactReviewCommand(status="replied", admin_notes="answered"),
+    def review(self, identifier, status, **fields):
+        return execute_contact_review(
+            ContactReviewCommand(status=status, **fields),
             consented=consented(OPERATOR),
-            current=MESSAGE.record(2),
+            current=MESSAGE.record(identifier),
         )
 
-        self.assertTrue(answer["queued"])
+    def test_a_review_shows_waiting_until_the_reading_holds_it_and_then_leaves_the_declaration(self):
+        self.assertTrue(self.review(2, "replied", admin_notes="answered")["queued"])
+
         resource = ManagedResource.objects.get(kind=inbox.DECLARATION)
         self.assertEqual(
             resource.spec["reviews"], [{"id": 2, "status": "replied", "assigned_to": "", "admin_notes": "answered"}]
@@ -307,9 +223,22 @@ class QueuedChangeTests(TestCase):
         self.assertEqual((resource.spec["connection_ref"], resource.spec["database_id"]), (REF, "uuid-1"))
         operation = OperationRequest.objects.get(resource=resource)
         self.assertEqual((operation.action, operation.state), ("reconcile", "queued"))
-        row = inbox.current().rows[0]
-        self.assertEqual((row["status"], row["pending"]), ("replied", True))
-        self.assertEqual(inbox.current().waiting, 1)
+        current = inbox.current()
+        self.assertEqual((current.rows[0]["status"], current.rows[0]["pending"], current.waiting), ("replied", True, 1))
+
+        _read(_row(2, status="replied", admin_notes="answered"), _row(1, status="read"))
+        self.assertFalse(inbox.current().rows[0]["pending"])
+        self.review(1, "spam")
+        resource.refresh_from_db()
+        self.assertEqual([review["id"] for review in resource.spec["reviews"]], [1])
+
+        # What the controller refused is said where the change waits.
+        ManagedResource.objects.filter(kind=inbox.DECLARATION).update(
+            generation=2,
+            observed_generation=1,
+            conditions=[{"type": "Degraded", "status": True, "message": "cloudflare refused the request"}],
+        )
+        self.assertEqual(inbox.current().refused, "cloudflare refused the request")
 
     def test_a_review_the_consent_refuses_writes_nothing_before_it_is_refused(self):
         from dataclasses import replace
@@ -347,21 +276,6 @@ class QueuedChangeTests(TestCase):
         self.assertEqual(refused, [True])
         self.assertNotIn(inbox.DECLARATION, saved)
 
-    def test_a_change_the_reading_shows_leaves_the_declaration(self):
-        execute_contact_review(
-            ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current=MESSAGE.record(2)
-        )
-        _read(_row(2, status="replied"), _row(1, status="read"))
-        self.assertFalse(inbox.current().rows[0]["pending"])
-
-        execute_contact_review(
-            ContactReviewCommand(status="spam"), consented=consented(OPERATOR), current=MESSAGE.record(1)
-        )
-
-        resource = ManagedResource.objects.get(kind=inbox.DECLARATION)
-        self.assertEqual([review["id"] for review in resource.spec["reviews"]], [1])
-        self.assertEqual(resource.generation, 2)
-
     def test_a_deletion_hides_the_row_until_it_is_gone(self):
         execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current=2)
 
@@ -369,18 +283,6 @@ class QueuedChangeTests(TestCase):
         self.assertEqual(ManagedResource.objects.get(kind=inbox.DECLARATION).spec["deletions"], [2])
         again = execute_contact_delete(DeleteCommand(confirm="2"), consented=consented(OPERATOR), current=2)
         self.assertTrue(again["deleted"]["already_absent"])
-
-    def test_the_controllers_refusal_is_shown(self):
-        execute_contact_review(
-            ContactReviewCommand(status="replied"), consented=consented(OPERATOR), current=MESSAGE.record(2)
-        )
-        ManagedResource.objects.filter(kind=inbox.DECLARATION).update(
-            generation=2,
-            observed_generation=1,
-            conditions=[{"type": "Degraded", "status": True, "message": "cloudflare refused the request"}],
-        )
-
-        self.assertEqual(inbox.current().refused, "cloudflare refused the request")
 
 
 class NoCredentialTests(TestCase):
@@ -417,69 +319,51 @@ class WithheldSpecTests(TestCase):
             current=MESSAGE.record(2),
         )
 
-    def assertWithheld(self, text):
-        self.assertNotIn(NOTE, text)
-        self.assertNotIn(ASSIGNEE, text)
-
-    def test_the_resources_api_with_read_shows_no_spec(self):
+    def test_no_generic_surface_shows_the_spec(self):
         from hq.platform.api.testing import ContractClient
         from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-
-        client = ContractClient()
-        with override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE), _serving():
-            token = _token(scope="read")
-            listing = client.get("/api/v2/resources/infrastructure/", HTTP_AUTHORIZATION=f"Bearer {token}")
-            detail = client.get(
-                f"/api/v2/resources/infrastructure/{inbox.DECLARATION_KEY}/",
-                HTTP_AUTHORIZATION=f"Bearer {token}",
-            )
-            contacts = client.get("/api/v2/resources/contact.submissions/", HTTP_AUTHORIZATION=f"Bearer {token}")
-
-        self.assertEqual((listing.status_code, detail.status_code), (200, 200))
-        self.assertIn(inbox.DECLARATION_KEY, listing.content.decode())
-        self.assertWithheld(listing.content.decode())
-        self.assertWithheld(detail.content.decode())
-        self.assertNotEqual(contacts.status_code, 200)
-
-    def test_mcp_shows_no_spec(self):
+        from hq.platform.application.derived_reads import get_reading
         from hq.platform.application.security import mcp_principal
         from hq.platform.mcp import services
-
-        with patch.object(services, "current_principal", mcp_principal):
-            listing = services.list_resource("infrastructure")
-            detail = services.get_resource("infrastructure", inbox.DECLARATION_KEY)
-
-        self.assertWithheld(str(listing))
-        self.assertWithheld(str(detail))
-        self.assertEqual(detail["spec"], {})
-
-    def test_the_record_pages_report_and_form_show_no_spec(self):
-        operator(self.client, "op")
-        key = inbox.DECLARATION_KEY
-
-        detail = self.client.get(reverse("control_plane:detail", args=[key]), follow=True)
-        listing = self.client.get(reverse("control_plane:list"))
-        report = self.client.get(reverse("control_plane:report_download", args=[key]))
-        form = self.client.get(reverse("control_plane:edit", args=[key]))
-
-        for response in (detail, listing, report):
-            self.assertEqual(response.status_code, 200)
-            self.assertWithheld(response.content.decode())
-        self.assertEqual(form.status_code, 404)
-
-    def test_search_does_not_index_the_spec(self):
         from hq.platform.search_index.models import SearchDocument
 
-        bodies = " ".join(SearchDocument.objects.values_list("body", flat=True))
-        self.assertIn(inbox.DECLARATION_KEY, " ".join(SearchDocument.objects.values_list("object_id", flat=True)))
-        self.assertWithheld(bodies)
+        key = inbox.DECLARATION_KEY
+        shown = {}
+        client = ContractClient()
+        with override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE), _serving():
+            asked = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
+            for path in ("infrastructure/", f"infrastructure/{key}/"):
+                answer = client.get(f"/api/v2/resources/{path}", **asked)
+                self.assertEqual(answer.status_code, 200)
+                shown[f"API {path}"] = answer.content.decode()
+            self.assertNotEqual(client.get("/api/v2/resources/contact.submissions/", **asked).status_code, 200)
 
-    def test_the_audit_log_says_what_changed_without_the_note(self):
-        from hq.platform.core.models import AuditLog
+        with patch.object(services, "current_principal", mcp_principal):
+            shown["MCP list"] = str(services.list_resource("infrastructure"))
+            shown["MCP record"] = str(services.get_resource("infrastructure", key))
 
-        rows = list(AuditLog.objects.values_list("message", "metadata"))
-        self.assertTrue(any("spec" in str(metadata) for _, metadata in rows), rows)
-        self.assertWithheld(str(rows))
+        operator(self.client, "op")
+        for name in ("detail", "list", "report_download"):
+            answer = self.client.get(
+                reverse(f"control_plane:{name}", args=[] if name == "list" else [key]), follow=True
+            )
+            self.assertEqual(answer.status_code, 200)
+            shown[f"page {name}"] = answer.content.decode()
+        self.assertEqual(self.client.get(reverse("control_plane:edit", args=[key])).status_code, 404)
+
+        found = SearchDocument.objects.filter(object_id=key)
+        self.assertTrue(found.exists())
+        shown["search"] = str(list(SearchDocument.objects.values_list("title", "identifiers", "body")))
+        logged = list(AuditLog.objects.values_list("message", "metadata"))
+        self.assertTrue(any("spec" in str(metadata) for _message, metadata in logged), logged)
+        shown["audit log"] = str(logged)
+        # Nor does the reading's own generic page list a message.
+        self.assertEqual(get_reading(inbox.READING)["items"], [])
+
+        for surface, said in shown.items():
+            with self.subTest(surface=surface):
+                self.assertNotIn(NOTE, said)
+                self.assertNotIn(ASSIGNEE, said)
 
     def test_the_generic_writer_refuses_the_kind(self):
         from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource

@@ -6,19 +6,21 @@ from functools import cached_property
 from typing import get_origin, override
 
 from django.http import Http404
-from django.shortcuts import get_object_or_404, render
-from django.views.generic import FormView
+from django.shortcuts import get_object_or_404
+from django.urls import reverse_lazy
+from django.views.generic import FormView, TemplateView
 
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
-from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
-from hq.platform.application.labels import SAVE_CHANGES, Listed, adding, lower_first
+from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
-from hq.platform.application.pages import page_context
+from hq.platform.application.page_body import Form, Notice, Section
+from hq.platform.application.page_reads import here
+from hq.platform.application.pages import PageMixin
 from hq.platform.application.provider_forms import (
     CertificateUploadForm,
     ResourceIdentityForm,
@@ -28,8 +30,9 @@ from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
-from hq.platform.application.tables import Cell, Fact
-from hq.platform.application.tone import Tone
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell, Fact, codes
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.core import secrets
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
@@ -47,7 +50,40 @@ from .providers import (
 logger = logging.getLogger("severino.providers")
 
 
-class ResourceFormView(CapabilityCommandMixin, FormView):
+class ResourceKindView(PageMixin, TemplateView):
+    """What can be added, from the provider registry, so a provider added to
+    it is listed by its own name and description."""
+
+    page_title = "What do you want to add?"
+    page_lede = "HQ creates it and keeps it the way you set it."
+    page_trail = (("All records", reverse_lazy("control_plane:list")),)
+
+    @override
+    def body(self):
+        # Only the kinds that stand on their own. One that declares a surface
+        # of its own is created from there, where the context it needs is
+        # already established.
+        return (
+            short_list(
+                "Things to add",
+                (
+                    (
+                        Cell(
+                            provider["label"],
+                            with_query(reverse("control_plane:create"), {"kind": provider["kind"]}),
+                        ).beside(
+                            provider["summary"],
+                            Phrase("Visible on the internet", Tone.ATTENTION) if provider["public_effect"] else None,
+                        ),
+                    )
+                    for provider in describe_providers()["providers"]
+                    if not provider["created_from"] and here((provider["kind"],))
+                ),
+            ),
+        )
+
+
+class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
     """Declare or amend one resource, on a form its provider generates.
 
     The write is the ``infrastructure.resource.create`` or ``.update``
@@ -57,7 +93,7 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
     create to the page that takes them.
     """
 
-    template_name = "control_plane/resource_form.html"
+    page_trail = (("All records", reverse_lazy("control_plane:list")),)
     # The one its route runs (``urls``): the create on a new record's, the
     # update on an existing one's.
     submits = CREATE_CAPABILITY
@@ -86,28 +122,7 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
     def get(self, request, *args, **kwargs):
         if self.kind in PROVIDERS:
             return super().get(request, *args, **kwargs)
-        return render(
-            request,
-            "control_plane/resource_kind.html",
-            {
-                # Only the kinds that stand on their own. One that declares
-                # a surface of its own is created from there, where the
-                # context it needs is already established.
-                "choices": [
-                    ListRow(
-                        RowTitle(
-                            provider["label"],
-                            with_query(reverse("control_plane:create"), {"kind": provider["kind"]}),
-                        ),
-                        detail=provider["summary"],
-                        state=Badge("Visible on the internet", Tone.ATTENTION) if provider["public_effect"] else None,
-                    )
-                    for provider in describe_providers()["providers"]
-                    if not provider["created_from"]
-                ],
-                **page_context("What do you want to add?", "HQ creates it and keeps it the way you set it."),
-            },
-        )
+        return ResourceKindView.as_view()(request)
 
     @override
     def post(self, request, *args, **kwargs):
@@ -166,32 +181,26 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
         # after saving would make the next step a navigation problem.
         return _after_save(self.request, self.kind, self.resource, saved)
 
+    @property
+    def verb(self) -> str:
+        return SAVE_CHANGES if self.resource else adding(lower_first(kind_label(self.kind)))
+
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        form, resource, kind = context["form"], self.resource, self.kind
-        return {
-            **context,
-            "kind": kind,
-            "resource": resource,
-            "label": kind_label(kind),
-            "spec": form,
-            "options_wrong": form.is_bound and bool(form.errors),
-            **_form_page(self.request, kind, resource),
-        }
+    def get_page_title(self):
+        held = self.resource
+        return f"Edit {record_name(held.kind, held.spec, held.key)}" if held else self.verb
 
-
-def _form_page(request, kind: str, resource) -> dict:
-    """The head and the closing row of the resource form, the same on a first
-    render and a retry."""
-
-    verb = SAVE_CHANGES if resource else adding(lower_first(kind_label(kind)))
-    return {
-        **page_context(f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb),
-        "form_verb": verb,
-        "cancel_url": _cancel_url(request, kind, resource),
-        "apply_note": _apply_note(kind),
-    }
+    @override
+    def body(self):
+        return (
+            Form(
+                self.form,
+                self.verb,
+                cancel=_cancel_url(self.request, self.kind, self.resource),
+                fields="control_plane/_resource_fields.html",
+                note=_apply_note(self.kind),
+            ),
+        )
 
 
 def _apply_note(kind: str) -> str:
@@ -369,35 +378,52 @@ class AdoptView(CommandPress):
         return page_url(Kind.SERVICE, answer["hostname"]) if answer["ok"] else super().went_to(answer)
 
 
-class CertificateUploadView(CapabilityCommandMixin, FormView):
+class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
     """Take a certificate generated elsewhere and hold it for installation."""
 
-    template_name = "control_plane/certificate_upload.html"
     form_class = CertificateUploadForm
     submits = UPLOAD
     target_argument = "key"
     success_url_name = "control_plane:detail"
+    page_lede = (
+        "A certificate and key issued by your offline CA. HQ installs it "
+        "wherever this certificate is used and keeps it for reuse."
+    )
 
-    def get_context_data(self, **kwargs):
-        resource = get_object_or_404(ManagedResource, key=self.kwargs["key"])
-        held = getattr(resource, "material", None)
-        return {
-            **super().get_context_data(**kwargs),
-            "resource": resource,
-            "store_ready": secrets.sealing_available(),
-            "material": (
-                Fact("Covers", Listed(*map(Cell.chip, held.domains), join="spaced")),
-                Fact("Expiry", expiry_phrase(held.not_after)),
-                Fact("Fingerprint", Code(f"{held.fingerprint_sha256[:16]}…")),
+    @cached_property
+    def resource(self) -> ManagedResource:
+        return get_object_or_404(ManagedResource, key=self.kwargs["key"])
+
+    @override
+    def get_page_title(self):
+        return f"Certificate for {self.resource.key}"
+
+    @override
+    def body(self):
+        held = getattr(self.resource, "material", None)
+        return (
+            Section(
+                "Current certificate",
+                (
+                    (
+                        Fact("Covers", codes(held.domains)),
+                        Fact("Expiry", expiry_phrase(held.not_after)),
+                        Fact("Fingerprint", Code(f"{held.fingerprint_sha256[:16]}…")),
+                    ),
+                    Cell("Uploading again replaces it. The key is never shown.", muted=True),
+                ),
             )
             if held
-            else (),
-            **page_context(
-                f"Certificate for {resource.key}",
-                "A certificate and key issued by your offline CA. HQ installs it "
-                "wherever this certificate is used and keeps it for reuse.",
+            else None,
+            Form(self.form, "Upload", cancel=self.resource.get_absolute_url())
+            if secrets.sealing_available()
+            # A private key is never kept in the clear because a setting is missing.
+            else Notice(
+                "Can't take a private key",
+                "HQ has no sealing key from its controller. A release of HQ's host gives it one.",
+                tone="error",
             ),
-        }
+        )
 
 
 class AdoptRecordView(CommandPress):

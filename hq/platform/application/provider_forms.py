@@ -110,6 +110,12 @@ class ProviderSpecForm(forms.Form):
         return [field for field in self if field.name not in self.spec_names]
 
     @property
+    def sent_back(self) -> bool:
+        """Whether something it was sent is refused, which a fold must not hide."""
+
+        return self.is_bound and bool(self.errors)
+
+    @property
     def _spec(self):
         return [field for field in self if field.name in self.spec_names]
 

@@ -1,4 +1,4 @@
-"""The secret shapes strike nothing the contract says or a provider was recorded answering,
+"""The secret shapes strike nothing the contract says or the controller reads of a provider,
 and a strike leaves a payload the contract still takes."""
 
 import json
@@ -92,19 +92,26 @@ class NamedMemberTests(SimpleTestCase):
         for name in secrets:
             with self.subTest(name=name):
                 self.assertEqual(struck({name: "example-value"}, declared)[0], {name: "[redacted]"})
+        # A name covers every string within it, and nothing but a string.
+        nested = {"credentials": {"value": "x", "count": 7, "listed": ["x", None, True]}}
+        self.assertEqual(
+            struck(nested, declared)[0],
+            {"credentials": {"value": "[redacted]", "count": 7, "listed": ["[redacted]", None, True]}},
+        )
         for name in ("sort_key", "public_key", "private_ip"):
             with self.subTest(name=name):
                 self.assertEqual(struck({name: "example-value"}, declared), ({name: "example-value"}, []))
 
 
 @tag("source")
-class RecordedPayloadTests(SimpleTestCase):
-    def test_every_recorded_provider_answer_passes(self):
-        recordings = sorted((ROOT / "controller" / "providers" / "testdata").glob("*.json"))
-        self.assertTrue(recordings)
-        for path in recordings:
-            with self.subTest(path=str(path.relative_to(ROOT))):
-                self.assertEqual(struck(json.loads(path.read_text()))[1], [])
+class ReadRecordTests(SimpleTestCase):
+    def test_every_record_the_controller_reads_arrives_whole(self):
+        readings = json.loads((ROOT / "controller" / "providers" / "testdata" / "readings.json").read_text())
+        declared = declared_names()
+        for kind, cases in readings.items():
+            for case in cases:
+                with self.subTest(kind=kind, case=case["case"]):
+                    self.assertEqual(struck(case.get("records"), declared)[1], [])
 
 
 def _shape(value: Any) -> Any:

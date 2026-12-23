@@ -4,7 +4,7 @@ import contextlib
 import functools
 import itertools
 import re
-from typing import override
+from typing import Any, override
 
 from django.conf import settings
 from django.db import DatabaseError, models
@@ -52,19 +52,16 @@ def object_type_label(stored: str) -> str:
     return capfirst(words)
 
 
-def free_slug(record: models.Model, text: str, fallback: str) -> str:
-    """The first slug no other row of ``record``'s model holds: ``text``
+def free_slug(rows: models.Manager[Any], column: str, text: str, fallback: str) -> str:
+    """The first slug none of ``rows`` holds in ``column``: ``text``
     slugified (``fallback`` when nothing of it survives), then ``-2``, ``-3``.
 
     One query for every slug that could collide, so a crowded name costs the
     same as a fresh one; the column's uniqueness still decides a race.
     """
 
-    length = longest(type(record), "slug")
-    base = (slugify(text) or fallback)[: length - 4].rstrip("-") or fallback
-    taken = set(
-        type(record)._default_manager.filter(slug__startswith=base).exclude(pk=record.pk).values_list("slug", flat=True)
-    )
+    base = (slugify(text) or fallback)[: longest(rows.model, column) - 4].rstrip("-") or fallback
+    taken = set(rows.filter(**{f"{column}__startswith": base}).values_list(column, flat=True))
     if base not in taken:
         return base
     return next(slug for n in itertools.count(2) if (slug := f"{base}-{n}") not in taken)
@@ -406,6 +403,26 @@ class AgentDevice(models.Model):
         return f"{self.identity} from {self.name or self.node_id}"
 
 
+class SessionGrant(models.Model):
+    """What a session signed in through the identity provider renews with (``core.oidc``).
+
+    A row of its own, since Django writes a session whole: a request side by
+    side with a renewal would put back a refresh token already spent. It goes
+    with its session.
+    """
+
+    session = models.OneToOneField("sessions.Session", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    # Never shown, logged or answered. Good only beside HQ's own client key.
+    refresh_token = models.TextField()
+    renew_at = models.DateTimeField()
+    # When the provider last said the session stands.
+    confirmed_at = models.DateTimeField()
+
+    @override
+    def __str__(self) -> str:
+        return "What a session renews with"
+
+
 class ActionItemRead(models.Model):
     """An action item a person has seen: which item, and which revision of it."""
 
@@ -430,6 +447,16 @@ class LinkedAccount(models.Model):
     ownership. Something else HQ reads can confirm it.
     """
 
+    class Provider(models.TextChoices):
+        GITHUB = "github", "GitHub"
+        # The tailnet login a person's provider signs as theirs, where their tailnet
+        # and their sign-in name them differently (docs/Security.md).
+        TAILNET = "tailscale", "Tailscale"
+        # The identity provider's own subject for the person: the one claim that names
+        # them and never changes. Kept as a digest of issuer and subject, which fits the
+        # column whatever length the provider's subjects are.
+        SIGN_IN = "oidc", "single sign-on"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="linked_accounts")
     provider = models.CharField(max_length=40)
     login = models.CharField(max_length=100)
@@ -444,7 +471,16 @@ class LinkedAccount(models.Model):
 
     @override
     def __str__(self) -> str:
-        return f"{self.login} on {self.provider}"
+        return f"{self.user.get_username()}'s {self.Provider(self.provider).label} account"
+
+    @property
+    def named(self) -> str:
+        """The account as a sentence names it: by its login, but for a sign-in's, which is a digest."""
+
+        label = self.Provider(self.provider).label
+        return (
+            f"your {label} account" if self.provider == self.Provider.SIGN_IN else f"the {label} account {self.login}"
+        )
 
 
 class PersonRole(models.Model):

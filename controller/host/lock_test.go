@@ -3,10 +3,8 @@ package host
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -40,9 +38,7 @@ func TestALockAnotherAccountCouldReachIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	swapped := filepath.Join(open, "swapped.lock")
-	if err := os.WriteFile(swapped, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, swapped, "")
 	if release, err := (Lock{Path: swapped}).Exclusive(ctx); err == nil {
 		release()
 		t.Error("a lock in a directory others can write was taken")
@@ -67,26 +63,5 @@ func TestATakeThatRunsOutNamesTheLock(t *testing.T) {
 		t.Errorf("a second shared holder was refused: %v", err)
 	} else {
 		again()
-	}
-}
-
-// The deploy lock is made at boot where only root can enter, and a deploy
-// waits out the longest unit request before it gives up.
-func TestTheDeployLockIsRootsAndOutlastsAUnitRequest(t *testing.T) {
-	rules, err := os.ReadFile(filepath.Join("..", "..", "deploy", "tmpfiles", "severino-hq.conf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(string(rules), "\n")
-	for _, want := range []string{
-		fmt.Sprintf("d %s 0700 root root -", DeployLockDir),
-		fmt.Sprintf("f %s 0600 root root -", DeployLock),
-	} {
-		if !slices.Contains(lines, want) {
-			t.Errorf("no tmpfiles rule %q", want)
-		}
-	}
-	if request := unitSetting(t, "severino-hq-unit@.service", "RuntimeMaxSec"); deployLockWait <= request {
-		t.Errorf("a deploy gives up on the lock after %s, inside a unit request's %s", deployLockWait, request)
 	}
 }

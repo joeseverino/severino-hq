@@ -8,7 +8,7 @@ from typing import Any
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .asks import FAILED, IDLE, RUNNING, approval_of
+from .asks import FAILED, IDLE, RUNNING
 from .sequence_steps import PERSON
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
@@ -26,7 +26,7 @@ def _asked(filed: Filed) -> ApprovalRequest | None:
 
 def _approval(filed: Filed) -> Read | None:
     held = _asked(filed)
-    return Read(approval_of(held), held=str(held.pk)) if held is not None else None
+    return Read.asked_of(held) if held is not None else None
 
 
 def _run(filed: Filed) -> Read | None:
@@ -56,6 +56,7 @@ CHANGE = SequenceSpec(
     # Work another workflow files is never filed here (``instances.file_in``).
     subject=lambda filed: filed if filed.runs or filed.held else None,
     asks=True,
+    stands_on=None,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),
         "running": Example("held-run-running", _UPGRADE, RUN, RUNNING, row="waiting"),

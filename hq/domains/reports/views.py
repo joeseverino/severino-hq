@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, override
 
 from django.core.exceptions import ImproperlyConfigured
@@ -15,16 +16,19 @@ from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import EXPENSE_CATEGORY_CHOICES, Expense
 from hq.domains.projects.models import Project
 from hq.domains.reports.services import YEAR_SUMMARY, ExportFormat, exported
-from hq.platform.application.card_items import ListRow, RowTitle
+from hq.platform.application.action_links import Press
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
+from hq.platform.application.moments import when_day
 from hq.platform.application.money import money
+from hq.platform.application.page_body import Band, Filters, Section, Select
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import years_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.short_lists import short_list
 from hq.platform.application.tables import Cell, DataTable, Fact, Field
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
@@ -63,89 +67,107 @@ def by_category(categories, choices, list_url: str, query: Mapping[str, Any] | N
 EXPENSE_CATEGORIES = (
     Field("Category", value=lambda row: Cell(row["label"], row["url"])),
     Field("Total", kind="numeric", css="key-col", value=lambda row: Cell(money(row["totals"].total))),
-    Field("Deductible (est.)", kind="numeric", value=lambda row: Cell(money(row["totals"].deductible))),
+    Field("Deductible (est.)", kind="numeric", css="key-col", value=lambda row: Cell(money(row["totals"].deductible))),
 )
 
 
 class ReportsView(PageMixin, TemplateView):
-    template_name = "reports/reports.html"
     page_title = "Reports"
 
-    @override
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+    @cached_property
+    def year(self) -> int:
         try:
-            year = int(self.request.GET.get("year") or timezone.localdate().year)
+            return int(self.request.GET.get("year") or timezone.localdate().year)
         except ValueError:
-            year = timezone.localdate().year
+            return timezone.localdate().year
 
+    @override
+    def body(self):
+        year = self.year
         expenses = Expense.objects.filter(date__year=year)
-        assets = Asset.objects.filter(purchase_date__year=year)
-
-        spent = cost_totals(expenses)
-        bought = cost_totals(assets)
-        expenses_url = with_query(reverse("expenses:list"), {"year": year})
-
-        ctx.update(
-            figures=(
-                Fact(
-                    f"Expenses {year}",
-                    money(spent.total),
-                    Linked(counted(spent.count, "expense"), expenses_url if spent.count else ""),
-                ),
-                Fact(f"Deductible (est.) {year}", money(spent.deductible)),
-                Fact(f"Assets {year}", money(bought.total), counted(bought.count, "asset")),
-            ),
-            year=year,
-            exports=_exports(year),
-            available_years=sorted(
-                {*years_of(Expense, "date"), *years_of(Asset, "purchase_date"), timezone.localdate().year},
-                reverse=True,
-            ),
-            expenses_by_category=DataTable.of(
-                "Expenses by category",
-                EXPENSE_CATEGORIES,
-                by_category(
-                    costs_by_category(expenses),
-                    EXPENSE_CATEGORY_CHOICES,
-                    reverse("expenses:list"),
-                    {"year": year},
+        spent, bought = cost_totals(expenses), cost_totals(Asset.objects.filter(purchase_date__year=year))
+        expenses_url = with_query(reverse("expenses:list"), {"year": year}) if spent.count else ""
+        years = {*years_of(Expense, "date"), *years_of(Asset, "purchase_date"), timezone.localdate().year}
+        return (
+            Filters((Select("year", sorted(years, reverse=True), year, "Year", at_once=True),)),
+            Section(
+                f"{year} totals",
+                Band(
+                    (
+                        Fact(
+                            f"Expenses {year}",
+                            money(spent.total),
+                            Linked(counted(spent.count, "expense"), expenses_url),
+                        ),
+                        Fact(f"Deductible (est.) {year}", money(spent.deductible)),
+                        Fact(f"Assets {year}", money(bought.total), counted(bought.count, "asset")),
+                    ),
+                    size="large",
                 ),
             ),
-            largest_expenses=[
-                ListRow(
-                    entity_link("expense", str(expense.pk), label=expense.label),
-                    detail=expense.get_category_display(),
-                    meta=money(expense.total_cost),
-                    at=expense.date,
-                )
-                for expense in expenses.order_by("-total_cost")[:10]
-            ],
-            assets_by_category=[
-                ListRow(
-                    RowTitle(row["label"], row["url"]),
-                    detail=counted(row["totals"].count, "asset"),
-                    meta=money(row["totals"].total) if row["totals"].total else "",
-                )
-                for row in by_category(
-                    costs_by_category(Asset.objects.all()),
-                    ASSET_CATEGORY_CHOICES,
-                    reverse("assets:list"),
-                )
-            ],
-            status_groups=[
-                Fact(
-                    label,
-                    Listed(*(Linked(f"{each['label']} {each['count']}", each["url"]) for each in counts), join="dots"),
-                )
-                for label, counts in (
-                    ("Writeups and pages", status_counts(ContentItem, reverse("content:list"))),
-                    ("Projects", status_counts(Project, reverse("projects:list"))),
-                )
-                if counts
-            ],
+            # A year with no expenses is said by the count above; its breakdowns do not draw.
+            Section(
+                f"Expenses by category, {year}",
+                DataTable.of(
+                    "",
+                    EXPENSE_CATEGORIES,
+                    by_category(
+                        costs_by_category(expenses),
+                        EXPENSE_CATEGORY_CHOICES,
+                        reverse("expenses:list"),
+                        {"year": year},
+                    ),
+                ),
+                counted=False,
+            ),
+            Section(
+                f"Largest expenses, {year}",
+                short_list(
+                    "",
+                    (
+                        (
+                            Cell.of(entity_link("expense", str(expense.pk), label=expense.label)).beside(
+                                expense.get_category_display()
+                            ),
+                            str(dotted(money(expense.total_cost), when_day(expense.date))),
+                        )
+                        for expense in expenses.order_by("-total_cost")[:10]
+                    ),
+                ),
+                counted=False,
+            ),
+            Section(
+                "By status",
+                tuple(
+                    Fact(
+                        label,
+                        dotted(*(Linked(f"{each['label']} {each['count']}", each["url"]) for each in counts)),
+                    )
+                    for label, counts in (
+                        ("Writeups and pages", status_counts(ContentItem, reverse("content:list"))),
+                        ("Projects", status_counts(Project, reverse("projects:list"))),
+                    )
+                    if counts
+                ),
+            ),
+            Section(
+                "Assets by category",
+                short_list(
+                    "",
+                    (
+                        (
+                            Cell(row["label"], row["url"]).beside(counted(row["totals"].count, "asset")),
+                            row["totals"].total or None,
+                        )
+                        for row in by_category(
+                            costs_by_category(Asset.objects.all()), ASSET_CATEGORY_CHOICES, reverse("assets:list")
+                        )
+                    ),
+                ),
+                counted=False,
+            ),
+            Section("Exports", _exports(year), lede="Leaves out secrets, sensitive text and receipts."),
         )
-        return ctx
 
 
 def _exports(year: int) -> tuple[Fact, ...]:
@@ -157,7 +179,7 @@ def _exports(year: int) -> tuple[Fact, ...]:
 
     # Each press posts the year shown, as the file its words name.
     offers = (
-        PageAction.post(YEAR_SUMMARY, sends={"year": str(year), "format": form}, variant=form)
+        PageAction.of(Press(YEAR_SUMMARY, sends={"year": str(year), "format": form}, variant=form))
         for form in SUMMARY_FORMATS
     )
     summaries = tuple(offer for offer in offers if offer)

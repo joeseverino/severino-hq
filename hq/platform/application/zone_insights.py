@@ -11,7 +11,8 @@ from functools import partial
 from typing import get_args
 
 from hq.domains.control_plane.certificate_authorities import UPLOADED
-from hq.domains.control_plane.names import in_zone, normalized_hostname
+from hq.domains.control_plane.names import in_zone
+from hq.domains.control_plane.observations.cloudflare import ZoneRecord as SweptZone
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_adapters.cloudflare import SSLMode, caa_parts
 from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFUSAL
@@ -26,13 +27,12 @@ from hq.platform.application.labels import dotted, lower_first, prose
 from hq.platform.application.routes import reverse
 
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
-from .card_items import Badge, ListRow, RowTitle
+from .answers.domain import InsightRowPart
 from .entity_links import entity_link
-from .facts import Subject, inventory_records, readings as stored_readings, refusals_about
+from .facts import Subject, readings as stored_readings, records_of, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
-from .tone import Tone
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
@@ -95,9 +95,12 @@ def services(zone) -> ZoneInsight | None:
         detail=detail,
         url=reverse("control_plane:services"),
         rows=tuple(
-            ListRow(
-                RowTitle(member.hostname, member.url),
-                state=Badge(member.status_label, Tone(member.status)) if member.status_label else None,
+            InsightRowPart(
+                title=member.hostname,
+                detail="",
+                url=member.url,
+                status=member.status if member.status_label else "",
+                badge=member.status_label,
             )
             for member in members
         ),
@@ -111,9 +114,9 @@ def _overlays(joined) -> str:
 
     counts: dict[str, set] = {}
     for item in joined:
-        if item.facet or not item.spec.joins_hostnames:
+        if item.facet or "hostnames" not in item.spec.joins_by:
             continue
-        counts.setdefault(item.relation, set()).update(item.hostnames)
+        counts.setdefault(item.relation, set()).update(item.on.hostnames)
     return str(dotted(*(f"{len(names)} {lower_first(relation)}" for relation, names in sorted(counts.items()))))
 
 
@@ -172,8 +175,10 @@ def _due(resource) -> str:
     if resource.kind != CERTIFICATE_KIND:
         return ""
     subject = RENEWALS.now().get(resource.key)
-    at = RENEWALS.of(subject, resource.key).at if subject is not None else None
-    return at.said if at is not None and at.title == RENEWAL.title and at.until is None else ""
+    way = RENEWALS.of(subject, resource.key) if subject is not None else None
+    if way is None or way.at is None or way.unread:
+        return ""
+    return way.at.said if way.at.title == RENEWAL.title and way.at.until is None else ""
 
 
 def _hostnames(provider, spec) -> tuple[str, ...]:
@@ -375,11 +380,7 @@ def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
 def zone_postures() -> dict[str, dict]:
     """Every domain's TLS posture as its last read holds it, by its name."""
 
-    postures: dict[str, dict] = {}
-    for _snapshot, record in inventory_records(ZONE_KIND):
-        if name := normalized_hostname(record.get("zone")):
-            postures[name] = dict(record.get("posture") or {})
-    return postures
+    return {record.zone: dict(record.posture) for record in records_of(SweptZone)}
 
 
 def stronger_postures(name: str, postures: dict[str, dict]) -> list[tuple[tuple[int, tuple[int, ...]], str, dict]]:

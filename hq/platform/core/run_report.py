@@ -7,7 +7,6 @@ import json
 import os
 import pickle
 import pstats
-import sys
 import traceback
 import unittest
 import unittest.util
@@ -35,9 +34,6 @@ REPORTS = "HQ_TEST_REPORTS"
 # profiler (profiling.sampling) reads another process's memory, which macOS
 # grants only to root.
 PROFILES = "HQ_TEST_PROFILES"
-# Set by a run that records what each test module ran (CI's suite, mise-tasks/test/suite): each class's
-# lines are kept under its module's name, for tools/gate/ran.py.
-RECORDING = "HQ_TEST_RECORD"
 # The frames a class's profile is summed up by, the costliest first.
 PROFILE_FRAMES = 25
 
@@ -289,22 +285,6 @@ class CompositionRemoteRunner(RemoteTestRunner):
     resultclass = CompositionRemoteResult
 
 
-def measuring(module: str) -> None:
-    """In a run that records what each test module ran, what runs from here on is kept under the test
-    module's name (a dynamic context): tools/gate/ran.py reads which tests ran which lines by it."""
-
-    # Imported only by a run under coverage, which the image never makes.
-    coverage = sys.modules.get("coverage")
-    current = coverage.Coverage.current() if coverage else None
-    if current is None or not os.environ.get(RECORDING):
-        return
-    current.switch_context(module)
-    # coverage's sysmon core, a fraction of the C tracer's cost, turns off each line's event once it has
-    # seen the line, so the context would miss every line an earlier module ran. Turned back on here,
-    # each line fires once more under the new context, and the context holds every line the module ran.
-    sys.monitoring.restart_events()
-
-
 class ClassTimedSuite(unittest.TestSuite):
     """A suite that sets each class up on a fresh process (``isolation_testing.fresh``),
     tells its result how long each class took, from its ``setUpClass`` to the
@@ -323,7 +303,6 @@ class ClassTimedSuite(unittest.TestSuite):
 
     def _handleClassSetUp(self, test, result):
         if type(test) is not getattr(result, "_previousTestClass", None):
-            measuring(type(test).__module__)
             fresh()
             stalls.stall_watch.mark(f"{unittest.util.strclass(type(test))} setUpClass")
             self._timing = (test, monotonic())
@@ -349,7 +328,7 @@ class ClassTimedSuite(unittest.TestSuite):
 
 def report_class_times(result, stream) -> None:
     """Every class of a run, the slowest first, appended to the job's summary
-    on GitHub too. What the run spent is tools/lib/measured's line."""
+    on GitHub too."""
 
     times = sorted(vars(result).get("class_times", {}).items(), key=lambda item: item[1], reverse=True)
     if not times:

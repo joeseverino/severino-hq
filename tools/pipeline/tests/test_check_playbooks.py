@@ -59,14 +59,9 @@ class CheckPlaybooksTests(SimpleTestCase):
             known = frozenset({"ansible.builtin.assert", "ansible.builtin.command"})
             return check(checkout(remote.path), role_spec=_spec, modules=lambda: known)
 
-    def test_a_change_that_asserts_after_its_work_is_adopted(self):
+    def test_a_change_is_adopted_only_while_it_asserts_after_its_work(self):
         self.assertEqual(self.refused(APPLY), ())
-
-    def test_a_change_that_asserts_nothing_after_its_work_is_refused(self):
-        silent = APPLY.split("  post_tasks:", maxsplit=1)[0]
-
-        (said,) = self.refused(silent)
-
+        (said,) = self.refused(APPLY.split("  post_tasks:", maxsplit=1)[0])
         self.assertTrue(said.startswith("playbooks/apply.hq.yml: "), said)
 
     @tag("source")

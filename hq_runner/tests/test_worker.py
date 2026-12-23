@@ -5,7 +5,8 @@ scan it claims reports the catalog it read, and a scan a crash cut short is
 read again.
 
 Every pass here runs over the fake bridge and runner (``fakes``): no host,
-socket or credential.
+socket or credential. Whatever it sends is held to the bridge contract
+(``PassTestCase.work``), so no test says a bound or a shape again.
 """
 
 import copy
@@ -13,60 +14,186 @@ import json
 import shlex
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+from hq_runner.ansible import arguments
+from hq_runner.bridge import BridgeError
+from hq_runner.claim import Refused
+from hq_runner.events import STATED_BYTES
 from hq_runner.journal import Journal
-from hq_runner.worker import LEASE_SECONDS, RENEW_EVERY_SECONDS, work_once
+from hq_runner.preview import PREVIEW_BYTES, handed
+from hq_runner.worker import RENEW_EVERY_SECONDS, work_once
 
 from . import fakes
+from .test_contract import departures
 
 PRIVATE_KEY = (
     "-----BEGIN OPENSSH PRIVATE KEY-----\n"
     "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n"
     "-----END OPENSSH PRIVATE KEY-----"
 )
+TOKEN = "ghs_example0123456789token"
+
+
+def crash():
+    raise SystemExit("the worker stopped")
 
 
 class PassTestCase(unittest.TestCase):
-    # The profile whose logins the worker is lent.
-    profile = fakes.PRIVILEGE
-
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.journal = Journal(Path(scratch.name) / "journal.json")
         self.clock = fakes.Clock()
 
-    def work(self, bridge: fakes.Bridge, runner: fakes.Runner, scan=fakes.scanned, secrets=()):
-        return work_once(
+    def work(self, bridge: fakes.Bridge, runner: Any, scan=fakes.scanned, secrets=(), reach=fakes.reach, profile=""):
+        """One pass, everything it sent held to the bridge contract."""
+
+        outcome = work_once(
             bridge,
             controller_id=fakes.WORKER,
-            profile=self.profile,
+            # The profile whose logins the worker is lent.
+            profile=profile or fakes.PRIVILEGE,
             installed=fakes.installed,
-            reach=fakes.reach,
+            reach=reach,
             journal=self.journal,
             runner=runner,
             scan=scan,
             clock=self.clock,
             secrets=secrets,
         )
+        for schema, sent in (("ControllerReport", bridge.reports), ("RunProgress", bridge.progress)):
+            for said in sent:
+                self.assertEqual(departures(schema, said), [])
+        return outcome
 
-    def only_report(self, bridge: fakes.Bridge) -> dict:
-        self.assertEqual(len(bridge.reports), 1, bridge.calls)
-        return bridge.reports[0]
+    def played(self, *events, claim=None, **runner) -> tuple[dict, list[dict]]:
+        """What a run whose events are ``events`` reports, and its tasks as HQ last held them."""
+
+        bridge = fakes.Bridge(claim or fakes.pending())
+        self.work(bridge, fakes.Runner(events, **runner))
+        (report,) = bridge.reports
+        return report, bridge.events
+
+    def tick(self) -> None:
+        self.clock.now += RENEW_EVERY_SECONDS
 
 
-class SuccessTests(PassTestCase):
-    def test_a_run_that_ends_well_reports_success_with_each_task_outcome(self):
+class RunTests(PassTestCase):
+    def test_a_run_is_the_installed_procedure_on_the_claimed_hosts_with_its_parameters(self):
+        for check in (True, False):
+            claim = fakes.pending(parameters={"service": "db"}, timeout=30)
+            claim["input"]["check"] = check
+            bridge, runner = fakes.Bridge(claim), fakes.Runner(fakes.WELL)
+
+            with self.subTest(check=check), tempfile.TemporaryDirectory() as private:
+                self.assertEqual(self.work(bridge, runner).operation, fakes.OPERATION)
+
+                (run,) = runner.runs
+                self.assertEqual(run.procedure, fakes.PROCEDURES[fakes.PROCEDURE])
+                self.assertEqual((run.hosts, run.parameters), ((fakes.APP,), {"service": "db"}))
+                self.assertEqual(run.timeout_seconds, 30)
+                self.assertIs("--check" in shlex.split(arguments(run, Path(private))["cmdline"]), check)
+                (report,) = bridge.reports
+                self.assertEqual((report["success"], report["observed_generation"]), (True, 2))
+                self.assertIsNone(self.journal.read())
+
+    def test_a_worker_claims_its_own_profiles_runs_and_only_the_read_one_scans(self):
+        for profile, scans in ((fakes.PRIVILEGE, False), ("read", True)):
+            bridge = fakes.Bridge()
+            self.assertIsNone(self.work(bridge, fakes.Runner(), profile=profile))
+            ((_claim, asked),) = bridge.calls
+            self.assertEqual((asked["profile"], bridge.reports), (profile, []))
+            self.assertIn("automation.operation:run", asked["capabilities"])
+            self.assertIs("automation.source:scan" in asked["capabilities"], scans)
+
+    def test_a_claim_that_does_not_bind_a_run_is_refused_before_it_runs(self):
+        """What a procedure may do on a host is what its reviewed record says,
+        so a claim short of one, or beside one, plays nothing."""
+
+        def changed(change: Callable[[dict, dict], object], **asked) -> dict:
+            claim = fakes.pending(**asked)
+            change(claim["input"], claim["resource"]["spec"])
+            return claim
+
+        without_input = fakes.pending()
+        del without_input["input"]
+        for case, claim, said in (
+            ("another revision than installed", fakes.pending(revision=fakes.OTHER_REVISION), "reviewed at"),
+            ("no input", without_input, "no run input"),
+            (
+                "a procedure not installed",
+                changed(
+                    lambda run, spec: (run.update(operation="example.other"), spec.update(operation="example.other"))
+                ),
+                "example.other",
+            ),
+            (
+                "another procedure than its record",
+                changed(lambda run, _: run.update(operation="example.other")),
+                "another procedure",
+            ),
+            ("no machine", changed(lambda run, _: run.update(hosts=[])), "no machine"),
+            ("a check spelled as a word", changed(lambda run, _: run.update(check="true")), "check"),
+            ("a check spelled as a number", changed(lambda run, _: run.update(check=1)), "check"),
+            ("a check left null", changed(lambda run, _: run.update(check=None)), "check"),
+            ("a read naming a privilege", fakes.pending(effect="read"), "privilege"),
+            (
+                "a machine the read login does not reach",
+                fakes.pending(effect="read", privilege=""),
+                "as the read profile",
+            ),
+            (
+                "a machine its tasks are delegated to",
+                changed(lambda _, spec: spec.update(delegates_to=["db.example.com"])),
+                "db.example.com",
+            ),
+        ):
+            with self.subTest(case):
+                bridge, runner = fakes.Bridge(claim), fakes.Runner(fakes.RECORDED)
+                self.work(bridge, runner)
+                (report,) = bridge.reports
+                self.assertEqual((runner.runs, bridge.progress, report["success"]), ([], [], False))
+                self.assertEqual(report["outcome"]["ending"], "refused")
+                self.assertIn(said, report["outcome"]["message"])
+
+    def test_a_run_goes_through_its_privileges_login_and_one_naming_none_never_escalates(self):
+        for asked, login, escalates in (
+            ({}, fakes.PRIVILEGE, True),
+            ({"effect": "read", "privilege": ""}, "read", False),
+            ({"effect": "infrastructure_change", "privilege": ""}, "read", False),
+        ):
+            looked: list[tuple[str, str]] = []
+
+            def reach(host: str, profile: str, looked=looked):
+                looked.append((host, profile))
+                return fakes.reach(host, fakes.PRIVILEGE)
+
+            with self.subTest(**asked):
+                runner = fakes.Runner()
+                self.work(fakes.Bridge(fakes.pending(**asked)), runner, reach=reach)
+                (run,) = runner.runs
+                self.assertEqual((looked, run.escalates), ([(fakes.APP, login)], escalates))
+
+
+class EventTests(PassTestCase):
+    def test_each_task_reaches_hq_as_it_starts_and_as_it_ends_while_the_run_runs(self):
         bridge = fakes.Bridge(fakes.pending())
-        runner = fakes.Runner(fakes.WELL)
+        heard: list[list[tuple[str, str]]] = []
 
-        outcome = self.work(bridge, runner)
+        def hears():
+            heard.append([(e["task"], e["outcome"]) for e in bridge.events])
 
-        report = self.only_report(bridge)
-        self.assertEqual(outcome.operation, fakes.OPERATION)
-        self.assertTrue(report["success"])
-        self.assertEqual(report["observed_generation"], 2)
+        self.work(bridge, fakes.Runner(fakes.WELL, between=hears))
+
+        # What HQ held as each event after the first arrived, which the worker's
+        # renewal on ansible-runner's ask after the one before it sent.
+        said = {f"{each['event']}:{each.get('event_data', {}).get('task')}": at for at, each in enumerate(fakes.WELL)}
+        self.assertEqual(heard[said["runner_on_ok:Say hello"]], [("Say hello", "started")])
+        self.assertEqual(heard[said["playbook_on_task_start:Touch a file"]], [("Say hello", "ok")])
+        self.assertEqual(heard[said["runner_on_ok:Touch a file"]], [("Say hello", "ok"), ("Touch a file", "started")])
         self.assertEqual(
             [(e["host"], e["task"], e["outcome"]) for e in bridge.events],
             [
@@ -76,561 +203,219 @@ class SuccessTests(PassTestCase):
                 ("localhost", "Skip me", "skipped"),
             ],
         )
-        self.assertNotIn("status", report)
-        self.assertIsNone(self.journal.read())
 
-    def test_each_task_reaches_hq_as_it_starts_and_as_it_ends_while_the_run_runs(self):
-        bridge = fakes.Bridge(fakes.pending())
-        heard: list[list[tuple[str, str]]] = []
-        runner = fakes.Runner(
-            fakes.WELL, between=lambda: heard.append([(e["task"], e["outcome"]) for e in bridge.events])
-        )
-
-        self.work(bridge, runner)
-
-        # What HQ held as each event after the first arrived, which the worker's
-        # renewal on ansible-runner's ask after the one before it sent.
-        said = {
-            str(event["event"]) + ":" + str(event.get("event_data", {}).get("task")): at
-            for at, event in enumerate(fakes.WELL)
-        }
-        self.assertEqual(heard[said["runner_on_ok:Say hello"]], [("Say hello", "started")])
-        self.assertEqual(heard[said["playbook_on_task_start:Touch a file"]], [("Say hello", "ok")])
-        self.assertEqual(heard[said["runner_on_ok:Touch a file"]], [("Say hello", "ok"), ("Touch a file", "started")])
-        self.assertNotIn("events", self.only_report(bridge))
-
-    def test_a_task_that_polls_stands_started_until_it_ends_and_no_pass_s_output_leaves_the_worker(self):
-        line = fakes.RETRY["event_data"]["res"]["stdout"]
-        started = copy.deepcopy(fakes.RETRY)
-        started["event"] = "runner_on_start"
+    def test_a_task_that_polls_stands_started_until_it_ends_and_the_output_of_no_pass_leaves_the_worker(self):
+        started, ended = copy.deepcopy(fakes.RETRY), copy.deepcopy(fakes.RETRY)
+        started["event"], ended["event"] = "runner_on_start", "runner_on_ok"
         del started["event_data"]["res"]
-        ended = copy.deepcopy(fakes.RETRY)
-        ended["event"] = "runner_on_ok"
         bridge = fakes.Bridge(fakes.pending())
-        heard: list[list[tuple[str, str, str]]] = []
-        runner = fakes.Runner(
-            [started, fakes.RETRY, fakes.RETRY, ended],
-            between=lambda: heard.append([(e["task"], e["outcome"], e["message"]) for e in bridge.events]),
+
+        self.work(bridge, fakes.Runner([started, fakes.RETRY, fakes.RETRY, ended]))
+
+        held = [[(e["outcome"], e["message"]) for e in sent["events"]] for sent in bridge.progress if "events" in sent]
+        self.assertEqual((held[0], held[-1]), ([("started", "")], [("ok", "")]))
+        self.assertTrue(all(each in (held[0], held[-1]) for each in held))
+        line = fakes.RETRY["event_data"]["res"]["stdout"]
+        self.assertNotIn(line, json.dumps([bridge.reports, bridge.progress]))
+
+    def test_what_a_task_said_is_kept_apart_from_its_warnings_its_data_and_what_it_hid(self):
+        _, (warned,) = self.played(fakes.WARNED)
+        self.assertEqual(warned["outcome"], "ok")
+        self.assertIn("Not all paths examined", warned["message"])
+        self.assertIn("Skipped '/srv/example/closed/inner' path", *warned["warnings"])
+
+        _, data = self.played(*fakes.SAID_DATA)
+        self.assertEqual(
+            [(json.loads(each["data"]), each["message"]) for each in data],
+            [(event["event_data"]["res"]["msg"], "") for event in fakes.SAID_DATA],
         )
 
-        self.work(bridge, runner)
-
-        task = fakes.RETRY["event_data"]["task"]
-        self.assertEqual(heard[2], [(task, "started", "")])
-        self.assertEqual(heard[3], [(task, "started", "")])
-        self.assertNotIn(line, json.dumps([self.only_report(bridge), bridge.progress, heard]))
-        self.assertEqual([(e["task"], e["outcome"], e["message"]) for e in bridge.events], [(task, "ok", "")])
-
-    def test_a_task_that_warned_is_reported_as_it_ended_with_its_warnings_beside(self):
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner([fakes.WARNED]))
-
-        (event,) = bridge.events
-        self.assertEqual(event["outcome"], "ok")
-        self.assertIn("Not all paths examined", event["message"])
-        (warning,) = event["warnings"]
-        self.assertIn("Skipped '/srv/example/closed/inner' path", warning)
-
-    def test_a_task_that_said_data_reports_it_as_json_apart_from_its_words(self):
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner(fakes.SAID_DATA))
-
-        said = [json.loads(event["data"]) for event in bridge.events]
-        self.assertEqual(said, [event["event_data"]["res"]["msg"] for event in fakes.SAID_DATA])
-        self.assertEqual([event["message"] for event in bridge.events], ["", ""])
+        _, (hidden,) = self.played(fakes.recorded("Hidden", "runner_on_ok"))
+        self.assertIn("no_log", hidden["message"])
 
     def test_ansibles_own_check_of_a_roles_arguments_is_reported_only_when_it_fails(self):
-        bridge = fakes.Bridge(fakes.pending())
+        passed, task, failed = (event["event_data"]["task"] for event in fakes.CHECKED)
+        _, events = self.played(*fakes.CHECKED, status="failed")
+        self.assertEqual(passed, failed)
+        self.assertEqual([(e["task"], e["outcome"]) for e in events], [(task, "ok"), (failed, "failed")])
 
-        self.work(bridge, fakes.Runner(fakes.CHECKED, status="failed"))
-
-        passed, task, failed = (event["event_data"] for event in fakes.CHECKED)
-        self.assertEqual(
-            [(e["task"], e["outcome"]) for e in bridge.events],
-            [(task["task"], "ok"), (failed["task"], "failed")],
-        )
-        self.assertEqual(passed["task"], failed["task"])
-
-    def test_what_runs_is_the_installed_procedure_on_the_claimed_hosts_with_its_parameters(self):
-        bridge = fakes.Bridge(fakes.pending(parameters={"service": "db"}))
-        runner = fakes.Runner()
-
-        self.work(bridge, runner)
-
-        (run,) = runner.runs
-        self.assertEqual(run.procedure, fakes.PROCEDURES[fakes.PROCEDURE])
-        self.assertEqual(run.hosts, (fakes.APP,))
-        self.assertEqual(run.parameters, {"service": "db"})
-        action, sent = bridge.calls[0]
-        self.assertEqual(action, "claim")
-        self.assertEqual(sent["profile"], fakes.PRIVILEGE)
-        self.assertIn("automation.operation:run", sent["capabilities"])
-        # A scan is the read profile's worker's alone.
-        self.assertNotIn("automation.source:scan", sent["capabilities"])
-
-    def test_a_preview_runs_in_check_mode_and_any_other_spelling_of_one_runs_nothing(self):
-        from hq_runner.ansible import arguments
-
-        for check in (True, False):
-            with self.subTest(check=check), tempfile.TemporaryDirectory() as private:
-                claim = fakes.pending()
-                claim["input"]["check"] = check
-                runner = fakes.Runner()
-
-                self.work(fakes.Bridge(claim), runner)
-
-                (run,) = runner.runs
-                self.assertIs("--check" in shlex.split(arguments(run, Path(private))["cmdline"]), check)
-        for spelled in ("true", 1, None):
-            with self.subTest(check=spelled):
-                claim = fakes.pending()
-                claim["input"]["check"] = spelled
-                bridge, runner = fakes.Bridge(claim), fakes.Runner()
-
-                self.work(bridge, runner)
-
-                self.assertEqual(runner.runs, [])
-                self.assertEqual(self.only_report(bridge)["outcome"]["ending"], "refused")
-
-    def test_nothing_waiting_runs_nothing_and_reports_nothing(self):
-        bridge = fakes.Bridge()
-        runner = fakes.Runner()
-
-        self.assertIsNone(self.work(bridge, runner))
-
-        self.assertEqual(runner.runs, [])
-        self.assertEqual(bridge.reports, [])
+    def test_a_run_past_the_most_tasks_a_report_lists_still_lists_what_failed(self):
+        long = fakes.recorded("Say hello", "runner_on_ok")
+        long["event_data"]["res"]["msg"] = long["event_data"]["task"] = "x" * 5000
+        report, events = self.played(*[long] * 250, fakes.recorded("Fail", "runner_on_failed"), status="failed")
+        self.assertIn("are not listed", report["message"])
+        self.assertEqual(events[-1]["outcome"], "failed")
 
 
-class ResultTests(PassTestCase):
-    """A run that succeeded says the result its playbook stated."""
-
-    def test_the_result_a_playbook_states_with_set_stats_is_its_report_s_message(self):
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner([*fakes.WELL[:-1], fakes.STATED]))
-
-        report = self.only_report(bridge)
-        self.assertTrue(report["success"])
-        self.assertEqual(report["outcome"]["message"], fakes.STATED["event_data"]["artifact_data"]["result"])
-
-    def test_a_result_set_machine_by_machine_names_each_machine(self):
-        stated = json.loads(json.dumps(fakes.STATED))
-        stated["event_data"]["artifact_data"]["result"] = {"example-b": "Two", "example-a": "One"}
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner([stated]))
-
-        self.assertEqual(self.only_report(bridge)["outcome"]["message"], "example-a: One; example-b: Two")
-
-
-class StatedTests(PassTestCase):
-    """A run's report carries the readings its playbook stated
-    (``fakes.READINGS``, recorded on two machines and one planted beside them),
-    about its own machines alone, each part whole or left out and said."""
-
-    def stating(self, artifact=None, *, parameters=None):
-        event = json.loads(json.dumps(fakes.READINGS))
-        if artifact is not None:
-            event["event_data"]["artifact_data"] = artifact
-        bridge = fakes.Bridge(fakes.pending(parameters=parameters))
-        self.work(bridge, fakes.Runner([*fakes.WELL[:-1], event]))
-        return self.only_report(bridge)
-
-    def test_the_readings_a_playbook_stated_on_the_run_s_machine_are_reported(self):
-        recorded = fakes.READINGS["event_data"]["artifact_data"]
-
-        report = self.stating()
-
-        self.assertTrue(report["success"])
-        self.assertEqual(report["stated"], {"readings": {fakes.APP: recorded["readings"][fakes.APP]}})
-        self.assertEqual(sorted(report["stated"]["readings"][fakes.APP]), ["host.filesystem", "host.reboot"])
-
-    def test_what_it_stated_about_a_machine_the_run_is_not_on_is_left_out_and_said(self):
-        report = self.stating()
-
-        stated_on = {machine for stat in report["stated"].values() for machine in stat}
-        self.assertEqual(stated_on, {fakes.APP})
-        self.assertNotIn("elsewhere.example.com", json.dumps(report))
-        self.assertNotIn("db.example.com", json.dumps(report["stated"]))
-        # db.example.com's readings and elsewhere.example.com's.
-        self.assertIn("2 parts", report["message"])
-        self.assertIn("for a machine it was not run on", report["message"])
-
-    def test_a_part_past_a_bound_is_left_out_whole_and_the_rest_reported(self):
-        record = {"mount": "/", "free_bytes": 1, "total_bytes": 2, "read_at": "2026-11-13T12:00:00Z"}
-        long = "x" * 501
-        cases = {
-            "more records of one kind than the bound": {"host.filesystem": [record] * 201},
-            "a value longer than a text": {"host.filesystem": [{**record, "mount": long}]},
-            "a nested value longer than a text": {"host.filesystem": [{"packages": [long]}]},
-            "a member name longer than a text": {"host.filesystem": [{long: 1}]},
-            "a kind named past its bound": {"host." + "x" * 96: [record]},
-        }
-        for case, kinds in cases.items():
-            with self.subTest(case):
-                report = self.stating({"readings": {fakes.APP: {**kinds, "host.reboot": [{"required": True}]}}})
-
-                self.assertEqual(report["stated"], {"readings": {fakes.APP: {"host.reboot": [{"required": True}]}}})
-                self.assertIn(
-                    "1 part of what the playbook stated is not reported: 1 past the bridge's bounds", report["message"]
-                )
-
-    def test_everything_stated_past_the_bound_in_all_is_left_out(self):
-        from hq_runner.events import STATED_BYTES
-
-        kinds = {f"host.part{index}": [{"text": "x" * 400} for _ in range(10)] for index in range(20)}
-
-        report = self.stating({"readings": {fakes.APP: kinds}})
-
-        self.assertGreater(len(json.dumps(kinds)), STATED_BYTES)
-        self.assertNotIn("stated", report)
-        self.assertIn(
-            "20 parts of what the playbook stated are not reported: 20 past the bridge's bounds", report["message"]
-        )
-
-    def test_a_part_that_is_no_reading_is_left_out(self):
-        cases = {
-            "readings that are not keyed by machine": {"readings": ["host.filesystem"]},
-            "a machine's readings that are not keyed by kind": {"readings": {fakes.APP: ["host.filesystem"]}},
-            "records that are not a list": {"readings": {fakes.APP: {"host.filesystem": {"mount": "/"}}}},
-            "a record that is not an object": {"readings": {fakes.APP: {"host.filesystem": ["/"]}}},
-        }
-        for case, artifact in cases.items():
-            with self.subTest(case):
-                report = self.stating(artifact)
-
-                self.assertNotIn("stated", report)
-                self.assertIn("not shaped as a reading", report["message"])
-
-
-class PreviewTests(PassTestCase):
-    """A run's report carries the file its playbook wrote of each of its
-    machines whole, as written, and leaves out whole and says any other."""
-
-    def previewing(self, preview):
-        bridge = fakes.Bridge(fakes.pending())
-        self.work(bridge, fakes.Runner(fakes.WELL, preview=preview))
-        return self.only_report(bridge)
-
-    def test_a_machine_s_file_is_reported_whole_as_written(self):
-        said = "".join(f"TASK [Task {n}] ***\n  - before\n  + after\n" for n in range(300)) + "x" * 600 + "\n"
-
-        report = self.previewing({fakes.APP: said.encode()})
-
-        self.assertEqual(report["preview"], {fakes.APP: said})
-        self.assertEqual(report["message"], "")
-
-    def test_a_file_of_a_machine_the_run_is_not_on_is_left_out_and_said(self):
-        report = self.previewing({fakes.APP: b"mine", "elsewhere.example.com": b"theirs"})
-
-        self.assertEqual(report["preview"], {fakes.APP: "mine"})
-        self.assertIn(
-            "1 file of what the playbook changes is not reported: 1 for a machine it was not run on", report["message"]
-        )
-
-    def test_a_file_past_the_bound_is_left_out_whole(self):
-        from hq_runner.preview import PREVIEW_BYTES
-
-        report = self.previewing({fakes.APP: b"x" * (PREVIEW_BYTES + 1)})
-
-        self.assertNotIn("preview", report)
-        self.assertIn("1 past the bridge's bounds", report["message"])
-
-    def test_what_is_no_regular_file_is_left_out_and_a_link_is_never_followed(self):
-        from hq_runner.preview import handed
-
-        with tempfile.TemporaryDirectory() as scratch:
-            directory = Path(scratch, "preview")
-            directory.mkdir()
-            secret = Path(scratch, "secret")
-            secret.write_text("not the playbook's", encoding="utf-8")
-            (directory / fakes.APP).symlink_to(secret)
-            report = self.previewing(handed(directory))
-
-        self.assertNotIn("preview", report)
-        self.assertNotIn("not the playbook's", json.dumps(report))
-        self.assertIn("1 not a regular file", report["message"])
-
-
-class FailedRunTests(PassTestCase):
-    def test_a_failed_task_reports_failure_and_names_the_task_and_the_machine_it_acted_on(self):
+class EndingTests(PassTestCase):
+    def test_a_run_says_how_it_ended_and_on_what(self):
         # A delegated task's result as ansible-core 2.22 records it, under the
         # play's host, naming the machine delegated to.
-        delegated = [fakes.recorded("Fail", "runner_on_start"), fakes.recorded("Fail", "runner_on_failed")]
-        delegated[1]["event_data"]["res"]["_ansible_delegated_vars"] = {
+        delegated = fakes.recorded("Fail", "runner_on_failed")
+        delegated["event_data"]["res"]["_ansible_delegated_vars"] = {
             "ansible_delegated_host": "delegate.example.com",
             "ansible_connection": "ssh",
         }
-        for events, host in ((fakes.RECORDED, "localhost"), (delegated, "delegate.example.com")):
-            with self.subTest(host):
-                bridge = fakes.Bridge(fakes.pending())
-
-                self.work(bridge, fakes.Runner(events, status="failed"))
-
-                report = self.only_report(bridge)
+        unparsed, absent = fakes.STOPPED["broken_role"], fakes.STOPPED["missing_collection"]
+        for case, events, status, outcome, last in (
+            ("a failed task", fakes.RECORDED, "failed", ("task_failed", "Fail", "localhost"), "failed"),
+            ("a delegated one", [delegated], "failed", ("task_failed", "Fail", "delegate.example.com"), "failed"),
+            # An error line never replaces it.
+            (
+                "a failed task and an error",
+                [*unparsed, *fakes.RECORDED],
+                "failed",
+                ("task_failed", "Fail", "localhost"),
+                "failed",
+            ),
+            ("a machine not reached", [fakes.UNREACHED], "failed", ("unreachable", None, fakes.APP), "unreachable"),
+            ("a login's key refused", [fakes.KEY_REFUSED], "failed", ("key_refused", None, fakes.APP), "refused"),
+            ("its timeout", fakes.OUTCOMES[:2], "timeout", ("timed_out", None, None), "changed"),
+            ("stopped before its first task", unparsed, "failed", ("errored", None, None), None),
+            ("a module it lacks", absent, "failed", ("errored", None, None), None),
+        ):
+            with self.subTest(case):
+                report, held = self.played(*events, status=status)
                 self.assertFalse(report["success"])
-                outcomes = [(e["host"], e["task"], e["outcome"]) for e in bridge.events]
-                self.assertIn((host, "Fail", "failed"), outcomes)
-                self.assertNotIn("started", [outcome for _, _, outcome in outcomes])
-                self.assertEqual(
-                    {key: report["outcome"][key] for key in ("ending", "task", "host")},
-                    {"ending": "task_failed", "task": "Fail", "host": host},
-                )
+                ending, task, host = outcome
+                said = report["outcome"]
+                self.assertEqual(said["ending"], ending)
+                if task or host:
+                    self.assertEqual((task or said["task"], said["host"]), (said["task"], host))
+                self.assertEqual(held[-1]["outcome"] if held else None, last)
+                self.assertNotIn("started", [each["outcome"] for each in held])
 
-    def test_a_machine_that_refused_the_login_s_key_is_told_apart_from_one_not_reached(self):
-        cases = {
-            "unreachable": (fakes.UNREACHED, "unreachable", ""),
-            "key refused": (fakes.KEY_REFUSED, "key_refused", "example-change"),
-        }
-        for name, (event, ending, login) in cases.items():
-            with self.subTest(name):
-                bridge = fakes.Bridge(fakes.pending())
-
-                self.work(bridge, fakes.Runner([event], status="failed"))
-
-                report = self.only_report(bridge)
-                self.assertEqual(
-                    {key: report["outcome"][key] for key in ("ending", "host", "message")},
-                    {"ending": ending, "host": fakes.APP, "message": login},
-                )
-                self.assertEqual([e["outcome"] for e in bridge.events], ["refused" if login else "unreachable"])
-
-
-class StoppedRunTests(PassTestCase):
-    """A run Ansible stops before its first task says the error it stopped
-    with, from the runs ``fakes.STOPPED`` recorded."""
-
-    def test_a_run_stopped_before_its_first_task_says_ansible_s_error_and_where(self):
-        cases = {
-            "broken_role": ("YAML parsing failed", "roles/broken/tasks/main.yml:4:1"),
-            "missing_collection": ("example.absent.compose_restart", "playbooks/missing_collection.yml:7:7"),
-        }
-        for name, (said, where) in cases.items():
-            with self.subTest(name):
-                bridge = fakes.Bridge(fakes.pending())
-
-                self.work(bridge, fakes.Runner(fakes.STOPPED[name], status="failed"))
-
-                report = bridge.reports[-1]
-                self.assertFalse(report["success"])
-                self.assertEqual(bridge.events, [])
-                self.assertEqual(report["outcome"]["ending"], "errored")
-                message = report["outcome"]["message"]
+    def test_a_run_ansible_stopped_says_its_error_and_where_in_the_project(self):
+        elsewhere = copy.deepcopy(fakes.STOPPED["missing_collection"])
+        for event in elsewhere:
+            event["stdout"] = event["stdout"].replace("/srv/example/project", "/srv/example/elsewhere")
+        for events, said, where in (
+            (fakes.STOPPED["broken_role"], "YAML parsing failed", "roles/broken/tasks/main.yml:4:1"),
+            (
+                fakes.STOPPED["missing_collection"],
+                "example.absent.compose_restart",
+                "playbooks/missing_collection.yml:7:7",
+            ),
+            # A place outside the project is never said.
+            (elsewhere, "example.absent.compose_restart", ""),
+        ):
+            with self.subTest(said=said, where=where):
+                message = self.played(*events, status="failed")[0]["outcome"]["message"]
                 self.assertIn(said, message)
                 self.assertIn(where, message)
-                self.assertNotIn("/srv/example/project", message)
-                self.assertNotIn("\x1b", message)
-                self.assertNotIn("[ERROR]", message)
+                for never in ("/srv/example", "\x1b", "[ERROR]"):
+                    self.assertNotIn(never, message)
 
-    def test_an_error_line_never_replaces_a_failed_task(self):
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner([*fakes.STOPPED["broken_role"], *fakes.RECORDED], status="failed"))
-
-        report = bridge.reports[-1]
-        self.assertEqual(report["outcome"]["ending"], "task_failed")
-        self.assertNotIn("YAML parsing failed", report["outcome"]["message"])
-        self.assertIn("failed", [event["outcome"] for event in bridge.events])
-
-    def test_a_place_outside_the_project_is_never_said(self):
-        moved = json.loads(json.dumps(fakes.STOPPED["missing_collection"]))
-        for event in moved:
-            event["stdout"] = event["stdout"].replace("/srv/example/project", "/srv/example/elsewhere")
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner(moved, status="failed"))
-
-        message = bridge.reports[-1]["outcome"]["message"]
-        self.assertIn("example.absent.compose_restart", message)
-        self.assertNotIn("elsewhere", message)
-
-
-class TimeoutTests(PassTestCase):
-    def test_a_run_ansible_runner_ended_at_its_timeout_reports_timed_out(self):
-        bridge = fakes.Bridge(fakes.pending(timeout=30))
-        runner = fakes.Runner(fakes.OUTCOMES[:2], status="timeout")
-
-        self.work(bridge, runner)
-
-        (run,) = runner.runs
-        self.assertEqual(run.timeout_seconds, 30)
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertEqual(report["outcome"]["ending"], "timed_out")
-        self.assertEqual(len(bridge.events), 2)
-
-
-class LeaseTests(PassTestCase):
-    def test_a_long_run_renews_its_lease_as_it_goes(self):
-        bridge = fakes.Bridge(fakes.pending(timeout=3600))
-
-        def later():
-            self.clock.now += RENEW_EVERY_SECONDS
-
+    def test_a_long_run_renews_its_lease_each_interval_and_stops_when_hq_says_so(self):
         # Events that begin no task on a machine, so only time asks for a renewal.
         quiet = [event for event in fakes.RECORDED if event["event"] == "playbook_on_task_start"][:4]
-        self.work(bridge, fakes.Runner(quiet, between=later))
+        bridge = fakes.Bridge(fakes.pending())
+        self.work(bridge, fakes.Runner(quiet, between=self.tick))
+        self.assertEqual([action for action, _ in bridge.calls].count("renew"), len(quiet))
+        self.assertTrue(bridge.reports[0]["success"])
 
-        renewals = [call for call in bridge.calls if call[0] == "renew"]
-        # One per renewal interval that passed.
-        self.assertEqual(len(renewals), 4)
-        self.assertTrue(all(call[1]["operation"] == fakes.OPERATION for call in renewals))
-        self.assertLess(RENEW_EVERY_SECONDS * 2, LEASE_SECONDS)
-        self.assertTrue(self.only_report(bridge)["success"])
-
-    def test_a_pause_answered_to_a_renewal_stops_the_run_and_it_reports(self):
-        held = {"ok": True, "continue": False, "reason": "Held", "lease_expires_at": "2026-10-03T12:04:00+00:00"}
-        bridge = fakes.Bridge(fakes.pending(), renewals=[held])
-
-        def later():
-            self.clock.now += RENEW_EVERY_SECONDS
-
-        runner = fakes.Runner(fakes.OUTCOMES, between=later)
-
-        self.work(bridge, runner)
-
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertEqual(report["outcome"]["ending"], "paused")
-        self.assertEqual(len(bridge.events), 1)
-
-    def test_a_cancelled_run_stops_at_its_next_renewal(self):
-        cancelled = {"ok": True, "continue": False, "reason": "Cancelled", "lease_expires_at": None}
-        bridge = fakes.Bridge(fakes.pending(), renewals=[cancelled])
-
-        def later():
-            self.clock.now += RENEW_EVERY_SECONDS
-
-        self.work(bridge, fakes.Runner(fakes.OUTCOMES, between=later))
-
-        self.assertEqual(self.only_report(bridge)["outcome"]["ending"], "cancelled")
+        for reason, ending in (("Held", "paused"), ("Cancelled", "cancelled")):
+            stop = {"ok": True, "continue": False, "reason": reason, "lease_expires_at": None}
+            bridge = fakes.Bridge(fakes.pending(), renewals=[stop])
+            with self.subTest(reason):
+                self.work(bridge, fakes.Runner(fakes.OUTCOMES, between=self.tick))
+                (report,) = bridge.reports
+                self.assertEqual((report["success"], report["outcome"]["ending"]), (False, ending))
+                self.assertEqual(len(bridge.events), 1, "nothing plays past the stop")
 
 
-class InvalidClaimTests(PassTestCase):
-    def test_a_run_reviewed_at_another_revision_than_installed_is_refused_before_it_runs(self):
-        bridge = fakes.Bridge(fakes.pending(revision=fakes.OTHER_REVISION))
-        runner = fakes.Runner(fakes.RECORDED)
+class StatedTests(PassTestCase):
+    """A run's report carries what its playbook stated: its result, and the
+    readings and previewed files of the run's own machines, each part whole or
+    left out and said."""
 
-        self.work(bridge, runner)
+    def stating(self, artifact: dict | None = None) -> dict:
+        event = copy.deepcopy(fakes.READINGS)
+        if artifact is not None:
+            event["event_data"]["artifact_data"] = artifact
+        return self.played(*fakes.WELL[:-1], event)[0]
 
-        self.assertEqual(runner.runs, [])
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertEqual(report["outcome"]["ending"], "refused")
-        self.assertEqual(bridge.progress, [])
+    def test_a_stated_result_is_the_runs_message(self):
+        by_machine = copy.deepcopy(fakes.STATED)
+        by_machine["event_data"]["artifact_data"]["result"] = {"example-b": "Two", "example-a": "One"}
+        for event, said in (
+            (fakes.STATED, fakes.STATED["event_data"]["artifact_data"]["result"]),
+            (by_machine, "example-a: One; example-b: Two"),
+        ):
+            with self.subTest(said):
+                self.assertEqual(self.played(*fakes.WELL[:-1], event)[0]["outcome"]["message"], said)
 
-    def test_a_claim_without_its_run_input_is_refused_before_it_runs(self):
-        answer = fakes.pending()
-        del answer["input"]
-        bridge = fakes.Bridge(answer)
-        runner = fakes.Runner()
+    def test_readings_are_reported_of_the_runs_own_machine_alone(self):
+        recorded = fakes.READINGS["event_data"]["artifact_data"]["readings"]
 
-        self.work(bridge, runner)
+        report = self.stating()
 
-        self.assertEqual(runner.runs, [])
-        self.assertEqual(self.only_report(bridge)["outcome"]["ending"], "refused")
+        self.assertEqual(report["stated"], {"readings": {fakes.APP: recorded[fakes.APP]}})
+        self.assertIn("2 parts", report["message"])
+        self.assertIn("for a machine it was not run on", report["message"])
+        self.assertNotIn("elsewhere.example.com", json.dumps(report))
 
-    def test_a_procedure_not_installed_is_refused_before_it_runs(self):
-        answer = fakes.pending()
-        answer["input"]["operation"] = answer["resource"]["spec"]["operation"] = "example.other"
-        bridge = fakes.Bridge(answer)
-        runner = fakes.Runner()
+    def test_a_part_past_a_bound_or_of_no_readings_shape_is_left_out_and_the_rest_reported(self):
+        record, long = {"mount": "/"}, "x" * 501
+        kept = {"host.reboot": [{"required": True}]}
+        bounds, shape = "past the bridge's bounds", "not shaped as a reading"
+        for case, kinds, why in (
+            ("more records than the bound", {"host.filesystem": [record] * 201}, bounds),
+            ("a value too long", {"host.filesystem": [{"mount": long}]}, bounds),
+            ("a nested value too long", {"host.filesystem": [{"packages": [long]}]}, bounds),
+            ("a member name too long", {"host.filesystem": [{long: 1}]}, bounds),
+            ("a kind named too long", {"host." + "x" * 96: [record]}, bounds),
+            ("records that are not a list", {"host.filesystem": record}, shape),
+            ("a record that is not an object", {"host.filesystem": ["/"]}, shape),
+        ):
+            with self.subTest(case):
+                report = self.stating({"readings": {fakes.APP: {**kinds, **kept}}})
+                self.assertEqual(report["stated"], {"readings": {fakes.APP: kept}})
+                self.assertIn(why, report["message"])
+        kinds = {f"host.part{index}": [{"text": "x" * 400}] * 10 for index in range(20)}
+        self.assertGreater(len(json.dumps(kinds)), STATED_BYTES)
+        for case, readings, why in (
+            ("too much in all", {fakes.APP: kinds}, bounds),
+            ("readings not keyed by machine", ["host.filesystem"], shape),
+            ("a machine's readings not keyed by kind", {fakes.APP: ["host.filesystem"]}, shape),
+        ):
+            with self.subTest(case):
+                report = self.stating({"readings": readings})
+                self.assertNotIn("stated", report)
+                self.assertIn(why, report["message"])
 
-        self.work(bridge, runner)
-
-        self.assertEqual(runner.runs, [])
-        self.assertEqual(self.only_report(bridge)["outcome"]["ending"], "refused")
-
-
-class LoginTests(PassTestCase):
-    """Each machine is reached through the login its procedure's privilege
-    names, a procedure naming none through the read login, which never
-    escalates."""
-
-    def logins(self, **asked) -> tuple[list, list[tuple[str, str]], dict]:
-        looked: list[tuple[str, str]] = []
-
-        def reach(host: str, profile: str):
-            looked.append((host, profile))
-            return fakes.reach(host, fakes.PRIVILEGE)
-
-        bridge = fakes.Bridge(fakes.pending(**asked))
-        runner = fakes.Runner()
-        work_once(
-            bridge,
-            controller_id=fakes.WORKER,
-            profile=fakes.PRIVILEGE,
-            installed=fakes.installed,
-            reach=reach,
-            journal=self.journal,
-            runner=runner,
-            scan=fakes.scanned,
-            clock=self.clock,
-        )
-        return runner.runs, looked, self.only_report(bridge)
-
-    def test_a_change_goes_through_its_privilege_s_login_and_may_escalate(self):
-        (run,), looked, _ = self.logins()
-
-        self.assertEqual(looked, [(fakes.APP, fakes.PRIVILEGE)])
-        self.assertTrue(run.escalates)
-
-    def test_a_read_goes_through_the_read_login_and_never_escalates(self):
-        for asked in ({"effect": "read", "privilege": ""}, {"effect": "infrastructure_change", "privilege": ""}):
-            with self.subTest(**asked):
-                (run,), looked, _ = self.logins(**asked)
-
-                self.assertEqual(looked, [(fakes.APP, "read")])
-                self.assertFalse(run.escalates)
-
-    def test_a_machine_no_login_reaches_as_the_profile_is_refused_naming_it(self):
-        bridge = fakes.Bridge(fakes.pending(effect="read", privilege=""))
-        runner = fakes.Runner()
-
-        self.work(bridge, runner)
-
-        self.assertEqual(runner.runs, [])
-        report = self.only_report(bridge)
-        self.assertEqual(report["outcome"]["ending"], "refused")
-        self.assertIn("read", report["outcome"]["message"])
-
-    def test_a_machine_its_record_delegates_to_that_no_login_reaches_is_refused_naming_it(self):
-        answer = fakes.pending()
-        answer["resource"]["spec"]["delegates_to"] = ["db.example.com"]
-        bridge = fakes.Bridge(answer)
-        runner = fakes.Runner()
-
-        self.work(bridge, runner)
-
-        self.assertEqual(runner.runs, [])
-        report = self.only_report(bridge)
-        self.assertEqual(report["outcome"]["ending"], "refused")
-        self.assertIn("db.example.com", report["outcome"]["message"])
-
-    def test_a_record_that_is_a_read_naming_a_privilege_is_refused(self):
-        runs, looked, report = self.logins(effect="read")
-
-        self.assertEqual((runs, looked), ([], []))
-        self.assertEqual(report["outcome"]["ending"], "refused")
+    def test_the_file_a_playbook_wrote_of_its_machine_is_reported_whole_or_left_out_and_said(self):
+        diff = "".join(f"TASK [Task {n}] ***\n  - before\n  + after\n" for n in range(300)) + "x" * 600 + "\n"
+        with tempfile.TemporaryDirectory() as scratch:
+            secret, directory = Path(scratch, "secret"), Path(scratch, "preview")
+            secret.write_text("not the playbook's", encoding="utf-8")
+            directory.mkdir()
+            (directory / fakes.APP).symlink_to(secret)
+            linked = handed(directory)
+        for case, preview, kept, why in (
+            ("as written", {fakes.APP: diff.encode()}, diff, ""),
+            ("beside another machine's", {fakes.APP: b"mine", "db.example.com": b"theirs"}, "mine", "was not run on"),
+            ("past the bound", {fakes.APP: b"x" * (PREVIEW_BYTES + 1)}, None, "past the bridge's bounds"),
+            ("a link, never followed", linked, None, "not a regular file"),
+        ):
+            with self.subTest(case):
+                report, _ = self.played(*fakes.WELL, preview=preview)
+                self.assertEqual(report.get("preview"), {fakes.APP: kept} if kept else None)
+                self.assertIn(why, report["message"])
+                self.assertEqual(bool(report["message"]), bool(why))
 
 
 class RedactionTests(PassTestCase):
-    def test_a_secret_in_an_event_never_reaches_the_report(self):
+    def test_no_secret_a_task_a_reading_or_a_file_holds_leaves_the_worker(self):
         api_key = "example-api-key-0123456789"
         leaky = fakes.recorded("Fail", "runner_on_failed")
         leaky["event_data"]["res"]["msg"] = f"could not log in with {api_key}: {PRIVATE_KEY}"
         hello = fakes.recorded("Say hello", "runner_on_ok")
         hello["event_data"]["res"]["msg"] = {"said": "connected", "password": "correct-horse-battery", "code": 48151623}
         hello["event_data"]["res"]["stdout"] = api_key
-        stated = json.loads(json.dumps(fakes.READINGS))
-        stated["event_data"]["artifact_data"] = {
-            "readings": {
-                fakes.APP: {"host.filesystem": [{"mount": "/", "note": f"password=correct-horse-staple {PRIVATE_KEY}"}]}
-            },
-        }
+        stated = copy.deepcopy(fakes.READINGS)
+        note = {"mount": "/", "note": f"password=correct-horse-staple {PRIVATE_KEY}"}
+        stated["event_data"]["artifact_data"] = {"readings": {fakes.APP: {"host.filesystem": [note]}}}
         parameters = {
             "service": "web",
             "api_key": api_key,
@@ -642,7 +427,7 @@ class RedactionTests(PassTestCase):
         preview = {fakes.APP: b"would write example-learned-secret to /etc/example.conf"}
         self.work(bridge, fakes.Runner([hello, leaky, stated], status="failed", preview=preview))
 
-        sent = json.dumps([self.only_report(bridge), bridge.progress])
+        sent = json.dumps([bridge.reports, bridge.progress])
         for secret in (
             api_key,
             "correct-horse-battery",
@@ -655,93 +440,56 @@ class RedactionTests(PassTestCase):
             self.assertNotIn(secret, sent)
         self.assertIn("would write [redacted] to /etc/example.conf", sent)
 
-    def test_a_task_marked_no_log_reports_only_that_it_was_hidden(self):
-        bridge = fakes.Bridge(fakes.pending())
-
-        self.work(bridge, fakes.Runner([fakes.recorded("Hidden", "runner_on_ok")]))
-
-        (event,) = bridge.events
-        self.assertNotIn("censored", event["message"])
-        self.assertIn("no_log", event["message"])
-
-    def test_every_event_is_held_to_the_report_s_bounds(self):
-        long = fakes.recorded("Say hello", "runner_on_ok")
-        long["event_data"]["res"]["msg"] = "x" * 5000
-        long["event_data"]["task"] = "t" * 5000
-        fine = [long] * 250
-        broken = fakes.recorded("Fail", "runner_on_failed")
-        bridge = fakes.Bridge(fakes.pending(timeout=3600))
-
-        self.work(bridge, fakes.Runner([*fine, broken], status="failed"))
-
-        self.assertIn("are not listed", self.only_report(bridge)["message"])
-        self.assertLessEqual(len(bridge.events), 200)
-        self.assertEqual(bridge.events[-1]["outcome"], "failed")
-        self.assertTrue(all(len(e["message"]) <= 500 and len(e["task"]) <= 200 for e in bridge.events))
-
 
 class RestartTests(PassTestCase):
-    def test_a_run_reclaimed_after_a_crash_reports_its_outcome_unknown_and_never_runs_again(self):
-        crashed = fakes.Bridge(fakes.pending())
+    def interrupted(self, bridge: fakes.Bridge, runner: fakes.Runner, error: type[BaseException]) -> str:
+        """The attempt a pass that ended in ``error`` left in the journal."""
 
-        def crash():
-            raise SystemExit("the worker stopped")
+        with self.assertRaises(error):
+            self.work(bridge, runner)
+        return self.journal.read().attempt
 
-        with self.assertRaises(SystemExit):
-            self.work(crashed, fakes.Runner(fakes.RECORDED, between=crash))
-        attempt = crashed.calls[0][1]["attempt"]
+    def test_a_run_a_crash_cut_short_never_runs_again_and_its_outcome_is_unknown(self):
+        attempt = self.interrupted(
+            fakes.Bridge(fakes.pending()), fakes.Runner(fakes.RECORDED, between=crash), SystemExit
+        )
         # The lease is still live, so the retried claim is answered the same run.
-        bridge = fakes.Bridge(fakes.pending())
-        runner = fakes.Runner(fakes.RECORDED)
+        bridge, runner = fakes.Bridge(fakes.pending()), fakes.Runner(fakes.RECORDED)
 
         self.work(bridge, runner)
 
-        self.assertEqual(bridge.calls[0][1]["attempt"], attempt)
-        self.assertEqual(runner.runs, [])
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertEqual(report["outcome"]["ending"], "unknown")
+        self.assertEqual((bridge.calls[0][1]["attempt"], runner.runs), (attempt, []))
+        (report,) = bridge.reports
+        self.assertEqual((report["success"], report["outcome"]["ending"]), (False, "unknown"))
         self.assertIsNone(self.journal.read())
 
     def test_a_claim_whose_answer_was_lost_runs_once_under_the_same_attempt(self):
-        lost = fakes.Bridge(fakes.pending())
-
         def unanswered(*_args, **_kwargs):
             raise ConnectionError("the claim's answer was lost")
 
+        lost = fakes.Bridge(fakes.pending())
         lost.claim = unanswered
-        with self.assertRaises(ConnectionError):
-            self.work(lost, fakes.Runner())
-        attempt = self.journal.read().attempt
-        bridge = fakes.Bridge(fakes.pending())
-        runner = fakes.Runner(fakes.WELL)
+        attempt = self.interrupted(lost, fakes.Runner(), ConnectionError)
+        bridge, runner = fakes.Bridge(fakes.pending()), fakes.Runner(fakes.WELL)
 
         self.work(bridge, runner)
 
-        self.assertEqual(bridge.calls[0][1]["attempt"], attempt)
-        self.assertEqual(len(runner.runs), 1)
-        self.assertTrue(self.only_report(bridge)["success"])
+        self.assertEqual((bridge.calls[0][1]["attempt"], len(runner.runs)), (attempt, 1))
 
     def test_a_report_that_was_not_delivered_is_sent_again_as_written(self):
-        first = fakes.Bridge(fakes.pending())
-        first.fail_report = True
-        from hq_runner.bridge import BridgeError
-
-        with self.assertRaises(BridgeError):
-            self.work(first, fakes.Runner(fakes.WELL))
-        bridge = fakes.Bridge(fakes.pending())
-        runner = fakes.Runner(fakes.RECORDED)
+        undelivered = fakes.Bridge(fakes.pending())
+        undelivered.fail_report = True
+        self.interrupted(undelivered, fakes.Runner(fakes.WELL), BridgeError)
+        bridge, runner = fakes.Bridge(fakes.pending()), fakes.Runner(fakes.RECORDED)
 
         self.work(bridge, runner)
 
-        self.assertEqual(runner.runs, [])
-        self.assertTrue(self.only_report(bridge)["success"])
+        self.assertEqual((runner.runs, [report["success"] for report in bridge.reports]), ([], [True]))
 
 
 class ScanTests(PassTestCase):
-    profile = "read"
-
     CATALOG = {
+        "repository": "example/automation",
         "branch": "main",
         "revision": fakes.REVISION,
         "verification": {"verified": True, "reason": "valid", "author": "example-author"},
@@ -751,56 +499,28 @@ class ScanTests(PassTestCase):
         "reaches": [],
     }
 
-    def test_a_claimed_scan_reports_its_catalog_under_its_record_s_generation_and_runs_nothing(self):
-        bridge = fakes.Bridge(fakes.scan_pending(generation=3))
-        runner = fakes.Runner(fakes.RECORDED)
-
-        outcome = self.work(bridge, runner, scan=lambda: self.CATALOG)
-
-        self.assertEqual(outcome.operation, fakes.SCAN_OPERATION)
-        report = self.only_report(bridge)
-        self.assertTrue(report["success"])
+    def scanned(self, scan: Callable[[], dict]) -> dict:
+        bridge, runner = fakes.Bridge(fakes.scan_pending(generation=3)), fakes.Runner(fakes.RECORDED)
+        self.work(bridge, runner, scan=scan, secrets=(TOKEN,), profile="read")
+        self.assertEqual((runner.runs, bridge.progress), ([], []))
+        (report,) = bridge.reports
         self.assertEqual(report["observed_generation"], 3)
-        self.assertEqual(report["catalog"], self.CATALOG)
-        self.assertEqual(bridge.progress, [])
-        self.assertEqual(runner.runs, [])
+        self.assertNotIn(TOKEN, json.dumps(report))
+        return report
+
+    def test_a_scan_reports_its_catalog_even_after_a_crash_cut_one_short(self):
+        with self.assertRaises(SystemExit):
+            self.scanned(crash)
+        report = self.scanned(lambda: self.CATALOG)
+        self.assertEqual((report["success"], report["catalog"]), (True, self.CATALOG))
         self.assertIsNone(self.journal.read())
+        # The token stays out of it wherever it stands.
+        self.scanned(lambda: {**self.CATALOG, "files": [{"path": f"notes/{TOKEN}.txt", "object": fakes.REVISION}]})
 
     def test_a_scan_that_cannot_read_its_source_reports_why_and_no_catalog(self):
-        from hq_runner.claim import Refused
-
         def refused():
-            raise Refused("FetchFailed", "git fetch failed: ghs_example0123456789token was refused")
+            raise Refused("FetchFailed", f"git fetch failed: {TOKEN} was refused")
 
-        bridge = fakes.Bridge(fakes.scan_pending())
-
-        self.work(bridge, fakes.Runner(), scan=refused, secrets=("ghs_example0123456789token",))
-
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
+        report = self.scanned(refused)
+        self.assertEqual((report["success"], report["conditions"][0]["reason"]), (False, "FetchFailed"))
         self.assertNotIn("catalog", report)
-        self.assertEqual(report["conditions"][0]["reason"], "FetchFailed")
-        self.assertNotIn("ghs_example0123456789token", json.dumps(report))
-
-    def test_the_token_never_reaches_a_catalog(self):
-        token = "ghs_example0123456789token"
-        leaked = {**self.CATALOG, "files": [{"path": f"notes/{token}.txt", "object": fakes.REVISION}]}
-        bridge = fakes.Bridge(fakes.scan_pending())
-
-        self.work(bridge, fakes.Runner(), scan=lambda: leaked, secrets=(token,))
-
-        self.assertNotIn(token, json.dumps(self.only_report(bridge)))
-
-    def test_a_scan_a_crash_cut_short_is_read_again_rather_than_reported_unknown(self):
-        def crash():
-            raise SystemExit("the worker stopped")
-
-        with self.assertRaises(SystemExit):
-            self.work(fakes.Bridge(fakes.scan_pending()), fakes.Runner(), scan=crash)
-        bridge = fakes.Bridge(fakes.scan_pending())
-
-        self.work(bridge, fakes.Runner(), scan=lambda: self.CATALOG)
-
-        report = self.only_report(bridge)
-        self.assertTrue(report["success"])
-        self.assertEqual(report["catalog"], self.CATALOG)

@@ -172,6 +172,8 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     under_way = False
     # A press answered with what the server says of it, where the head's ask is not the one pressed.
     answering = False
+    # The session has ended, so a script is answered 401 until the page is opened again.
+    signed_out = False
 
     @override
     def start(self, **options):
@@ -183,6 +185,11 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     def answer(self, route):
         request = route.request
         path = urlsplit(request.url).path
+        if request.is_navigation_request():
+            self.signed_out = False
+        if self.signed_out and request.headers.get("x-requested-with"):
+            route.fulfill(status=401)
+            return
         if request.method == "POST" and self.answering:
             self.fulfill(route, _said(self.pages[self.on, ""]))
             return
@@ -261,6 +268,22 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
                     )
                     self.assertTrue(self.redrawn, "drew nothing in place")
                     self.assertEqual(self.unanswered, [])
+
+    def test_a_live_page_whose_session_ended_is_opened_again(self):
+        """Its own address, whose sign-in then brings the reader back to it."""
+
+        path = next(path for path in self.estate if "data-fragment-live=" in str(self.pages[path, ""]))
+        self.streams = []
+        self.visit(path, LANDS_AT[0])
+        self.page.evaluate(_MARK)
+        self.signed_out = self.under_way = True
+        sets = self.page.evaluate(_LIVE_SETS)
+        with self.page.expect_navigation():
+            for route in self.streams:
+                streamed(route, f"id: 1\ndata: {' '.join(sets)}\n\n")
+
+        self.assertFalse(self.page.evaluate(_STILL_DRAWN))
+        self.assertEqual(_address(self.page.url), path)
 
     def drawn(self):
         """The content's boxes as the page lays them out from nothing."""

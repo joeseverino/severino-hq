@@ -1,7 +1,6 @@
 """The shared parts no tag draws, which a template includes by path, each
 declared once as a ``Part``. A tag's part is declared where its tag is
-registered; the template contract reads both (``template_contract.parts``).
-A ``public`` one is an extension's to include too."""
+registered; the template contract reads both (``template_contract.parts``)."""
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE, WRITE_GAP
@@ -29,7 +28,6 @@ CHART = _part(
     "`hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`.",
     purpose=Purpose.FIGURES,
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
-    public=True,
     rules="""
     Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
     (`legend_keys`, each a `drawings.LegendKey`): a chart's series, a path's ordered bands, a
@@ -54,7 +52,6 @@ CADENCE = _part(
     "cadence",
     "Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`.",
     purpose=Purpose.FIGURES,
-    public=True,
     example=charts.CADENCE,
 )
 CADENCE_MARK = Part(
@@ -78,7 +75,6 @@ WEEK_PLAN = _part(
     "Which days of the week a thing is scheduled for, from `hq_sdk.ui.WeekPlan`.",
     purpose=Purpose.FIGURES,
     draws=(CHART,),
-    public=True,
     example=charts.WEEK_PLAN,
 )
 PAGE_HEAD = _part(
@@ -93,8 +89,9 @@ PAGE_HEAD = _part(
     never share a line with the controls. Two controls stand there at every
     width, the lead and the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
     the head) folds the second in too. The lead is chosen by what each control is for, never by where
-    it stands: not a destructive one while another is offered, then one that can be pressed, then the
-    page's primary (`head_actions`). A destructive verb (a stop) is a link to its confirmation, which
+    it stands: not a copy of the record (`PageAction.keeps`) while anything acts on it, nor a
+    destructive one while another is offered, then one that can be pressed, then the page's primary
+    (`head_actions`). A destructive verb (a stop) is a link to its confirmation, which
     names what it stops.
 
     **A lede earns its line.** Most pages have none. A lede says what the page cannot show: a fact
@@ -140,7 +137,6 @@ READING_AGE = Part(
     name="",
     partial=Partial.READING_AGE,
     about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
-    public=True,
     rules="""
     **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
     its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
@@ -152,6 +148,7 @@ READING_AGE = Part(
     a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
     said only there, on the reading's own row.
     """,
+    example=pages.READING_AGE,
     states=pages.READING_AGE_STATES,
 )
 TOPOLOGY_MAP = _part(
@@ -159,7 +156,7 @@ TOPOLOGY_MAP = _part(
     "The map of how things connect, laid out and filtered by its own script, each node's edges stated from it.",
     purpose=Purpose.FIGURES,
     pieces=("partials/_relation_list.html",),
-    drawing_of="control_plane/topology.html",
+    drawing_of="hq/domains/control_plane/topology_views.py",
     rules="""
     **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
     that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
@@ -170,7 +167,7 @@ TOPOLOGY_MAP = _part(
     stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
     `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
     the other end. A page's own list of what a record relates to, grouped by what each says, is
-    `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
+    `page_relations.relations` instead. The `graph/` examples draw both from one example graph.
     """,
     example=graph.TOPOLOGY_MAP,
     states=graph.TOPOLOGY_MAP_STATES,
@@ -203,7 +200,6 @@ METER = Part(
     name="",
     partial=Partial.METER,
     about="A proportion as a bar, or as a segment for each of what it counts.",
-    public=True,
     rules="""
     **A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
     `value` against its `max`, which the browser draws from its value, so no template writes a width; a
@@ -256,6 +252,7 @@ CHANGE = Part(
     not fit together, so a value breaks only where it is wider than its line alone. A reader hears
     "1.2.3 to 1.3.0" rather than an arrow.
     """,
+    example=records.CHANGE,
     states=records.CHANGE_STATES,
 )
 
@@ -296,6 +293,7 @@ CONNECTION_ABILITY = Part(
     A part of a connection's row, given the `state` and its `connection`: the ability's name, and its
     permission note in its tone where it differs from its neighbors or cannot be used.
     """,
+    example=records.CONNECTION_ABILITY,
 )
 
 PARTS = (
@@ -355,7 +353,6 @@ PARTS = (
         "One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`.",
         purpose=Purpose.FIGURES,
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
-        public=True,
         example=charts.ACTIVITY_CALENDAR,
         states=charts.ACTIVITY_CALENDAR_STATES,
     ),
@@ -363,19 +360,9 @@ PARTS = (
         "allocation",
         "Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`.",
         purpose=Purpose.FIGURES,
-        public_classes=("allocation",),
         draws=(CHART,),
-        public=True,
         example=records.ALLOCATION,
         states=records.ALLOCATION_STATES,
-    ),
-    _part(
-        "cadence_matrix",
-        "Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`.",
-        purpose=Purpose.FIGURES,
-        draws=(CADENCE, CADENCE_MARK),
-        public=True,
-        example=charts.CADENCE_MATRIX,
     ),
     _part(
         "calendar_nav",
@@ -393,6 +380,13 @@ PARTS = (
         """,
         example=records.CALENDAR_SOURCES,
     ),
+    _part(
+        "link_chips",
+        "Places to go, a chip each, from `outward_links`.",
+        purpose=Purpose.RECORDS,
+        rules="A page of HQ's own opens in place, and any other says it leaves.",
+        example=records.LINK_CHIPS,
+    ),
     CHANGE,
     CONNECTION_ABILITY,
     CONNECTION_READ,
@@ -401,7 +395,6 @@ PARTS = (
         "chart_tabs",
         "Up to four charts of one thing in the space of one.",
         purpose=Purpose.FIGURES,
-        public=True,
         example=charts.CHART_TABS,
     ),
     _part(
@@ -447,9 +440,9 @@ PARTS = (
         "document_picture",
         "A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives.",
         purpose=Purpose.VALUES,
-        public=True,
         example=records.DOCUMENT_PICTURE,
         states=records.DOCUMENT_PICTURE_STATES,
+        drawing_of="hq/domains/receipts/views.py",
     ),
     _part(
         "figure_drawing",
@@ -463,7 +456,6 @@ PARTS = (
         "A file field that also accepts a drop.",
         purpose=Purpose.FORMS,
         draws=(FIELD,),
-        public=True,
         example=forms.DROPZONE,
         states=forms.DROPZONE_STATES,
     ),
@@ -471,7 +463,6 @@ PARTS = (
         "empty_state",
         "The one empty state: what is missing, then what would fill it.",
         purpose=Purpose.VALUES,
-        public=True,
         rules="""
         **Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
         than carrying a card that says "nothing here". An empty list says whether its own search or
@@ -522,8 +513,6 @@ PARTS = (
         "form",
         "A form that writes: its token, its errors, its fields or its table, and its closing row.",
         purpose=Purpose.FORMS,
-        public_classes=("form",),
-        public=True,
         rules="""
         **A form's fields take as many columns as fit.** Fields flow in reading order across as many
         columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
@@ -533,8 +522,8 @@ PARTS = (
         two read across together and a third column never splits them. A command's form is this grid too:
         `.form` is the one form layout. *Catalog:* `form/page-pairs`.
 
-        **Every form a page is about is drawn one way.** A page that is a record's form or a command's is
-        the frame `form_page.html`: one card spanning its column holding this one partial. It draws the
+        **Every form a page is about is drawn one way.** A page that is a record's form or a command's
+        returns the `Form` it is: one card spanning its column holding this one partial. It draws the
         form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
         with its help under it (`templates/django/forms/field.html`). It ends with one closing row
         (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
@@ -545,13 +534,11 @@ PARTS = (
         screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
         A field's help is its command's meaning (`records.described`), so the form and the command page
         say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        the way back, never the template, and a record's form page is the frame with nothing of its own
-        (`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
+        the way back, never a template (`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
         connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
-        needs beside it. A form a script or test finds names its `data-` attributes as `hooks`. A form
-        answered in another region's place gives that region's id as `in_place`. *Catalog:*
-        `form/write-gap`. *Gate:* the `form` shape of `hand_drawn.SHAPES`, which holds every form that
-        writes to the form part.
+        needs beside it. One whose reader may run none of the commands its page `runs` draws its verb refused, as any
+        press they may not make is, with nothing for the view to say. A form a script or test finds names its `data-` attributes as `hooks`. *Catalog:*
+        `form/write-gap`.
 
         A form that asks one question is one visible field of a line (words, a number, a date, one
         choice) closed by its verb alone. It draws its button on the field's line where the field keeps
@@ -592,7 +579,6 @@ PARTS = (
         first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
         `part/form-actions-bar-changed`.
         """,
-        public=True,
         example=forms.FORM_ACTIONS,
         states={
             "in-place": forms.FORM_ACTIONS_IN_PLACE,
@@ -604,21 +590,18 @@ PARTS = (
         "form_errors",
         "What was wrong with a submitted form as a whole, above its fields.",
         purpose=Purpose.FORMS,
-        public=True,
         example=forms.FORM_ERRORS,
     ),
     _part(
         "icon",
         "One of the host's icons, by `name`, the height of the text beside it.",
         purpose=Purpose.VALUES,
-        public=True,
         example=records.ICON,
     ),
     _part(
         "identity",
         "An account's picture, name and handle.",
         purpose=Purpose.VALUES,
-        public=True,
         rules="""
         **An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
         another host's address) and its name, with a state beside it drawn by `{% status %}`. Its handle
@@ -635,14 +618,12 @@ PARTS = (
         "Readings that need interpreting, each with its next step.",
         purpose=Purpose.RECORDS,
         example=records.INSIGHT_GRID,
-        public=True,
         states=records.INSIGHT_GRID_STATES,
     ),
     _part(
         "job_progress",
         "A running job and what it is doing.",
         purpose=Purpose.CONTROLS,
-        public=True,
         example=pages.JOB_PROGRESS,
         states=pages.JOB_PROGRESS_STATES,
     ),
@@ -700,84 +681,17 @@ PARTS = (
         states=records.PROBLEMS_STATES,
     ),
     _part(
-        "record_list",
-        "A compact list of records, from `hq_sdk.ui.ListRow`.",
-        purpose=Purpose.RECORDS,
-        draws=(ROW_ACTIONS,),
-        public_classes=("row-empty", "row-main", "row-meta"),
-        public=True,
-        rules="""
-        A row of a record list (`.list-rows`) reads as one line: its meta follows its name a gap after,
-        never at the row's far side across an empty middle. What can be done to the record ends its line:
-        `ListRow.actions`, each a `PageAction`, drawn as compact controls, a POST through `{% button %}`,
-        a glyph named aloud by its `title`, and a refused one saying why (`refusal`). A row that names
-        a thing HQ links (a related record, a project) is named by its `EntityLink`, in place of a
-        `RowTitle`, and draws it as every mention of a thing is drawn. Its `state` is a `Badge`, words in
-        their tone, so state is never color alone. A project's row gives its
-        `category`, drawn as that category's color (`--cat-*`) before the title, its name in `detail`. A
-        search hit gives its `snippet`, where the record matched, as runs of the record's own text each
-        with whether it is the match: a line of its own under the row, two lines at most, the match
-        marked. It is quoted as the record holds it, so it is the one field not held to words. Search
-        draws every group of results this way, the count in its filter bar, a way to each group in the
-        page navigation over them, and the hint before a search as a notice. A row's `chips` are the words
-        a place is known by besides its name (a machine's state, the abilities a search matched), each a
-        chip (`{% status chip=True %}`) after its line. A list of places to go, as search draws the
-        machines, pages and commands it found, is included `with whole_rows=True`. Each row is its title's
-        link, stretched over the row, so the row is one target and its markup stays a link around a name.
-        """,
-        example=records.RECORD_LIST,
-        states=records.RECORD_LIST_STATES,
-    ),
-    _part(
-        "relationships",
-        "What a thing is related to, a group per kind of relation.",
-        purpose=Purpose.RECORDS,
-        example=records.RELATIONSHIPS,
-    ),
-    _part(
         "row_field",
         "One field of a form whose fields stand one to a row of a table, in its row.",
         purpose=Purpose.RECORDS,
         draws=(FIELD,),
-        public=True,
         example=forms.ROW_FIELD,
-    ),
-    _part(
-        "page_sections",
-        "The bands a detail page grows from what HQ knows, each a section of a table, a history or readouts.",
-        purpose=Purpose.FRAME,
-        rules="""
-        A band on a detail page (`ServiceSection`) is drawn by this part, never by a page's own markup, so a
-        page grows a band because a resolver produced one: a function and a registry entry, not an edit to
-        a template. Its table is `{% data_table %}`; a band of audit events (`history`) is
-        `{% history_table %}`; each readout a fold under it. A band whose rows are the latest of more links
-        to the rest from its heading (`more_url`), and a folded one's heading is its toggle, its count
-        saying what is behind it. A page draws the bands that take a flow's whole row (`spans_row=True`)
-        ahead of its short ones (`spans_row=False`), so its flow paints in the order it reads. A band
-        that `follows` a read set is a live region of its page, drawn again as a change to that set
-        commits; a band of runs follows `run` while one it shows has yet to end, so a run started from
-        the page moves from Waiting to its end in place.
-        """,
-        example=pages.PAGE_SECTIONS,
     ),
     _part(
         "row_fold",
         "The fold that opens a row to its whole record.",
         purpose=Purpose.RECORDS,
         example=records.ROW_FOLD,
-    ),
-    _part(
-        "share_list",
-        "Ranked shares, each a bar against the largest.",
-        purpose=Purpose.FIGURES,
-        draws=(METER,),
-        public=True,
-        rules="""
-        A ranked list of shares, as the pages and sources of a site's traffic are: each row its label and
-        figure on one line over a bar of its size against the largest row's, so a long tail still reads
-        apart. The bar is `partials/_meter.html`'s, and a label past its line is cut, whole on hover.
-        """,
-        example=charts.SHARE_LIST,
     ),
     _part(
         "site_header",
@@ -802,13 +716,6 @@ PARTS = (
         """,
         example=pages.SITE_HEADER,
         states=pages.SITE_HEADER_STATES,
-    ),
-    _part(
-        "sweep_freshness",
-        "How fresh each reading is, the stale and the unreachable marked.",
-        purpose=Purpose.FIGURES,
-        example=records.SWEEP_FRESHNESS,
-        states=records.SWEEP_FRESHNESS_STATES,
     ),
     _part(
         "table_toolbar",
@@ -836,26 +743,18 @@ PARTS = (
         """,
         states=records.TABLE_TOOLBAR_STATES,
     ),
-    _part(
-        "timeline",
-        "Chronological linked events, from `hq_sdk.ui.Timeline`.",
-        purpose=Purpose.RECORDS,
-        public=True,
-        example=records.TIMELINE,
-        states=records.TIMELINE_STATES,
-    ),
     _part("tip", "The tip a chart's point shows when pointed at.", purpose=Purpose.FIGURES),
     _part(
         "toggle_set",
         "A set of toggles that filter what a view shows.",
         purpose=Purpose.RECORDS,
-        public=True,
         rules="""
         No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
         under one hidden legend, named (`name=`) when Filter sends them and unnamed when the page's script
         narrows what it already holds.
         """,
         example=forms.TOGGLE_SET,
+        drawing_of="hq/domains/control_plane/topology_views.py",
     ),
     TOPOLOGY_MAP,
     _part(

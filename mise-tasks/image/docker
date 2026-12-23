@@ -21,13 +21,10 @@
 # It asks only this VM's holders and daemon, never the machine's process list,
 # where a docker client of anything else would keep the VM up for good, and
 # a client of its own runs inside a holder. So a task that runs another
-# with `mise run` keeps the VM between them, and a run waiting for the heavy
-# turn keeps it for when its turn comes.
+# with `mise run` keeps the VM between them.
 #
 # Start and stop take turns under the task's lock, so a start never sees a
-# daemon a stop is about to end. Its name sorts after `heavy`, which the tasks
-# that run this one from their body hold, since mise refuses a nested task a
-# lock that sorts before one it inherits.
+# daemon a stop is about to end.
 set -eu
 
 state="${XDG_CACHE_HOME:-${HOME}/.cache}/severino/docker"
@@ -78,8 +75,8 @@ start() {
     answers && return 0
     rm -f "${state}/started"
     echo "image:docker: starting colima's VM, which stops when the tasks that need it end" >&2
-    # Rosetta runs the linux/amd64 Playwright image `browser --linux` uses,
-    # and the size is what that leg needs. The profile on disk keeps its own.
+    # Rosetta runs the linux/amd64 images production runs
+    # (tools/lib/production-images.sh). The profile on disk keeps its own size.
     if ! colima start --cpus 4 --memory 5 --vm-type vz --vz-rosetta --save-config=false \
         >"${state}/colima.log" 2>&1; then
         tail -n 20 "${state}/colima.log" >&2

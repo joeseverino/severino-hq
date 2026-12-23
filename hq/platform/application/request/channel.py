@@ -20,9 +20,18 @@ class Channel:
     id: str
     label: str
     detail: str
-    # The tailnet is the private way in, a private network the one to notice,
-    # any other the exposed one.
-    tone: Tone
+    # Its tone where it is not the private way in: a private network is the one to notice, any other the exposed one.
+    beside: Tone
+
+    def private_way(self, *, tailnet_here: bool) -> bool:
+        """Whether this is the private way in: the tailnet, or the home network of an install without one."""
+
+        return self.id == ("tailnet" if tailnet_here else "network")
+
+    def tone(self, *, tailnet_here: bool) -> Tone:
+        """What the network says of a caller on it, on an install with a tailnet or without."""
+
+        return Tone.GOOD if self.private_way(tailnet_here=tailnet_here) else self.beside
 
     @property
     def private(self) -> bool:

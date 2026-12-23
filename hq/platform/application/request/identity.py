@@ -8,8 +8,10 @@ lazy from urllib.parse import urlsplit
 
 from django.conf import settings
 
+lazy from hq.platform.core.models import LinkedAccount
+
 from .. import tailnet
-from ..linked_accounts import SIGNED, TAILNET, linked_login, tailnet_agreement
+from ..linked_accounts import SIGNED, linked_login, tailnet_agreement
 lazy from .. import agent_devices
 lazy from ..agent_devices import DeviceStanding
 lazy from ..security import AGENT_SURFACES, Principal
@@ -128,7 +130,7 @@ def identity_of(request, device: tailnet.Device | None, principal: Principal | N
         **_person(user),
         backends=backends,
         session_expires=expiry,
-        tailnet_user=device.user if device else "",
+        tailnet_user=(device.user or "") if device else "",
         signed_in_by=signed_in_by,
         # Who vouched for the person, taken from the endpoint HQ actually sends
         # them to rather than from a name written down beside it. A configured
@@ -137,7 +139,9 @@ def identity_of(request, device: tailnet.Device | None, principal: Principal | N
         provider=_provider_host() if "OIDC" in signed_in_by else "",
         token_expires=str((session or {}).get("oidc_id_token_expiration", "") if session is not None else ""),
         # Only a session the provider signed in may lean on what it signed.
-        provider_principal=linked_login(user, TAILNET) if user is not None and "OIDC" in signed_in_by else "",
+        provider_principal=linked_login(user, LinkedAccount.Provider.TAILNET)
+        if user is not None and "OIDC" in signed_in_by
+        else "",
     )
 
 
@@ -148,7 +152,7 @@ def _agent(principal: Principal, device: tailnet.Device | None) -> Identity:
     record = agent_devices.record_of(principal) if standing is DeviceStanding.APPROVED else None
     approver = record.approved_by if record is not None else None
     return Identity(
-        tailnet_user=device.user if device else "",
+        tailnet_user=(device.user or "") if device else "",
         agent=principal.actor,
         device_standing=standing.value,
         approved_by=approver.get_username() if approver is not None else "",

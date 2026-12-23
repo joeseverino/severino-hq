@@ -33,6 +33,7 @@ lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .findings import model as finding_model
+lazy from .freshness import last_read
 lazy from .held_answer import holds_of
 lazy from .infrastructure import enabled_resources
 lazy from .instance_rows import open_row, open_rows
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, WorkflowInstance
 
     from .findings.model import Finding, FindingEstate, FindingRule, Held
+    from .freshness import Freshness
     from .instance_rows import Carried
     from .integration_specs import Named, Offer
     from .security import Principal
@@ -90,6 +92,12 @@ class Read:
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
             raise ValueError(f"A step is moved by {self.by!r}, which is no admitted provider.")
+
+    @classmethod
+    def asked_of(cls, held: ApprovalRequest) -> Read:
+        """A step that stands as the request ``held`` for it does."""
+
+        return cls(approval_of(held), held=str(held.pk))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -257,6 +265,30 @@ def _no_press(_subject: object) -> Press | None:
     return None
 
 
+def _unread(steps: tuple[Step, ...], stale: Iterable[datetime]) -> tuple[Step, ...]:
+    """``steps`` as they stand while the readings taken at ``stale`` are out of
+    date: the one it stands at says when it was last read, and none left is
+    anyone's or stalls. None of them where nothing is stale or left, or while
+    HQ's own work or a held request moves one, which no reading's age changes."""
+
+    taken = min(stale, default=None)
+    left = next((step for step in steps if not step.done), None)
+    if taken is None or left is None or any(step.held or (step.standing.own and step.standing.live) for step in steps):
+        return ()
+    return tuple(
+        step
+        if step.done
+        else replace(
+            step,
+            standing=Standing(IDLE, word=last_read(taken) if step is left else "", url=step.standing.url),
+            by=HOST,
+            until=None,
+            retried=True,
+        )
+        for step in steps
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SequenceSpec[Subject]:
     """A workflow declared once: its steps in order, what a subject is said
@@ -270,6 +302,10 @@ class SequenceSpec[Subject]:
     # alone or among every other (``now``), and never asked of one with none
     # of it, or of a record that is gone. None where that says none.
     subject: Callable[[Filed], Subject | None]
+    # How old each reading its steps are read from is: once one is out of
+    # date the way waits on HQ's next read (``_unread``), whatever a step's
+    # reader says. None for a workflow read from HQ's own records alone.
+    stands_on: Callable[[Subject], Iterable[Freshness | None]] | None
     # What a subject is of beside its instance, by its key: all of them for
     # None, else at least the one that instance is of. None reads the enabled
     # records of the kind ``record``, and nothing where there is no kind.
@@ -351,8 +387,13 @@ class SequenceSpec[Subject]:
             press = self.press(subject)
             pressed = press.capability if press is not None else ""
             steps = tuple(step for step in (step.of(subject, pressed) for step in self.steps) if step is not None)
-        live = any(step.live for step in steps)
-        return Sequence(f"{self.name}:{key}", self.about(subject), steps, self.follows if live else "")
+            ages = self.stands_on(subject) if self.stands_on is not None else ()
+            unread = _unread(
+                steps, [age.observed_at for age in ages if age is not None and age.stale and age.observed_at]
+            )
+        live = any(step.live for step in unread or steps)
+        follows = self.follows if live else ""
+        return Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held
@@ -417,9 +458,14 @@ class SequenceSpec[Subject]:
     def subject_of(self, instance: str, reader: Principal | None = None) -> tuple[str, Subject] | None:
         """The subject, and its key, whose work is filed under ``instance``,
         or whose key that is, as ``reader`` may read it (``now``), from what
-        that one is read from alone; None for none now."""
+        that one is read from alone; None for none now. Each press drawn on
+        its row asks for it, so it is one read in a projection scope, as ``now`` is."""
 
-        return self._one(Filed(instance, open_row(self.name, instance), self._holds(reader).get(instance)))
+        held = self._holds(reader).get(instance)
+        return read_once(
+            f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}",
+            lambda: self._one(Filed(instance, open_row(self.name, instance), held)),
+        )
 
     def _one(self, filed: Filed) -> tuple[str, Subject] | None:
         records = self._records(filed)
@@ -662,7 +708,12 @@ class SequenceSpec[Subject]:
         finding it raises itself (``Finds``); None while it raises none."""
 
         lines = self.lines(self.of(subject, key))
-        if lines is None or lines.sequence.at is None or not isinstance(finds := lines.finds, Finds):
+        if (
+            lines is None
+            or lines.sequence.at is None
+            or lines.sequence.unread
+            or not isinstance(finds := lines.finds, Finds)
+        ):
             return None
         return None if lines.step.until is not None and not finds.waiting else lines
 

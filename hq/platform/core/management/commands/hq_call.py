@@ -27,7 +27,7 @@ from hq.platform.application.security import Principal, cli_principal
 from hq.platform.core import strict_json
 from hq.platform.mcp.identity import set_principal
 from hq.platform.mcp.server import mcp, structured
-lazy from hq.platform.application import agent_admission
+lazy from hq.platform.application import agent_admission, outbound_work
 lazy from hq.platform.application.security import MCP_INTERFACE, agent_grantable, agent_principal
 lazy from hq.platform.core import bindings
 lazy from hq.platform.core.attribution import outside_every_door
@@ -158,6 +158,8 @@ class Command(BaseCommand):
         else:
             principal = agent_door(options["agent"], options["grant"])
             answer = answered_as(sys.stdin.read(), principal)
+        if isinstance(answer, dict):
+            answer = outbound_work.waited(answer)
         self.stdout.write(json.dumps(answer, separators=(",", ":")))
         if isinstance(answer, dict) and answer.get("ok") is False:
             raise CommandError(refusal_of(answer).said)

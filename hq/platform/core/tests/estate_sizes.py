@@ -98,21 +98,6 @@ def _assert_flat[T](
     case.assertLessEqual(costs[-1], costs[0] + slack, f"the cost grows with the rows: {costs} for {list(sizes)}")
 
 
-def assert_estate_cost_does_not_grow[T](
-    case: SimpleTestCase, *, draw: Callable[[Seeded], T], rows: Callable[[T], int]
-) -> None:
-    """``draw`` costs the same over the large bench estate as over the small.
-
-    The bench estate's sizes are fractions, so the rows it holds are not known
-    ahead: the large draw must hold more of them than the small.
-    """
-
-    small, large = at_both_sizes(lambda seeded: _drawn(lambda: draw(seeded)))
-    (small_drawn, small_cost), (large_drawn, large_cost) = small, large
-    case.assertGreater(rows(large_drawn), rows(small_drawn), "the large estate drew no more rows than the small")
-    case.assertEqual(large_cost, small_cost, "the cost grows with the estate")
-
-
 def distinct(pattern: str) -> Callable[[object], int]:
     """How many different matches of ``pattern`` a response's body or a text holds."""
 

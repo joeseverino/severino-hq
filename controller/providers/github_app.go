@@ -159,7 +159,7 @@ func (r *Registry) githubApp(c githubConnection) (GitHubApp, error) {
 	if err != nil {
 		return GitHubApp{}, err
 	}
-	key, err := readSigningKey(path)
+	key, err := r.appKey(path)
 	if err != nil {
 		return GitHubApp{}, &ProviderError{Message: "the signing key for " + c.ref + " cannot be read"}
 	}
@@ -173,6 +173,30 @@ func (r *Registry) githubJWT(_ context.Context, c githubConnection) (string, err
 		return "", err
 	}
 	return app.jwt(r.Now())
+}
+
+// appKeyFile is a key this controller has read, and the file it was read from.
+type appKeyFile struct {
+	file os.FileInfo
+	key  *rsa.PrivateKey
+}
+
+// appKey is the key at path, read again only once the file there is another:
+// the renderer replaces it whole, and it is told apart before it is read.
+func (r *Registry) appKey(path string) (*rsa.PrivateKey, error) {
+	file, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	held, _ := r.appKeys.Load(path)
+	if held, ok := held.(appKeyFile); ok && os.SameFile(held.file, file) && held.file.ModTime().Equal(file.ModTime()) {
+		return held.key, nil
+	}
+	key, err := readSigningKey(path)
+	if err == nil {
+		r.appKeys.Store(path, appKeyFile{file, key})
+	}
+	return key, err
 }
 
 // readSigningKey is the RSA key a PKCS#8 PEM file holds, as the secrets
@@ -351,10 +375,12 @@ func (r *Registry) githubCovers(ctx context.Context, c githubConnection) ([]gith
 				continue
 			}
 			cover := githubCover{installation: installation, repositories: []string{}}
-			if account, err := installation.Account.AsSimpleUser(); err == nil {
-				cover.account = account.Login
-				r.githubSpend().named(installation.ID, account.Login)
+			account, err := githubNamed(installation.Account)
+			if err != nil {
+				return nil, err
 			}
+			cover.account = account.Login
+			r.githubSpend().named(installation.ID, account.Login)
 			token, err := r.githubMint(ctx, c, installation.ID, nil, githubapi.AppPermissions{Metadata: githubapi.AppPermissionsMetadataRead})
 			if err != nil {
 				return nil, err
@@ -430,11 +456,22 @@ func (r *Registry) githubInstalled(ctx context.Context) ([]runtime.GitHubInstall
 	return records, nil
 }
 
-// githubInstallations is every installation of the connection's app.
+// githubInstallations is every installation of the connection's app, listed
+// once a sweep.
 func (r *Registry) githubInstallations(ctx context.Context, c githubConnection) ([]githubapi.Installation, error) {
-	client := r.githubAsApp(ctx, c)
-	return githubPaged(func(page int) ([]githubapi.Installation, error) {
-		return json200(client.AppsListInstallationsWithResponse(ctx, &githubapi.AppsListInstallationsParams{PerPage: new(githubListPage), Page: new(page)}))
+	return cached(ctx, "github_app.installations|"+c.ref, func() ([]githubapi.Installation, error) {
+		client := r.githubAsApp(ctx, c)
+		return githubPaged(func(page int) ([]githubapi.Installation, error) {
+			return json200(client.AppsListInstallationsWithResponse(ctx, &githubapi.AppsListInstallationsParams{PerPage: new(githubListPage), Page: new(page)}))
+		})
+	})
+}
+
+// githubItself is the connection's app as GitHub describes it, asked for once
+// a sweep.
+func (r *Registry) githubItself(ctx context.Context, c githubConnection) (githubapi.Integration, error) {
+	return cached(ctx, "github_app.app|"+c.ref, func() (githubapi.Integration, error) {
+		return json200(r.githubAsApp(ctx, c).AppsGetAuthenticatedWithResponse(ctx))
 	})
 }
 
@@ -479,11 +516,30 @@ func sshKeyFingerprint(authorized string) (string, error) {
 	return "SHA256:" + base64.StdEncoding.EncodeToString(digest[:]), nil
 }
 
+// githubNames is who a member of an answer names: an account by its login and
+// type, a team by its name.
+type githubNames struct {
+	Login string `json:"login"`
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+}
+
+// githubNamed is who a member GitHub describes as one of several shapes
+// names, empty where it names nobody. One of no shape it describes is an
+// error, never nobody.
+func githubNamed(member any) (githubNames, error) {
+	named, err := recast[githubNames](member)
+	if err != nil {
+		return named, &ProviderError{Message: "decode GitHub account", Err: err}
+	}
+	return named, nil
+}
+
 // githubBot is the login GitHub gives the app's bot user, whose name its
 // installation tokens act under: its slug with "[bot]" appended, as
 // Renovate's GitHub platform documents its username.
 func (r *Registry) githubBot(ctx context.Context, c githubConnection) (string, error) {
-	app, err := json200(r.githubAsApp(ctx, c).AppsGetAuthenticatedWithResponse(ctx))
+	app, err := r.githubItself(ctx, c)
 	if err != nil {
 		return "", err
 	}
@@ -500,7 +556,7 @@ func (r *Registry) githubProbe(ctx context.Context, ref string) (ProbeResult, er
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	app, err := json200(r.githubAsApp(ctx, c).AppsGetAuthenticatedWithResponse(ctx))
+	app, err := r.githubItself(ctx, c)
 	if err != nil {
 		return ProbeResult{}, err
 	}
@@ -513,7 +569,11 @@ func (r *Registry) githubProbe(ctx context.Context, ref string) (ProbeResult, er
 	}
 	accounts := []string{}
 	for _, installation := range installations {
-		if account, err := installation.Account.AsSimpleUser(); err == nil && account.Login != "" {
+		account, err := githubNamed(installation.Account)
+		if err != nil {
+			return ProbeResult{}, err
+		}
+		if account.Login != "" {
 			accounts = append(accounts, account.Login)
 		}
 	}

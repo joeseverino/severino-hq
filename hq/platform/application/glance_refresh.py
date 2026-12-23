@@ -16,7 +16,8 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations.glance import MACHINE_KIND, WEATHER_KIND
+from hq.domains.control_plane.observations.glance import MachineReading, WeatherReading
+from hq.domains.control_plane.providers import KIND_OF_RECORD
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 lazy from hq.platform.application.routes import reverse
 
@@ -34,7 +35,7 @@ from .glance import (
 )
 from .moments import moment
 lazy from .capabilities import capability_words, command_spec
-lazy from .facts import kept_by, record_read_at
+lazy from .facts import kept_by
 lazy from .inventory import keep
 lazy from .projection import iso
 
@@ -209,7 +210,7 @@ def _record_machine_readings(
             continue
         matched = True
         _keep(
-            MACHINE_KIND,
+            MachineReading,
             "key",
             machine,
             worked=lambda kept: kept.host is not MISSING or kept.docker is not MISSING,
@@ -226,7 +227,7 @@ def _record_weather_reading(
     weather = observation.weather
     if weather is MISSING or weather.point != configuration.weather_point:
         raise ValueError("Weather was reported without a configured point.")
-    _keep(WEATHER_KIND, "point", weather, worked=lambda kept: bool(kept.hours), now=observed_at)
+    _keep(WeatherReading, "point", weather, worked=lambda kept: bool(kept.hours), now=observed_at)
     _answer("weather", as_of=as_of, observed_at=observed_at)
 
 
@@ -255,8 +256,8 @@ def record_dashboard_observations(payload: list[GlanceObservation], *, admitted:
     return {"ok": True, "recorded": stored, "observed_at": iso(now)}
 
 
-def _keep[Shape: (Machine, Weather)](
-    kind: str, key: str, reading: Shape, *, worked: Callable[[Shape], bool], now: Any
+def _keep[R: (MachineReading, WeatherReading)](
+    record: type[R], key: str, reading: Machine | Weather, *, worked: Callable[[R], bool], now: Any
 ) -> None:
     """Store a panel's reading, as the controller reported it.
 
@@ -267,9 +268,10 @@ def _keep[Shape: (Machine, Weather)](
     """
 
     failed = reading.refresh_failed
-    previous = kept_by(kind, key, type(reading)).get(getattr(reading, key))
+    kind = KIND_OF_RECORD[record]
+    previous = kept_by(record, key).get(getattr(reading, key))
     if failed and previous is not None and worked(previous):
-        carried = {**previous.model_dump(mode="json", exclude_unset=True), "refresh_failed": failed}
-        keep(kind, key, carried, read_at=record_read_at(carried) or now, failed=failed)
+        carried = {**previous.stored(), "refresh_failed": failed}
+        keep(kind, key, carried, read_at=previous.read or now, failed=failed)
         return
     keep(kind, key, reading.model_dump(mode="json", exclude_defaults=True), read_at=now, failed=failed)

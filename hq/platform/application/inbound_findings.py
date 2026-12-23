@@ -144,6 +144,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.ATTENTION: "the deployed Worker carries other routes than HQ generates"},
         clears="the deployed Worker's version carries the routes HQ generates",
+        tools=("cloudflare_events",),
     ),
     FindingRule(
         REFUSING,
@@ -157,5 +158,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},
         clears="the route accepts a request again",
+        tools=("cloudflare_events",),
     ),
 )

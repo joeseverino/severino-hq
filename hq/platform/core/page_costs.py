@@ -88,7 +88,7 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     try:
         with closing(as_operator(listed_pages(), between)) as asked:
             for page, client in asked:
-                _answer(client, page)
+                visits(client, page)
                 visited += 1
     except _NoOperator:
         logger.debug("ahead.first_visits_no_operator")
@@ -124,7 +124,7 @@ def _session(user):
     """A saved session that reads as ``user``'s, made without signing them in.
 
     Saved, because a page reads its session from the store by its cookie, and with single sign-on
-    on, one with no live ID token is sent to the identity provider (``oidc.HQSessionRefresh``)
+    on, one whose renewal is due ends where nothing renews it (``oidc.HQSessionRenewal``),
     whoever the request names. ``login`` would record a sign-in on every walk."""
 
     session = import_module(settings.SESSION_ENGINE).SessionStore()
@@ -150,20 +150,35 @@ def cost(client: Client, page: str) -> dict[str, int]:
     """What ``page`` costs once what a first request derives is stored (``_warm``)."""
 
     _warm(client, page)
-    with sending() as sent:
-        response = _answer(client, page)
-        body = response.getvalue()
+    response, requests = visits(client, page)
+    body = response.getvalue()
     if signed_in(response.wsgi_request) is None:
         raise _SignedOut(page)
     rows = data_rows(body.decode("utf-8", errors="replace"))
     return {
         "status": response.status_code,
-        "queries": queries(sent),
-        "repeated_queries": repeated(sent),
+        "queries": queries(*requests),
+        "repeated_queries": sum(repeats(sent).total() for sent in requests),
         "rows": rows.records,
         "html_bytes": len(body),
         "row_html_bytes": rows.html_bytes,
     }
+
+
+def visits(client: Client, page: str) -> tuple[Any, list[Counter[str]]]:
+    """The answer ``page`` lands on, and what each request it took sent: a page that
+    redirects to another is two visits, and a repeat is within one. A redirect out of HQ is the
+    answer, which the test client would otherwise ask of HQ under another host, as would a
+    redirect to HQ's own address."""
+
+    requests: list[Counter[str]] = []
+
+    def ask(address: str):
+        with sending() as sent:
+            requests.append(sent)
+            return client.get(address, secure=True)
+
+    return redirects.follow(ask, page)[1], requests
 
 
 @contextmanager
@@ -181,10 +196,10 @@ def sending() -> Iterator[Counter[str]]:
         yield sent
 
 
-def queries(sent: Counter[str]) -> int:
+def queries(*sent: Counter[str]) -> int:
     """Every statement ``sending`` counted."""
 
-    return sum(sent.values())
+    return sum(each.total() for each in sent)
 
 
 def repeats(sent: Counter[str]) -> Counter[str]:
@@ -192,12 +207,6 @@ def repeats(sent: Counter[str]) -> Counter[str]:
     the first: the one definition of a repeat, which the release record and the page budgets read."""
 
     return Counter({sql: times - 1 for sql, times in sent.items() if times > 1})
-
-
-def repeated(sent: Counter[str]) -> int:
-    """Every repeat ``sending`` counted."""
-
-    return repeats(sent).total()
 
 
 def _warm(client: Client, page: str) -> None:
@@ -209,17 +218,10 @@ def _warm(client: Client, page: str) -> None:
     last = None
     for _ in range(WARM_ASKS):
         with counting() as (ran, _served):
-            _answer(client, page)
+            visits(client, page)
         if not ran or (last is not None and ran.total() >= last):
             return
         last = ran.total()
-
-
-def _answer(client: Client, page: str):
-    """The answer ``page`` lands on; a redirect out of HQ is the answer, which the test client
-    would otherwise ask of HQ under another host, as would a redirect to HQ's own address."""
-
-    return redirects.follow(lambda address: client.get(address, secure=True), page)[1]
 
 
 class Rows(NamedTuple):

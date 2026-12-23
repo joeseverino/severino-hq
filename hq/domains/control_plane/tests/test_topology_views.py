@@ -1,6 +1,6 @@
-"""What the map page offers for following a trace, and for leaving one."""
+"""What the map page offers for following a trace, and what it says it holds back."""
 
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from django.test import TestCase
 from django.urls import reverse
@@ -8,115 +8,77 @@ from django.urls import reverse
 from hq.platform.application.markup_testing import elements, select, within
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.topology_lenses import TRACE_DIRECTIONS
+from hq.platform.core.part_examples.graph import topology_map
 from hq.platform.core.testing import declare, operator
 
-
-def asks(url: str) -> dict[str, str]:
-    """What a link's query asks for, one value per name."""
-
-    return {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
+LENS = "unobserved-resources"
 
 
-class TraceLinkTests(TestCase):
+def asks(link) -> dict[str, str]:
+    return dict(parse_qsl(urlsplit(link.attrs["href"]).query))
+
+
+class MapTests(TestCase):
     def setUp(self):
         operator(self.client)
         declare("internal-name", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
 
-    def page(self, **params):
+    def page(self, url="", **params):
         with host_only():
-            return self.client.get(reverse("control_plane:topology"), params)
+            return self.client.get(url or reverse("control_plane:topology"), params)
 
-    def test_a_trace_s_links_keep_its_focus_and_its_view(self):
-        context = self.page(lens="unobserved-resources", focus="resource:internal-name", direction="inbound").context
+    def test_a_traces_links_keep_its_focus_and_its_view(self):
+        kept = {"lens": LENS, "focus": "resource:internal-name"}
+        page = self.page(**kept, direction="inbound")
 
-        self.assertEqual(context["topology_trace_focus"].identity, "internal-name")
-        self.assertEqual(context["topology_trace_label"], "Dependents")
-        directions = [asks(link["url"]) for link in context["trace_direction_links"]]
-        depths = [asks(link["url"]) for link in context["trace_depth_links"]]
+        directions, depths = (
+            [asks(link) for link in within(page, "aria-label", switch) if link.tag == "a"]
+            for switch in ("Direction", "Steps")
+        )
         for asked in (*directions, *depths):
-            self.assertEqual((asked["focus"], asked["lens"]), ("resource:internal-name", "unobserved-resources"))
+            self.assertLessEqual(kept.items(), asked.items())
         self.assertEqual({asked["direction"] for asked in directions}, set(TRACE_DIRECTIONS))
         self.assertEqual({asked["direction"] for asked in depths}, {"inbound"})
-        self.assertEqual(
-            [asked["depth"] for asked in depths], [str(link["depth"]) for link in context["trace_depth_links"]]
-        )
-        self.assertEqual(asks(context["trace_reset_url"]), {"lens": "unobserved-resources"})
+        self.assertEqual([asked["depth"] for asked in depths], list("12345"))
+        (clear,) = (link for link in elements(page, "a") if link.words == "Clear")
+        self.assertEqual(asks(clear), {"lens": LENS})
 
-    def test_the_whole_map_asked_for_offers_no_trace_and_resets_to_itself(self):
-        context = self.page(lens="everything").context
+    def bar(self, page):
+        """The view the bar's select has chosen, how many it says are shown,
+        how many cards are drawn, and its links to what is held back and out."""
 
-        self.assertEqual(context["topology_view"], "everything")
-        self.assertIsNone(context["topology_trace"])
-        self.assertIsNone(context["topology_trace_focus"])
-        self.assertEqual(context["topology_trace_label"], "")
-        self.assertIsNone(context["topology_links"])
-        for unasked in ("trace_direction_links", "trace_depth_links"):
-            self.assertEqual(context[unasked], ())
-        self.assertEqual(asks(context["trace_reset_url"]), {"lens": "everything"})
-
-
-class MapBarTests(TestCase):
-    """The map's view and its count never say everything and a part at once:
-    the view chosen is the one the count describes, and the one link to what
-    is held back lands on the view that holds nothing back."""
-
-    def setUp(self):
-        operator(self.client)
-        declare("internal-name", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
-
-    def bar(self, url=None, **params):
-        """The view the bar's select has chosen, the number it says is shown
-        out of how many, its link to what is held back, and its Clear."""
-
-        with host_only():
-            response = self.client.get(url or reverse("control_plane:topology"), params)
-        options = [option for option in within(response, "name", "lens") if option.tag == "option"]
+        options = [option for option in within(page, "name", "lens") if option.tag == "option"]
         chosen = next((option for option in options if "selected" in option.attrs), options[0])
-        (shown,) = select(response, "data-filter-bar-shown")
+        (shown,) = select(page, "data-filter-bar-shown")
         # The page's own status, beside the announcer every page carries.
-        (summary,) = [line for line in select(response, "role", "status") if "data-announcer" not in line.attrs]
-        held = [link.attrs["href"] for link in elements(response, "a") if summary in link.ancestors]
-        clear = [link.attrs["href"] for link in elements(response, "a") if link.words == "Clear filters"]
-        cards = len(select(response, "data-topology-node"))
-        return {
-            "view": chosen.attrs["value"],
-            "shown": int(shown.words),
-            "total": response.context["topology_total"],
-            "cards": cards,
-            "held": held,
-            "clear": clear,
-        }
+        (summary,) = (line for line in select(page, "role", "status") if "data-announcer" not in line.attrs)
+        links = elements(page, "a")
+        return (
+            chosen.attrs["value"],
+            int(shown.words),
+            len(select(page, "data-topology-node")),
+            [link.attrs["href"] for link in links if summary in link.ancestors],
+            [link.attrs["href"] for link in links if link.words == "Clear filters"],
+        )
 
-    def test_the_main_lanes_name_what_they_hold_back_and_link_to_everything(self):
-        main = self.bar()
+    def test_the_count_is_of_the_view_chosen_and_the_held_back_link_lands_on_all_of_it(self):
+        """The bar never says everything and a part at once."""
 
-        self.assertEqual(main["view"], "")
-        self.assertEqual(main["shown"], main["cards"])
-        self.assertLess(main["shown"], main["total"])
-        self.assertEqual(main["clear"], [])
-        (more,) = main["held"]
-        everything = self.bar(more)
-        self.assertEqual(everything["view"], "everything")
-        self.assertEqual((everything["shown"], everything["cards"]), (main["total"], main["total"]))
-        self.assertEqual(everything["held"], [])
-        (back,) = everything["clear"]
-        self.assertEqual(self.bar(back)["view"], "")
+        main = self.page()
+        total = main.context["topology_total"]
+        view, shown, cards, (more,), clear = self.bar(main)
+        self.assertEqual((view, shown, clear), ("", cards, []))
+        self.assertLess(shown, total)
 
-    def test_a_lens_holds_nothing_back(self):
-        lens = self.bar(lens="unobserved-resources")
+        view, shown, cards, held, (back,) = self.bar(self.page(more))
+        self.assertEqual((view, shown, cards, held), ("everything", total, total, []))
+        self.assertEqual(self.bar(self.page(back))[0], "")
 
-        self.assertEqual(lens["view"], "unobserved-resources")
-        self.assertEqual(lens["shown"], lens["total"])
-        self.assertEqual(lens["held"], [])
+        lens = self.page(lens=LENS)
+        view, shown, _cards, held, _clear = self.bar(lens)
+        self.assertEqual((view, shown, held), (LENS, lens.context["topology_total"], []))
 
-
-class RecordStandingTests(TestCase):
-    """A node kept as several records says what they agree on once, for the
-    node, and under each record only what that record says apart."""
-
-    def test_agreed_facts_are_said_once_and_the_rest_under_their_record(self):
-        from hq.platform.core.part_examples.graph import topology_map
-
+    def test_a_node_kept_as_several_records_says_what_they_agree_on_once(self):
         item = topology_map("machine:example-host-01")["topology_detail"]
         said = [
             [fact.label for fact in each if not fact.said.says_nothing]

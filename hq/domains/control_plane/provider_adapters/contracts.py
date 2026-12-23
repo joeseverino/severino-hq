@@ -1,9 +1,8 @@
 """What a provider's declarations share with HQ: why a read failed, and the
 facts an observed record states about its names."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
 
 # Why a provider refused a read: the credential itself (invalid, expired,
 # locked out, used from a refused location), or one permission it lacks.
@@ -46,10 +45,11 @@ class ServedCertificate:
     """The certificate an observed record serves its names with.
 
     ``issuer`` is who issued it, as the provider's own code means; ``unread``
-    says why the record cannot name it, and ``certificate`` is then empty.
+    says why the record cannot name it, and ``name`` is then empty.
     """
 
     hostnames: tuple[str, ...]
-    certificate: Mapping[str, Any]
+    name: str = ""
+    expires_on: datetime | None = None
     unread: str = ""
     issuer: str = ""

@@ -1,6 +1,5 @@
 #!/bin/sh
 #MISE description="To fuzz the controller's parsers of untrusted input: each Go fuzz target for a bounded time, one after another, as CI's weekly Fuzz job runs them; a failing input is written to its package's testdata/fuzz, where it stays as a regression test"
-#MISE lock=["gate", "heavy"]
 #MISE timeout="2h"
 #USAGE flag "--time <duration>" default="60s" help="How long each target runs, as go test's -fuzztime takes it: a duration (60s, 5m) or a count of inputs (100000x)"
 #USAGE arg "[targets]..." var=#true help="Only these targets, by name (FuzzReadBundle); every target without one"
@@ -11,8 +10,6 @@
 # each one's inputs tried and outcome. What a run learns stays in Go's build
 # cache (GOCACHE/fuzz), which the next run starts from.
 set -eu
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 
 time="${usage_time:?}"
 work="$(mktemp -d)"

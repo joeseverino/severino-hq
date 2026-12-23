@@ -1,15 +1,17 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 const hostJSON = `{
@@ -20,12 +22,25 @@ const hostJSON = `{
   "signer": {"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}
 }`
 
+// A host's grants are each a token of its own for one owner's repositories,
+// placed under /run outside HQ's own directories; its automation entry names
+// a repository, and a grant that reads it and can write nothing.
 func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
-	if _, err := ReadConfig([]byte(hostJSON)); err != nil {
-		t.Fatalf("the example was refused: %v", err)
+	const pull = `{"name": "example-pull", "repositories": ["example/notes"], "permissions": {"contents": "read", "metadata": "read"}, "path": "/run/example-pull/github_token"}`
+	const worker = `{"name": "automation-projects", "repositories": ["example/playbooks"], "permissions": {"contents": "read"}, "path": "/run/example-automation/github_token"}`
+	const whole = `"grants": [` + pull + `, ` + worker + `], "automation": {"repository": "example/playbooks", "grant": "automation-projects"}, "local_events": {"senders": "192.0.2.1:8788"}, "vault"`
+	full := strings.Replace(hostJSON, `"vault"`, whole, 1)
+	config, err := ReadConfig([]byte(full))
+	if err != nil || len(config.Grants) != 2 || config.Grants[0].Planned || config.Automation.Grant != "automation-projects" {
+		t.Fatalf("the example was refused: %+v %v", config, err)
+	}
+	if grants := Grants(config); len(grants) != 3 || grants[0].Name != DependencyUpdates.Name {
+		t.Errorf("HQ's own grant is not first: %+v", grants)
 	}
 	for name, change := range map[string][2]string{
 		"an unknown field":            {`"vault"`, `"extra": 1, "vault"`},
+		"a name given twice":          {`"vault"`, `"vault": "Other Vault", "vault"`},
+		"a name in other case":        {`"vault"`, `"Vault"`},
 		"a quote in a value":          {`"Example Vault"`, `"Example \" Vault"`},
 		"a newline in a value":        {`"example env"`, `"example\nenv"`},
 		"a dollar in a value":         {`"example env"`, `"example $env"`},
@@ -41,10 +56,49 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		"an issuer with a slash":      {`"https://id.example.com"`, `"https://id.example.com/"`},
 		"a signer with no sign-in":    {`"example-sign-in"`, `""`},
 		"one client for both keys":    {`"example-manager"`, `"example-sign-in"`},
+
+		"a grant of HQ's own name":             {`"example-pull"`, `"dependency-updates"`},
+		"a grant's name that is a path":        {`"example-pull"`, `"../pull"`},
+		"a grant's name given twice":           {`"example-pull"`, `"automation-projects"`},
+		"a grant's path given twice":           {`/run/example-pull/`, `/run/example-automation/`},
+		"a grant's path on disk":               {`/run/example-pull/`, `/var/lib/example-pull/`},
+		"a grant's path directly in /run":      {`/run/example-pull/github_token`, `/run/github_token`},
+		"a grant's path that climbs":           {`/run/example-pull/`, `/run/example-pull/../severino-hq/`},
+		"a grant in HQ's doorbell directory":   {`/run/example-pull/`, `/run/severino-hq/`},
+		"a grant among HQ's secrets":           {`/run/example-pull/`, `/run/severino-hq-secrets/`},
+		"a grant in the dependency run's":      {`/run/example-pull/`, `/run/severino-hq-renovate/`},
+		"a grant of two owners":                {`["example/notes"]`, `["example/notes", "example-org/notes"]`},
+		"a grant of no repository":             {`["example/notes"]`, `[]`},
+		"a grant's repository given twice":     {`["example/notes"]`, `["example/notes", "example/notes"]`},
+		"a grant of no account's name":         {`["example/notes"]`, `["-example/notes"]`},
+		"a grant with no permission":           {`{"contents": "read", "metadata": "read"}`, `{}`},
+		"a level GitHub has not":               {`{"contents": "read", "metadata": "read"}`, `{"contents": "all"}`},
+		"a key a grant does not name":          {`{"name": "example-pull"`, `{"planned": true, "name": "example-pull"`},
+		"automation with no repository":        {`{"repository": "example/playbooks", `, `{`},
+		"automation of no repository's name":   {`{"repository": "example/playbooks", "grant": "automation-projects"}`, `{"repository": "example"}`},
+		"automation by a grant the host lacks": {`"grant": "automation-projects"`, `"grant": "example-other"`},
+		"automation by another repo's grant":   {`"grant": "automation-projects"`, `"grant": "example-pull"`},
+		"automation with a key it lacks":       {`"grant": "automation-projects"`, `"revision": "main"`},
+		"automation that could write":          {`{"contents": "read"}`, `{"contents": "write"}`},
+		"automation that could write beside":   {`{"contents": "read"}`, `{"contents": "read", "pull_requests": "write"}`},
+		"senders reached by a name":            {`192.0.2.1:8788`, `events.example.com:8788`},
+		"senders reached on any port":          {`192.0.2.1:8788`, `192.0.2.1:0`},
+		"trailing data":                        {full, full + `]`},
+		"a second document":                    {full, full + full},
 	} {
-		if _, err := ReadConfig([]byte(strings.Replace(hostJSON, change[0], change[1], 1))); err == nil {
+		if !strings.Contains(full, change[0]) {
+			t.Fatalf("%s changes nothing", name)
+		}
+		if _, err := ReadConfig([]byte(strings.Replace(full, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+	if _, err := ReadConfig([]byte(strings.Replace(full, `, "grant": "automation-projects"}`, `}`, 1))); err != nil {
+		t.Errorf("a public repository's automation is refused: %v", err)
+	}
+	example, err := ReadConfig([]byte(text(filepath.Join("..", "..", "deploy", "host.example.json"))))
+	if err != nil || len(example.Grants) == 0 || example.Automation == nil || example.Automation.Grant == "" {
+		t.Errorf("deploy/host.example.json declares no worker with a grant: %v", err)
 	}
 }
 
@@ -55,9 +109,7 @@ func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string) string {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, text)
 		return path
 	}
 	for name, path := range map[string]string{
@@ -84,50 +136,44 @@ func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
 	}
 }
 
-// A configuration two readers could read differently is refused: a name
-// given twice, a name in another case, or a second document after it.
-func TestAnAmbiguousHostConfigurationIsRefused(t *testing.T) {
-	for name, text := range map[string]string{
-		"a name given twice":   strings.Replace(hostJSON, `"vault"`, `"vault": "Other Vault", "vault"`, 1),
-		"a name in other case": strings.Replace(hostJSON, `"vault"`, `"Vault"`, 1),
-		"trailing data":        hostJSON + `]`,
-		"a second document":    hostJSON + hostJSON,
-	} {
-		if _, err := ReadConfig([]byte(text)); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
-	}
+// answers is a server in the test's own process, so a retry waits on the
+// bubble's clock.
+type answers func() (status int, body []byte)
+
+func (a answers) RoundTrip(*http.Request) (*http.Response, error) {
+	status, body := a()
+	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body))}, nil
 }
 
-func TestTheVerifierIsThePinnedDigestOrNothing(t *testing.T) {
+func TestTheVerifierIsThePinnedDigestOrNothing(t *testing.T) { synctest.Test(t, verifierPinned) }
+
+func verifierPinned(t *testing.T) {
 	good := []byte("the pinned cosign")
 	sum := sha256.Sum256(good)
 	served, attempts := good, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	client, from := &http.Client{Transport: answers(func() (int, []byte) {
 		attempts++
 		if attempts == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
+			return http.StatusBadGateway, nil
 		}
-		_, _ = w.Write(served)
-	}))
-	defer server.Close()
+		return http.StatusOK, served
+	})}, "https://verifier.example.com"
 	target := filepath.Join(t.TempDir(), "verifier", "cosign")
 
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err != nil {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err != nil {
 		t.Fatalf("a good download after a failed attempt: %v", err)
 	}
 	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("not installed executable: %v %v", info, err)
 	}
 	attempts = 1
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err != nil || attempts != 1 {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err != nil || attempts != 1 {
 		t.Errorf("an installed verifier was fetched again (%d attempts, %v)", attempts, err)
 	}
 
 	os.Remove(target)
 	served = []byte("something else")
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err == nil {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err == nil {
 		t.Fatal("a download with the wrong digest was installed")
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(target)); len(entries) != 0 {

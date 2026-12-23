@@ -27,7 +27,6 @@ from hq.platform.core.tests.browser.estate_pages import (
     record_address,
 )
 from tools.task import Drawn
-lazy from hq.platform.core.example_estate import REQUEST
 
 # Imported only once a template is looked for past the estate's links.
 lazy from hq.platform.core.tests.browser.catalog.drawings import drawings
@@ -56,7 +55,7 @@ class EstatePages:
     def _ask(self, address: str, **headers: str) -> Any:
         if self._client is None:
             self._client = self._stack.enter_context(owner_client(self.seed))
-        return self._client.get(address, secure=True, follow=True, HTTP_SEC_PURPOSE="prefetch", **REQUEST, **headers)
+        return self._client.get(address, secure=True, follow=True, HTTP_SEC_PURPOSE="prefetch", **headers)
 
     def _draw(self, address: str) -> tuple[Drawn, list[str]] | None:
         """What the page ``address`` lands on drew, and the links it and its parts hold."""

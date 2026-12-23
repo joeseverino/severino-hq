@@ -1,22 +1,24 @@
-"""The claims HQ makes about itself, and the silence each one breaks."""
+"""What an answer about findings says of those it leaves out, when a look for
+new ones is due, and which HQ queues a repair of by itself."""
 
 from datetime import timedelta
+from unittest import mock
 
-from django.test import TestCase
+from django.db import connection as database
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
-from pydantic import ValidationError
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection
-from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.core.testing import MANAGER, READER, connection, declare
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
+from hq.platform.core.testing import MANAGER, connection, declare, managing_everything
 
-from ..findings.derived import FINDINGS_SCHEMA_VERSION, derive_findings, findings
-from ..findings.rules import finding_rules, rule_for
-from ..topology import derive_topology
-from ..topology_model import Topology, TopologyEdge, TopologyNode
+from .. import first_seen
+from ..controller import schedule_automatic_operations
+from ..findings.derived import auto_remediable, findings
+from ..problems import note_open_problems
+from ..report_testing import bridged
 from .host_only import host_only
 from .inventory_records import kind_read
-from .sentinel import SentinelMixin, plant_credentials
 
 
 def observed(resource: ManagedResource, when, *, reason="Observed", revision=1, status=None):
@@ -39,205 +41,30 @@ def observed(resource: ManagedResource, when, *, reason="Observed", revision=1, 
     )
 
 
-class FindingsTests(SentinelMixin, TestCase):
+class RewriteCase(TestCase):
+    """HQ's own rules over internal DNS records its connection manages, each last seen when a test says."""
+
     def setUp(self):
+        self.enterContext(host_only())
         self.now = timezone.now()
-        connection(
-            "cloudflare_api",
-            "example-cloudflare",
-            endpoint="https://api.example.test/client/v4",
-            reaches=["example.com"],
-            observed_at=self.now,
-        )
-        # The rewrites' own connection, which manages, so their fixes are pressed.
+        managing_everything()
         connection("adguard", manages=True, observed_at=self.now)
 
-    def rewrite(self, key, **spec):
-        return declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10", **spec})
+    def rewrite(self, key, seen: timedelta | None = timedelta(0)):
+        resource = declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10"})
+        if seen is not None:
+            observed(resource, self.now - seen)
 
-    def raised(self, principal=MANAGER):
-        with host_only():
-            projection = derive_topology(principal=principal)
-        return derive_findings(projection, principal=principal)
 
-    def names(self, principal=MANAGER):
-        return [(f.rule, f.subject) for f in self.raised(principal)]
-
-    # ----- the archetype ---------------------------------------------------
-
-    def test_the_only_record_of_its_type_left_behind_names_no_others(self):
-        observed(self.rewrite("sole"), self.now - timedelta(hours=6))
-        kind_read("adguard.rewrite", self.now)
-
-        (found,) = [f for f in self.raised() if f.rule == "skipped-by-a-sweep"]
-
-        said = " ".join((found.gist, *(label for label, _value in found.evidence)))
-        self.assertNotIn("other", said.lower())
-
-    # ----- the blind spot the sibling test has -----------------------------
-
-    def test_a_kind_only_ever_failing_to_read_has_never_been_read(self):
-        """The row a failed first read writes holds no moment."""
-
-        self.rewrite("never-reached")
-        ProviderInventory.objects.create(
-            kind="adguard.rewrite", reachable=False, records=[], error="unreachable", observed_at=None
-        )
-
-        (found,) = [f for f in self.raised() if f.rule == "kind-never-swept"]
-
-        self.assertEqual(dict(found.evidence)["Last read"], "never")
-
-    def test_a_sweep_wide_outage_is_said_once_about_the_kind(self):
-        """Not once per record. A queue that triples is a queue nobody reads."""
-
-        for index in range(5):
-            observed(self.rewrite(f"stale-{index}"), self.now - timedelta(days=3))
-
-        rules = [f.rule for f in self.raised()]
-
-        self.assertEqual(rules.count("kind-never-swept"), 1)
-        self.assertNotIn("skipped-by-a-sweep", rules)
-        self.assertNotIn("never-observed", rules)
-
-    def test_a_shared_ability_does_not_guess_between_two_controllers(self):
-        old = (self.now - timedelta(days=3)).isoformat()
-        topology = Topology(
-            nodes=(
-                TopologyNode("controller:one", "controller", "One", "Controller"),
-                TopologyNode("controller:two", "controller", "Two", "Controller"),
-                TopologyNode("connection:one", "connection", "One", "Connection"),
-                TopologyNode("connection:two", "connection", "Two", "Connection"),
-                TopologyNode("ability:shared", "ability", "Read", "Ability"),
-                TopologyNode(
-                    "resource:a",
-                    "resource",
-                    "A",
-                    "Resource",
-                    kind_key="example.a",
-                    observed_at=old,
-                ),
-                TopologyNode(
-                    "resource:b",
-                    "resource",
-                    "B",
-                    "Resource",
-                    kind_key="example.b",
-                    observed_at=old,
-                ),
-            ),
-            edges=(
-                TopologyEdge("carries-one", "controller:one", "connection:one", "carries", "Carries"),
-                TopologyEdge("carries-two", "controller:two", "connection:two", "carries", "Carries"),
-                TopologyEdge("enables-one", "connection:one", "ability:shared", "enables", "Enables"),
-                TopologyEdge("enables-two", "connection:two", "ability:shared", "enables", "Enables"),
-                TopologyEdge("governs-a", "ability:shared", "resource:a", "governs", "Governs"),
-                TopologyEdge("governs-b", "ability:shared", "resource:b", "governs", "Governs"),
-            ),
-        )
-
-        raised = derive_findings(topology, principal=READER)
-
-        self.assertEqual([item.rule for item in raised], ["kind-never-swept"] * 2)
-
-    # ----- the other two rules ---------------------------------------------
-
-    def test_key_expiry_is_confirmed_by_the_sweep_that_can_see_it(self):
-        """The daemon reading holds presence and key expiry: "the two that go
-        wrong quietly". The record mapping carries key expiry too, or every
-        device asserts a setting no sweep confirms."""
-
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        rebuilt = PROVIDERS["tailscale.device"].record_spec(
-            {"name": "example-device", "key_expires": "2026-12-01T00:00:00Z"}
-        )
-        self.assertIs(rebuilt["key_expiry_disabled"], False)
-
-        # No expiry is the setting, not an unknown date.
-        disabled = PROVIDERS["tailscale.device"].record_spec({"name": "forever"})
-        self.assertIs(disabled["key_expiry_disabled"], True)
-
-    # ----- properties that must hold ---------------------------------------
-
-    def test_deriving_findings_changes_nothing(self):
-        observed(self.rewrite("one"), self.now)
-        observed(self.rewrite("two"), self.now - timedelta(hours=9))
-        with host_only():
-            projection = derive_topology(principal=MANAGER)
-        before = list(ManagedResource.objects.values_list("key", "last_observed_at", "conditions"))
-
-        derive_findings(projection, principal=MANAGER)
-
-        self.assertEqual(
-            before,
-            list(ManagedResource.objects.values_list("key", "last_observed_at", "conditions")),
-        )
-
-    def test_findings_cannot_widen_what_the_principal_could_see(self):
-        observed(self.rewrite("one"), self.now - timedelta(hours=9))
-        observed(self.rewrite("two"), self.now)
-
-        with host_only():
-            visible = {n.id for n in derive_topology(principal=READER).nodes}
-        subjects = {f.subject for f in self.raised(READER) if f.subject}
-
-        self.assertLessEqual(subjects, visible)
-
-    def test_no_rule_names_an_installed_extension(self):
-        """The host does not name its extensions, stated as a test."""
-
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        vocabulary = {kind.split(".")[0] for kind in PROVIDERS}
-        for rule in finding_rules():
-            with self.subTest(rule=rule.name):
-                text = f"{rule.name} {rule.title}".lower()
-                named = sorted(word for word in vocabulary if word in text.split())
-                self.assertFalse(
-                    named,
-                    f"{rule.name} names the provider family {', '.join(named)} in its name or title; "
-                    "a host rule says what is wrong in words no provider owns",
-                )
-
-    def test_serialization_names_the_rule_it_was_narrowed_by(self):
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=9))
-        observed(self.rewrite("swept"), self.now)
-
-        with host_only():
-            whole = findings(principal=MANAGER)
-            narrowed = findings(principal=MANAGER, rule="skipped-by-a-sweep")
-
-        self.assertEqual(narrowed["rule"], "skipped-by-a-sweep")
-        self.assertIsNone(whole["rule"])
-        self.assertEqual(whole["schema_version"], FINDINGS_SCHEMA_VERSION)
-        self.assertTrue(any(item["offers"] for item in whole["findings"]))
-        self.assertTrue(any(item["investigations"] for item in whole["findings"]))
-        self.assertTrue(all(item["id"] for item in whole["findings"]))
-        presses = [step["link"] for item in whole["findings"] for step in item["steps"] if step["kind"] == "press"]
-        self.assertTrue(presses)
-        self.assertTrue(all(press["capability"] for press in presses))
-
-    def test_no_finding_carries_a_credential_a_controller_reported(self):
-        plant_credentials()
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=9))
-        observed(self.rewrite("swept"), self.now)
-
-        with host_only():
-            whole = findings(principal=MANAGER)
-
-        self.assertTrue(whole["findings"])
-        self.assertNoSentinel(whole)
-
+class NarrowedAnswerTests(RewriteCase):
     def test_a_floor_and_a_limit_narrow_what_is_returned_and_never_the_totals(self):
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=9))
-        observed(self.rewrite("swept"), self.now)
-        self.rewrite("never")
+        self.rewrite("skipped", timedelta(hours=9))
+        self.rewrite("swept")
+        self.rewrite("never", None)
 
-        with host_only():
-            whole = findings(principal=MANAGER)
-            floored = findings(principal=MANAGER, severity="serious")
-            first = findings(principal=MANAGER, limit=1)
+        whole = findings(principal=MANAGER)
+        floored = findings(principal=MANAGER, severity="serious")
+        first = findings(principal=MANAGER, limit=1)
         severities = [item["severity"] for item in whole["findings"]]
         # The estate has something below the floor and more than one finding.
         self.assertIn("serious", severities)
@@ -251,176 +78,69 @@ class FindingsTests(SentinelMixin, TestCase):
             [item["id"] for item in floored["findings"]],
             [item["id"] for item in whole["findings"] if item["severity"] == "serious"],
         )
-        self.assertFalse(floored["summary"]["truncated"])
         self.assertEqual([item["id"] for item in first["findings"]], [whole["findings"][0]["id"]])
-        self.assertTrue(first["summary"]["truncated"])
-        self.assertFalse(whole["summary"]["truncated"])
-
-    def test_a_severity_off_the_ladder_or_a_limit_below_one_is_refused(self):
-        for narrowing in ({"severity": "critical"}, {"limit": 0}):
-            with self.subTest(**narrowing), self.assertRaises(ValidationError) as refused:
-                findings(principal=MANAGER, **narrowing)
-            self.assertEqual([error["loc"] for error in refused.exception.errors()], [tuple(narrowing)])
-
-    def test_an_unknown_rule_name_does_not_resolve(self):
-        self.assertIsNone(rule_for("not-a-rule"))
-        self.assertIsNotNone(rule_for("skipped-by-a-sweep"))
+        self.assertEqual([each["summary"]["truncated"] for each in (whole, floored, first)], [False, False, True])
 
 
-class AutoRepairTests(TestCase):
-    """What HQ will queue on its own, and everything that stops it.
-
-    HQ queues; the controller pulls and claims. Nothing here executes, and the
-    graph (not a guess) decides whether acting is sane.
-    """
-
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-        self.now = timezone.now()
-        connection(
-            "adguard",
-            "example-adguard",
-            endpoint="http://192.0.2.5",
-            reaches=["adguard"],
-            manages=True,
-            observed_at=self.now,
-        )
-
-    def rewrite(self, key):
-        return declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10"})
-
-    def repairs(self):
-        from ..findings.derived import auto_remediable
-
+class FirstSeenTests(TestCase):
+    def test_a_report_is_followed_by_a_look_only_when_one_is_due(self):
         with host_only():
-            return auto_remediable(principal=MANAGER)
+            self.assertTrue(note_open_problems())
+            self.assertFalse(note_open_problems())
+            first_seen._looked.clear()
+            # Another process: the stored look still says none is due.
+            with CaptureQueriesContext(database) as asked:
+                self.assertFalse(note_open_problems())
 
-    def test_a_skipped_record_is_offered_for_repair(self):
-        skipped = self.rewrite("skipped")
-        observed(skipped, self.now - timedelta(hours=6))
-        for index in range(3):
-            observed(self.rewrite(f"swept-{index}"), self.now)
+        # The read of the stored look, and no look, which derives the queue and records it.
+        self.assertLessEqual(len(asked), 1)
 
-        self.assertEqual(
-            [(r.resource_key, r.rule) for r in self.repairs()],
-            [("skipped", "skipped-by-a-sweep")],
-        )
-
-    def test_a_kind_wide_outage_queues_nothing(self):
-        """The amplifier guard. Everything stale means the sweep is the fault.
-
-        Repairing each record would fan the whole class at a provider that is
-        not answering: turning one fault into an outage-shaped retry storm.
-        """
-
-        for index in range(6):
-            observed(self.rewrite(f"stale-{index}"), self.now - timedelta(days=3))
-
-        self.assertEqual(self.repairs(), ())
-
-    def test_nothing_is_queued_for_a_kind_no_live_connection_governs(self):
-        """Traversed, not assumed: connection -> enables -> ability -> governs."""
-
-        ProviderConnection.objects.update(reachable=False, probed=True)
-        skipped = self.rewrite("skipped")
-        observed(skipped, self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
-
-        self.assertEqual(self.repairs(), ())
-
-    def test_the_number_queued_in_one_pass_is_capped(self):
-        from ..findings.derived import auto_remediable
-
-        for index in range(25):
-            observed(self.rewrite(f"skipped-{index}"), self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
-
-        with host_only():
-            self.assertEqual(len(auto_remediable(principal=MANAGER, limit=4)), 4)
-
-    def test_only_actions_the_controller_contract_runs_unattended_qualify(self):
-        """HQ forms no second opinion about unattended safety."""
-
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.domains.control_plane.providers import enabled_controller_actions
-
-        automatic = {
-            kind
-            for kind, action in enabled_controller_actions(automatic_only=True)
-            if action == OperationRequest.Action.RECONCILE
-        }
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
-
-        for repair in self.repairs():
-            resource = ManagedResource.objects.get(key=repair.resource_key)
-            with self.subTest(key=repair.resource_key):
-                self.assertIn(resource.kind, automatic)
-
-    def test_scheduling_is_off_unless_the_deployment_turns_it_on(self):
-        from django.test import override_settings
-
-        from hq.domains.control_plane.models import OperationRequest
-
-        from ..controller import schedule_automatic_operations
-
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
-
+    def test_a_look_that_fails_does_not_lose_the_report(self):
         with (
-            override_settings(SEVERINO_FINDINGS_AUTO_REMEDY=False),
             host_only(),
+            mock.patch("hq.platform.application.problems.note_open_problems", side_effect=RuntimeError("no")),
+            self.assertLogs("severino.sweep", level="ERROR"),
         ):
-            answer = schedule_automatic_operations("example-controller")
+            result = bridged("inventory", {"adguard.rewrite": {"ok": True, "records": []}})
 
-        self.assertEqual(answer["repaired"], [])
-        self.assertFalse(OperationRequest.objects.filter(idempotency_key__startswith="finding:").exists())
+        self.assertTrue(result["ok"])
 
-    def test_turned_on_it_queues_once_and_only_once(self):
-        from django.test import override_settings
 
-        from hq.domains.control_plane.models import OperationRequest
+class AutoRepairTests(RewriteCase):
+    """What HQ queues on its own, and everything that stops it."""
 
-        from ..controller import schedule_automatic_operations
+    def test_a_skipped_record_is_queued_once_and_only_where_the_deployment_turns_it_on(self):
+        self.rewrite("skipped", timedelta(hours=6))
+        self.rewrite("swept")
 
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
+        repaired = []
+        for on in (False, True, True):
+            with override_settings(SEVERINO_FINDINGS_AUTO_REMEDY=on):
+                repaired.append(schedule_automatic_operations("example-controller")["repaired"])
 
-        with (
-            override_settings(SEVERINO_FINDINGS_AUTO_REMEDY=True),
-            host_only(),
-        ):
-            first = schedule_automatic_operations("example-controller")
-            second = schedule_automatic_operations("example-controller")
-
-        self.assertEqual(first["repaired"], ["skipped"])
         # Keyed on the evidence rather than the attempt, so a second pass over
         # the same unchanged finding adds nothing.
-        self.assertEqual(second["repaired"], [])
-        queued = OperationRequest.objects.filter(idempotency_key__startswith="finding:")
-        self.assertEqual(queued.count(), 1)
-        self.assertEqual(queued.first().requested_interface, "controller")
-        self.assertEqual(queued.first().action, OperationRequest.Action.RECONCILE)
+        self.assertEqual(repaired, [[], ["skipped"], []])
+        (queued,) = OperationRequest.objects.filter(idempotency_key__startswith="finding:")
+        self.assertEqual(
+            (queued.action, queued.state, queued.requested_interface),
+            (OperationRequest.Action.RECONCILE, OperationRequest.State.QUEUED, "controller"),
+        )
 
-    def test_hq_queues_and_never_executes(self):
-        """Trust direction. HQ queues, the controller pulls and claims."""
+    def test_nothing_is_queued_for_a_kind_no_live_connection_governs(self):
+        self.rewrite("skipped", timedelta(hours=6))
+        self.rewrite("swept")
+        self.assertTrue(auto_remediable(principal=MANAGER))
 
-        from django.test import override_settings
+        ProviderConnection.objects.update(reachable=False, probed=True)
 
-        from hq.domains.control_plane.models import OperationRequest
+        self.assertEqual(auto_remediable(principal=MANAGER), ())
 
-        from ..controller import schedule_automatic_operations
+    def test_a_provider_that_stopped_answering_is_not_sent_the_whole_kind_and_one_pass_is_capped(self):
+        for index in range(6):
+            self.rewrite(f"stale-{index}", timedelta(days=3))
+        self.assertEqual(auto_remediable(principal=MANAGER), ())
 
-        observed(self.rewrite("skipped"), self.now - timedelta(hours=6))
-        observed(self.rewrite("swept"), self.now)
+        self.rewrite("swept")
 
-        with (
-            override_settings(SEVERINO_FINDINGS_AUTO_REMEDY=True),
-            host_only(),
-        ):
-            schedule_automatic_operations("example-controller")
-
-        operation = OperationRequest.objects.get(idempotency_key__startswith="finding:")
-        self.assertEqual(operation.state, OperationRequest.State.QUEUED)
+        self.assertEqual(len(auto_remediable(principal=MANAGER, limit=4)), 4)

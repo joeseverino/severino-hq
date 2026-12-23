@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal, get_args, override
+from typing import Annotated, Any, Literal, Self, get_args, override
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
 
@@ -12,6 +12,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.reasons import Checked, declared_only
 
 from ..permissions import Permission
+from .join_keys import JoinKey, is_container, joins_by
 
 
 def _iso(value: datetime | None) -> str:
@@ -59,18 +60,49 @@ class ObservationRecord(BaseModel):
 
         return held.model_copy(update={name: getattr(self, name) for name in self.model_fields_set})
 
+    @property
+    def through(self) -> str:
+        """The connection that read it; blank for one that speaks for every
+        connection of its provider."""
+
+        return str(getattr(self, "connection_ref", "") or "")
+
+    @property
+    def in_account(self) -> str:
+        """The provider account it is in, for a provider that keeps its records by account."""
+
+        return str(getattr(self, "account_id", "") or "")
+
+    @property
+    def read(self) -> datetime | None:
+        """When it was read, for a record carried across sweeps."""
+
+        return getattr(self, "read_at", None)
+
+    def stored(self) -> dict[str, Any]:
+        """The record as its column holds it."""
+
+        return self.model_dump(mode="json", exclude_unset=True)
+
     @classmethod
     def clean(cls, records: Iterable[Any]) -> tuple[list[dict[str, Any]], int]:
-        """The records as the schema admits them, and how many it refused."""
+        """The records as the store holds them, and how many the schema refused."""
 
-        kept: list[dict[str, Any]] = []
+        kept, refused = cls.admit(records)
+        return [record.stored() for record in kept], refused
+
+    @classmethod
+    def admit(cls, records: Iterable[Any]) -> tuple[tuple[Self, ...], int]:
+        """The records the schema admits, and how many it refused."""
+
+        kept: list[Self] = []
         refused = 0
         for record in records:
             try:
-                kept.append(cls.model_validate(record).model_dump(mode="json", exclude_unset=True))
+                kept.append(cls.model_validate(record))
             except ValidationError:
                 refused += 1
-        return kept, refused
+        return tuple(kept), refused
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,29 +119,25 @@ class ReadingPart:
     ] = ""
 
 
-def _none(_record: Mapping[str, Any]) -> tuple[str, ...]:
-    return ()
-
-
-def container_key(host: Any, name: Any) -> str:
-    """How a container is named across readings: its machine as the provider
-    names it, and its name there. Neither can hold a slash."""
-
-    machine, container = str(host or "").strip().lower(), str(name or "").strip()
-    return f"{machine}/{container}" if machine and container else ""
-
-
 # The facets a service is assembled from, in the order its columns render and a
 # name is wired in: something has to run before ingress can reach it, and
 # ingress before a certificate secures it. A provider names the one it supplies.
 ServiceFacet = Literal["runtime", "dns", "proxy", "certificate"]
 
 
-def _blank(_record: Mapping[str, Any]) -> str:
+def _blank(_record: object) -> str:
     return ""
 
 
-def _nowhere(_record: Mapping[str, Any], _hostname: str) -> str:
+def _never(_record: object) -> datetime | None:
+    return None
+
+
+def _unstated(_record: object) -> int | None:
+    return None
+
+
+def _nowhere(_record: object, _hostname: str) -> str:
     return ""
 
 
@@ -126,54 +154,36 @@ READERS: tuple[str, ...] = get_args(Reader)
 
 
 @dataclass(frozen=True, slots=True)
-class ObservationSpec:
+class ObservationSpec[R: ObservationRecord = Any]:
     kind: str
     # The connection provider whose credential reads it, or None where no one
     # connection does: a controller's report gathered through several.
     provider: str | None
     label: str
-    record: type[ObservationRecord]
+    record: type[R]
     # The permissions the read needs, from its provider's table (``permissions``).
     requires: tuple[Permission, ...] = ()
     # The parts it is read in, each with the subset of ``requires`` it needs,
     # where one part can be refused while the others read.
     parts: tuple[ReadingPart, ...] = ()
-    # Join keys: the DNS names and addresses a record is about, the machines
-    # it names by their own names, the containers it names (``container_key``),
-    # and the public keys it names, each the key of whatever holds its private
-    # half. A machine's name and a DNS name are different keys, so a record
-    # about one never joins the other, however alike they are spelled.
-    hostnames: Callable[[Mapping[str, Any]], Iterable[str]] = _none
-    machines: Callable[[Mapping[str, Any]], Iterable[str]] = _none
-    addresses: Callable[[Mapping[str, Any]], Iterable[str]] = _none
-    containers: Callable[[Mapping[str, Any]], Iterable[str]] = _none
-    keys: Callable[[Mapping[str, Any]], Iterable[str]] = _none
     # The record's name as a person would say it, and what it is in a few
     # words beside that name ("bridge · 172.21.0.0/16").
-    title: Callable[[Mapping[str, Any]], str] = lambda _record: ""
-    describe: Callable[[Mapping[str, Any]], str] = _blank
+    title: Callable[[R], str] = lambda _record: ""
+    describe: Callable[[R], str] = _blank
     # Whether that title is a sentence counting something about a name ("220
     # lookups in 1 day") rather than a name: it is led by the name it counts
     # where it is read beside others, and several stand one to a line.
     counts: bool = False
     # What a record is to the subject it joins, as a short present-tense
-    # phrase shown beside its title: "Runs on Worker".
+    # phrase shown beside its title: "Runs on Worker". A phrase of its own for
+    # a join through one kind of key, where the subject stands differently to
+    # it: an address runs a tunnel's connector, a container is on a network.
     relation: str = ""
-    # The phrase when the join was through ``addresses``, through
-    # ``containers``, as the container says it, or through ``keys``, as the
-    # key's holder says it; ``relation`` if blank.
-    address_relation: str = ""
-    container_relation: str = ""
-    key_relation: str = ""
-    # Whether a record is the container its ``containers`` key names, rather
-    # than something containers use (a network, a volume, an image). Set, a
-    # declared container's node is that record's only place: its machine
-    # already runs the container, so the record never joins the machine too.
-    is_container: bool = False
-    # Whether the containers a record names reach each other through it: a
-    # network does, unless the runtime made it for every container. Set, the
-    # topology draws "talks to" between each pair it names that are declared.
-    connects: Callable[[Mapping[str, Any]], bool] | None = None
+    relations: Mapping[JoinKey, str] = frozendict()
+    # Whether the containers a record names reach each other through it, as a
+    # network's do: the topology then draws "talks to" between each pair it
+    # names that are declared.
+    connects: bool = False
     # What a joined record supplies, or blank. A service shows a record under
     # the facet it supplies; "runtime" and "network" name what serves an origin.
     facet: ReadingFacet | Literal[""] = ""
@@ -181,11 +191,11 @@ class ObservationSpec:
     # Certificate. Blank falls back to ``label``.
     short_label: str = ""
     # When the record stops being valid, as ISO 8601, and who vouches for it.
-    expires: Callable[[Mapping[str, Any]], str] = _blank
+    expires: Callable[[R], datetime | None] = _never
     # When what a record tells of happened (an upload, a run's end), as ISO
     # 8601: the newest of a reading's records is the latest by it.
-    at: Callable[[Mapping[str, Any]], str] = _blank
-    issuer: Callable[[Mapping[str, Any]], str] = _blank
+    at: Callable[[R], datetime | None] = _never
+    issuer: Callable[[R], str] = _blank
     read_by: Reader = "controller"
     # How often HQ reads it itself, or runs the playbooks that state it; for a controller's, a clock of its own,
     # slower than the sweep's, for a reading whose provider rations calls: read
@@ -198,7 +208,7 @@ class ObservationSpec:
     on_open: str = ""
     # The provider console page for a record, built only from ids the record
     # stores (an account id, a name). Blank when the record lacks them.
-    console: Callable[[Mapping[str, Any]], str] = _blank
+    console: Callable[[R], str] = _blank
     # A resource kind whose record must front a hostname for this reading to
     # apply to it by name: an edge certificate serves a name only through a
     # proxied Cloudflare record. A zone subject is not narrowed. Blank: the
@@ -213,10 +223,14 @@ class ObservationSpec:
     # is a service even where nothing declares it.
     names_services: bool = False
     # The hostname a record sends its names to, or "": a redirect.
-    redirects_to: Callable[[Mapping[str, Any]], str] = _blank
+    redirects_to: Callable[[R], str] = _blank
+    # The status a redirect answers with, and the port a forward listens on;
+    # None where the record states none.
+    redirect_status: Callable[[R], int | None] = _unstated
+    listens_on: Callable[[R], int | None] = _unstated
     # Where a record hands one of its hostnames on, as "host:port" or a URL,
     # or "": a tunnel's ingress service.
-    upstream: Callable[[Mapping[str, Any], str], str] = _nowhere
+    upstream: Callable[[R, str], str] = _nowhere
     # A header a request carries once it has passed through what a record
     # describes: an Access application's signed assertion.
     request_header: str = ""
@@ -226,7 +240,7 @@ class ObservationSpec:
     restricts: bool = False
     # What a record tells about the connection that read it, as ``(key, value)``
     # facts the findings read off that connection's node.
-    facts: Callable[[Mapping[str, Any]], tuple[tuple[str, str], ...]] = lambda _record: ()
+    facts: Callable[[R], tuple[tuple[str, str], ...]] = lambda _record: ()
     # Whether its records are what people sent (names, addresses, messages),
     # kept for the one page whose capability covers them. The readings any
     # reader may open count them and never list them.
@@ -249,10 +263,6 @@ class ObservationSpec:
             )
         if self.on_open and self.every is None:
             raise ValueError(f"{self.kind!r}: a reading taken when a page opens declares how old it may get.")
-        if self.connects is not None and self.containers is _none:
-            raise ValueError(f"{self.kind!r}: connects needs the containers it names.")
-        if self.is_container and self.containers is _none:
-            raise ValueError(f"{self.kind!r}: a record that is a container names it in containers.")
         names = [part.name for part in self.parts]
         if any(not name.strip() for name in names) or len(names) != len(set(names)):
             raise ValueError(f"{self.kind!r}: parts have unique, non-blank names.")
@@ -263,14 +273,6 @@ class ObservationSpec:
                 raise ValueError(f"{self.kind!r}: part {part.name!r} is read by the reading's provider.")
 
     @property
-    def joins_hostnames(self) -> bool:
-        return self.hostnames is not _none
-
-    @property
-    def joins_machines(self) -> bool:
-        return self.machines is not _none
-
-    @property
     def redirects(self) -> bool:
         return self.redirects_to is not _blank
 
@@ -279,46 +281,26 @@ class ObservationSpec:
         return self.upstream is not _nowhere
 
     @property
-    def joins_addresses(self) -> bool:
-        return self.addresses is not _none
-
-    @property
     def short(self) -> str:
         return self.short_label or self.label
 
     @property
-    def joins_keys(self) -> bool:
-        return self.keys is not _none
+    def joins_by(self) -> frozenset[JoinKey]:
+        """What its records can name. One whose records name nothing is shown
+        only on the connection that read it."""
+
+        return joins_by(self.record)
 
     @property
-    def joins(self) -> bool:
-        """Whether a record can join a subject by any key: one that cannot is
-        shown only on the connection that read it."""
+    def is_container(self) -> bool:
+        """Whether a record is the container it names."""
 
-        return (
-            self.joins_hostnames
-            or self.joins_machines
-            or self.joins_addresses
-            or self.containers is not _none
-            or self.joins_keys
-        )
+        return is_container(self.record)
 
-    def relation_to(self, *, by_address: bool, by_container: bool = False, by_key: bool = False) -> str:
-        """The phrase for a record joined by key, container, address or hostname."""
+    def relation_to(self, key: JoinKey) -> str:
+        """The phrase for a record joined through ``key``."""
 
-        if by_key and self.key_relation:
-            return self.key_relation
-        if by_container and self.container_relation:
-            return self.container_relation
-        if by_address and self.address_relation:
-            return self.address_relation
-        return self.relation or self.label
-
-    def admitted(self, record: Mapping[str, Any]) -> dict[str, Any]:
-        """A stored record with only the fields its schema names."""
-
-        fields = self.record.model_fields
-        return {name: value for name, value in record.items() if name in fields}
+        return self.relations.get(key) or self.relation or self.label
 
 
 def schema_nodes(node: Any) -> Iterator[dict[str, Any]]:

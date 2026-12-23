@@ -7,49 +7,44 @@ runs (docs/Security.md#what-a-page-reads-under).
 
 import dataclasses
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack, override
-from urllib.parse import unquote, urlsplit
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack, overload, override
+from urllib.parse import urlsplit
 from weakref import WeakKeyDictionary
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404, HttpRequest, HttpResponse
-from django.shortcuts import redirect
+from django.http import HttpRequest, HttpResponse
 from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic.base import ContextMixin
 lazy from django.views import View
 
-from .absence import Absent
 from .asks import Ask, operation_ask
-from .fragments import FragmentMixin
+from .fragments import FragmentMixin, requested
 from .tone import Tone, Toned
-from .ui import PageNavigation, button_classes
-from .url_query import with_query
-lazy from .capabilities import command_spec, refusal as capability_refusal
-lazy from .command_routes import command_reach, command_url, runs_at
+from .ui import PageNavigation, PageSection, button_classes
+lazy from . import page_body
+lazy from .action_links import Press, offer
+lazy from .capabilities import command_spec
+lazy from .command_routes import runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
-lazy from .freshness import never_read
 lazy from .page_reads import remedy
-lazy from .record_errors import RecordNotFound
 lazy from .refusal_status import Refusal, refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
-lazy from .security import AuthorizationError, Capability, Principal, web_principal
-lazy from .tables import facts
+lazy from .security import WEB_INTERFACE, AuthorizationError, Capability, Principal, cli_principal, web_principal
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
-    from .integration_specs import CapabilitySpec
-    from .tables import Field, Filling
+    from .dashboard import QueueItem
+    from .page_body import Asked, Body, Part, Section, Split
+    from .tables import Cell, Filling, Row, Said
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 # Each refusal page's title and words, wherever it is drawn. They never
@@ -66,23 +61,19 @@ type User = AbstractBaseUser | AnonymousUser
 # One step of a trail, (label, url); the url may be lazy, since a trail is
 # declared on a class before the URLconf loads.
 type Crumb = tuple[str, str | Promise]
-# What a control for a command acts on, and what is added to its address.
-type Target = str | int | Mapping[str, str]
-type Query = Mapping[str, str | tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
 class PageDialog:
     """A dialog a head action opens, drawn once by ``page.html``.
 
-    ``body_template`` is rendered with the page's own context. The action's
-    link still reaches a page that does the same job, so the control works
-    when the dialog does not open.
+    It holds the parts its ``body`` says. The action's link still reaches a page that does the
+    same job, so the control works when the dialog does not open.
     """
 
     id: str
     title: str
-    body_template: str
+    body: tuple[Body, ...]
     lede: str = ""
 
     def __post_init__(self) -> None:
@@ -90,24 +81,20 @@ class PageDialog:
             raise ValueError(f"A dialog id is lowercase words joined by hyphens, not {self.id!r}.")
 
 
-class _Given(TypedDict, total=False):
-    """What a command's control takes from its caller beside the command's own fields."""
-
-    primary: bool
-    modal: PageDialog | str
-    sends: Mapping[str, str]
-    confirms: bool
-
-
-class _Fields(_Given, total=False):
-    """What a ``PageAction``'s constructors may set, by field."""
+class _Drawn(TypedDict, total=False):
+    """What ``PageAction`` draws of an offer beside its words and its address."""
 
     label: str
     url: str
+    primary: bool
+    boxed: bool
+    modal: PageDialog | str
     title: str
     refusal: str
     method: str
     danger: bool
+    sends: Mapping[str, str]
+    confirms: bool
     copies: str
 
 
@@ -119,9 +106,9 @@ COPY_COMMAND = "Copy command"
 class PageAction:
     """One control in a page's head or a row's end.
 
-    A control for a command is built by ``command``, ``post`` or ``dialog``
-    alone, from the declarations, so a hand-built one cannot post, look destructive or say
-    words of its own.
+    A control for a command is drawn by ``of`` alone, from the ``Press`` the
+    page names, so a hand-built one cannot post, look destructive or say words
+    of its own.
     """
 
     label: str
@@ -133,13 +120,15 @@ class PageAction:
     # Why it is refused now, "" while it is usable. A refused one is drawn
     # as an ask held back (``asked``), which says why where it stands.
     refusal: str = ""
-    # The rest are a command's, set only by its constructors.
+    # It only shows or keeps a copy of the page's record, so a head offers every other control first.
+    keeps: bool = False
+    # It keeps its button's box where a section's head draws its presses quiet.
+    boxed: bool = False
+    # The rest are a command's, set only by ``of`` (``copies`` by ``copy``).
     method: str = dataclasses.field(default="get", init=False)
     danger: bool = dataclasses.field(default=False, init=False)
-    # What its press posts, by name: one of the command's modes ("action":
-    # "read"), a field its view reads ("status"), what it acts on when that
-    # is any string, or the ``next`` it returns to. A press that sends more
-    # than one is a form of its own, so it never stands inside another.
+    # What its press posts (``Press.sends``). One that sends more than one
+    # value is a form of its own, so it never stands inside another.
     sends: Mapping[str, str] = dataclasses.field(default_factory=dict, init=False, hash=False)
     # The press on the command's own confirmation, loud where it destroys.
     confirms: bool = dataclasses.field(default=False, init=False)
@@ -150,26 +139,56 @@ class PageAction:
     # that box's own Copy does; "" for any other control.
     copies: str = dataclasses.field(default="", init=False)
 
+    @overload
     @classmethod
-    def command(
+    def of(
+        cls, press: Press, *, primary: bool = False, boxed: bool = False, modal: PageDialog | str = ""
+    ) -> PageAction | None: ...
+
+    @overload
+    @classmethod
+    def of(cls, press: ActionLink | PageAction) -> PageAction: ...
+
+    @classmethod
+    def of(
         cls,
-        name: str,
-        target: Target = "",
+        press: Press | ActionLink | PageAction,
         *,
-        variant: str = "",
         primary: bool = False,
-        query: Query | None = None,
+        boxed: bool = False,
+        modal: PageDialog | str = "",
     ) -> PageAction | None:
-        """The control that runs the command ``name`` on ``target``, or None when the page's person may not run it.
+        """The control of ``press`` as the page's person is offered it
+        (``action_links.offer``), None where they are not; or of a link already
+        offered. ``modal`` is the dialog its command's form opens in, which
+        without a script is the form's page."""
 
-        It opens the page the command's view draws, or posts to a view that
-        draws none. Its words (``variant`` a declared mode), danger and address
-        are the command's, and ``query`` is added to the address. It is drawn
-        unusable, saying why, while the command would be refused for ``target``.
-        """
+        if isinstance(press, PageAction):
+            return press
+        if isinstance(press, ActionLink):
+            return cls._of(press)
+        reader = page_reader()
+        link = offer(replace(press, form=True) if modal else press, reader) if reader is not None else None
+        return (
+            cls._of(link, primary=primary, boxed=boxed, modal=modal, confirms=press.confirms)
+            if link is not None
+            else None
+        )
 
-        offered = cls._offered(name, target, variant, query, primary=primary)
-        return offered and _followed(name, target, offered)
+    @classmethod
+    def _of(cls, link: ActionLink, **drawn: Unpack[_Drawn]) -> PageAction:
+        values: _Drawn = {
+            "label": link.label,
+            "url": link.url,
+            "primary": link.recommended,
+            "title": "" if link.refusal else link.reason,
+            "refusal": link.refusal,
+            "method": link.method.lower(),
+            "danger": link.effect is Effect.DESTRUCTIVE,
+            "sends": link.sends,
+            **drawn,
+        }
+        return _followed(link.capability, link.target, cls._built(**values))
 
     @classmethod
     def copy(cls, box: str) -> PageAction:
@@ -180,105 +199,8 @@ class PageAction:
         return cls._built(label=COPY_COMMAND, url="", primary=True, copies=box)
 
     @classmethod
-    def post(
-        cls,
-        name: str,
-        target: Target = "",
-        *,
-        sends: Mapping[str, str] | None = None,
-        confirms: bool = False,
-        variant: str = "",
-        primary: bool = False,
-        query: Query | None = None,
-    ) -> PageAction | None:
-        """The press that posts ``sends`` to the command ``name`` on
-        ``target``, built as ``command`` builds its control; ``confirms`` makes
-        it the press on its view's confirmation."""
-
-        sent: _Given = {"sends": dict(sends or {}), "confirms": confirms, "primary": primary}
-        offered = cls._offered(name, target, variant, query, posts=True, **sent)
-        return offered and _followed(name, target, offered)
-
-    @classmethod
-    def dialog(
-        cls,
-        name: str,
-        modal: PageDialog | str,
-        target: Target = "",
-        *,
-        variant: str = "",
-        primary: bool = False,
-        query: Query | None = None,
-    ) -> PageAction | None:
-        """The control that opens the command ``name``'s form in ``modal`` on
-        the page, built as ``command`` builds its control. Without a script it
-        opens the page the command's view draws, or the command's own page
-        where its view draws none."""
-
-        return cls._offered(name, target, variant, query, primary=primary, posts=False, modal=modal)
-
-    @classmethod
-    def _offered(
-        cls,
-        name: str,
-        target: Target,
-        variant: str,
-        query: Query | None,
-        *,
-        posts: bool | None = None,
-        **built: Unpack[_Given],
-    ) -> PageAction | None:
-        if not runs_here(name):
-            return None
-        spec = command_spec(name)
-        destroys = spec.effect is Effect.DESTRUCTIVE
-        subject = "" if isinstance(target, Mapping) else str(target)
-        url, answers_get = command_reach(name, target, variant)
-        # The shared form confirms every press, so a destructive command is
-        # posted only from its confirmation; a control elsewhere opens a page
-        # that asks it, the command's own where its view draws none.
-        if posts and destroys and not built.get("confirms"):
-            raise ImproperlyConfigured(
-                f"{name} destroys: open its confirmation with PageAction.command, "
-                "or post it from there with confirms=True."
-            )
-        if (posts is False or (posts is None and destroys)) and not answers_get:
-            url, answers_get = command_url(name, subject), True
-        if query:
-            url = with_query(url, query)
-        # Asked of every field the call carries, those it posts included, as the call itself is.
-        named = {**built.get("sends", {}), **(query or {})}
-        return cls._built(
-            label=spec.words(variant),
-            url=url,
-            refusal=refused.said if (refused := capability_refusal(name, target, named)) else "",
-            method="post" if (not answers_get if posts is None else posts) else "get",
-            danger=destroys,
-            **built,
-        )
-
-    @classmethod
-    def of(cls, link: ActionLink | PageAction) -> PageAction:
-        """An ``ActionLink`` as a page control, drawn unusable, saying why,
-        while its command would be refused; a press that asks the controller
-        for an operation says how it stands (``asks.operation_ask``)."""
-
-        if isinstance(link, PageAction):
-            return link
-        built = cls._built(
-            label=link.label,
-            url=link.url,
-            primary=link.recommended,
-            title="" if link.refusal else link.reason,
-            refusal=link.refusal,
-            method=link.method.lower(),
-            danger=link.effect is Effect.DESTRUCTIVE,
-        )
-        return _followed(link.capability, link.target, built)
-
-    @classmethod
-    def _built(cls, **values: Unpack[_Fields]) -> PageAction:
-        """One with the fields only its constructors set, past the link's rule."""
+    def _built(cls, **values: Unpack[_Drawn]) -> PageAction:
+        """One with the fields only ``of`` and ``copy`` set, past the link's rule."""
 
         named: Mapping[str, object] = values
         if unknown := named.keys() - {each.name for each in dataclasses.fields(cls)}:
@@ -298,7 +220,7 @@ class PageAction:
     def __post_init__(self) -> None:
         # A link to a command's page would say words of its own for it.
         if (name := runs_at(self.url)) is not None:
-            raise ImproperlyConfigured(f"{self.url} runs {name!r}: build its control with PageAction.command.")
+            raise ImproperlyConfigured(f"{self.url} runs {name!r}: build its control with PageAction.of.")
 
     @property
     def asked(self) -> Ask | None:
@@ -342,13 +264,13 @@ class PageAction:
         return button_classes(self.look)
 
 
-def _reached_by(name: str, target: str, mode: str) -> str:
-    """The address a row's control for the command ``name`` posts to, or ""
-    when the person the page is for may not run it."""
+def _reached_by(name: str, target: str, mode: str, says: str) -> str:
+    """The address a row's control for the command ``name`` posts to, which
+    ``says`` what it does beside its glyph, or "" when the person the page is
+    for may not run it."""
 
-    if not runs_here(name):
-        return ""
-    return command_reach(name, target, mode)[0]
+    pressed = PageAction.of(Press(name, target, variant=mode, intent=says))
+    return pressed.url if pressed is not None else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,8 +290,9 @@ class RowMark:
         """The mark the command ``name`` sets on ``target`` in its mode
         ``mode``, or None when the person the page is for may not set it."""
 
-        url = _reached_by(name, target, mode)
-        return cls(url, on, target, among) if url else None
+        mark = cls("", on, target, among)
+        url = _reached_by(name, target, mode, mark.title)
+        return replace(mark, url=url) if url else None
 
     @property
     def title(self) -> str:
@@ -398,7 +321,7 @@ class RowOrder:
         """The pair the command ``name`` moves ``target`` by in its mode
         ``mode``, or None when the person the page is for may not move it."""
 
-        url = _reached_by(name, target, mode)
+        url = _reached_by(name, target, mode, f"Move {target}")
         return cls(url, target, up, down) if url and (up or down) else None
 
     @property
@@ -413,12 +336,11 @@ class RowOrder:
         )
 
 
-def _followed(name: str, target: Target, action: PageAction) -> PageAction:
+def _followed(name: str, subject: str, action: PageAction) -> PageAction:
     """``action``, a command's lone press that asks the controller for an
     operation carrying the ask that says how it stands (``asks.operation_ask``)."""
 
     if action.method == "post" and not (action.refusal or action.sends or action.confirms):
-        subject = "" if isinstance(target, Mapping) else str(target)
         asked = operation_ask(name, subject, action.label, action.url, title=action.title, primary=action.primary)
         object.__setattr__(action, "followed", asked)
     return action
@@ -482,12 +404,6 @@ class Page:
         return (remedy(self.reads) if self.reads else None) or self.lead
 
     @property
-    def unread(self) -> Absent | None:
-        """Why the page shows nothing yet: what reads the first thing it shows, and how often."""
-
-        return never_read(self.reads[0]) if self.reads else None
-
-    @property
     def lead(self) -> PageAction | None:
         """The page's own way to add what it lists: its primary link."""
 
@@ -524,14 +440,21 @@ def page_context(
     }
 
 
+# The one template of every page.
+PAGE = "page.html"
+
+
 class PageMixin(FragmentMixin, ContextMixin):
-    """Declare a page's head on the view; ``page.html`` renders it.
+    """Declare a page's head on the view, and what it shows as the parts its
+    ``body`` returns; ``page.html`` draws both.
 
     A page answers one named part of itself to a request that asks for it
     (`hq.platform.application.fragments`).
     """
 
     page_title = ""
+    # What the browser's tab calls it, where its title is no name for it; "" for its title.
+    page_tab = ""
     page_lede = ""
     # What the page shows (``application.page_reads``), so an empty one can
     # name the connection that would fill it.
@@ -542,6 +465,21 @@ class PageMixin(FragmentMixin, ContextMixin):
     # The one capability the page reads under beside READ, where it needs one
     # (``page_capabilities``).
     required_capability: str
+    # Whether the page opens on the map of its sections, one long enough to be read by part.
+    navigates = False
+    # What builds each part of the page that is read by itself, by the name it
+    # is asked for under: a section that ``follows`` a read set, by its id, and
+    # what a fold holds once it is opened (``asked``).
+    regions: Mapping[str, Callable[[Any], Any]] = {}
+    # The name its whole body is asked for by, where a dialog shows it too; "" for none.
+    panel = ""
+
+    @override
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if getattr(cls, "template_name", None) not in (None, PAGE):
+            raise ImproperlyConfigured(f"{cls.__name__} returns its body, so it names no template.")
+        cls.template_name = PAGE
 
     def get_page_title(self) -> str:
         return self.page_title
@@ -553,7 +491,13 @@ class PageMixin(FragmentMixin, ContextMixin):
         return ()
 
     def get_page_navigation(self) -> PageNavigation | None:
-        return None
+        """The map of its sections, on a page long enough to be read by part (``navigates``)."""
+
+        if not self.navigates:
+            return None
+        held = (each for each in self.parts if isinstance(each, page_body.Section) and each.bodies)
+        found = {each.id: PageSection(each.id, each.heading) for each in held}
+        return PageNavigation(tuple(found.values())) if found else None
 
     def trail_label(self, record: Any) -> str | None:
         """The record's crumb after ``page_trail``'s; None, the default, leaves it off.
@@ -574,20 +518,115 @@ class PageMixin(FragmentMixin, ContextMixin):
             return self.page_trail
         return (*self.page_trail, (words, record.get_absolute_url()))
 
+    def body(self) -> tuple[Part | None, ...]:
+        """What the page shows, in the order it is read; None for a part it has nothing for."""
+
+        raise NotImplementedError
+
+    @cached_property
+    def parts(self) -> tuple[Part, ...]:
+        """What ``body`` holds something for."""
+
+        return tuple(each for each in self.body() if each is not None)
+
+    def status(self) -> tuple[Said, ...]:
+        """How the page's thing stands, on the line under its title, a value for each part."""
+
+        return ()
+
+    def region(self, name: str) -> Section | Split | Asked | None:
+        """The part ``regions`` builds under ``name``, None where it builds none."""
+
+        built = self.regions[name](self) if name in self.regions else None
+        if isinstance(built, page_body.Section):
+            return replace(built, id=name)
+        return built if built is None or isinstance(built, page_body.Split) else page_body.Asked(name, built)
+
+    @cached_property
+    def alone(self) -> Section | Split | Asked | None:
+        """The one part this request asks for, built without the rest of its
+        page. One with nothing left to say is answered by its page, which no longer holds it."""
+
+        part = self.region(requested(self.request))
+        return None if isinstance(part, page_body.Section) and not part.bodies else part
+
+    def asked(self, name: str, words: str, failure: str, counts: tuple[Cell | Row, ...] | None = None) -> Asked:
+        """What a fold asks for by ``name`` once it is opened (``regions``), or
+        holds already on the page opened at it, where no script asks."""
+
+        if name in self.request.GET.getlist("open"):
+            return page_body.Asked(name, self.regions[name](self), counts=counts)
+        return page_body.Asked(name, None, words, failure, counts)
+
+    def visit(self) -> PageVisit | None:
+        """The readings the page asks for when it is opened; None where it asks for none."""
+
+        return None
+
+    def problems(self) -> tuple[QueueItem, ...]:
+        """The page's cut of the queue, framed above what it shows."""
+
+        return ()
+
+    @property
+    def printed(self) -> str:
+        """What a printed copy ends with, on a page made to be printed; "" for none."""
+
+        return ""
+
+    @property
+    def follows(self) -> str:
+        """The read set (``derived_inputs``) the page, its head with it, is drawn again from while ``live``; "" for none."""
+
+        return ""
+
+    @property
+    def live(self) -> bool:
+        """Whether what the page ``follows`` can still move."""
+
+        return bool(self.follows)
+
     @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
+        if self.alone is not None:
+            return {**context, "sections": (self.alone,)}
         context.update(
-            page_context(
+            **{"panel_visit" if self.panel else "page_visit": self.visit()},
+            **page_context(
                 self.get_page_title(),
                 self.get_page_lede(),
                 actions=self.get_page_actions(),
                 navigation=self.get_page_navigation(),
                 trail=self.get_page_trail(),
                 reads=self.page_reads,
-            )
+            ),
         )
+        here = self.problems()
+        parts = self.parts
+        # The rows the head's Refresh reads again (action_tags.page_refresh), every part's.
+        rows = (*here, *(row for each in parts for row in getattr(each, "problems", None) or ()))
+        context.update(sections=parts, problems_here=here, problems=rows, page_status=self.status())
         return context
+
+    @override
+    def get_template_names(self) -> list[str]:
+        if self.alone is not None:
+            return [f"{PAGE}#region"]
+        if self.panel and requested(self.request) == self.panel:
+            return [f"{PAGE}#panel"]
+        return super().get_template_names()
+
+    @override
+    def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> HttpResponse:
+        # A dialog its head opens, asked for by its id, is answered alone.
+        asked = requested(self.request)
+        if self.alone is None and (
+            dialog := next((each for each in context["page"].dialogs if each.id == asked), None)
+        ):
+            context["dialog"] = dialog
+            self.template_name = f"{PAGE}#dialog"
+        return super().render_to_response(context, **response_kwargs)
 
 
 if TYPE_CHECKING:
@@ -602,126 +641,9 @@ else:
     DrawnPage = PageMixin
 
 
-def _names_its_read(cls: type) -> None:
-    if not (getattr(cls, "resource", "") and getattr(cls, "context_object_name", "")):
-        raise ImproperlyConfigured(f"{cls.__name__} names the resource it reads and its context_object_name.")
-
-
-class RecordListMixin(DrawnPage):
-    """The list page of a resource kind, its rows the items that kind's API
-    and MCP list read answer (``resources.every_item``), so a row says what an
-    agent's list says. The template reads them as ``context_object_name``."""
-
-    # The ``ResourceSpec`` whose list read draws the page, by its name.
-    resource = ""
-    context_object_name = ""
-    # The fields of each item the page draws, as a field mask; none, its list's own.
-    fields: tuple[str, ...] = ()
-    records: Sequence[Mapping[str, Any]]
-
-    @override
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        _names_its_read(cls)
-
-    def list_query(self) -> dict[str, Any]:
-        """The filters of the list's query the page asks with, from its own
-        GET filters; none, the whole list."""
-
-        return {}
-
-    @override
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        principal = web_principal(request.user)
-        self.records = every_item(
-            self.resource, principal=principal, fields=list(self.fields) or None, query=self.list_query()
-        )
-        return super().get(request, *args, **kwargs)
-
-    @override
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        context[self.context_object_name] = self.records
-        return context
-
-
-class RecordPageMixin(DrawnPage):
-    """The page of one record of a resource kind, drawn from the record that
-    kind's API and MCP read answer (``resources.get_resource``), so what the
-    three say of a thing is computed once. The template reads it as
-    ``context_object_name``; what else the view adds is presentation, or
-    another kind's records about this one."""
-
-    # The ``ResourceSpec`` whose read of one draws the page, by its name.
-    resource = ""
-    context_object_name = ""
-    # The kind's fields its page draws, in order (``{% facts items=facts %}``).
-    record_facts: tuple[Field[Any], ...] = ()
-    # The route's name for the identifier, where it is not the identifier's own (``pk``).
-    url_kwarg = ""
-    record: Mapping[str, Any]
-    # The model whose stored row the records of other kinds about this one
-    # are asked by, and the relations they read (``stored``).
-    model: Any = None
-    stored_related: tuple[str, ...] = ()
-
-    @override
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        _names_its_read(cls)
-
-    @property
-    def identifier(self) -> str:
-        return str(resource_registry()[self.resource].identifier)
-
-    @override
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if (elsewhere := self.read(request, kwargs)) is not None:
-            return elsewhere
-        return super().get(request, *args, **kwargs)
-
-    def read(self, request: HttpRequest, kwargs: Mapping[str, Any]) -> HttpResponse | None:
-        """Read ``record``, the one the route names, or answer with where its
-        page is when that is not here. A page that posts reads it first too."""
-
-        # As the route wrote it, which the read parses as its kind's identifier.
-        asked = str(kwargs[self.url_kwarg or self.identifier])
-        try:
-            self.record = get_resource(self.resource, asked, principal=web_principal(request.user), strict=False)
-        except RecordNotFound as exc:
-            raise Http404(str(exc)) from exc
-        # Asked for by another of its names, or a record whose page is
-        # another kind's, such as a machine's declaration or an event read
-        # on its calendar: the page lives at the record's own address, never
-        # at one off this site.
-        url = str(self.record["url"])
-        if unquote(urlsplit(url).path) == request.path:
-            return None
-        if not url_has_allowed_host_and_scheme(url, allowed_hosts={request.get_host()}):
-            raise ImproperlyConfigured(f"{self.resource!r} answered a page HQ does not serve: {url!r}.")
-        return redirect(url)
-
-    @cached_property
-    def stored(self) -> Any:
-        """The record's row as stored, with ``stored_related`` fetched."""
-
-        identifier = self.identifier
-        return self.model.objects.prefetch_related(*self.stored_related).get(**{identifier: self.record[identifier]})
-
-    @override
-    def get_page_title(self) -> str:
-        return str(self.record[self.identifier])
-
-    @override
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        context[self.context_object_name] = self.record
-        context.setdefault("facts", facts(self.record, *self.record_facts))
-        return context
-
-
 def page_capabilities(view: Callable[..., Any]) -> tuple[str, ...]:
-    """What the routed ``view`` reads under: READ, and the one ``required_capability`` it declares.
+    """What the routed ``view`` reads under: READ, and the one
+    ``required_capability`` it declares, or, a record's page, what its read asks.
 
     READ is never replaced, since every page reads the estate around it. A
     declared but empty attribute is refused, since it meant to name one.
@@ -729,6 +651,8 @@ def page_capabilities(view: Callable[..., Any]) -> tuple[str, ...]:
 
     # A class view's attributes are its class's; a function view's are its own.
     owner: Any = vars(view).get("view_class", view)
+    if (asked := getattr(owner, "read_capabilities", None)) is not None:
+        return tuple(dict.fromkeys((str(Capability.READ), *asked())))
     try:
         declared = owner.required_capability
     except AttributeError:
@@ -847,16 +771,13 @@ class Offering:
     def opens(self, view: Callable[..., Any]) -> bool:
         if authorizes_itself(view):
             return True
-        principal = self._reader()
+        principal = self.reader
         return principal is not None and principal_opens(principal, view)
 
-    def runs(self, spec: CapabilitySpec) -> bool:
-        """Whether they may run the command ``spec`` declares."""
+    @property
+    def reader(self) -> Principal | None:
+        """Them as the principal their presses are offered to; None for nobody."""
 
-        principal = self._reader()
-        return principal is not None and spec.permitted_to(principal)
-
-    def _reader(self) -> Principal | None:
         if self.user is None:
             return None
         if self._principal is None:
@@ -906,11 +827,19 @@ def offered_now(url: str | Promise) -> bool:
 def runs_here(name: str) -> bool:
     """Whether the person the request being answered is for may run the
     command ``name``: a page draws its control, or the form that sends it,
-    only then. Outside a request nothing is withheld; the command still
-    refuses whoever runs it."""
+    only then."""
+
+    reader = page_reader()
+    return reader is not None and command_spec(name).permitted_to(reader)
+
+
+def page_reader() -> Principal | None:
+    """Who the page being drawn is offered its presses as: the person the
+    request is for, None for one signed out. Outside a request there is nobody
+    to ask, so it is the operator, from whom nothing is withheld."""
 
     request = current_request()
-    return request is None or offering_for(request).runs(command_spec(name))
+    return offering_for(request).reader if request is not None else replace(cli_principal(), interface=WEB_INTERFACE)
 
 
 # One Offering for each request, so its reader's principal is built once for

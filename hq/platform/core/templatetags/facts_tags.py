@@ -206,7 +206,6 @@ FACTS = Part(
     pieces=("partials/_fact.html", "core/_glance_panel.html"),
     about="Every label and its value a page shows, each a `Fact` its view declares.",
     function=facts,
-    public=True,
     example=examples.FACTS,
     states=examples.FACTS_STATES,
 )

@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -342,18 +343,6 @@ func (r *Registry) sampleContainers(ctx context.Context, docker string, headers 
 	return samples, stats.Wait()
 }
 
-// waitFor returns after d, or with the context's error when it ends first.
-func waitFor(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
 // environmentGlance measures one Docker environment's running containers: the
 // machine, its storage and the container list at once, then two samples of
 // each container, glanceCPUWindow apart, for its CPU over that window.
@@ -384,7 +373,7 @@ func (r *Registry) environmentGlance(ctx context.Context, docker string, headers
 	first, statsErr := r.sampleContainers(groupCtx, docker, headers, containers)
 	var second []dockerStats
 	if statsErr == nil {
-		statsErr = waitFor(groupCtx, glanceCPUWindow)
+		statsErr = clock.Sleep(groupCtx, glanceCPUWindow)
 	}
 	if statsErr == nil {
 		second, statsErr = r.sampleContainers(groupCtx, docker, headers, containers)

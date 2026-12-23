@@ -38,9 +38,10 @@ var githubRead = githubapi.AppPermissions{
 	ActionsVariables:     githubapi.AppPermissionsActionsVariablesRead,
 }
 
-// githubReadConcurrency is how many repositories are read at once: each is a
-// couple of dozen requests under a token of its own.
-const githubReadConcurrency = 4
+// githubReadConcurrency is how many repositories are read at once, each some
+// forty requests under a token of its own. They share the round's ceiling, so
+// more at once than it covers would end every round with none read whole.
+const githubReadConcurrency = 2
 
 // githubProduction is the environment whose deployments are releases, as
 // Deploy records them (.github/workflows/deploy.yml): a record keeps the
@@ -288,6 +289,9 @@ type githubRepository struct {
 	// pull request's head and its branch's runs share their jobs, and what
 	// HQ holds is never read again.
 	failed map[int]runtime.JobFailure
+	// annotated is each job's annotations, by its id, read once in a
+	// repository's read.
+	annotated map[int][]runtime.Annotation
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
@@ -434,13 +438,17 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if err != nil {
 		return record, runs, pulls, err
 	}
+	head, err := githubHead(commit)
+	if err != nil {
+		return record, runs, pulls, err
+	}
 	page, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListWorkflowRunsForRepoParams{PerPage: new(githubRunsPage)}))
 	if err != nil {
 		return record, runs, pulls, err
 	}
 	record = runtime.GitHubRepositoryRecord{
 		ConnectionRef: g.c.ref, Repository: g.name, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
-		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: githubHead(commit), Compose: []string{},
+		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: head, Compose: []string{},
 		ComposeImages: []runtime.ComposeImage{}, Builds: []runtime.HostBuild{},
 	}
 	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
@@ -460,6 +468,9 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	}
 	onBranch, read, err := g.branchRuns(ctx, branch, workflows.Workflows)
 	if err != nil {
+		return record, runs, pulls, err
+	}
+	if err := g.timeLimits(ctx, commit.Sha, onBranch); err != nil {
 		return record, runs, pulls, err
 	}
 	aside := githubAsideSuites(slices.Concat(page.WorkflowRuns, read))
@@ -545,20 +556,17 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
 }
 
-func githubHead(commit githubapi.Commit) runtime.HeadCommit {
+func githubHead(commit githubapi.Commit) (runtime.HeadCommit, error) {
 	message, _, _ := strings.Cut(commit.Commit.Message, "\n")
-	author := ""
-	if user, err := commit.Author.AsSimpleUser(); err == nil {
-		author = user.Login
-	}
+	author, err := githubNamed(commit.Author)
 	date := commit.Commit.Committer.Date
 	if date == "" {
 		date = commit.Commit.Author.Date
 	}
 	return runtime.HeadCommit{
-		Sha: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author, commit.Commit.Author.Name),
+		Sha: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author.Login, commit.Commit.Author.Name),
 		Date: date, URL: commit.HTMLURL,
-	}
+	}, err
 }
 
 // githubPullRequestEvents are the events whose runs are a pull request's,
@@ -666,7 +674,7 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 			Branch: run.HeadBranch, Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 		}
 		var err error
-		if held, ok := g.ran[run.ID]; ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt) {
+		if g.holdsRun(run) {
 			record.Kept = true
 		} else if record.Jobs, record.Failures, err = g.jobsOf(ctx, run); err != nil {
 			return nil, err
@@ -674,6 +682,12 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 		found = append(found, record)
 	}
 	return found, nil
+}
+
+// holdsRun is whether HQ holds a completed run GitHub has not changed since.
+func (g *githubRepository) holdsRun(run githubapi.WorkflowRun) bool {
+	held, ok := g.ran[run.ID]
+	return ok && run.Status == "completed" && sameInstant(held.UpdatedAt, run.UpdatedAt)
 }
 
 func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.WorkflowRun) ([]runtime.WaitingRun, error) {

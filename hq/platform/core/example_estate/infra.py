@@ -42,7 +42,8 @@ lazy from hq.platform.application.controller import (
     schedule_automatic_operations,
 )
 lazy from hq.platform.application.findings.derived import estate_findings
-lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.resource_capabilities import REMOVAL_CAPABILITY
+lazy from hq.platform.application.security import Principal, web_principal
 lazy from hq.platform.application.sequence_steps import INSTANCE
 
 from . import doors, network, work
@@ -151,7 +152,6 @@ def observe(declared):
     for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
-            generation=1,
             observed_generation=1,
             status=_certificate_until(now() + CERTIFICATE_EXPIRES)
             if record.key == CERTIFICATE
@@ -227,16 +227,28 @@ def certificate_renewal(ended: str) -> None:
 
 
 def certificate_not_saved() -> None:
-    """The certificate HQ issues, its last pass refused by the vault item it writes its facts to."""
+    """The certificate HQ issues, its last pass refused by the vault item it writes its
+    facts to, the proxy's port unanswered then, and the connection it is installed through gone since."""
 
     target = "onepassword-certificate-target"
     said = f"1Password write for {target}: exit 1: [ERROR] invalid JSON provided"
     certificate = ManagedResource.objects.filter(key=CERTIFICATE)
     facts = [{"target": target, "written": False, "detail": said}]
-    certificate.update(status={**certificate.get().status, "published_facts": facts})
+    held = certificate.get()
+    missed = {
+        "consumer": PROXY_REF,
+        "domain": HQ,
+        "endpoint": LAN,
+        "port": "443",
+        "reason": "The connection timed out.",
+    }
+    certificate.update(
+        spec={**held.spec, "install_on": ["backup-proxy"]},
+        status={**held.status, "published_facts": facts, "unreachable_consumers": [missed]},
+    )
 
 
-def _answering(ref, provider, endpoint, detail, reaches=()):
+def answering(ref, provider, endpoint, detail, reaches=()):
     # Each manages, as a set-up HQ's do, so every action is offered. Only a
     # controller applies one, and the estate has none.
     return {
@@ -256,7 +268,6 @@ def connections(*more, token_left=timedelta(days=12)):
     Cloudflare API token has ``token_left``, inside its renewal window unless
     a caller says otherwise."""
 
-    answering = _answering
     report_connections(
         [
             answering(
@@ -309,7 +320,7 @@ def unreached():
     ManagedResource.objects.create(
         key=PRINTER, kind="machine", spec={"name": PRINTER, "role": "Printer", "addresses": ["10.100.200.50"]}
     )
-    connections(_answering(WEB_HOST, "ssh", "203.0.113.20:22", "Host key matches.", [WEB_HOST]))
+    connections(answering(WEB_HOST, "ssh", "203.0.113.20:22", "Host key matches.", [WEB_HOST]))
     store(
         "caddy.route",
         {"connection_ref": SSH, "domain": f"status.{ZONE}", "upstream": "localhost:3001", "to_requested_host": False},
@@ -331,7 +342,7 @@ EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
 
 
 def _edge_login():
-    return _answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
+    return answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
 
 
 def token_renewed():
@@ -477,10 +488,11 @@ def stated_health(machine, **said):
 ON_DEMAND = {"log-viewer": (f"logs.{ZONE}", 8098, "exited"), "dns-report": (f"dns-report.{ZONE}", 8099, "")}
 
 
-def retired():
+def retired(person: Principal):
     """The machine with an on-demand container stopped and another removed,
     each still proxied: the stopped one goes on serving its name, and the
-    removed one's name lands on the machine alone."""
+    removed one's name lands on the machine alone, until its proxy host,
+    whose removal ``person`` asked for, is gone too."""
 
     for name, (hostname, port, _state) in ON_DEMAND.items():
         ManagedResource.objects.create(
@@ -524,6 +536,13 @@ def retired():
         "adguard.rewrite",
         *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
     )
+    route = "dns-report-proxy"
+    with doors.page("control_plane:detail", key=route):
+        answer = run_capability(
+            REMOVAL_CAPABILITY, {}, principal=person, target=route, idempotency_key="example-removal"
+        ).answer
+    if not answer["ok"]:
+        raise RuntimeError(f"The estate's removal was refused: {answer}")
 
 
 def proxy():

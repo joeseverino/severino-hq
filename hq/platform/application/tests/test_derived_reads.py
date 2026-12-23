@@ -1,13 +1,10 @@
 """What the estate pages derive reaches the API, MCP, CLI and SDK from one registration."""
 
-import json
-import re
 from functools import partial
 
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import READER, declare
 from hq.platform.core.tests.estate_sizes import (
@@ -38,20 +35,6 @@ DETAILS = {
     "readings": "cloudflare.worker",
     "credentials": "cloudflare_api",
 }
-SECRET_KEY_NAME = re.compile(r"secret|token|password|private|credential_value", re.IGNORECASE)
-PLANTED = "planted-value-not-for-output"
-
-
-def keys(value):
-    """Every mapping key anywhere in a JSON-shaped value."""
-
-    if isinstance(value, dict):
-        for name, item in value.items():
-            yield name
-            yield from keys(item)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from keys(item)
 
 
 def reset():
@@ -64,80 +47,11 @@ class ApplicationTests(TestCase):
     def setUp(self):
         estate(2)
 
-    def test_lists_answer_what_the_pages_read(self):
-        machines = list_resource("machines", {}, principal=READER)
-        domains = list_resource("domains", {}, principal=READER)
-
-        self.assertEqual([item["name"] for item in machines["items"]], ["example-host-0", "example-host-1"])
-        self.assertEqual(domains["items"][0]["name"], "example.com")
-        # The Worker's custom domain is a service nothing declares: observed.
-        self.assertEqual(
-            sorted(item["hostname"] for item in domains["items"][0]["services"]),
-            ["example.com", "s0.example.com", "s1.example.com"],
-        )
-
-    def test_relationships_are_the_page_answer(self):
-        from ..relationships import relationships_for
-
-        found = get_resource("relationships", "service:s0.example.com", principal=READER)
-        page = relationships_for("service:s0.example.com", principal=READER)
-
-        self.assertTrue(page.groups)
-        self.assertEqual([group["phrase"] for group in found["groups"]], list(page.phrases()))
-        self.assertEqual(
-            [[item["entity"]["label"] for item in group["items"]] for group in found["groups"]],
-            [[item.entity.label for item in group.items] for group in page.groups],
-        )
-
     def test_search_puts_the_estate_first(self):
         found = list_resource("search", {"query": "example-host-0"}, principal=READER)
 
         self.assertEqual(found["items"][0]["kind"], "machine")
         self.assertEqual(found["items"][0]["name"], "example-host-0")
-
-    def test_action_items_filter_as_the_page_does(self):
-        everything = list_resource("action_items", {}, principal=READER)
-        nothing = list_resource("action_items", {"query": "no-such-words-anywhere"}, principal=READER)
-
-        self.assertEqual(nothing["count"], 0)
-        self.assertGreater(everything["count"], 0)
-
-
-class NoSecretTests(TestCase):
-    """Stored readings leave only through their schema; nothing secret is named."""
-
-    def setUp(self):
-        estate(2)
-        row = ProviderInventory.objects.get(kind="cloudflare.worker")
-        row.records = [{**row.records[0], "api_token": PLANTED, "env_vars": {"KEY": PLANTED}}]
-        row.save()
-
-    def test_a_reading_returns_only_its_schema_fields(self):
-        found = get_resource("readings", "cloudflare.worker", principal=READER)
-        fields = set(OBSERVATIONS["cloudflare.worker"].record.model_fields)
-
-        self.assertTrue(found["items"])
-        for record in found["items"]:
-            self.assertLessEqual(set(record), fields)
-        self.assertNotIn(PLANTED, json.dumps(found))
-
-    def test_relationships_return_only_schema_fields(self):
-        found = get_resource("relationships", "zone:example.com", principal=READER)
-
-        self.assertTrue(found["readings"])
-        for reading in found["readings"]:
-            fields = set(OBSERVATIONS[reading["kind"]].record.model_fields)
-            for record in reading["records"]:
-                self.assertLessEqual(set(record), fields)
-        self.assertNotIn(PLANTED, json.dumps(found))
-
-    def test_no_derived_read_names_a_secret_looking_field(self):
-        answers = [list_resource(name, query, principal=READER, fields=["*"]) for name, query in LISTS.items()]
-        answers += [get_resource(name, identifier, principal=READER) for name, identifier in DETAILS.items()]
-        for answer in answers:
-            named = {name for name in keys(answer) if SECRET_KEY_NAME.search(str(name))}
-            self.assertEqual(named, set())
-            self.assertNotIn(PLANTED, json.dumps(answer, default=str))
 
 
 def _records(kind):

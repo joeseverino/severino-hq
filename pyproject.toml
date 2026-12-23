@@ -410,7 +410,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 315
+modules = 314
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
@@ -510,8 +510,6 @@ extend-include = ["deploy/targets/severino-hq-cpanel-controller"]
 "tools/gate/tree.py" = "py312"
 "tools/gate/verdict.py" = "py312"
 "tools/pipeline/ci_timings.py" = "py312"
-# A gate machine's python3, sent there over SSH by the gate's sender (remote-host.sh room).
-"tools/gate/room.py" = "py312"
 "deploy/targets/severino-hq-cpanel-controller" = "py37"
 
 [tool.ruff.lint]
@@ -734,7 +732,6 @@ module = [
     "tools.look.records",
     "tools.look.report",
     "tools.look.states",
-    "tools.look.tables",
 ]
 enable_error_code = ["explicit-override"]
 
@@ -756,13 +753,6 @@ source = ["."]
 parallel = true
 concurrency = ["multiprocessing", "thread"]
 sigterm = true
-# Paths from the checkout, so the record fast selects tests from, made in one
-# worktree, reads in another (tools/gate/ran.py).
-relative_files = true
-# The sysmon core keeps a context whole once its events are restarted at each
-# switch (hq/platform/core/run_report.py ``measuring``), which coverage does
-# not do itself, so it warns that the contexts may be incomplete.
-disable_warnings = ["no-sysmon-context"]
 # tools/ and demo/ are development tooling, tested by lint:source, which the
 # suite this measures leaves out.
 omit = ["*/migrations/*", "*/tests/*", "manage.py", "hq/config/*", ".venv/*", "tools/*", "demo/*"]

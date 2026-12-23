@@ -4,26 +4,28 @@ primary verb (`verb`, from the view: the create command's words, or Save
 changes), Cancel back to `cancel_url`, and `note`, what saving does where the
 page says so. Where the connection cannot make the change (`gap`, an
 `adoption.WriteGap`), what it needs and why stand in the verb's place
-(partials/_write_gap.html).
+(partials/_write_gap.html). A press the command would refuse whatever the
+form holds (`submit`, its `PageAction`) stands there too, saying why.
 
 A switch is pressed as the words that set it (`choices`, each a value and its
 words, posted as `choice_field`), and only the one of a single choice is
-primary. A form answered in place (`live`) says how it went in the line its
-fragment fills, and its Cancel closes it there, the region it stands in
-answering it when it is `in_place`. The pressed button shows progress, and
+primary. Cancel in a dialog closes it (app.js). A form answered in the region
+it stands in (`in_place`) says how it went in the line its fragment fills, and
+its Cancel is answered there too. The pressed button shows progress, and
 the page's announcer says it (fragment.js). `bar` pins the row to
 the bottom of the screen once the form has changed.
 {% endcomment %}
 {% button_row bar=bar|default:False %}
-  {% if choices %}
+  {% if submit.refusal %}{% include "partials/_page_action.html" with action=submit only %}
+  {% elif choices %}
     {% for value, words in choices %}{% if forloop.length == 1 %}{% button words submit=True name=choice_field value=value look="primary" %}{% else %}{% button words submit=True name=choice_field value=value %}{% endif %}{% endfor %}
   {% elif gap %}{% include "partials/_write_gap.html" with gap=gap only %}
   {% else %}
     {% button verb submit=True look="primary" %}
   {% endif %}
-  {% if cancel_url %}{% if in_place is True %}{% button "Cancel" cancel_url data_live_cancel=live|default:False data_fragment_target=True %}{% else %}{% button "Cancel" cancel_url data_live_cancel=live|default:False %}{% endif %}{% endif %}
+  {% if cancel_url %}{% button "Cancel" cancel_url data_live_cancel=True data_fragment_target=in_place|default:False %}{% endif %}
   {% if note %}{% muted css="form-actions-note" %}{{ note }}{% endmuted %}{% endif %}
-  {% if live %}
+  {% if in_place %}
     {% muted css="form-actions-note" data_fragment_status=True %}{% endmuted %}
   {% endif %}
 {% endbutton_row %}

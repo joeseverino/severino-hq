@@ -193,20 +193,47 @@ class DeployOutcomeTests(SimpleTestCase):
         ]
         (self.fake / "jobs.json").write_text(json.dumps({"total_count": len(listed), "jobs": listed}))
 
+    def assert_said(self, posted, name):
+        self.assertEqual(
+            (posted["state"], posted["description"]),
+            (self.outcomes[name]["state"], self.outcomes[name]["description"]),
+        )
+
     def test_each_exit_status_is_reported_as_its_outcome_declares(self):
-        for name, outcome in self.outcomes.items():
-            if outcome["exit"] is None:
-                continue
-            with self.subTest(outcome=name):
-                code, (posted, _) = self.ended(outcome["exit"])
+        """A live release also links its changes and how to verify its image,
+        and any other says where to look."""
+
+        exits = {name: outcome["exit"] for name, outcome in self.outcomes.items() if outcome["exit"] is not None}
+        # A status declared nowhere is not deployed.
+        undeclared = next(code for code in range(1, 126) if code not in exits.values())
+        for name, exit_status in (*exits.items(), ("not-deployed", undeclared)):
+            with self.subTest(outcome=name, exit=exit_status):
+                code, (posted, summary) = self.ended(exit_status)
                 # A release that stands with a check failed still fails the job.
-                self.assertEqual(code, outcome["exit"])
-                self.assertEqual((posted["state"], posted["description"]), (outcome["state"], outcome["description"]))
+                self.assertEqual(code, exit_status)
+                self.assert_said(posted, name)
+                verify = [line for line in summary.splitlines() if line.startswith("cosign verify ")]
+                if self.outcomes[name]["production"] != "release":
+                    self.assertEqual(verify, [])
+                    self.assertIn("/var/log/severino-hq", summary)
+                    continue
+                self.assertIn(f"{SERVER}/{REPOSITORY}/compare/{BEFORE}...{RELEASE}", summary)
+                signer = f"{SERVER}/{REPOSITORY}/.github/workflows/compose.yml@refs/heads/main"
+                self.assertIn(f"--certificate-identity {signer}", verify[0])
+                self.assertIn("--certificate-oidc-issuer https://token.actions.githubusercontent.com", verify[0])
+                self.assertTrue(verify[0].endswith(f" {IMAGE}"))
+        self.assertEqual(self.outcomes["not-deployed"]["production"], "previous")
 
         descriptions = [outcome["description"] for outcome in self.outcomes.values()]
         self.assertEqual(len(set(descriptions)), len(descriptions), descriptions)
 
     def test_a_deploy_hq_host_never_answered_is_reported_by_whether_its_step_began(self):
+        # GitHub refused the read of the run's jobs: never that the previous image runs.
+        posted, _ = self.reported({}, "cancelled")
+        (outcome,) = [each for each in self.outcomes.values() if each["description"] == posted["description"]]
+        self.assertEqual(outcome["production"], "unknown")
+        self.assertNotEqual(posted["state"], "success")
+
         # (the deploy job's result, its deploy step's conclusion or None for none, the outcome)
         cases = [
             ("skipped", None, "not-approved"),
@@ -223,82 +250,27 @@ class DeployOutcomeTests(SimpleTestCase):
             with self.subTest(result=result, step=conclusion):
                 self.run_record(result, *([conclusion] if conclusion else []))
                 posted, summary = self.reported({}, result)
-                outcome = self.outcomes[name]
-                self.assertEqual((posted["state"], posted["description"]), (outcome["state"], outcome["description"]))
-                if outcome["production"] == "unknown":
+                self.assert_said(posted, name)
+                if self.outcomes[name]["production"] == "unknown":
                     self.assertIn("hq-host verify", summary)
-
-        reached = {name for _, _, name in cases}
         never_answered = {name for name, outcome in self.outcomes.items() if outcome["exit"] is None}
-        self.assertLessEqual(never_answered, reached)
+        self.assertLessEqual(never_answered, {name for _, _, name in cases})
 
-    def test_a_deploy_whose_step_was_not_read_never_claims_the_previous_image(self):
-        # No record of the run's jobs: GitHub refused the read.
-        posted, _ = self.reported({}, "cancelled")
-        (outcome,) = [each for each in self.outcomes.values() if each["description"] == posted["description"]]
-        self.assertEqual(outcome["production"], "unknown")
-        self.assertNotEqual(posted["state"], "success")
+    def test_a_release_links_its_page_in_hq_and_its_changes_since_the_last_one_live(self):
+        """The last one live is it whether or not a check failed there."""
 
-    def test_a_status_declared_nowhere_is_not_deployed(self):
-        exits = {outcome["exit"] for outcome in self.outcomes.values()}
-        undeclared = next(code for code in range(1, 126) if code not in exits)
-        _, (posted, _) = self.ended(undeclared)
-        self.assertEqual(posted["state"], self.outcomes["not-deployed"]["state"])
-        self.assertEqual(self.outcomes["not-deployed"]["production"], "previous")
-
-    def test_a_deploy_whose_rollback_failed_says_production_s_state_is_unknown(self):
-        (failed,) = [
-            outcome
-            for outcome in self.outcomes.values()
-            if outcome["production"] == "unknown" and outcome["exit"] is not None
-        ]
-        self.assertNotIn(failed["exit"], (0, 1, 2))
-
-        code, (posted, summary) = self.ended(failed["exit"])
-
-        self.assertNotEqual(code, 0)
-        self.assertEqual(posted["state"], "error")
-        self.assertIn("unknown", posted["description"])
-        self.assertNotIn("previous image", posted["description"])
-        self.assertNotIn("cosign verify", summary)
-        self.assertIn("/var/log/severino-hq", summary)
-
-    def test_a_live_release_links_its_changes_and_how_to_verify_its_image(self):
-        live = [outcome["exit"] for outcome in self.outcomes.values() if outcome["production"] == "release"]
-        for exit_status in live:
-            with self.subTest(exit_status=exit_status):
-                _, (_, summary) = self.ended(exit_status)
-                self.assertIn(f"{SERVER}/{REPOSITORY}/compare/{BEFORE}...{RELEASE}", summary)
-                (verify,) = [line for line in summary.splitlines() if line.startswith("cosign verify ")]
-                self.assertIn("--certificate-oidc-issuer https://token.actions.githubusercontent.com", verify)
-                self.assertIn(
-                    f"--certificate-identity {SERVER}/{REPOSITORY}/.github/workflows/compose.yml@refs/heads/main",
-                    verify,
-                )
-                self.assertTrue(verify.endswith(f" {IMAGE}"))
-
-        _, (_, summary) = self.ended(self.outcomes["not-deployed"]["exit"])
-        self.assertNotIn("cosign verify", summary)
-        self.assertNotIn("/compare/", summary)
-
-    def test_a_release_s_status_links_its_page_in_hq_where_hq_s_address_is_set(self):
-        posted, _ = self.reported({"status": "0"}, "success", HQ_URL="https://hq.example.com/")
-        self.assertEqual(posted["environment_url"], f"https://hq.example.com/hq/releases/{RELEASE}/")
-        self.assertEqual(posted["log_url"], f"{SERVER}/{REPOSITORY}/actions/runs/1")
-
-        posted, _ = self.reported({"status": "0"}, "success")
-        self.assertNotIn("environment_url", posted)
-
-    def test_a_release_whose_check_failed_is_the_one_the_next_is_compared_with(self):
-        _, (posted, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
+        _, (failed, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
+        self.assertNotIn("environment_url", failed)
         self.history(
             {
                 2: (BEFORE, "2026-10-25T00:36:00Z", [status("inactive"), status("success")]),
-                5: (RELEASE, "2026-10-31T02:19:12Z", [posted]),
+                5: (RELEASE, "2026-10-31T02:19:12Z", [failed]),
                 6: (NEWER, "2026-10-31T05:00:00Z", [status("in_progress")]),
             }
         )
 
-        _, summary = self.reported({"status": "0"}, "success", commit=NEWER)
+        posted, summary = self.reported({"status": "0"}, "success", commit=NEWER, HQ_URL="https://hq.example.com/")
 
         self.assertIn(f"/compare/{RELEASE}...{NEWER}", summary)
+        self.assertEqual(posted["environment_url"], f"https://hq.example.com/hq/releases/{NEWER}/")
+        self.assertEqual(posted["log_url"], f"{SERVER}/{REPOSITORY}/actions/runs/1")

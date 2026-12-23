@@ -2,14 +2,10 @@
 runtime reading: the one answer the container page and the containers
 resource give to what it costs."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
-from hq.domains.control_plane.observations.portainer import MEMORY_BASES
-
-from ..moments import moment
+from hq.domains.control_plane.observations.portainer import MEMORY_BASES, RuntimeRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,22 +28,20 @@ class Usage:
         return round(self.memory / self.memory_limit * 100, 1) if self.memory_limit else None
 
 
-def usage_of(runtime: Mapping[str, Any] | None) -> Usage | None:
+def usage_of(runtime: RuntimeRecord | None) -> Usage | None:
     """What one runtime record says the container uses; None where its sweep
     took no sample (it was not running, or the controller predates it)."""
 
     if runtime is None:
         return None
-    read_at = moment(runtime.get("usage_read_at"))
-    basis = str(runtime.get("memory_usage_basis") or "")
+    read_at, basis = runtime.usage_read_at, runtime.memory_usage_basis
     if read_at is None and not basis:
         return None
-    share = runtime.get("cpu_percent")
     return Usage(
-        memory=int(runtime.get("memory_usage") or 0),
+        memory=runtime.memory_usage,
         memory_basis=MEMORY_BASES.get(basis, basis),
-        memory_limit=int(runtime.get("memory_limit") or 0),
-        cpu_limit=float(runtime.get("cpu_limit") or 0),
-        cpu_percent=float(share) if share is not None else None,
+        memory_limit=runtime.memory_limit,
+        cpu_limit=runtime.cpu_limit,
+        cpu_percent=runtime.cpu_percent,
         read_at=read_at,
     )

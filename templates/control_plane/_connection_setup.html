@@ -1,56 +1,33 @@
 {% comment %}
-How to connect each provider that has no connection yet
-(application/connections/setup.py): what to create at the provider and where,
-the permissions it needs, the 1Password item the controller reads it from, and
-what happens next. Every line is derived from the provider's own declaration,
-and the list is in the order to connect them (`connections.setup.setups`). An
-empty page links to one row as `?setup=<provider>#setup-<provider>`, which
-opens it. With ``again``, once every provider has a connection, the same steps
-make a second one: another account of a service already connected.
-`rows` is every row the list holds, and `fields` each provider's item fields
-(`connections.tables.setup_fields`).
-A connection family with a setup of its own (``others``) is a row of the same
-list, with what it says and where it is set up, so everything not yet
-connected is in one place.
+How to connect one provider (`setup`, a `connections.setup.ProviderSetup`):
+what to create at the provider and where, the permissions it needs, the
+1Password item the controller reads it from with its `fields`, and what
+happens next, `read_vault` the press that reads the vault now. Every line is
+derived from the provider's own declaration.
 {% endcomment %}
-{% load value_tags %}
-{% section again|yesno:"Add another account,Add a connection" counts=rows id="connection-setup" %}
-    {% for setup in setups %}
-        {% if opened == setup.provider %}{% firstof "open" as shown %}{% else %}{% firstof "" as shown %}{% endif %}
-        {% section setup.label lede=setup.gives fold=True open=shown id="setup-"|add:setup.provider %}
-          {% steps numbered=True %}
-            {% step %}
-              <strong>Create</strong>
-              <p>{{ setup.create }}{% if setup.create_url|web_url %} {% entity setup.create_url|outside label="Setup page" %}{% endif %}</p>
-              {% if setup.permissions %}
-                <p>Give it these permissions, and no others:</p>
-                {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
-              {% elif setup.credential == "coarse" %}
-                {% muted element="p" %}This credential reaches the whole account, since {{ setup.label }} offers nothing narrower. Make one for HQ alone.{% endmuted %}
-              {% endif %}
-              {% if setup.mint %}
-                <p>Or have the script issue one with exactly these:</p>
-                {% command text=setup.mint %}
-              {% endif %}
-            {% endstep %}
-            {% step %}
-              <strong>Store it</strong>
-              <p>In the vault HQ reads, as {{ setup.item }} with these fields:</p>
-              {% with table=fields|dictkey:setup.provider %}{% data_table table %}{% endwith %}
-            {% endstep %}
-            {% step %}
-              <strong>Then</strong>
-              <p>Read every hour, or now:</p>
-              {% for step in read_vault %}{% include "partials/_operator_step.html#said" with place=setup.provider %}{% endfor %}
-            {% endstep %}
-          {% endsteps %}
-        {% endsection %}
-    {% endfor %}
-    {% for group in others %}
-      {% section group.spec.label %}
-        {% muted element="p" %}{{ group.spec.empty_message }}{% endmuted %}
-      {% aside %}{% if group.spec.setup_route %}<a href="{% url group.spec.setup_route %}">Connect</a>{% elif group.spec.documentation_url %}{% entity group.spec.documentation_url|outside label="Docs" %}{% endif %}
-      {% endsection %}
-    {% endfor %}
-{% aside %}{% if guide %}{% entity guide|outside label="Connections guide" %}{% endif %}
-{% endsection %}
+{% steps %}
+  {% step %}
+    <strong>Create</strong>
+    <p>{{ setup.create }}{% if setup.create_url|web_url %} {% entity setup.create_url|outside label="Setup page" %}{% endif %}</p>
+    {% if setup.permissions %}
+      <p>Give it these permissions, and no others:</p>
+      {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
+    {% elif setup.credential == "coarse" %}
+      {% muted element="p" %}This credential reaches the whole account, since {{ setup.label }} offers nothing narrower. Make one for HQ alone.{% endmuted %}
+    {% endif %}
+    {% if setup.mint %}
+      <p>Or have the script issue one with exactly these:</p>
+      {% command text=setup.mint %}
+    {% endif %}
+  {% endstep %}
+  {% step %}
+    <strong>Store it</strong>
+    <p>In the vault HQ reads, as {{ setup.item }} with these fields:</p>
+    {% data_table fields %}
+  {% endstep %}
+  {% step %}
+    <strong>Then</strong>
+    <p>Read every hour, or now:</p>
+    {% for step in read_vault %}{% include "partials/_operator_step.html#said" with place=setup.provider %}{% endfor %}
+  {% endstep %}
+{% endsteps %}

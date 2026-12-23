@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Annotated, Any, NotRequired, TypedDict, cast
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import F, Window
@@ -25,7 +25,7 @@ lazy from django.utils import timezone
 from hq.domains.control_plane.bridge_names import JobState as StateName
 from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.jobs.models import LAPSE, Job, JobState, live as live_job
-lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
+lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start, wait
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .checks import Need, broken, require
@@ -35,11 +35,11 @@ from .describe import Describe
 from .freshness import READ_AGAIN
 from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
-from .projection import read_once
+from .projection import projected
 from .record_errors import RecordConflict
 from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope, refuse
-from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
+from .refusal_status import refuse
+from .security import Principal, internal_principal
 from .ui import ended
 lazy from .domains import host_specs
 lazy from .plugins import Composition, composition, plugin_outbound_work
@@ -111,6 +111,8 @@ class OutboundWork:
     # due then: what a boot leaves to derive or to read, which no boot waits
     # on. It says so until the work is done, not until it is started.
     due_at_start: Callable[[], bool] | None = None
+    # The tools it is about, where its target names none (``CapabilitySpec.tools``).
+    tools: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
@@ -250,21 +252,20 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
     if not work.offered:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered to nobody, so no capability asks for it.")
 
-    def about(_command: Any, *, principal: Principal, current: str) -> WorkRequested | RefusalEnvelope:
-        return request_work(work, current, principal=principal)
-
-    def whole(_command: Any, *, principal: Principal) -> WorkRequested | RefusalEnvelope:
-        return request_work(work, "", principal=principal)
-
     return CapabilitySpec(
         work.name,
         work.summary,
         work.effect,
         work.required_capability,
         _NoArguments,
-        about if work.target else whole,
+        partial(request_work, work),
         # A job holds the name of what it is about, never the record.
-        work.target and replace(work.target, find=partial(_name_held, work.target)),
+        work.target
+        and replace(
+            work.target,
+            find=partial(_name_held, work.target.find),
+            shared=partial(_name_held, work.target.drawn),
+        ),
         work.subject_resource,
         needs=work.needs,
         execution_notes=(
@@ -273,11 +274,12 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         ),
         label=work.label,
         verb=work.words,
+        tools=work.tools,
     )
 
 
-def _name_held(target: Target[Any], name: str | int) -> str | None:
-    return None if target.find(name) is None else str(name)
+def _name_held(find: Callable[[Any], Any], name: str | int) -> str | None:
+    return None if find(name) is None else str(name)
 
 
 class WorkRequested(AskedAnswer):
@@ -285,12 +287,6 @@ class WorkRequested(AskedAnswer):
 
     started: Annotated[bool, Describe("Whether this call started the work; false when it was already running.")]
     job: NotRequired[Annotated[str, Describe("The id of the job doing it; absent when another job holds the work.")]]
-    result: NotRequired[
-        Annotated[
-            dict[str, Any],
-            Describe("What the work answered, where the call waited for it to end, as a command line does."),
-        ]
-    ]
 
 
 def _job_asked(job: Job, message: str) -> AskedAnswer:
@@ -299,37 +295,44 @@ def _job_asked(job: Job, message: str) -> AskedAnswer:
     return Asked(standing_of(job_run(job)), message).answer()
 
 
-def request_work(work: OutboundWork, subject: str, *, principal: Principal) -> WorkRequested | RefusalEnvelope:
-    """Ask for the work and answer at once, as a capability answers.
+def request_work(work: OutboundWork, _command: Any, *, principal: Principal, current: str = "") -> WorkRequested:
+    """Ask for the work, about ``current`` where it is about one record, and
+    answer at once, as a capability answers.
 
-    A caller with a request to answer gets a job on its own thread. A command
-    line has no thread that outlives it, so there the work runs to its end
-    before the answer. Reached only as a capability, which has authorized the
-    caller and asked what it needs.
+    Reached only as a capability, which has authorized the caller and asked
+    what it needs.
     """
 
-    waited = principal.interface in WAITING_INTERFACES
     try:
-        job = (run if waited else start)(
+        job = start(
             work.name,
             work.label,
-            _job_work(work, subject, principal),
-            actor=principal.actor,
-            requested_by=person_of(principal),
-            request={SUBJECT_FIELD: subject},
+            _job_work(work, current, principal),
+            principal=principal,
+            request={SUBJECT_FIELD: current},
         )
     except RecordConflict:
         live = live_job(work.name)
-        if live is not None and live.request.get(SUBJECT_FIELD, "") == subject:
+        if live is not None and live.request.get(SUBJECT_FIELD, "") == current:
             return {**_job_asked(live, ALREADY_RUNNING), "started": False, "job": str(live.pk)}
         # Another subject's run of the same work holds the one live slot.
         return {**Asked(Standing(FAILED, ANOTHER_RUNNING), message=ANOTHER_RUNNING).answer(), "started": False}
-    if not waited:
-        return {**_job_asked(job, requested(work.words, subject)), "started": True, "job": str(job.pk)}
+    return {**_job_asked(job, requested(work.words, current)), "started": True, "job": str(job.pk)}
+
+
+def waited(answer: dict[str, Any]) -> dict[str, Any]:
+    """``answer`` once the work it started has ended, saying how: what a shell
+    prints, since no thread outlives it. Waited for after the call, whose
+    transaction holds the write lock and whose time is bounded."""
+
+    wait()
+    job = Job.objects.filter(pk=answer["job"]).first() if answer.get("job") else None
+    if job is None or job.is_live:
+        return answer
     standing = standing_of(job_run(job))
     if standing.state == FAILED:
-        return cast(RefusalEnvelope, refuse(Code.WORK_FAILED, standing.note or ended(standing.label)))
-    return {**_job_asked(job, standing.note), "started": True, "job": str(job.pk), "result": job.result}
+        return refuse(Code.WORK_FAILED, standing.note or ended(standing.label))
+    return {**answer, **_job_asked(job, standing.note), "result": job.result}
 
 
 def run_now(name: str, subject: str = "", *, principal: Principal) -> Job:
@@ -428,7 +431,7 @@ def _start(work: OutboundWork) -> bool:
             work.name,
             work.label,
             _job_work(work, "", principal),
-            actor=principal.actor,
+            principal=principal,
             request={SUBJECT_FIELD: ""},
         )
     except RecordConflict:
@@ -471,16 +474,22 @@ def start_due() -> datetime | None:
     return min(waiting, default=None)
 
 
-def last_job(name: str, subject: str = "") -> Any:
-    """The job that last did this work for this subject, or None: read for every subject at
-    once and shared by the request, so a table whose rows each ask for the work reads it once."""
+def last_job(name: str, subject: str = "") -> Job | None:
+    """The job that last did this work for this subject, or None."""
 
-    def load() -> dict[Any, Any]:
-        newest = Window(RowNumber(), partition_by=KT(f"request__{SUBJECT_FIELD}"), order_by=F("created_at").desc())
-        found = Job.objects.filter(kind=name).annotate(newest=newest).filter(newest=1)
-        return {job.request.get(SUBJECT_FIELD): job for job in found}
+    offered = tuple(name for name, work in declared_work().items() if work.offered)
+    return _last_jobs(offered if name in offered else (name,)).get((name, subject))
 
-    return read_once(f"outbound_work.last_job:{name}", load).get(subject)
+
+@projected
+def _last_jobs(kinds: tuple[str, ...]) -> dict[tuple[str, str], Job]:
+    """The job that last did each of ``kinds`` for each subject: one read for
+    every control a page draws, whichever offered work and row each asks for."""
+
+    subject = KT(f"request__{SUBJECT_FIELD}")
+    newest = Window(RowNumber(), partition_by=[F("kind"), subject], order_by=F("created_at").desc())
+    found = Job.objects.filter(kind__in=kinds).annotate(newest=newest).filter(newest=1)
+    return {(job.kind, job.request.get(SUBJECT_FIELD)): job for job in found}
 
 
 def ask(

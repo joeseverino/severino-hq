@@ -40,6 +40,7 @@ from .run_outcome import OUTCOME, Ending
 from .security import CONTROLLER_INTERFACE, Capability, Principal
 from .tone import Phrase, Tone, Toned
 lazy from . import automation_adoption, held_answer, pages
+lazy from .action_links import Press
 lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .capabilities import capability_spec
@@ -639,6 +640,7 @@ def standing_of(run: WorkRun) -> Standing:
         url=run.url,
         stated=stated,
         ended=run.finished,
+        own=True,
     )
 
 
@@ -843,7 +845,7 @@ def cancel_action(
         and principal.permits(Capability.READ, *_authority(kind, playbook, effect))
     ):
         return None
-    return pages.PageAction.post(CANCEL, sends={"operation_id": operation_id})
+    return pages.PageAction.of(Press(CANCEL, sends={"operation_id": operation_id}))
 
 
 def operation_cancel(operation: OperationRequest, principal: Principal | None) -> PageAction | None:

@@ -13,7 +13,6 @@ from hq.platform.application.linked import Linked
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row
 from hq.platform.application.ui import line_chart
-from hq.platform.core.part_examples.charts import ACTIVITY_CALENDAR_STATES
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
 from hq.platform.core.test_runner import browser_engine
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -23,9 +22,6 @@ from tools import demo_pages
 from tools.browser.gate import add_css, tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.overlaps import OVERLAPPING_TEXT
-from tools.browser.probes.parts import (
-    WRAPPED,
-)
 from tools.browser.probes.settle import (
     FONTS_READY,
     KEPT_SELECTORS,
@@ -116,21 +112,12 @@ _SQUEEZE_WHAT_CHANGES = """() => new MutationObserver((changes) => changes.forEa
 })).observe(document.querySelector('main'), { childList: true, subtree: true })"""
 
 
-# A share row as analytics draws it, half full, added to the page for a shot.
-_A_SHARE_ROW = """() => {
-  const list = document.createElement('ol');
-  list.className = 'bar-list';
-  const row = document.createElement('li');
-  row.className = 'bar-row';
+# A share's bar, half full, added to the page for a shot.
+_A_SHARE = """() => {
   const meter = document.createElement('meter');
   meter.className = 'meter';
   Object.assign(meter, { min: 0, max: 100, value: 50 });
-  const label = document.createElement('span');
-  label.className = 'bar-label';
-  label.textContent = 'example';
-  row.append(meter, label);
-  list.append(row);
-  document.querySelector('main').prepend(list);
+  document.querySelector('main').prepend(meter);
 }"""
 
 
@@ -342,21 +329,6 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 else:
                     self.assertLessEqual(label[1], first_line[0])
 
-    def test_a_calendars_count_of_planned_days_kept_keeps_its_line_beside_its_legend(self):
-        """A legend of three kinds and the missed mark, as a training calendar
-        draws it, leaves its count whole on a line at every width."""
-
-        kinds = ACTIVITY_CALENDAR_STATES["kinds"].given()
-        self.pages = {
-            **self.pages,
-            "calendar-probe": probe(render_to_string("partials/_activity_calendar.html", kinds)),
-        }
-        for width in (NARROWEST, *WIDTHS):
-            with self.subTest(width=width):
-                self.open("calendar-probe", width)
-                self.assertTrue(self.page.locator(self.css(SELECTORS["one_line"])).is_visible())
-                self.assertEqual(self.page.evaluate(WRAPPED, self.css(SELECTORS["one_line"])), [])
-
     def test_a_chart_tab_shows_which_is_chosen_and_where_the_keyboard_is(self):
         """With no script, the chosen tab is drawn apart from the others and
         its panel alone shows; an arrow key or a press chooses another, the
@@ -552,11 +524,10 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.open(next(iter(PAGES)), WIDTHS[-1])
         kept = {_plain_selector(selector) for selector in self.page.evaluate(KEPT_SELECTORS, f"/{DIRECTORY}/")}
         lacked = set(self.page.evaluate(UNSUPPORTED, sorted({each for _, guards in authored for each in guards})))
-        own = "-moz-" if self.browser.browser_type.name == "firefox" else "-webkit-"
 
         def anothers_part_alone(selector):
             parts = set(re.findall(r"::(-(?:moz|webkit)-)", selector))
-            return bool(parts) and own not in parts and not _top_level_comma(selector)
+            return bool(parts) and "-webkit-" not in parts and not _top_level_comma(selector)
 
         dropped = [
             selector
@@ -570,7 +541,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         in figures.css)."""
 
         self.open(next(iter(PAGES)), WIDE)
-        self.page.evaluate(_A_SHARE_ROW)
+        self.page.evaluate(_A_SHARE)
         # The page's own shot, which drops the style WebKit adds to take one.
         shot = self.page.screenshot(clip=self.page.locator(self.css(SELECTORS["share_bar"])).first.bounding_box())
         fill = self.page.evaluate(_FILL_ROWS, base64.b64encode(shot).decode())

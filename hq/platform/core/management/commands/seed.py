@@ -46,7 +46,7 @@ class Command(BaseCommand):
         except seeds.SeedRefused as refused:
             raise CommandError(str(refused)) from None
         if options["env_file"]:
-            shown_under = seeds.get(name).settings.items()
+            shown_under = seeds.get(name).environment.items()
             options["env_file"].write_text("".join(f"{setting}={value}\n" for setting, value in shown_under))
         if options["verbosity"]:
             self.stdout.write(self.style.SUCCESS(f"Seeded {name}: {seeds.counted(seeds.records_held())}."))

@@ -1,41 +1,7 @@
-/* Time: the planning timeline, notice pages, cadence strips and matrices,
+/* Time: notice pages, cadence strips and matrices,
    tabbed charts, background jobs, and print. */
 
 @layer components {
-
-/* ── Planning timeline ─────────────────────────────────────────────
-   One chronological primitive for every domain. A two-column horizon uses the
-   desktop canvas without turning eight dates into a full page of vertical rail;
-   source order remains chronological and collapses to one column on phones.
-   The list reaches its frame's sides (surfaces.css) and each item keeps the
-   frame's inset, so two columns' dividers meet as one rule across the frame
-   and the inset on either side of their seam is the columns' gap. */
-.timeline-list {
-  margin: var(--space-2) 0 0;
-  display: grid;
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a timeline's entries, in reading order down and across */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  /* Each item draws the rule above it and the list clips the first row's, so
-     the dividers are right in one column or two without counting items. */
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the list clips its first row's divider, not text */
-  overflow: clip;
-}
-.timeline-item {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--space-6);
-  min-height: 62px;
-  padding: var(--space-3) var(--frame-inset, 0);
-  --rules: 0 -1px 0 var(--line-2);
-}
-.timeline-item time { display: flex; flex-direction: column; align-items: center; font-feature-settings: "tnum"; }
-.timeline-day { color: var(--ink); font-size: var(--text-2xl); font-weight: 650; line-height: 1.1; }
-.timeline-year { color: var(--muted-2); font-size: var(--text-3xs); font-weight: 600; letter-spacing: .04em; }
-.timeline-copy { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); font-size: var(--text-sm); }
-.timeline-copy a { color: var(--ink); }
-.timeline-copy a:hover { color: var(--accent); }
-
 
 /* ── Error pages (partials/_error_page.html) ────────────────────────
    Deliberately plain: the operator is here by accident, so the page
@@ -257,7 +223,7 @@
 
   /* Cards become ruled sections: backgrounds are dropped, so the separation
      has to be drawn in ink rather than in a tint. */
-  .card, .two-col > div {
+  .card {
     background: none;
     --surface-border: 1px solid var(--print-ink);
     --surface-shadow: none;
@@ -273,10 +239,6 @@
   .card, .section-head, tr { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
 
-  /* A pair stacks and keeps full width on paper, which is how a wide table
-     survives the margins. */
-  .two-col { display: block; }
-  .two-col > * { margin-bottom: 8pt; }
   .chart-frame, .line-chart, .bar-chart { max-width: none !important; }
 
   /* These charts use color to separate a declared measure from context; on
@@ -306,12 +268,8 @@
   h1, h2, h3, .section-head h2, .page-head h1 { color: var(--print-ink) !important; }
   .data-table th, .data-table td { border-bottom: 0.5pt solid var(--print-rule); padding: 4pt 6pt; }
   /* The heading is pinned to a viewport that does not exist on paper. */
-  .data-table thead th {
-    background: none;
-    border-bottom: 1pt solid var(--print-ink);
-    position: static;
-    --rules: none;
-  }
+  .data-table > thead > tr { background: none; position: static; --rules: none; }
+  .data-table thead th { border-bottom: 1pt solid var(--print-ink); }
   /* Paper does not scroll, so what scrolls on screen prints whole. */
   .table-scroll, pre { max-block-size: none !important; overflow: visible !important; }
   pre { background: none; color: var(--print-ink); }

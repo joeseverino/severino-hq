@@ -6,8 +6,8 @@ import statistics
 # One metric of a Server-Timing header: its name, then `;dur=<ms>` among its parameters.
 _METRIC = re.compile(r"(?:^|,)\s*([!#$%&'*+.^_`|~\w-]+)((?:\s*;[^,]*)*)")
 _DURATION = re.compile(r";\s*dur\s*=\s*([0-9.]+)")
-# What each system reports a process's memory as, as tools/lib/measured reads it, and the bytes in
-# its unit: `footprint -f bytes` on macOS prints each process's footprint as the first line, and
+# What each system reports a process's memory as, and the bytes in its unit:
+# `footprint -f bytes` on macOS prints each process's footprint as the first line, and
 # Linux's smaps_rollup gives a process's proportional set size and its swapped share as the second.
 _MEMORY = (
     (re.compile(r"^\s*phys_footprint:\s*(\d+)\s*B\s*$", re.MULTILINE), 1),

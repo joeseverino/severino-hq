@@ -23,7 +23,7 @@ files:
   - "tools/browser/**"
   - "tools/look/**"
 ignores:
-  - "hq/platform/application/tests/writers.py"
+  - "hq/platform/application/tests/write_graph.py"
   - "hq/platform/core/tests/django_printers.py"
 utils:
   walks-a-tree:
@@ -41,7 +41,7 @@ utils:
               field: object
               regex: ^ast$
         - kind: identifier
-          regex: ^(source_files|template_files|browser_modules|r?glob|iglob|walk)$
+          regex: ^(source_files|template_files|r?glob|iglob|walk)$
   # The loop's iterable walks a tree itself, or holds a walk it parses
   # through rather than hands to scan or apart, which parse elsewhere.
   over-a-walk:

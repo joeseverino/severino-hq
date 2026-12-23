@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -26,8 +27,8 @@ type d1Statement struct {
 }
 
 type d1QueryResult struct {
-	Results []map[string]any `json:"results"`
-	Success bool             `json:"success"`
+	Results []map[string]d1Column `json:"results"`
+	Success bool                  `json:"success"`
 	Meta    struct {
 		Changes int `json:"changes"`
 	} `json:"meta"`
@@ -70,15 +71,19 @@ func (r *Registry) cloudflareContactSubmissions(ctx context.Context) ([]runtime.
 			if err != nil {
 				return nil, err
 			}
-			for _, row := range rows {
-				found = append(found, contactRecord(at.ref, at.account, database, row))
+			records, err := recordsOf(rows, func(row map[string]d1Column) (runtime.CloudflareContactSubmissionRecord, error) {
+				return contactRecord(at.ref, at.account, database, row)
+			})
+			if err != nil {
+				return nil, err
 			}
+			found = append(found, records...)
 		}
 		return found, nil
 	})
 }
 
-func (r *Registry) contactRows(ctx context.Context, ref, account, database string) ([]map[string]any, error) {
+func (r *Registry) contactRows(ctx context.Context, ref, account, database string) ([]map[string]d1Column, error) {
 	tables, err := r.d1Query(ctx, ref, account, database, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", contactTable)
 	if err != nil || len(tables.Results) == 0 {
 		return nil, err
@@ -89,33 +94,35 @@ func (r *Registry) contactRows(ctx context.Context, ref, account, database strin
 	return read.Results, err
 }
 
-func contactRecord(ref, account string, database cfapi.D1DatabaseResponse, row map[string]any) runtime.CloudflareContactSubmissionRecord {
-	id, _ := strconv.Atoi(d1Text(row["id"]))
+func contactRecord(ref, account string, database cfapi.D1DatabaseResponse, row map[string]d1Column) (runtime.CloudflareContactSubmissionRecord, error) {
+	id, err := strconv.Atoi(string(row["id"]))
+	if err != nil {
+		return runtime.CloudflareContactSubmissionRecord{}, &ProviderError{Message: "a contact message has no id", Err: err}
+	}
 	return runtime.CloudflareContactSubmissionRecord{
 		ConnectionRef: ref, AccountID: account, DatabaseID: database.UUID, Database: database.Name, ID: id,
-		CreatedAt: d1Text(row["created_at"]), UpdatedAt: d1Text(row["updated_at"]),
-		Name: d1Text(row["name"]), Email: d1Text(row["email"]), Message: d1Text(row["message"]),
-		Status: d1Text(row["status"]), AssignedTo: d1Text(row["assigned_to"]), AdminNotes: d1Text(row["admin_notes"]),
-		Country: d1Text(row["country"]), IPAddress: d1Text(row["ip_address"]), Browser: d1Text(row["browser"]),
-		Device: d1Text(row["device"]), UserAgent: d1Text(row["user_agent"]), SourceURL: d1Text(row["source_url"]),
-		Turnstile: d1Text(row["turnstile"]),
-	}
+		CreatedAt: string(row["created_at"]), UpdatedAt: string(row["updated_at"]),
+		Name: string(row["name"]), Email: string(row["email"]), Message: string(row["message"]),
+		Status: string(row["status"]), AssignedTo: string(row["assigned_to"]), AdminNotes: string(row["admin_notes"]),
+		Country: string(row["country"]), IPAddress: string(row["ip_address"]), Browser: string(row["browser"]),
+		Device: string(row["device"]), UserAgent: string(row["user_agent"]), SourceURL: string(row["source_url"]),
+		Turnstile: string(row["turnstile"]),
+	}, nil
 }
 
-// d1Text is a column's value as text: D1 answers numbers as JSON numbers and
-// an empty column as null.
-func d1Text(value any) string {
-	switch typed := value.(type) {
-	case nil:
-		return ""
-	case string:
-		return typed
-	case float64:
-		return strconv.FormatFloat(typed, 'f', -1, 64)
-	case bool:
-		return strconv.FormatBool(typed)
+// d1Column is a column's value as text: D1 answers numbers as JSON numbers and
+// an empty column as null. A column holds nothing else.
+type d1Column string
+
+func (c *d1Column) UnmarshalJSON(raw []byte) error {
+	switch raw[0] {
+	case 'n':
+		return nil
+	case '"', '{', '[':
+		return json.Unmarshal(raw, (*string)(c))
 	}
-	return fmt.Sprint(value)
+	*c = d1Column(raw)
+	return nil
 }
 
 // contactInboxReconcile applies each declared change. Each statement only

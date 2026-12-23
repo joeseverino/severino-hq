@@ -125,8 +125,8 @@ TAILNET_ONLY = Reach(
 )
 LOCAL_NETWORK = Reach(
     "network",
-    f"{NETWORKS['network']} and {NETWORKS['tailnet'].lower()}",
-    "It resolves to a private address, so any device on your home network can reach it, on the tailnet or not.",
+    NETWORKS["network"],
+    "It resolves to a private address, so any device on your home network can reach it.",
 )
 PUBLIC = Reach(
     "public",
@@ -147,7 +147,7 @@ LISTED = {
     "network": Reach(
         "network",
         LOCAL_NETWORK.label,
-        "Its proxy's access list admits only home network and tailnet addresses.",
+        "Its proxy's access list admits only private addresses.",
     ),
 }
 

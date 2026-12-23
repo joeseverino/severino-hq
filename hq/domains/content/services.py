@@ -13,7 +13,7 @@ from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, PublishedUrl, RecordId
-from hq.platform.application.records.saves import Link, linked_saver, row
+from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
 from hq.platform.application.web_addresses import web_url
@@ -96,16 +96,7 @@ def get_content(slug: str) -> dict[str, Any]:
     return addressable(ContentItem, serialize_content, slug)
 
 
-save_content = linked_saver(
-    "content",
-    serialize_content,
-    links={
-        "related_projects": Link("slug", "A related project was not found."),
-        "related_assets": Link("slug", "A related asset was not found."),
-        "related_expenses": Link("id", "A related expense was not found."),
-        "related_documentation": Link("doc_id", "A related documentation record was not found."),
-    },
-)
+save_content = linked_saver("content", serialize_content)
 
 
 class ContentRow(TypedDict):

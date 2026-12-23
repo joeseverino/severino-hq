@@ -1,4 +1,5 @@
-"""One bounded read over HTTP, as each of HQ's outside readers makes it.
+"""One bounded read over HTTP, as each of HQ's outside readers makes it:
+``fetch`` for bytes, an ``outside_service.OutsideService`` for JSON.
 
 httpx2 follows a redirect only when asked, and on one it follows it drops
 ``Authorization`` once the origin changes. A reader whose rule for a redirect

@@ -13,8 +13,7 @@ from hq.platform.application.labels import Listed, capfirst, longest_run
 from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, Fact
 
-from .drawn_values import Drawing, bare, block, joined, safe, value_html
-from .link_words import among_words
+from .drawn_values import Drawing, among_words, bare, block, joined, links, safe, value_html
 from .template_parts import enclosed
 from .templatetags.frame_tags import muted
 from .templatetags.list_tags import LIST
@@ -81,7 +80,7 @@ def _said(fact: Fact) -> str:
     return "\n".join((str(fact.label), *(str(line.link or line.text) for line in listed)))
 
 
-def _run(said: Cell, drawing: Drawing) -> SafeString:
+def _run(said: Cell, drawing: Drawing, *, later: bool = False) -> SafeString:
     """A value and what follows it on its line, as words where they hold a
     link; several values, names in code, or a dotted run of links or of things, which
     wraps only between them, as their list."""
@@ -89,20 +88,24 @@ def _run(said: Cell, drawing: Drawing) -> SafeString:
     if _plural(said):
         return _several(said.lines, drawing)
     parts = _whole_parts(said)
-    if len(parts) > 1 and all(part.link or _links(part) for part in parts):
-        return _items((_run(part, drawing) for part in parts), "dots")
+    if len(parts) > 1 and all(part.link or links(part) for part in parts):
+        return _dots(parts, drawing)
     if (
         bare(said)
         and len(said.parts) > 1
         and all(join == "spaced" and part.readout for join, part in said.parts.joined())
     ):
         return _items((value_html(part, None, drawing, own=False) for part in said.parts), "codes")
-    drawn = joined(said, value_html(said, None, drawing, own=False), said.parts, None, drawing)
-    return safe('<span class="prose">', drawn, "</span>") if among_words(drawn) else drawn
+    drawn = joined(said, value_html(said, None, drawing, own=False, later=later), said.parts, None, drawing)
+    return safe('<span class="prose">', drawn, "</span>") if among_words(said) else drawn
 
 
 def _items(drawn: Iterable[SafeString], kind: str) -> SafeString:
     return enclosed(LIST, safe(*(safe("<li>", each, "</li>") for each in drawn)), kind=kind)
+
+
+def _dots(parts: Iterable[Cell], drawing: Drawing) -> SafeString:
+    return _items((_run(part, drawing, later=bool(at)) for at, part in enumerate(parts)), "dots")
 
 
 def _several(lines: tuple[Cell, ...], drawing: Drawing) -> SafeString:
@@ -110,18 +113,18 @@ def _several(lines: tuple[Cell, ...], drawing: Drawing) -> SafeString:
 
     if not lines[0].header:
         return _items((_run(line, drawing) for line in lines), "down")
-    pairs = ((line, [_run(part, drawing) for part in _whole_parts(replace(line, text=""))]) for line in lines)
+    pairs = ((line, _whole_parts(replace(line, text=""))) for line in lines)
     return _items(
         (
-            format_html("<span>{}</span> {}", line.text, parts[0] if len(parts) == 1 else _items(parts, "dots"))
+            format_html(
+                "<span>{}</span> <div>{}</div>",
+                line.text,
+                _run(parts[0], drawing) if len(parts) == 1 else _dots(parts, drawing),
+            )
             for line, parts in pairs
         ),
         "labeled",
     )
-
-
-def _links(said: Cell) -> bool:
-    return bool(said.url or (said.link and said.link.url) or (said.status and said.status.options.get("href")))
 
 
 def _line(line: Cell, drawing: Drawing) -> SafeString:
@@ -132,10 +135,10 @@ def _line(line: Cell, drawing: Drawing) -> SafeString:
         words = value_html(replace(line, cut=False, tip=""), None, drawing, own=False)
         return safe("<small>", muted(words, css="fact-cut", tip=line.tip or str(line.text)), "</small>")
     parts = _whole_parts(line)
-    if len(parts) > 1 and not any(_links(each) for part in parts for each in (part, *part.parts)):
-        return _items((_run(part, drawing) for part in parts), "dots")
+    if len(parts) > 1 and not any(links(each) for part in parts for each in (part, *part.parts)):
+        return _dots(parts, drawing)
     drawn = _run(line, drawing)
-    alone = all(map(_links, parts)) and not any(part.parts for part in parts)
+    alone = all(map(links, parts)) and not any(part.parts for part in parts)
     return drawn if alone else safe("<small>", drawn, "</small>")
 
 

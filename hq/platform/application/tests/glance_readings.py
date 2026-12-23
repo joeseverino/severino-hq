@@ -69,12 +69,12 @@ def keep_weather(reading: dict[str, Any], *, at: datetime | None = None) -> None
 def kept_machine(key: str) -> Any:
     """The stored reading of one machine, or None."""
 
-    found = kept_by(MACHINE_KIND, "key", MachineReading).get(key)
+    found = kept_by(MachineReading, "key").get(key)
     return found.model_dump(mode="json", exclude_unset=True) if found is not None else None
 
 
 def kept_weather(point: str) -> Any:
     """The stored forecast at ``point``, or None."""
 
-    found = kept_by(WEATHER_KIND, "point", WeatherReading).get(point)
+    found = kept_by(WeatherReading, "point").get(point)
     return found.model_dump(mode="json", exclude_unset=True) if found is not None else None

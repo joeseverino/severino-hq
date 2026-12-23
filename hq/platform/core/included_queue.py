@@ -10,16 +10,13 @@ WORK_QUEUE = _part(
     "work_queue",
     "What waits on the operator, each row what wants doing and why, or that nothing does.",
     purpose=Purpose.RECORDS,
-    pieces=("partials/_urgency_pill.html",),
-    public=True,
     rules="""
     **A queue row says what is wrong and holds what fixes it.** The queue is named "Needs you"
     wherever it appears. Every list of problems is drawn by it, so every row's urgency, words and
     buttons share one edge. The queue page, the findings page, the dashboard's short queue, a thing's
     problems, the checks a subject does not meet, the steps a request contradicts and a domain's own
     attention list all use one projection (`hq/platform/application/decisions.py`). They draw it as
-    one declared table (its rows `queue_table`). A page never draws a list of its own (the
-    `list` shape of `hand_drawn.SHAPES`). A row is a table row as any other: its words in the cell that names
+    one declared table (its rows `queue_table`). A row is a table row as any other: its words in the cell that names
     it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
     as every table does. It reads, in order:
 
@@ -43,8 +40,8 @@ WORK_QUEUE = _part(
       the room left there, whole on that page; where not even a few words fit, the presses take the
       next line. Away from the queue it folds nothing;
     - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
-      (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
-      says what was read, in the past tense, as a notice. Since when (`Insight(since=...)`) is said in
+      (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
+      says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
       the origin panel, never on the row;
     - buttons: its presses, each running its command, and a second only where it has two (a held
       request's Approve and Reject); the owner's named page is its button only where no press would
@@ -71,14 +68,14 @@ WORK_QUEUE = _part(
     opening it shows something more, or releases a cut meaning, and with no script every row shows all
     of it. The line beneath holds, in order:
 
-    - what was read that shows it (`Insight(facts=...)`), each label once with its values beside it,
+    - what was read that shows it (`Finding.evidence`), each label once with its values beside it,
       a record linked to its page, and no value its line already says (`decisions._facts`), nor a
       value of measures its line gives each of; a fact that only says nothing is wrong ("Nothing
       serious") is never emitted;
     - what to do, where a command or an instruction is a step, one standing alone and several
       numbered, without the words a button beside it says. A command is `{% command text=... %}`;
     - the reason it cannot be done from here, as a sentence and never as a step;
-    - the pages that help look into it (`Insight(links=...)`), each in words, the map's opening
+    - the pages that help look into it (`Finding.offers`), each in words, the map's opening
       with its icon; under a title that opens its subject's page, only those that page does not
       draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
       of its kind are that page's;
@@ -98,7 +95,7 @@ WORK_QUEUE = _part(
     how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
     open.
 
-    Several items of one family (`Insight(family=...)`) fold under a row saying how bad, what kind
+    Several items of one family (`Finding.family`) fold under a row saying how bad, what kind
     and how many, which opens to their rows: on the queue page (`queue_table`) and
     wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
     filter being by rule.
@@ -119,15 +116,15 @@ WORK_QUEUE = _part(
     work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
     rows only follow work says nothing needs you, and while that work is under way the counts follow
     it as its row does. One with only dismissed items says so and links
-    to them, and never claims all is clear. A held request (`Insight(held=True)`) is decided by
+    to them, and never claims all is clear. A held request (`Finding.held`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
     (`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
     decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
     state refuses now is its refused press, whose panel says why, and one the reader may never take is
     left out, saying why among the row's facts.
 
-    **A family folds.** An owner names what kind of matter an item is (`Insight(family="Image
-    advisories")`), in the words it would head a list with. Several open items of one family from one
+    **A family folds.** An owner names what kind of matter an item is (`Finding.family`, "Image
+    advisories"), in the words it would head a list with. Several open items of one family from one
     domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
     can be dismissed whole. A family of one is the item alone.
 
@@ -161,11 +158,13 @@ ORIGIN_PANEL = Part(
     purpose=Purpose.PROBLEMS,
     name="",
     partial=Partial.ORIGIN_PANEL,
-    about="What raised a queue item, in the popover its urgency opens: why, what raised it, and how old its reading is.",
+    about="What raised a queue item, in the panel its row opens: why, what raised it, and how old its reading is.",
     example=records.ORIGIN_PANEL,
     rules="""
-    Given the item's decision (`application.decisions`), it is drawn after the line its urgency
-    stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens it (app.js).
+    A page holds one panel, whatever its rows, which a Cmd- or Ctrl-click on a row
+    opens under the row's title (app.js). What it says is asked of the item's own address
+    (`action_item_origin`) before it opens. A row whose item no reader's queue holds (a check only its
+    thing's page words, a step of the request) carries the same part itself.
     """,
 )
 INSIGHT_FACTS = Part(

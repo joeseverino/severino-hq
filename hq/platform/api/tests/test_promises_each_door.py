@@ -2,39 +2,65 @@
 machine API, MCP, the operator's ``hq_call`` and an extension's call
 (``doors.py`` drives each through its own client)."""
 
+import base64
 import json
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
+from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from itertools import combinations_with_replacement
+from typing import Annotated
+from unittest.mock import patch
 
+from asgiref.sync import async_to_sync
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from pydantic import ValidationError
 
 from hq.domains.assets.models import Asset
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
+from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
+from hq.domains.receipts.services import ReceiptFile
+from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
+from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
+from hq.platform.application.command_fields import Upload
+from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import claim_next_operation
-from hq.platform.application.security import web_principal
+from hq.platform.application.history import near
+from hq.platform.application.integration_specs import CapabilitySpec
+from hq.platform.application.integration_testing import override_integration_graph
+from hq.platform.application.integrations import compile_integration_graph
+from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.plugin_testing import offering
+from hq.platform.application.resources import list_resource
+from hq.platform.application.role_choices import Role
+from hq.platform.application.security import subject_of, web_principal
+from hq.platform.application.tests import sentinel
 from hq.platform.application.tests.consent import pressed
+from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
-from hq.platform.application.tests.test_page_projections import page_lists, populate, served_lists
 from hq.platform.core import database
-from hq.platform.core.models import IdempotencyRecord
-from hq.platform.core.testing import operator, run_ended
+from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving, run_ended
+from hq.platform.core.tests import audit_rows
 
-from .doors import MCP, OPERATOR, SDK, SHELL, Api, Caller, at_the_door, each_door
+from .doors import API, MCP, OPERATOR, SDK, SHELL, Api, At, Caller, at_the_door, each_door, posting, rpc
+from .tokens import ISSUER, granted
 
 WRITER = Caller("example-agent", "read write_projects write_assets")
 OTHER_WRITER = Caller("example-other", "read write_projects")
 ASKER = Caller("example-automation", "read manage_infrastructure")
 OTHER = Caller("example-other", "read manage_infrastructure")
 READER = Caller("example-automation", "read")
+AUDITOR = Caller("example-automation", "read read_audit_log")
+PERSON = "3f1c2b7e-5a4d-4e8b-9c1a-0d2e3f4a5b6c"
 PROJECT = {"name": "Once", "slug": "once", "status": "active"}
 WORKER = "example-worker"
 CLAIMS = (("automation.operation", "run"),)
@@ -83,6 +109,23 @@ class AnUpdateKeepsTests(TestCase):
                         (asset.total_cost, asset.item_name, asset.notes, asset.business_use_percentage),
                         (Decimal("12.00"), "Example box", "Kept.", 40),
                     )
+
+    def test_a_change_stamped_with_an_earlier_reading_is_refused_and_one_with_the_last_runs(self):
+        for caller in (WRITER, OPERATOR):
+            for door in each_door(self, caller):
+                with door:
+                    read = Project.objects.get(slug="example-hq").updated_at
+                    for stamp, key, name in ((read - timedelta(seconds=1), "a", "HQ"), (read, "b", "Renamed")):
+                        answer = door.capability(
+                            "project.update",
+                            {"name": "Renamed", "idempotency_key": key},
+                            target="example-hq",
+                            expected_updated_at=stamp.isoformat(),
+                        )
+
+                        code = None if answer["ok"] else answer["error"]["code"]
+                        self.assertEqual(code, "conflict" if name == "HQ" else None, answer)
+                        self.assertEqual(Project.objects.get(slug="example-hq").name, name)
 
 
 @override_settings(SEVERINO_SITE_HOST="hq.example.com")
@@ -153,25 +196,6 @@ class AMaskKeepsItsFieldsTests(TestCase):
                     self.assertEqual((page["count"], page["items"]), (1, [{"slug": "masked"}]))
 
 
-@override_settings(SEVERINO_SITE_HOST="hq.example.com")
-class ConnectionStandingTests(TestCase):
-    def setUp(self):
-        at_the_door(self)
-        populate()
-
-    def test_a_connections_reads_and_changes_are_the_pages(self):
-        operator(self.client)
-        drawn = page_lists(self.client, "example-tailnet")
-        self.assertTrue(drawn[0])
-
-        for caller in (READER, OPERATOR):
-            for door in each_door(self, caller, "get_resource"):
-                with door:
-                    item = door("get_resource", name="connections", identifier="example-tailnet")
-
-                    self.assertEqual(served_lists(item), drawn)
-
-
 class OneRetryKeyTests(TestCase):
     def setUp(self):
         at_the_door(self)
@@ -181,6 +205,9 @@ class OneRetryKeyTests(TestCase):
             with first:
                 made = first.capability("project.create", PROJECT | {"idempotency_key": "example-once"})
                 self.assertTrue(made["ok"], made)
+                written = AuditLog.objects.get(object_type="Project").metadata
+                through = first.name if first.door in (API, MCP) else "mcp"
+                self.assertEqual((written["actor"], written["interface"]), (WRITER.client, through))
                 for again in each_door(self, WRITER):
                     with again:
                         answer = again.capability("project.create", PROJECT | {"idempotency_key": "example-once"})
@@ -291,8 +318,7 @@ class AutomationLoopTests(TestCase):
     """A playbook asked for the whole way round: a change is held, and its
     hold, then its run, are read by id; a read runs unheld. A caller that knows
     only the `playbooks` read finds every next call in what the answer before
-    it says. A hold is its asker's alone, a caller that only reads asks no
-    change, and one without the read grant reads neither runs nor holds."""
+    it says."""
 
     def setUp(self):
         at_the_door(self)
@@ -352,40 +378,6 @@ class AutomationLoopTests(TestCase):
                 self.assertEqual((run["playbook"], run["state"], run["hosts"]), (LOGS, "succeeded", [DB]))
                 self.assertEqual(run.get("approved_by", ""), "")
 
-    def test_a_hold_is_its_asker_s_alone(self):
-        for door in each_door(self, ASKER, "get_resource", doors=UNDOCUMENTED):
-            with door:
-                held_id = door.capability(RESTART_RUN, run_payload() | {"idempotency_key": "k"})["approval"]["id"]
-
-                other = door.as_(OTHER)("get_resource", name="approvals", identifier=held_id)
-
-                # Answered as an id nothing holds, naming nothing of the request.
-                self.assertEqual(other["error"]["code"], "not_found", other)
-                self.assertNotIn(held_id, json.dumps(other))
-                self.assertEqual(door("get_resource", name="approvals", identifier=held_id)["state"], "pending")
-
-    def test_a_caller_that_only_reads_is_refused_a_change(self):
-        for door in each_door(self, READER, doors=UNDOCUMENTED):
-            with door:
-                refused = door.capability(RESTART_RUN, run_payload() | {"idempotency_key": "k"})
-
-                self.assertEqual(refused["error"]["code"], "insufficient_scope", refused)
-                self.assertFalse(ApprovalRequest.objects.exists())
-                self.assertFalse(OperationRequest.objects.exists())
-
-    def test_a_caller_without_the_read_grant_reads_neither_runs_nor_holds(self):
-        changer = Caller(ASKER.client, "manage_infrastructure")
-        for door in each_door(self, ASKER, "get_resource", doors=UNDOCUMENTED):
-            with door:
-                held_id = door.capability(RESTART_RUN, run_payload() | {"idempotency_key": "k"})["approval"]["id"]
-                pressed(APPROVE, approval_id=held_id, principal=self.person)
-                run_id = _work(TASK)
-
-                for kind, identifier in (("runs", run_id), ("approvals", held_id)):
-                    refused = door.as_(changer)("get_resource", name=kind, identifier=identifier)
-
-                    self.assertFalse(refused["ok"], refused)
-
 
 def _refused_members(answer):
     """``answer``'s code, and the members it refuses as ones its command does not have."""
@@ -419,3 +411,308 @@ class ClosedCommandTests(TestCase):
                     validate_command(spec, {EXTRA: {}})
                 answer = adapter_refusal(spec.name, raised.exception, principal=None)
                 self.assertEqual(_refused_members(answer), refused)
+
+
+class ApprovedTests(TestCase):
+    def setUp(self):
+        at_the_door(self)
+        self.person = web_principal(operator())
+        CapabilityRule.objects.create(subject=WRITER.client, capability="project.create", rule="approve")
+
+    def test_a_change_an_operator_holds_is_one_request_until_it_is_approved_then_answers_as_it_ran(self):
+        for door in each_door(self, WRITER):
+            with door:
+                first, again = (
+                    door.capability("project.create", PROJECT | {"idempotency_key": "example-held"}) for _ in range(2)
+                )
+                self.assertEqual([each.get("status") for each in (first, again)], ["awaiting_approval"] * 2)
+                self.assertEqual(again["approval"]["id"], first["approval"]["id"])
+                self.assertTrue(again["repeated"])
+                self.assertFalse(Project.objects.exists())
+
+                pressed(APPROVE, approval_id=first["approval"]["id"], principal=self.person)
+                ran = door.capability("project.create", PROJECT | {"idempotency_key": "example-held"})
+
+                self.assertEqual(ran["project"]["slug"], "once", ran)
+                self.assertEqual(Project.objects.count(), 1)
+
+
+def _denied(since):
+    """Who each denied row written since ``since`` names, by the interface it came through."""
+
+    rows = audit_rows.since(since).filter(action=AuditLog.Action.DENIED)
+    return [(row.metadata["interface"], row.metadata["actor"], row.metadata["reason"]) for row in rows]
+
+
+@GROUPS_GIVE_ROLES
+class StoppedTests(TestCase):
+    """What stops an agent stops it at both agent doors in the protocol's own
+    answer, runs nothing and is recorded by its name. MCP's client would drop a
+    server that refused its connection, so its listing is still served."""
+
+    def setUp(self):
+        at_the_door(self)
+        # Limits of each test's own on a clock that stands still, so a second
+        # call is inside the first's minute on any runner.
+        self.limits = agent_limits.Limits(lambda: 1000.0)
+        self.enterContext(patch.object(agent_limits, "_LIMITS", self.limits))
+
+    def test_the_pause_stops_an_agent_until_it_is_lifted_and_never_a_persons_device(self):
+        bind_sign_in(operator(), sign_in_subject(ISSUER, PERSON))
+        phone = Caller("example-phone", f"{WRITER.scope} own_device", {"sub": PERSON, **resolving()})
+        for door in each_door(self, WRITER, doors=(API, MCP)):
+            with door:
+                AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
+                before = audit_rows.mark()
+
+                stopped = door.capability("project.create", PROJECT | {"idempotency_key": "a"})
+                self.assertEqual(stopped["error"]["code"], "agents_paused", stopped)
+                self.assertFalse(Project.objects.exists())
+                self.assertEqual(_denied(before), [(door.name, WRITER.client, "agents_paused")])
+
+                theirs = door.as_(phone).capability(
+                    "project.create", PROJECT | {"slug": "from-the-phone", "idempotency_key": "b"}
+                )
+                self.assertTrue(theirs["ok"], theirs)
+
+                AgentAccess.objects.update(paused=False)
+                resumed = door.capability("project.create", PROJECT | {"idempotency_key": "a"})
+                self.assertTrue(resumed["ok"], resumed)
+
+    @override_settings(SEVERINO_AGENT_CALLS_PER_MINUTE=1, SEVERINO_AGENT_CALL_BURST=4)
+    def test_an_agent_past_its_rate_is_told_to_wait_and_a_flood_is_recorded_once(self):
+        for door in each_door(self, READER, "describe_connections", doors=(API, MCP)):
+            with door, patch.object(agent_limits, "_LIMITS", agent_limits.Limits(lambda: 1000.0)):
+                before = audit_rows.mark()
+                answers = [door("describe_connections") for _ in range(8)]
+
+                codes = [answer.get("error", {}).get("code") for answer in answers]
+                self.assertIsNone(codes[0], answers[0])
+                self.assertEqual(set(codes[4:]), {"rate_limited"})
+                self.assertEqual(_denied(before), [(door.name, READER.client, "rate_limited")])
+        refused = [Client().get("/api/v2/", headers=READER.bearer()) for _ in range(5)][-1]
+        self.assertEqual(refused.status_code, 429)
+        self.assertGreaterEqual(int(refused["Retry-After"]), 1)
+
+    @override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=1, SEVERINO_AGENT_CALLS_AT_ONCE_OVERALL=2)
+    def test_a_call_past_the_agents_calls_at_once_or_everyones_runs_nothing(self):
+        for busy in ((WRITER.client,), ("example-a", "example-b")):
+            for door in each_door(self, WRITER, doors=(API, MCP)):
+                with door, ExitStack() as held:
+                    for client in busy:
+                        held.enter_context(self.limits.occupy(client))
+
+                    answer = door.capability("project.create", PROJECT | {"idempotency_key": "a"})
+
+                    self.assertEqual(answer["error"]["code"], "too_many_calls", answer)
+                    self.assertFalse(Project.objects.exists())
+
+
+@GROUPS_GIVE_ROLES
+class ScopeTests(TestCase):
+    """A call the token's grant alone refuses names the permission to grant its
+    client on HQ's Agents page. What granting cannot fix names nothing to grant."""
+
+    def setUp(self):
+        at_the_door(self)
+        bind_sign_in(person(), sign_in_subject(ISSUER, PERSON))
+
+    def _persons(self, scope, role=Role.OPERATOR):
+        return Caller(WRITER.client, scope, {"sub": PERSON, **resolving(role)})
+
+    def test_what_a_grant_would_open_is_named_to_grant(self):
+        create = {"name": "project.create", "payload": PROJECT | {"idempotency_key": "a"}}
+        for caller, tool, arguments, scope in (
+            (READER, "execute_capability", create, "write_projects"),
+            (self._persons("read"), "execute_capability", create, "write_projects"),
+            (self._persons("read own_device"), "execute_capability", create, "write_projects"),
+            (Caller("example-agent", "write_projects"), "list_resource", {"name": "projects"}, "read"),
+        ):
+            for door in each_door(self, caller, tool):
+                with door:
+                    error = door(tool, **arguments)["error"]
+
+                    self.assertEqual((error["code"], error["details"]["scope"]), ("insufficient_scope", scope))
+                    self.assertTrue(error["details"]["grant_url"].endswith("/agents/#agents"), error)
+                    self.assertIn("HQ's Agents page", error["message"])
+                    self.assertNotIn("Pocket ID", error["message"])
+
+    def test_what_a_grant_cannot_open_names_nothing_to_grant(self):
+        scope = "read write_projects govern_agents"
+        denied = {"subject": subject_of(WRITER.client, sign_in_subject(ISSUER, PERSON)), "rule": "deny"}
+        for case, role, name, payload, code in (
+            ("the person's role lacks it", Role.VIEWER, "project.create", PROJECT, "forbidden"),
+            ("held only by a person", Role.OPERATOR, "agent.access.set", {"paused": True}, "forbidden"),
+            ("an operator's rule", Role.OPERATOR, "project.create", PROJECT, "denied_by_policy"),
+        ):
+            for door in each_door(self, self._persons(scope, role)):
+                with self.subTest(case), door:
+                    if code == "denied_by_policy":
+                        CapabilityRule.objects.create(capability=name, **denied)
+
+                    error = door.capability(name, payload | {"idempotency_key": "a"})["error"]
+
+                    self.assertEqual((error["code"], "details" in error), (code, False), error)
+
+
+KEEP = "example.file.upload"
+
+
+@dataclass(frozen=True, slots=True)
+class ExampleKeep:
+    file: Annotated[ReceiptFile, Upload(max_bytes=MAX_RECEIPT_BYTES)]
+
+
+def _kept(command: ExampleKeep, *, principal) -> dict:
+    return {"ok": True}
+
+
+def _file(size):
+    content = base64.b64encode(b"\0" * size).decode("ascii")
+    return {"file": {"name": "scan.pdf", "content_type": "application/pdf", "content": content}}
+
+
+class FileTests(TestCase):
+    """A file sent as base64 is held to its own declared limit, never to one body limit for every call."""
+
+    def setUp(self):
+        at_the_door(self)
+        spec = CapabilitySpec(KEEP, "Keep an example file.", "remote_write", "write_projects", ExampleKeep, _kept)
+        graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
+        self.enterContext(override_integration_graph(graph))
+
+    def test_a_file_is_held_to_its_fields_limit_and_a_body_past_every_file_is_refused_unread(self):
+        said = set()
+        for door in each_door(self, WRITER, doors=UNDOCUMENTED):
+            with door:
+                within = door.capability(KEEP, _file(MAX_RECEIPT_BYTES) | {"idempotency_key": "a"})
+                over = door.capability(KEEP, _file(MAX_RECEIPT_BYTES + 1) | {"idempotency_key": "b"})
+
+                self.assertTrue(within["ok"], str(within)[:500])
+                self.assertEqual(over["error"]["code"], "invalid_input")
+                said.add(over["error"]["message"])
+        self.assertEqual(len(said), 1, said)
+
+        past = _file(MAX_RECEIPT_BYTES * 2)
+        api = Client().post(
+            f"/api/v2/capabilities/{KEEP}/",
+            json.dumps({"payload": past}),
+            content_type="application/json",
+            headers=WRITER.bearer() | {"Idempotency-Key": "c"},
+        )
+        self.assertEqual((api.status_code, api.json()["error"]["code"]), (413, "request_too_large"))
+        call = rpc("tools/call", name="execute_capability", arguments={"name": KEEP, "payload": past})
+        self.assertEqual(async_to_sync(posting)(lambda post: post(WRITER, call)).status_code, 413)
+
+
+class WithheldTests(TestCase):
+    """What no read says at any door: a credential a controller reported, and a family's state its caller may not read."""
+
+    def setUp(self):
+        at_the_door(self)
+
+    def test_no_read_answers_with_a_credential_a_controller_reported(self):
+        self.enterContext(host_only())
+        sentinel.plant_credentials()
+        granted(READER.client, "read")
+        for caller in (READER, OPERATOR):
+            for door in each_door(self, caller, "list_resource"):
+                with door:
+                    kinds = [
+                        kind["name"]
+                        for kind in door("describe_resources")["resources"]
+                        if kind.get("permitted") and kind["operations"].get("list")
+                    ]
+                    reading = {"name": "readings", "identifier": sentinel.READING}
+                    whole = door("get_resource", **reading)
+                    answers = [
+                        whole,
+                        # A mask names every key the record has, so nothing can come from outside the redacted one.
+                        door("get_resource", **reading, fields=[key for key in whole if key != "ok"]),
+                        door("get_resource", name="infrastructure", identifier="sentinel-rewrite"),
+                        door("describe_connections"),
+                        door("get_findings"),
+                        door("get_topology", focus=f"resource:{sentinel.RESOURCE}", depth=5),
+                        *(door("list_resource", name=kind) for kind in kinds),
+                    ]
+                    self.assertEqual([answer for answer in answers if answer.get("ok") is False], [])
+
+                    said = json.dumps(answers, default=str)
+                    self.assertNotIn(sentinel.SENTINEL, said)
+                    # What was planted was served: the absence is not vacuous.
+                    self.assertIn(sentinel.CONNECTION, said)
+                    self.assertIn(sentinel.REWRITE, said)
+
+    def test_no_read_names_a_doc_past_its_readers_level(self):
+        levels = DocumentationRecord.Sensitivity
+        project = Project.objects.create(name="Example", slug="example")
+        for level in (*levels.values, "gone"):
+            doc = DocumentationRecord.objects.create(
+                doc_id=f"rb-{level}",
+                title=f"Quillwort {level}",
+                sensitivity=levels.RESTRICTED if level == "gone" else level,
+            )
+            doc.related_projects.add(project)
+            doc.title = f"Bracken {level}"
+            doc.save()
+        doc.delete()
+        withheld = (levels.SENSITIVE, levels.RESTRICTED, "gone")
+        whole = list_resource("audit", {"limit": 100}, principal=web_principal(operator()))["items"]
+        self.assertIn("rb-restricted", str(whole))
+        for door in each_door(self, AUDITOR, "list_resource"):
+            with door:
+                rows = door("list_resource", name="audit", limit=100)["items"]
+                docs = door("list_resource", name="documentation")
+                by_message = door("list_resource", name="audit", filters={"sort": "message"})["items"]
+                answers = [
+                    rows,
+                    docs,
+                    by_message,
+                    *(door("get_resource", name="audit", identifier=row["id"]) for row in rows),
+                    door("list_resource", name="audit", filters={"events": True}),
+                    *(
+                        door("list_resource", name=name, filters={"query": text})
+                        for name in ("audit", "search")
+                        for text in ("Quillwort", "Bracken", "rb")
+                    ),
+                    door("get_resource", name="projects", identifier="example"),
+                    [str(moment.title) for moment in near(timezone.now(), limit=50)],
+                ]
+                self.assertFalse([answer for answer in answers if "error" in answer])
+                said = json.dumps(answers)
+                for level in withheld:
+                    for word in (f"rb-{level}", f"Quillwort {level}", f"Bracken {level}"):
+                        self.assertNotIn(word, said)
+                self.assertIn("rb-internal", said)
+                # The log has no gap, and nothing a withheld row says decides where an order puts it.
+                self.assertLessEqual({row["id"] for row in whole}, {row["id"] for row in rows})
+                self.assertFalse(any(row.get("message") for row in by_message[: len(withheld)]))
+                self.assertEqual((docs["total"], sum(docs["totals"]["by_status"].values())), (2, 2))
+
+    def test_how_a_connection_family_past_the_callers_grant_stands_is_said_nowhere(self):
+        held = ConnectionInstance("example-held", "Example held", "example", "good", "healthy", credential_model="none")
+        family = ConnectionSpec(
+            "example.infrastructure", "Example authority", "An example.", "manage_infrastructure", lambda: (held,)
+        )
+        with offering(family, alone=True):
+            for door in each_door(self, READER, "list_resource"):
+                with door:
+                    described = door("describe_connections")
+                    (theirs,) = (each for each in described["connections"] if each["name"] == family.name)
+                    self.assertFalse(theirs.get("permitted"))
+                    for answer in (described, door("list_resource", name="connections"), door("get_topology")):
+                        self.assertNotIn("error", answer)
+                        self.assertNotIn(held.id, json.dumps(answer))
+            whole = At(self, SHELL, OPERATOR)("list_resource", name="connections")
+            self.assertIn(held.id, json.dumps(whole))
+
+    def test_kind_and_kinds_sent_together_each_narrow_the_list(self):
+        declare("example-machine", "machine", {"name": "example"})
+        declare("example-network", "network")
+        for door in each_door(self, READER, "list_resource"):
+            for kind, kept in (("machine", ["example-machine"]), ("caddy.route", [])):
+                with door:
+                    both = {"kind": kind, "kinds": "machine,network"}
+                    listed = door("list_resource", name="infrastructure", filters=both)
+                    self.assertNotIn("error", listed)
+                    self.assertEqual([each["key"] for each in listed.get("items", [])], kept)

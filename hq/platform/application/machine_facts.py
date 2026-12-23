@@ -3,6 +3,8 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+lazy from hq.domains.control_plane.observations.tailscale import TailnetDeviceRecord
+
 from .answers.machine import MachineRecord, PeeringPart, PresencePart
 from .card_items import Answer
 from .display_words import Code
@@ -15,7 +17,7 @@ from .moments import expiry_words, moment, when
 from .policy_links import PolicyNames, names_said
 from .quoted import Quoted
 from .routes import reverse
-from .tables import Cell, Fact, Said, labeled
+from .tables import Cell, Fact, Said, codes, labeled
 from .tailnet import TAILNET_KIND
 from .tone import Phrase, Tone
 from .ui import counted
@@ -148,7 +150,9 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
     device = record["presence"]
     if device is None:
         return ()
-    held: dict[str, Any] = {"record": {"addresses": [device["tailnet_address"]]}}
+    held: dict[str, Any] = {
+        "record": TailnetDeviceRecord(name=device["tailnet_name"], addresses=(device["tailnet_address"],))
+    }
     named = record["tailnet_device"] or device["tailnet_name"]
     link = entity_link(TAILNET_KIND, named, **({"label": device["tailnet_name"]} if record["tailnet_device"] else held))
     dns = entity_link(TAILNET_KIND, device["dns_name"], **held) if device["dns_name"] else None
@@ -184,6 +188,6 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
             tuple(_route(route, approved=route in enabled) for route in device["advertised_routes"] or ()),
             press=approve if device["unapproved_routes"] else None,
         ),
-        Fact("Tags", Listed(*map(Code, device["tags"] or ()), join="spaced")),
+        Fact("Tags", codes(device["tags"] or ())),
         Fact("Ports", ports),
     )

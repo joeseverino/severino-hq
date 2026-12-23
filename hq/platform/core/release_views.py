@@ -2,6 +2,7 @@
 what changed since the release before it, its findings, its readings across
 the releases HQ read, and its pages."""
 
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 from typing import override
@@ -15,15 +16,17 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.error_reads import MESSAGE, RAISED as ERROR, REQUEST, WHEN, RaisedWhileLive
 from hq.platform.application.freshness import unswept
 from hq.platform.application.images import ImageRef
-from hq.platform.application.labels import Commit, Listed, short_commit
+from hq.platform.application.labels import Commit, capfirst, short_commit
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, moment
-from hq.platform.application.pages import RecordPageMixin
+from hq.platform.application.page_body import Band, Section
+from hq.platform.application.page_drawings import tabbed
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, facts, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, codes, facts, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted, measured
 from hq.platform.application.web_addresses import web_url
@@ -87,6 +90,13 @@ def _verdict(row) -> Cell:
     return Cell.toned(verdict["said"], verdict["tone"])
 
 
+def _charts(strips) -> Iterator[Section]:
+    """Each strip of charts under its testbed's name."""
+
+    for group, heading, drawn in strips:
+        yield Section(heading, tabbed(heading, drawn, group))
+
+
 class ReleaseListView(ListPageMixin, TemplateView):
     """HQ's releases, newest first: the ``releases`` list read, under each
     measure they kept across them."""
@@ -95,7 +105,6 @@ class ReleaseListView(ListPageMixin, TemplateView):
     # The rows are the GitHub reading's; a kept snapshot is the one row of
     # HQ's own a derived page can fill.
     model = ReleaseSnapshot
-    template_name = "core/release_list.html"
     page_title = "Releases"
     page_trail = (("HQ", reverse_lazy("hq_self")),)
     table_empty = "No release read yet."
@@ -107,21 +116,27 @@ class ReleaseListView(ListPageMixin, TemplateView):
     )
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
+        """DORA's delivery measures over the last thirty days, then each
+        measure HQ kept across its releases, a strip of charts per testbed."""
+
         ended = release_delivery.delivery(timezone.now())
         failing, recovery = ended.fail_percent, ended.recovery_seconds
-        context["delivery"] = (
-            Fact("Live in 30 days", counted(ended.live, "release")),
-            Fact(
-                "Change fail rate",
-                None if failing is None else measured(failing, "%", 0),
-                None if failing is None else f"{ended.failed} of {counted(ended.tried, 'deploy')}",
-            ),
-            Fact("Recovery time", None if recovery is None else Span(timedelta(seconds=recovery))),
+        delivery = Band(
+            (
+                Fact("Live in 30 days", counted(ended.live, "release")),
+                Fact(
+                    "Change fail rate",
+                    None if failing is None else measured(failing, "%", 0),
+                    None if failing is None else f"{ended.failed} of {counted(ended.tried, 'deploy')}",
+                ),
+                Fact("Recovery time", None if recovery is None else Span(timedelta(seconds=recovery))),
+            )
         )
-        context["charts"] = release_trend.charts(releases.history(), (Testbed.REHEARSAL, Testbed.PRODUCTION))
-        return context
+        return (
+            Section("Delivery", delivery) if ended.tried or ended.live else None,
+            *_charts(release_trend.charts(releases.history(), (Testbed.REHEARSAL, Testbed.PRODUCTION))),
+        )
 
 
 class ReleaseView(RecordPageMixin, TemplateView):
@@ -131,8 +146,6 @@ class ReleaseView(RecordPageMixin, TemplateView):
     rehearsal, and the server errors while it was live."""
 
     resource = RELEASES
-    context_object_name = "release"
-    template_name = "core/release_detail.html"
     page_trail = (("HQ", reverse_lazy("hq_self")), ("Releases", reverse_lazy("releases:list")))
 
     @override
@@ -140,14 +153,17 @@ class ReleaseView(RecordPageMixin, TemplateView):
         return f"Release {short_commit(self.record['commit'])}"
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        principal = web_principal(self.request.user)
+    def problems(self):
         url = self.record["url"]
+        about = About(urls=(url,), under=(url,), parts=(self.record["commit"],))
+        return problems_of(about, web_principal(self.request.user))
+
+    @override
+    def body(self):
         record, verdict = self.record, self.record["verdict"]
         image, pull, previous = ImageRef.parse(record["image"]), record["pull_request"], record["previous"]
         compared = verdict["compared_with"]
-        context["band"] = (
+        band = (
             *facts(record, *STANDS),
             Fact(
                 "Since the release before",
@@ -155,30 +171,37 @@ class ReleaseView(RecordPageMixin, TemplateView):
                 Commit(compared, previous["url"]) if verdict["said"] and compared else None,
             ),
         )
-        context["deployment"] = (
+        deployment = (
             Fact("Commit", Commit(record["commit"], web_url(record["commit_url"])), Quoted(record["subject"])),
             Fact("Pull request", pull and Linked(f"#{pull['number']}", web_url(pull["url"]))),
             Fact("Deploy run", record["run_url"] and Linked("GitHub Actions", web_url(record["run_url"]))),
             Fact("Approved by", Quoted(record["approved_by"])),
             Fact("Previous release", previous and Commit(previous["commit"], previous["url"])),
-            Fact("Failed units", Listed(*map(Code, record["failed"]), join="spaced")),
-            Fact(
-                "Extensions",
-                Listed(*(Code(f"{each['id']} {each['version']}") for each in record["extensions"]), join="spaced"),
-            ),
+            Fact("Failed units", codes(record["failed"])),
+            Fact("Extensions", codes(f"{each['id']} {each['version']}" for each in record["extensions"])),
             Fact(
                 "Image",
                 image.short if image else None,
                 Cell(Code(Truncator(image.digest).chars(20)), cut=True, tip=Code(image.exact)) if image else None,
             ),
         )
-        context["unread"] = unswept()
-        testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in self.record["figures"]))
-        context["charts"] = release_trend.charts(self.record["history"], testbeds, self.record["commit"])
-        context["figures"] = release_trend.figures_table(self.record)
-        context["moved"] = release_pages.moved_table(self.record)
-        context["pages"] = release_pages.table(self.record)
-        context["problems"] = problems_of(About(urls=(url,), under=(url,), parts=(self.record["commit"],)), principal)
-        if principal.permits(Capability.READ_AUDIT_LOG):
-            context["errors"] = DataTable.of("Server errors while live", RAISED, error_reads.while_live(self.record))
-        return context
+        unread = Cell("Not read while it ran" if record["replaced"] else unswept()) if record["live_from"] else Cell()
+        testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in record["figures"]))
+        pages = release_pages.table(record)
+        # Who else may read an error reads it in the log, so only they are told of these.
+        audited = web_principal(self.request.user).permits(Capability.READ_AUDIT_LOG)
+        return (
+            Section("Release", Band(band)),
+            Section("Measures", release_trend.figures_table(record) if record["figures"] else unread),
+            *_charts(release_trend.charts(record["history"], testbeds, record["commit"])),
+            Section(
+                "Pages",
+                (release_pages.moved_table(record), Section(pages.label, pages, folded=True))
+                if record["pages"]
+                else Cell(capfirst(record["pages_unread"])),
+            ),
+            Section("Server errors while live", DataTable.of("", RAISED, error_reads.while_live(record)), id="errors")
+            if audited
+            else None,
+            Section("Deployment", deployment),
+        )

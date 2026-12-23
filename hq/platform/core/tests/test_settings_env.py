@@ -1,12 +1,12 @@
-"""The 1Password-rendered app env file must work for ANY container process.
+"""What HQ's settings make of the environment they are started with.
 
-settings.py loads the mounted env file itself, so every process (including
-`docker compose exec`) has it, and a bare `python -c "from hq.config import settings"` (the shape of every
-exec'd management command) succeeds with no secrets in its inherited
-environment.
+Settings are read once, as they are imported, so each environment is loaded in
+a process of its own, by whichever command is run: settings.py loads the app
+env file itself, so a bare ``python -c`` starts as the server does.
 """
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -15,10 +15,11 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from django.test import SimpleTestCase, tag
+from django.test import SimpleTestCase, override_settings, tag
 
 from hq.platform.application.code_identity import HOST
 from hq.platform.application.tests.facts import TOP, Found, grouped, imports, package_of, scan
+from hq.platform.core import checks
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -51,68 +52,137 @@ def subprocess_env(*, drop: tuple[str, ...] = (), **overrides: str) -> dict[str,
     return env
 
 
-class MountedAppEnvTests(SimpleTestCase):
-    def test_settings_load_shell_quoted_env_file(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as fh:
-            fh.write(
-                "DJANGO_SECRET_KEY='file-secret-key-0123456789abcdef'\n"
-                "SEVERINO_SITE_NAME='Severino HQ'\n"
-                "DJANGO_ALLOWED_HOSTS='hq.example.com'\n"
-            )
-            env_path = fh.name
-        self.addCleanup(os.unlink, env_path)
+def started(script: str, *, drop: tuple[str, ...] = (), **env: str) -> subprocess.CompletedProcess:
+    """``script`` run in a process of its own, under the caller's environment less ``drop``, plus ``env``."""
 
-        env = subprocess_env(
-            drop=(
-                "DJANGO_SECRET_KEY",
-                "DJANGO_DEBUG",
-                "DJANGO_ALLOWED_HOSTS",
-                "SEVERINO_SITE_NAME",
-            ),
-            SEVERINO_APP_ENV_PATH=env_path,
+    return subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO_ROOT,
+        env=subprocess_env(drop=drop, **env),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def answered(script: str, *, drop: tuple[str, ...] = (), **env: str):
+    """What ``script``, ``started`` so, prints last, read as JSON."""
+
+    result = started(script, drop=drop, **env)
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+# Every switch a setting below is read from, so the inherited environment
+# cannot decide what is being measured.
+DECIDED_HERE = (
+    "DJANGO_DEBUG",
+    "DJANGO_SECRET_KEY",
+    "DJANGO_ALLOWED_HOSTS",
+    "DJANGO_SESSION_COOKIE_SECURE",
+    "DJANGO_CSRF_COOKIE_SECURE",
+    "DJANGO_TEMPLATE_CACHE",
+    "DJANGO_WHITENOISE_AUTOREFRESH",
+    "HQ_DEV_PROFILE",
+    "SEVERINO_APP_ENV_PATH",
+    "SEVERINO_CLIENT_KEY",
+    "SEVERINO_DATABASE_PATH",
+    "SEVERINO_FINDINGS_AUTO_REMEDY",
+    "SEVERINO_OIDC_ISSUER",
+    "SEVERINO_SANDBOX",
+    # This run's own directory: a process inside it is part of the run.
+    "SEVERINO_TEST_RUN",
+)
+# What every process is started with; the probe opens no database.
+REQUIRED = {
+    "DJANGO_SECRET_KEY": "settings-probe-key-not-a-real-secret-only-for-this-test",
+    "SEVERINO_DATABASE_PATH": os.devnull,
+}
+
+
+def settings_of(*names: str, **env: str) -> dict:
+    """Each setting ``names`` lists, as HQ started under ``env`` reads it."""
+
+    script = (
+        "import json; from hq.config import settings as s; "
+        f"print(json.dumps({{name: getattr(s, name) for name in {names!r}}}))"
+    )
+    return answered(script, drop=DECIDED_HERE, **env)
+
+
+class StartedSettingsTests(SimpleTestCase):
+    def test_a_server_told_nothing_is_a_production_one_and_debug_makes_it_a_development_one(self):
+        # What nobody chose is the closed choice: no host, no key's holder, and
+        # nothing HQ does with nobody asking.
+        expected = {
+            "DEBUG": (False, True),
+            "SESSION_COOKIE_SECURE": (True, False),
+            "CSRF_COOKIE_SECURE": (True, False),
+            # A cookie no neighboring host can have written, where the browser
+            # will keep it: it refuses the prefix on one that is not Secure.
+            "SESSION_COOKIE_NAME": ("__Host-sessionid", "sessionid"),
+            "CSRF_COOKIE_NAME": ("__Host-csrftoken", "csrftoken"),
+            "TEMPLATE_CACHE": (True, False),
+            "STATIC_LIVE": (False, True),
+            "ALLOWED_HOSTS": ([], ["localhost", "127.0.0.1"]),
+            "PASSWORD_HASHERS": (["hq.platform.core.hashers.Argon2PasswordHasher"],) * 2,
+            "SEVERINO_CLIENT_KEY": ("", "file"),
+            "SEVERINO_FINDINGS_AUTO_REMEDY": (False, True),
+        }
+        production = settings_of(*expected, "SECURE_CSP", **REQUIRED)
+        development = settings_of(
+            *expected,
+            "SECURE_CSP",
+            **REQUIRED,
+            DJANGO_DEBUG="1",
+            HQ_DEV_PROFILE="secure",
+            SEVERINO_FINDINGS_AUTO_REMEDY="1",
+            SEVERINO_OIDC_ISSUER="https://sso.example.com/realm",
+        )
+        for name, (told_nothing, told) in expected.items():
+            with self.subTest(name):
+                self.assertEqual((production[name], development[name]), (told_nothing, told))
+        # An expired session's form follows its redirect to the provider, and nowhere else.
+        self.assertEqual(production["SECURE_CSP"]["form-action"], ["'self'"])
+        self.assertEqual(development["SECURE_CSP"]["form-action"], ["'self'", "https://sso.example.com"])
+        unread = settings_of("SECURE_CSP", **REQUIRED, SEVERINO_OIDC_ISSUER="sso.example.com")
+        self.assertEqual(unread["SECURE_CSP"]["form-action"], ["'self'"])
+
+    def test_no_server_starts_without_its_signing_key_or_database(self):
+        for debug in ("0", "1"):
+            for missing in REQUIRED:
+                with self.subTest(DJANGO_DEBUG=debug, missing=missing):
+                    given = {name: value for name, value in REQUIRED.items() if name != missing}
+                    result = started("from hq.config import settings", drop=DECIDED_HERE, DJANGO_DEBUG=debug, **given)
+
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(missing, result.stderr)
+                    self.assertIn("mise run manage", result.stderr)
+
+    def test_the_app_env_file_is_read_as_a_shell_quotes_it_and_the_real_environment_wins(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "app.env"
+        path.write_text(
+            "DJANGO_SECRET_KEY='file-secret-key-0123456789abcdef'\nDJANGO_ALLOWED_HOSTS='hq.example.com'\n",
+            encoding="utf-8",
         )
 
-        script = "; ".join(
-            [
-                "from hq.config import settings",
-                "print(settings.SECRET_KEY)",
-                "print(','.join(settings.ALLOWED_HOSTS))",
-            ]
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", script],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-            cwd=REPO_ROOT,
-        )
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
-        lines = result.stdout.strip().splitlines()
-        self.assertEqual(lines[0], "file-secret-key-0123456789abcdef")
-        self.assertIn("hq.example.com", lines[-1])
-
-    def test_real_environment_wins_over_file(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as fh:
-            fh.write("DJANGO_SECRET_KEY='from-file'\n")
-            env_path = fh.name
-        self.addCleanup(os.unlink, env_path)
-
-        env = subprocess_env(
-            SEVERINO_APP_ENV_PATH=env_path,
-            DJANGO_SECRET_KEY="from-real-environment",
+        read = settings_of(
+            "SECRET_KEY",
+            "ALLOWED_HOSTS",
+            SEVERINO_APP_ENV_PATH=str(path),
+            SEVERINO_DATABASE_PATH=os.devnull,
+            DJANGO_ALLOWED_HOSTS="real.example.com",
         )
 
-        result = subprocess.run(
-            [sys.executable, "-c", "from hq.config import settings; print(settings.SECRET_KEY)"],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-            cwd=REPO_ROOT,
-        )
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertEqual(result.stdout.strip(), "from-real-environment")
+        self.assertEqual(read["SECRET_KEY"], "file-secret-key-0123456789abcdef")
+        self.assertEqual(read["ALLOWED_HOSTS"], ["real.example.com"])
+
+    def test_static_files_served_live_outside_development_fail_the_deployment_check(self):
+        for live, debug, problems in ((True, False, ["hq.E110"]), (True, True, []), (False, False, [])):
+            with self.subTest(live=live, debug=debug), override_settings(STATIC_LIVE=live, DEBUG=debug):
+                self.assertEqual([found.id for found in checks.static_live_needs_debug()], problems)
 
 
 class EnvIntTests(SimpleTestCase):
@@ -127,6 +197,22 @@ class EnvIntTests(SimpleTestCase):
                 if raw is not None:
                     os.environ[self.NAME] = raw
                 self.assertEqual(env_int(self.NAME, 5), expected)
+
+
+class EnvSecretTests(SimpleTestCase):
+    NAME = "SEVERINO_TEST_SECRET"
+
+    def test_a_secret_is_read_from_its_file_and_never_from_two_places(self):
+        from hq.config.settings import env_secret
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "secret"
+            path.write_text("example\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {f"{self.NAME}_FILE": str(path)}):
+                self.assertEqual(env_secret(self.NAME), "example")
+                os.environ[self.NAME] = "other"
+                with self.assertRaisesRegex(RuntimeError, "Set only one"):
+                    env_secret(self.NAME)
 
 
 # ----- The configuration table ------------------------------------------------

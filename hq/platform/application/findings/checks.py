@@ -20,6 +20,7 @@ from .rules import finding_rules
 from .steps import Plays, Remedy, Runs
 lazy from ..capabilities import capability_words
 lazy from ..domains import host_domains
+lazy from ..page_reads import here
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,8 +96,9 @@ COLUMNS = (
 
 
 def checks(principal: Principal) -> DataTable:
-    """The table of every rule, grouped by the section it raises under, in
-    the order the rules are declared."""
+    """The table of every rule about this install, its own or of a tool it
+    has, grouped by the section it raises under, in the order the rules are
+    declared."""
 
     raised = Counter(
         each.rule for finding in raised_findings(principal=principal) for each in (finding, *finding.consequences)
@@ -104,6 +106,8 @@ def checks(principal: Principal) -> DataTable:
     labels = {domain.id: domain.label for domain in host_domains()}
     grouped: dict[str, list[Row]] = {}
     for rule in finding_rules():
+        if not (raised[rule.name] or here(rule.tools)):
+            continue
         check = Check(rule, raised[rule.name])
         grouped.setdefault(rule.domain or INFRASTRUCTURE, []).append(
             Row(

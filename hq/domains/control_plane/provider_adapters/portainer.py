@@ -117,19 +117,19 @@ def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[Re
     return (ReadoutRow("Container", spec.get("name", ""), status.get("name", ""), ("name",)),)
 
 
-def _container_from_record(record: dict[str, Any]) -> dict[str, Any]:
+def _container_from_record(record: readings.ContainerRecord) -> dict[str, Any]:
     return {
-        "connection_ref": record.get("connection_ref", ""),
-        "host": record.get("host", ""),
-        "name": record.get("name", ""),
+        "connection_ref": record.connection_ref,
+        "host": record.host,
+        "name": record.name,
     }
 
 
-def _container_adopts(record: dict[str, Any]) -> bool:
+def _container_adopts(record: readings.ContainerRecord) -> bool:
     """A container a compose project created is declared in its compose file.
     One started by hand is declared nowhere, so it waits for a person."""
 
-    return bool(record.get("stack"))
+    return bool(record.stack)
 
 
 def _container_identity(spec: dict[str, Any]) -> tuple[str, ...]:

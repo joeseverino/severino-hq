@@ -14,6 +14,7 @@ from .agent_access import AgentRefusal
 from .agent_limits import Limited, StreamSlot
 from .agent_registry import observe, observe_ungranted
 from .denials import record_denial, record_limited, settle
+from .projection import shared_until_written
 from .refusal_codes import Code
 from .security import AuthorizationError, Capability, Principal, agent_subject
 from .tokens import KEYS, TokenError, Ungranted, token_principal, verify
@@ -51,13 +52,15 @@ MISSING = Unadmitted(TokenError.code, "An access token is required.", verified=F
 _carried: ContextVar[Limited | AgentRefusal | None] = ContextVar("hq_agent_stopped", default=None)
 
 
+@shared_until_written()
 def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | Unadmitted:
     """The principal ``bearer`` names on ``interface``, or why there is none.
 
     A refused token is recorded against ``source``. An admitted one spends its
     rate before any write, so a flood costs no write past its refusal. A call
     the tailnet could not place is stopped here, where the two doors meet, so
-    neither can let it through as the client alone.
+    neither can let it through as the client alone. The person its token
+    names is read once for what they hold and what is recorded of the agent.
     """
 
     if not bearer:

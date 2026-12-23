@@ -130,6 +130,8 @@ EVENT = SequenceSpec(
     (RECEIVED, ASKED, LANDED),
     about=lambda arrived: arrived.about,
     subject=lambda filed: Arrived.of(item_of(filed.record)),
+    # It is the wait for the reading itself.
+    stands_on=None,
     records=_events,
     examples={
         "waiting": Example("events-unread", _WAITING, LANDED, QUEUED),
@@ -152,6 +154,7 @@ READ = SequenceSpec(
     (ASKED, LANDED),
     about=lambda arrived: arrived.about,
     subject=_asked_read,
+    stands_on=None,
     records=lambda _filed: {read.label: read for read in forced_reads()},
     # A refresh of a connection asked of the controller and not answered yet.
     examples={"waiting": Example("refreshes-asked", "portainer", LANDED, QUEUED)},

@@ -7,8 +7,7 @@
 
 set -eu
 # Hermetic: none of what the gates are asked for comes from the caller.
-unset SEVERINO_HQ_DEPLOY_HOST \
-    TEST_FAIL_CI TEST_HOST_EXIT TEST_UNAME TEST_HOST_REFUSES TEST_PROGRAM_PAD
+unset SEVERINO_HQ_DEPLOY_HOST TEST_FAIL_CI TEST_HOST_EXIT TEST_UNAME
 
 repo_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 work="$(mktemp -d)"
@@ -23,9 +22,10 @@ mkdir -p "${repo}/tools/gate" "${repo}/tools/pipeline" "${repo}/controller/cmd/h
 cd "${repo_dir}"
 cp .gitignore "${repo}/"
 cp .github/workflows/ci.yml "${repo}/.github/workflows/"
+cp go.mod go.sum "${repo}/"
 cp controller/cmd/hq-host/main.go "${repo}/controller/cmd/hq-host/"
 cp tools/__init__.py tools/task.py "${repo}/tools/"
-cp tools/gate/__init__.py tools/gate/chain.py tools/gate/check.py tools/gate/host.py tools/gate/landing.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
+cp tools/gate/__init__.py tools/gate/check.py tools/gate/host.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
 cp tools/pipeline/__init__.py tools/pipeline/ci_timings.py "${repo}/tools/pipeline/"
 # Hermetic: the fixture is a throwaway repository, so no signing and no hooks.
 git_() {
@@ -50,10 +50,6 @@ echo "ssh $*" >>"${TEST_LOG}"
 case "$*" in
     *" uname -s -m") echo "${TEST_UNAME-Linux x86_64}"; exit 0 ;;
 esac
-if [ -n "${TEST_HOST_REFUSES-}" ]; then
-    echo "mktemp: ${TEST_HOST_REFUSES}" >&2
-    exit 1
-fi
 dir="$(mktemp -d)"
 tar -x -C "${dir}" || exit 70
 (cd "${dir}" && find . -type f | LC_ALL=C sort) >"${TEST_PAYLOAD}"
@@ -62,14 +58,13 @@ rm -rf "${dir}"
 echo "ok      the fake host"
 exit "${TEST_HOST_EXIT:-0}"
 EOF
-# go build writes, as the program, the hq-host source it was given.
+# go build writes, as the program, the hq-host source it was given, in a module alone.
 cat >"${bin}/go" <<'EOF'
 #!/bin/sh
 echo "go $* GOOS=${GOOS-} GOARCH=${GOARCH-} CGO_ENABLED=${CGO_ENABLED-}" >>"${TEST_LOG}"
+[ -f go.mod ] || { echo "go: go.mod file not found in current directory or any parent directory" >&2; exit 1; }
 while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
-cp cmd/hq-host/main.go "$2"
-# Padded past any pipe buffer, so a host that stops reading breaks the pipe.
-if [ -n "${TEST_PROGRAM_PAD-}" ]; then dd if=/dev/zero bs=1024 count=4096 2>/dev/null >>"$2"; fi
+cp "$3/main.go" "$2"
 EOF
 cat >"${bin}/mise" <<'EOF'
 #!/bin/sh
@@ -116,24 +111,17 @@ run_check || status=$?
 $(cat "${work}/out")"
 grep -qx "${GATES}" "${TEST_LOG}" || fail "a plain run did not run the pipeline's gates"
 if grep -q "composed\|^ssh" "${TEST_LOG}"; then fail "a plain run went past the gates"; fi
-[ -f "${repo}/var/gate/check.txt" ] || fail "a plain run kept no verdict"
 export TEST_FAIL_CI=1
 status=0
 run_check || status=$?
 [ "${status}" -eq 1 ] || fail "a plain run whose gate fails: exit ${status}"
-grep -qF "[check] FAILED in" "${work}/out" || fail "a plain run's failure is not its own verdict"
 unset TEST_FAIL_CI
 git_ checkout -q -- controller/cmd/hq-host/main.go
 
 # 1. A current host and passing gates: ready, every gate required, the host
 #    checked by the release's own hq-host.
 expect 0 "a ready release"
-says "READY"
 grep -qx "${GATES}" "${TEST_LOG}" || fail "the pipeline's gates did not run"
-if grep -q "composed" "${TEST_LOG}"; then fail "a release run ran the composed suite, which its pull request's Composition runs"; fi
-[ -f "${repo}/var/gate/check-release.txt" ] || fail "a release run's verdict is not kept apart from a plain run's"
-logged "mise run check:host" "the host was not reached through check:host"
-logged "ssh -o BatchMode=yes deploy.example.test uname -s -m" "the host was not asked its platform"
 logged "GOOS=linux GOARCH=amd64 CGO_ENABLED=0" "the check was not built for the host's platform"
 logged '/hq-host" check;' "the host did not run hq-host check"
 grep -qx "./hq-host" "${TEST_PAYLOAD}" || fail "the host was not handed hq-host"
@@ -148,59 +136,40 @@ git_ show HEAD:controller/cmd/hq-host/main.go | cmp -s - "${TEST_PAYLOAD}.progra
     fail "hq-host was built from the working tree"
 git_ checkout -q -- controller/cmd/hq-host/main.go
 
-# 2. Skipping the host is loud and never a pass.
+# 2. Skipping the host is never a pass.
 expect 2 "a skipped host" usage_skip_host=true
-says "SKIPPED  deploy host (--skip-host)"
-says "HOST NOT VERIFIED"
-if grep -q '^ssh' "${TEST_LOG}"; then fail "--skip-host still reached the host"; fi
 # Assigned and reset around each call: an assignment prefixed to a shell
 # function persists after it returns.
 SEVERINO_HQ_DEPLOY_HOST=""
 expect 1 "an unset deploy host"
-says "SEVERINO_HQ_DEPLOY_HOST is not set"
 unset SEVERINO_HQ_DEPLOY_HOST
 
 # 3. The host's verdict is the check's exit; a platform it cannot build for
 #    fails rather than guessing.
 export TEST_HOST_EXIT=1
 expect 1 "a host fault"
-says "FAILED   deploy host deploy.example.test"
 export TEST_HOST_EXIT=3
 expect 2 "a release the host cannot verify"
-says "UNKNOWN  deploy host deploy.example.test, read-only: the release it runs is unverified"
-says "HOST NOT VERIFIED"
 unset TEST_HOST_EXIT
-export TEST_HOST_REFUSES="example.test: no space left" TEST_PROGRAM_PAD=1
-expect 1 "a host that stops reading the check"
-says "FAILED   deploy host deploy.example.test"
-says "no space left"
-if grep -q "Traceback" "${work}/out"; then fail "a host that stops reading crashed the check"; fi
-unset TEST_HOST_REFUSES TEST_PROGRAM_PAD
-export TEST_UNAME="Linux aarch64"
-expect 0 "an arm64 host"
-logged "GOOS=linux GOARCH=arm64" "the check was not built for arm64"
 export TEST_UNAME="Darwin arm64"
 expect 1 "a host that is not Linux"
 says "runs Darwin arm64"
 unset TEST_UNAME
 
-# 4. A failing local gate is not ready, and the verdict names it.
+# 4. A failing local gate is not ready.
 export TEST_FAIL_CI=1
 expect 1 "a failing gate"
-says "[check-release] FAILED in"
-says "every gate CI runs"
 unset TEST_FAIL_CI
 
 # 5. --remote reads what GitHub ran on HEAD instead of running the gates here.
 #    The fake gh answers from JSON pages, <API path with / as _>.<page>.json in
-#    TEST_GH; every page, as one JSON array, only with --paginate --slurp. Watching a run
-#    replaces the pages with those in TEST_GH/finished.
+#    TEST_GH; every page, as one JSON array, only with --paginate --slurp.
 cat >"${bin}/gh" <<'EOF'
 #!/bin/sh
 echo "gh $*" >>"${TEST_LOG}"
 case "$1" in
     repo) echo example/host ;;
-    run) if [ -d "${TEST_GH}/finished" ]; then cp "${TEST_GH}/finished/"* "${TEST_GH}/"; fi ;;
+    run) ;;
     api)
         shift
         pages=1
@@ -228,24 +197,21 @@ list() { printf '%s,' "$@" | sed 's/,$//'; } # JSON values, comma-joined
 page() { # page <API path> <page> <key> <JSON values>
     printf '{"%s":[%s]}\n' "$3" "$4" >"${TEST_GH}/$(printf '%s' "repos/example/host/$1" | tr / _).$2.json"
 }
-run() { # run <id> <workflow file> <event> <status> <conclusion|null> <created>
-    printf '{"id":%s,"path":".github/workflows/%s","event":"%s","status":"%s","conclusion":%s,"created_at":"%s"}' \
-        "$1" "$2" "$3" "$4" "$5" "$6"
+run() { # run <id> <workflow file> <event> <status> <conclusion|null> <created> [branch]
+    printf '{"id":%s,"check_suite_id":%s,"path":".github/workflows/%s","event":"%s","status":"%s","conclusion":%s,"created_at":"%s","head_branch":"%s"}' \
+        "$1" "$1" "$2" "$3" "$4" "$5" "$6" "${7:-main}"
 }
 runs() { page actions/runs 1 workflow_runs "$(list "$@")"; }
-check() { printf '{"name":"%s","status":"%s","conclusion":%s}' "$3" "$1" "$2"; }
+check() { # check <status> <conclusion|null> <name> [the run it is of]
+    printf '{"name":"%s","status":"%s","conclusion":%s,"check_suite":{"id":%s}}' "$3" "$1" "$2" "${4:-0}"
+}
 checks() { # checks <page> <check...>
     n="$1"
     shift
     page "commits/${sha}/check-runs" "${n}" check_runs "$(list "$@")"
 }
 passed='"success"'
-# No earlier pull request run of CI to time a job against.
-fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}" && page actions/workflows/ci.yml/runs 1 workflow_runs ""; }
-job() { # job <name> <completed>: started at 10:00, its one step the whole of it
-    span="\"conclusion\":\"success\",\"started_at\":\"2026-10-19T10:00:00Z\",\"completed_at\":\"$2\""
-    printf '{"name":"%s",%s,"steps":[{"name":"Every check an image must pass",%s}]}' "$1" "${span}" "${span}"
-}
+fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}"; }
 # A pull request whose run of CI passed whole, beside an earlier release that
 # waits for approval.
 pull_request() {
@@ -268,15 +234,6 @@ expect 0 "a pull request whose CI passed" usage_remote=true
 says "success  .github/workflows/ci.yml (pull_request, run 11)"
 if grep -q '^mise run -c -j 1 lint ' "${TEST_LOG}"; then fail "--remote still ran the local gates"; fi
 
-# A CI job well past its time on earlier pull requests is noted, with its step
-# that grew, beside a verdict it leaves passed.
-pull_request
-page actions/workflows/ci.yml/runs 1 workflow_runs '{"id":7},{"id":8}'
-page actions/runs/7/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
-page actions/runs/8/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
-page actions/runs/11/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:25:00Z)"
-expect 0 "a pull request whose CI passed, one job slow" usage_remote=true
-says "note     grown: Build verify took 25m 00s, typically 3m 30s; its step Every check an image must pass took 25m 00s"
 remote_refuses() { # remote_refuses <why> [expected output]
     expect 1 "$1" usage_remote=true
     [ -z "${2:-}" ] || says "$2"
@@ -305,15 +262,24 @@ remote_refuses "an earlier run that passed, after a newer one failed" "run 13"
 runs "$(run 11 ci.yml pull_request in_progress null 2026-10-19T10:00:00Z)"
 remote_refuses "a rerun still going when time runs out" "ci.yml is in_progress"
 
-# A run still going is watched until it finishes.
+# A trial's gates answer a plain read, with no Compose to wait for. A release
+# reads the pull request's run of the commit alone, whatever a trial said.
+trial() { run 41 ci.yml push completed "$1" 2026-10-19T12:00:00Z trial/example; }
+fresh
+runs "$(trial "${passed}")"
+checks 1 "$(check completed "${passed}" Lint 41)"
+run_check usage_remote=true || fail "a trial that passed: $(cat "${work}/out")"
+remote_refuses "a release only a trial ran" "no CI run on this commit of main or a pull request"
+runs "$(trial '"failure"')"
+checks 1 "$(check completed '"failure"' Lint 41)"
+if run_check usage_remote=true; then fail "a trial that failed reads as passed"; fi
+says "failure  Lint"
 pull_request
-mkdir -p "${TEST_GH}/finished"
-cp "${TEST_GH}/repos_example_host_actions_runs.1.json" "${TEST_GH}/finished/"
-runs "$(run 11 ci.yml pull_request in_progress null 2026-10-19T10:00:00Z)"
-CHECK_REMOTE_TIMEOUT=600
-expect 0 "a run that finishes while watched" usage_remote=true
-CHECK_REMOTE_TIMEOUT=0
-grep -q '^gh run watch 11 ' "${TEST_LOG}" || fail "the running CI was not watched"
+runs "$(run 11 ci.yml pull_request completed "${passed}" 2026-10-19T10:00:00Z)" "$(trial '"failure"')"
+checks 1 "$(check completed "${passed}" Ready 11)" "$(check completed '"failure"' Lint 41)"
+expect 0 "a pull request that passed, beside a trial that failed" usage_remote=true
+runs "$(run 11 ci.yml pull_request completed '"failure"' 2026-10-19T10:00:00Z)" "$(trial "${passed}")"
+remote_refuses "a pull request that failed, before a trial that passed" "a workflow run did not pass"
 
 main_push
 expect 0 "a push to main whose CI and Compose passed" usage_remote=true

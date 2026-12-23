@@ -13,6 +13,7 @@ from typing import override
 from django.conf import settings
 from django.contrib.auth import middleware as auth_middleware
 from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
 from django.template.response import SimpleTemplateResponse
 from django.urls import Resolver404, resolve
 
@@ -28,6 +29,7 @@ lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE
+lazy from hq.platform.application.web_writes import scripted
 
 _request_logger = logging.getLogger("severino.request")
 
@@ -189,8 +191,9 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
     """Django's sign-in gate: every view needs a session unless it is marked
     ``@login_not_required`` where it is defined.
 
-    An extension's routes that carry their own authentication answer 401
-    instead of a redirect. A page's capability (``pages.page_refusal``) is
+    A page's script is answered 401, on which it opens its page again
+    (``hqFetch``), whose own redirect signs the person in and returns; an
+    extension's routes that carry their own authentication answer it too. A page's capability (``pages.page_refusal``) is
     checked here too, the one place every routed view passes through.
     """
 
@@ -200,7 +203,8 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
             return None
         redirected = super().process_view(request, view_func, view_args, view_kwargs)
         if redirected is not None:
-            return redirected
+            # A script cannot follow a sign-in to another origin.
+            return HttpResponse(status=401) if scripted(request) else redirected
         refusal = page_refusal(request.user, view_func)
         if refusal is not None:
             # Django's own 403 page, which names no capability and shows nothing of the page's.

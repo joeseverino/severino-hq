@@ -116,6 +116,13 @@ RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read 
 # its row offers the permissions to grant.
 UNASKED = "nightly-agent"
 UNASKED_CLAIMS = {"client_id": UNASKED, "sub": f"client-{UNASKED}", "scope": "read"}
+# Machines' clients registered by the Agents page's steps: one granted nothing
+# yet, one granted and not called yet, and one whose first call came from the
+# server, which waits for approval.
+REGISTERED = "example-backup"
+GRANTED = "example-reports"
+DEPLOYER = "example-deploy"
+DEPLOYER_CLAIMS = {"client_id": DEPLOYER, "sub": f"client-{DEPLOYER}", "scope": "read"}
 # The owner's phone, which Pocket ID grants own_device.
 PHONE = "owner-phone"
 PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
@@ -123,6 +130,20 @@ PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
 # grants nothing yet, so its token carried no permission and was refused.
 UNGRANTED = "coding-agent"
 UNGRANTED_CLAIMS = {"client_id": UNGRANTED, "sub": PERSON, "scope": "openid profile"}
+# What Pocket ID lists each agent's client as.
+CLIENT_NAMES = {
+    AGENT: "Example ops",
+    ASSISTANT: DOCUMENT_NAME,
+    DEPLOYER: "Example deploy",
+    GRANTED: "Example reports",
+    PHONE: "Example phone",
+    READER: "Example calendar",
+    REGISTERED: "Example backup",
+    RUNNER: "Example docs",
+    UNASKED: "Example nightly",
+    UNGRANTED: "Example coding",
+    VIEWER_ASSISTANT: "Example assistant",
+}
 # What the agent's update stream watches.
 WATCHED = "hq://projects/hq"
 # How many days ago the assistant and the runner first called, and the phone did.
@@ -287,7 +308,7 @@ def lately(owner=None):
     if owner is not None:
         with _on(first_seen), doors.page(doors.SIGN_IN), signing_in(owner.get_username()):
             linked_accounts.bind_sign_in(owner, sign_in_subject(settings.OIDC_ISSUER, PERSON))
-        LinkedAccount.objects.filter(user=owner, provider=linked_accounts.SIGN_IN).update(updated_at=first_seen)
+        LinkedAccount.objects.filter(user=owner, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=first_seen)
     if owner is not None:
         # From the owner's laptop, approved at its first call: its tailnet owner
         # is them. From the server, a tagged device, it waits for them.
@@ -366,6 +387,13 @@ def lately(owner=None):
     _grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})
     for client in (READER, VIEWER_ASSISTANT):
         _grant(owner, client, {"delegated": True})
+    for client in (GRANTED, DEPLOYER):
+        _grant(owner, client, {"machine": ["read"]})
+    called = now() - timedelta(hours=5)
+    with _on(called), _first_call(MCP_INTERFACE):
+        _observe_from(token_principal(DEPLOYER_CLAIMS, MCP_INTERFACE), MACHINE)
+    AgentIdentity.objects.filter(client_id=DEPLOYER).update(first_seen=called, last_seen=called)
+    AgentDevice.objects.filter(identity__client_id=DEPLOYER).update(first_seen=called, last_seen=called)
     # HQ's API in Pocket ID, which the grants declared, registered and every
     # reading right, so the assistant reads by its document's name.
     pocket_id_manager("registered")
@@ -501,7 +529,7 @@ def _viewer(moment):
     with _on(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
         roles.assign(viewer, Role.VIEWER)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
-    LinkedAccount.objects.filter(user=viewer, provider=linked_accounts.SIGN_IN).update(updated_at=moment)
+    LinkedAccount.objects.filter(user=viewer, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=moment)
     PersonRole.objects.filter(user=viewer).update(resolved_at=moment)
 
 
@@ -621,6 +649,26 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "held_alone": state != "unset",
         }
 
+    def agent(client_id: str) -> dict:
+        """One of the estate's agents: a person's, or a machine's, which
+        holds as itself what HQ grants it; the one HQ grants nothing was
+        given a permission in Pocket ID, and signs in with a secret."""
+
+        grant = grants.get(client_id) or {}
+        itself = not grant.get("delegated")
+        return {
+            "client": client_id,
+            "found": True,
+            "device_code": not itself,
+            "restricted": right,
+            "groups": ["admins"] if right else [],
+            "itself": itself,
+            "keys": [EXAMPLE_OTHER_THUMBPRINT] if itself and client_id != UNASKED else [],
+            "replay": itself and client_id != UNASKED,
+            "secrets": [EXAMPLE_SECRET] if client_id == UNASKED else [],
+            "holds": ["read"] if client_id == UNASKED else list(grant.get("machine") or ()),
+        }
+
     missing = [] if right else list(ROLE_CLAIMS)
     return {
         "read": True,
@@ -629,16 +677,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
         | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
         "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID, EXAMPLE_SECRET),
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
-        "agents": [
-            {
-                "client": agent,
-                "found": True,
-                "device_code": True,
-                "restricted": right,
-                "groups": ["admins"] if right else [],
-            }
-            for agent in sorted(grants)
-        ],
+        "agents": [agent(client_id) for client_id in sorted({*grants, REGISTERED, UNASKED})],
         "settings": [
             {"key": key, "value": "open" if drifted and key == "allowUserSignups" else value}
             for key, value in _POCKET_ID_SETTINGS
@@ -682,7 +721,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         "refused": state == "refused",
         "documents": registered,
         "allowlisted": [DOCUMENT] if registered else [],
-        "names": {DOCUMENT: DOCUMENT_NAME} if registered else {},
+        "names": CLIENT_NAMES if registered else {},
         "held_by": "TPM 2.0 STM" if state != "unusable" else "",
         "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"
         if state == "unusable"

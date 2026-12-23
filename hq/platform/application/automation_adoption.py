@@ -1002,6 +1002,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             verb="Adopt",
             variants=(("all", "Adopt all"), (ADOPTABLE, "Adopt all HQ can")),
             home=automation_sources.PLAYBOOKS,
+            tools=("github_app",),
         ),
         CapabilitySpec(
             REJECT,
@@ -1019,5 +1020,6 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             verb="Reject",
             variants=(("all", "Reject all"),),
             home=automation_sources.PLAYBOOKS,
+            tools=("github_app",),
         ),
     )

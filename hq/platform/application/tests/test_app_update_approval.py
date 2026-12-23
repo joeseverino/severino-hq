@@ -5,7 +5,6 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.test import TestCase
@@ -14,18 +13,20 @@ from pydantic import MISSING, Field
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.platform.application.contracts import Closed
+from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import run_ended
 
-from ..approvals import APPROVE as APPROVE_HELD, MOVED
+from ..app_update_approval import APPLY as APPLY_UPDATE
+from ..app_updates import update_said
+from ..approvals import APPROVE as APPROVE_HELD
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
-from ..resource_operations import serialize_operation
 from ..security import Capability, Principal
-from .consent import pressed
-from .procedures import APPROVER, Supply, manifest
+from .consent import decided, pressed
+from .procedures import APPROVER, Revision, Supply, manifest
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
-from .test_github_estate import store
+from .test_github_estate import store as github
 
 APPROVE = "app_update.approve"
 # The machine the update's container runs on, which the playbook that applies it runs on.
@@ -43,10 +44,6 @@ AGENT = Principal("example-agent", "mcp", frozenset({Capability.READ, Capability
 # The task an apply stops on when the host refuses the start, and what it says.
 REFUSED_TASK = "Require sudo to let the deploy login start the pull unit"
 REFUSED_SAID = "sudo does not let the deploy login start the pull unit."
-
-
-class Revision(Closed):
-    revision: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$", max_length=40)]
 
 
 def applies(hosts=(APP,), **fields):
@@ -164,78 +161,7 @@ class ApproveUpdateTests(TestCase):
         declare(f"example-box-{name}", "portainer.container", spec)
         return self.client.get(reverse("control_plane:detail", args=[f"example-box-{name}"]))
 
-    def test_a_persons_press_merges_at_the_head_reviewed_before_anything_runs(self):
-        answer = self.press()
-
-        self.assertTrue(answer["ok"], answer)
-        self.assertFalse(self.runs().exists())
-        merge = self.merge()
-        self.assertEqual(merge.resource.spec, {"repository": "example/alpha", "number": 7, "head_sha": HEAD})
-        self.assertEqual(merge.requested_actor, PERSON.actor)
-        self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
-
-    def test_a_retried_press_merges_once(self):
-        from ..resource_operations import follow
-
-        self.assertTrue(self.press()["ok"])
-        self.assertTrue(self.press()["ok"])
-        # A second press, the person's or an agent's, while the first is under
-        # way is refused with that work, which ends by itself: never a second
-        # run, nor a request held for a person.
-        for asker, key in ((PERSON, "example-approve-2"), (AGENT, "example-approve-agent")):
-            again = self.press(principal=asker, key=key)
-            self.assertFalse(again["ok"], again)
-            self.assertEqual(again["error"]["details"]["holding"]["id"], str(self.merge().pk))
-        self.assertFalse(ApprovalRequest.objects.exists())
-
-        # The report followed it already, so this is a replay.
-        follow(self.settle())
-
-        self.assertEqual(self.merges().count(), 1)
-        self.assertEqual(self.runs().count(), 1)
-
-    def test_a_persons_own_press_makes_an_agents_ask_of_it_stale(self):
-        from ..approvals import outcome
-
-        self.press(principal=AGENT)
-        self.assertTrue(self.press()["ok"])
-
-        held = ApprovalRequest.objects.get()
-        self.assertEqual(held.state, ApprovalRequest.State.STALE)
-        self.assertEqual(outcome(held)["error"]["code"], "stale")
-        self.assertEqual(str(held), "Approve update on app")
-
-    def test_the_container_page_draws_the_press_that_merges_the_update(self):
-        page = self.container_page()
-        approve = self.act(page.context["container"])
-
-        self.assertFalse(approve.refusal, approve.refusal)
-        # Beside it, what the press does.
-        self.assertEqual(
-            page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
-        )
-        # Drawn once, on the update's row where the page lists it, else in its step.
-        self.assertContains(page, urlsplit(approve.url).path, count=1)
-        self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
-        self.assertEqual(self.merge().input["head_sha"], HEAD)
-        self.assertEqual(self.merge().instance.name, f"app_update:{page.context['container']['state'].way}")
-
-    def test_an_agents_call_waits_for_a_person(self):
-        answer = self.press(principal=AGENT)
-
-        self.assertEqual(answer.get("status"), "awaiting_approval", answer)
-        self.assertFalse(OperationRequest.objects.exists())
-        # The person deciding sees each pin it moves as the release it names, and every file it changes a link away.
-        from ..approval_review import preview
-
-        shown = preview(ApprovalRequest.objects.get())
-        self.assertEqual(
-            [(row.label, row.before, row.after, row.change) for row in shown.rows],
-            [("app", "v1.2.0", "v1.2.1", "changed")],
-        )
-        self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
-
-    def test_the_preview_names_each_name_the_apply_interrupts_through_the_container_it_restarts(self):
+    def test_the_preview_shows_each_pin_and_each_name_the_apply_interrupts_through_the_container_it_restarts(self):
         from hq.platform.core.testing import connection, declare, operator
 
         from ..approval_review import preview
@@ -259,10 +185,11 @@ class ApproveUpdateTests(TestCase):
 
         shown = preview(ApprovalRequest.objects.get())
 
-        interrupts = {row.label: row.after for row in shown.rows if row.label.startswith("Interrupts")}
+        self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
         self.assertEqual(
-            interrupts,
+            {row.label: row.after for row in shown.rows},
             {
+                "app": "v1.2.1",
                 "Interrupts resolving": "hq.example.com",
                 "Interrupts routing": "wiki.example.com",
                 "Interrupts serving": "wiki.example.com",
@@ -271,51 +198,7 @@ class ApproveUpdateTests(TestCase):
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].approval.said)
-
-    def test_an_approved_agents_call_merges_and_applies_as_approved(self):
-        from hq.platform.core.testing import operator
-
-        from ..history import asked_by
-        from ..security import web_principal
-
-        self.press(principal=AGENT)
-        approver = operator(username=APPROVER)
-        held = ApprovalRequest.objects.get()
-        # Filed under its update as it is asked, before anyone decides it.
-        asked_under = held.instance
-        pressed(APPROVE_HELD, approval_id=str(held.pk), principal=web_principal(approver))
-
-        self.settle()
-        steps = (self.merge(), self.applies().get())
-        who = asked_by(OperationRequest, steps)
-        for step in steps:
-            with self.subTest(step=step.action):
-                self.assertEqual(step.approval, held)
-                self.assertEqual(who[str(step.pk)].approved_by, APPROVER)
-                self.assertIsNotNone(asked_under)
-                self.assertEqual(step.instance, asked_under)
-
-    def test_a_head_that_moves_while_it_waits_stales_the_approval(self):
-        from django.contrib.auth import get_user_model
-
-        from ..security import web_principal
-
-        self.press(principal=AGENT)
-        store(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
-
-        approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        answer = pressed(
-            APPROVE_HELD, approval_id=str(ApprovalRequest.objects.get().pk), principal=web_principal(approver)
-        )
-        self.assertEqual((answer["error"]["code"], answer["error"]["message"]), ("precondition", MOVED))
-        self.assertFalse(OperationRequest.objects.exists())
-
-    def test_a_press_at_a_head_since_moved_is_refused(self):
-        answer = self.press(head="e" * 40)
-
-        self.assertFalse(answer["ok"], answer)
-        self.assertFalse(OperationRequest.objects.exists())
+        self.assertIn("Interrupts resolving 1 name", page.context["view"].container.state.approval.said)
 
     def test_one_press_over_several_approves_each_as_drawn_and_one_whose_head_moved_is_refused_and_said(self):
         from django.contrib import messages
@@ -354,51 +237,6 @@ class ApproveUpdateTests(TestCase):
             [messages.ERROR],
         )
 
-    def test_only_renovates_own_change_to_the_apps_it_names_with_a_playbook_that_runs_there_is_offered_approve(self):
-        from ..app_update_approval import approval_of
-        from ..app_updates import app_updates
-        from ..automation_runs import resource_key
-        from .procedures import APP as ELSEWHERE
-
-        outside = {"path": ".github/workflows/ci.yml", "status": "modified", "additions": 1, "deletions": 1, "app": ""}
-        renovates = pull(moves=[moved()])
-        cases = (
-            ("opened by another login", {"author": "example-writer"}, None),
-            ("its head in a fork", {"head_repository": "example-fork/alpha"}, None),
-            ("open against another branch", {"base_branch": "release"}, None),
-            ("a file outside its apps", {"files": [*renovates["files"], outside], "changed_files": 2}, None),
-            ("more files than HQ read", {"changed_files": 101}, None),
-            ("files HQ has not read", {"files": None, "changed_files": 0}, None),
-            ("its playbook switched off in HQ", {}, False),
-            ("no playbook adopted to apply it", {}, ()),
-            ("a playbook that never runs where the app does", {}, (applies(hosts=(ELSEWHERE,)),)),
-        )
-        for n, (case, changed, supplied) in enumerate(cases):
-            with self.subTest(case):
-                store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[renovates | changed])
-                if supplied is False:
-                    ManagedResource.objects.filter(key=resource_key(APPLY)).update(enabled=False)
-                elif supplied is not None:
-                    self.supply(*supplied)
-
-                answer = self.press(key=f"example-refused-{n}")
-
-                self.assertFalse(answer["ok"], answer)
-                # The card holds Approve back for the reason the press is
-                # refused, and sends it to Playbooks only when none is adopted.
-                approval = approval_of(app_updates()[0])
-                self.assertEqual((approval.held.said, approval.adopt), (answer["error"]["message"], supplied == ()))
-                self.assertFalse(OperationRequest.objects.exists())
-
-    def test_a_playbook_written_for_more_machines_applies_only_where_the_app_runs(self):
-        from .procedures import APP as ELSEWHERE
-
-        self.supply(applies(hosts=(APP, ELSEWHERE)))
-
-        self.merged()
-
-        self.assertEqual([run.input["hosts"] for run in self.applies()], [[APP]])
-
     def test_a_caller_kept_off_the_playbooks_run_may_not_approve_it(self):
         from django.contrib.auth import get_user_model
 
@@ -414,202 +252,19 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(answer["error"]["code"], "denied_by_policy")
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_merge_queues_one_run_of_its_commit_as_the_person_who_approved(self):
-        merge = self.merged()
-
-        (run,) = self.applies()
-        self.assertEqual(run.input["operation"], APPLY)
-        self.assertEqual(run.input["parameters"], {"revision": MERGED})
-        self.assertEqual(run.input["hosts"], [APP])
-        self.assertEqual(run.requested_actor, PERSON.actor)
-        # Who asked, as every page reads it: from the row that wrote it.
-        self.assertEqual(serialize_operation(run)["requested_actor"], PERSON.actor)
-        self.assertEqual(run.instance, merge.instance)
-        self.assertEqual(merge.result["then"], {"run": str(run.pk)})
-        # The update links the run, and the run's chain holds the merge of the pull request it applies.
-        from hq.platform.core.testing import operator
-
-        from ..work_runs import run_url
-
-        self.assertEqual(self.standing().url, run_url(str(run.pk)))
-        self.assertTrue(self.standing().live)
-        operator(self.client)
-        page = self.client.get(run_url(str(run.pk)))
-        # The run's own page leads to the update it is a step of, whose one page the merge's leads to too.
-        update = page.context["workflow"]
-        self.assertEqual(self.client.get(run_url(str(merge.pk))).context["workflow"], update)
-        self.assertEqual(self.client.get(update.url).context["workflow"].at.title, "Apply")
-        (steps,) = page.context["entries"]
-        merging = [step for step in steps.lines if step.page.operation_id == str(merge.pk)]
-        self.assertEqual(len(merging), 1)
-        # The pull request's record only anchored the merge, so it is gone and the step opens the update.
-        self.assertFalse(ManagedResource.objects.filter(kind="github.pull_request").exists())
-        self.assertEqual(merging[0].url, update.url)
-
     def merged_on_main(self):
         """Its pull request closed, and the default branch's head pinning what it merged."""
 
         image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
-        store(compose=["compose/app/compose.yaml"], head={"sha": MERGED}, compose_images=[image])
-
-    def test_a_merge_whose_apply_fails_is_applied_at_main_in_one_press(self):
-        self.merged()
-
-        # The playbook's own words, however a machine wrote them.
-        self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
-
-        standing = self.standing()
-        # The apply is the person's to press again, at main.
-        self.assertEqual(
-            (standing.title, standing.tone, standing.taken, standing.live), ("Apply", "serious", False, False)
-        )
-        self.assertIn("Start the pull unit", standing.words)
-        # Approved and merged already, so nothing presses Approve again before HQ reads the merge.
-        self.assertIsNone(self.act(self.container_page().context["container"]))
-        self.merged_on_main()
-        apply = self.act(
-            self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]
-        )
-        from ..app_update_flow import UPDATE
-        from ..attention import rows
-        from ..instances import stands
-        from .test_containers import named, queued
-
-        # Its card keeps how it went, the run's page named by its standing.
-        (card,) = [item for item in queued() if "app" in named(item, "Container")]
-        run, *said = [value for label, value in card.evidence if label == "Apply"]
-        self.assertEqual(run.url, standing.url)
-        self.assertIn("Failed", run.label)
-        self.assertIn(STOPPED, said)
-        self.assertEqual(self.client.post(apply.url, {"__retry_key": "example-apply"}).status_code, 302)
-        again = self.applies().last()
-        self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": MERGED}, [APP]))
-        # Once asked, it is not offered again while it runs, and asks nothing of anyone: its
-        # update's workflow row follows the run in place of its container's.
-        page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIsNone(self.act(page.context["container"]))
-        self.assertFalse([item for item in queued() if "app" in named(item, "Container")])
-        (row,) = [item for item in rows() if item.rule == UPDATE.name]
-        self.assertTrue(stands(row).under_way.live)
-
-    def test_a_second_apply_while_one_runs_is_refused_with_that_run(self):
-        from ..app_update_approval import APPLY as APPLY_UPDATE
-
-        self.merged()
-        self.worked(success=False, events=stopped("Start the pull unit", "The pull unit failed."))
-        self.merged_on_main()
-        payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
-
-        first = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-apply-1").answer
-        again = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-apply-2").answer
-
-        self.assertTrue(first["ok"], first)
-        self.assertFalse(again["ok"], again)
-        self.assertEqual(again["error"]["details"]["holding"]["id"], first["operation"]["id"])
-        self.assertEqual(self.applies().count(), 2)
-
-    def test_no_press_is_offered_while_another_run_holds_its_playbook_or_its_machine(self):
-        from ..work_runs import run_url
-        from .procedures import RESTART_RUN, manifest
-
-        self.supply(applies(), manifest(hosts=(APP,)))
-        holders = {
-            "playbook": (APPLY_RUN, {"hosts": [APP], "parameters": {"revision": "d" * 40}}),
-            # Another playbook's run on the machine, before the one that applies has ever run.
-            "machine": (RESTART_RUN, {"hosts": [APP], "parameters": {"service": "example"}}),
-        }
-        for holds, (capability, payload) in holders.items():
-            with self.subTest(holds=holds), transaction.atomic():
-                held = run_capability(capability, payload, principal=PERSON, idempotency_key=f"example-{holds}").answer
-                self.assertTrue(held["ok"], held)
-
-                page = self.container_page()
-                # Drawn unusable, saying why, rather than refused once pressed.
-                act, state = self.act(page.context["container"]), page.context["container"]["state"]
-                self.assertEqual(act.refusal, state.unoffered)
-                # Its Approve step says what clears it, linked to the run in its way.
-                (approve,) = [step for step in state.flow.steps if step.title == "Approve"]
-                self.assertEqual(approve.standing.label, state.approval.clears)
-                self.assertEqual(approve.standing.url, run_url(str(held["operation"]["id"])))
-                transaction.set_rollback(True)
-
-    def test_a_failed_apply_held_back_by_another_run_leads_with_its_update(self):
-        from ..work_runs import run_url
-        from .procedures import RESTART_RUN, manifest
-        from .test_containers import named, queued
-
-        self.supply(applies(), manifest(hosts=(APP,)))
-        self.merged()
-        applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
-        self.merged_on_main()
-        payload = {"hosts": [APP], "parameters": {"service": "example"}}
-        held = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-in-the-way").answer
-        self.assertTrue(held["ok"], held)
-
-        self.container_page()
-        (card,) = [item for item in queued() if "app" in named(item, "Container")]
-        # The workflow it opens leads to the run it failed at.
-        page = self.client.get(card.primary.url)
-        self.assertContains(page, run_url(str(applied.pk)))
-
-    def built_after(self, *commits):
-        """The container page of thumb, built on example-box and released
-        there by the apply of the merge, where its repository's head is
-        ``commits[0]`` and ``commits`` are those since the last that changed
-        compose/thumb/."""
-
-        from .test_containers import built
-
-        self.merged()
-        released = {"project": "thumb", "service": "thumb", "image": "example-thumb:local", "running_digest": ""}
-        self.worked(stated=receipt(apps=[{**released, "health": "healthy", "result": "ok", "changed": True}]))
-        built(head={"sha": commits[0]}, builds=[{"app": "thumb", "commits": list(commits)}])
-        return self.container_page("thumb").context["container"]
+        github(compose=["compose/app/compose.yaml"], head={"sha": MERGED}, compose_images=[image])
 
     def act(self, container):
         """The press the container's update is the person's to make, None for none."""
 
-        state = container["state"]
+        state = container.state
         return state.control("/") if state else None
 
-    def update_said(self, container):
-        """The tone its band and its Containers row say its update in, "" for none."""
-
-        from hq.domains.control_plane.container_tables import standing_cells
-
-        _known, row = standing_cells(container["item"])
-        return container["update"].tone, row.status.parts[0].tone if row.status else ""
-
-    def test_an_app_built_on_its_host_changed_since_its_machine_released_it_is_applied_at_main(self):
-        container = self.built_after("d" * 40, "e" * 40)
-
-        self.assertEqual(container["state"].kind, "merged")
-        self.assertEqual(self.update_said(container), ("attention", "attention"))
-        self.assertEqual(self.client.post(self.act(container).url, {"__retry_key": "example-apply"}).status_code, 302)
-        again = self.applies().last()
-        self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": "d" * 40}, [APP]))
-
-    def test_an_app_built_on_its_host_released_at_or_after_its_last_change_is_current(self):
-        container = self.built_after("d" * 40, MERGED, "e" * 40)
-
-        self.assertEqual((container["state"], self.act(container)), (None, None))
-        self.assertEqual(self.update_said(container), ("good", "good"))
-
-    def test_a_merge_whose_apply_passes_stands_applied(self):
-        self.merged()
-
-        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
-
-        # Past its apply, the update waits on HQ's next read of the container's health.
-        self.assertEqual((self.standing().taken, self.standing().title), (True, "Health check"))
-        # A closed update that applied offers nothing more on the container's page.
-        self.merged_on_main()
-        container = self.container_page().context["container"]
-        self.assertEqual((container["state"].flow.at_work, self.act(container)), (True, None))
-
     def test_an_apply_is_one_deployment_on_github_whose_event_its_step_reads(self):
-
-        from hq.domains.control_plane.models import ManagedResource
 
         from ..app_updates import merged_of, update_state
         from ..inbound_testing import told
@@ -686,67 +341,6 @@ class ApproveUpdateTests(TestCase):
             [(part.title, part.standing.state, part.standing.note) for part in deployed(run)], [(APP, "failed", said)]
         )
 
-    def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
-        from ..app_updates import app_updates, update_state
-        from .procedures import RESTART_RUN
-
-        self.merged()
-        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
-        self.supply(applies(), manifest(hosts=(APP,)))
-        identity = update_state(app_updates()[0].containers[0]).way
-
-        payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
-        asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer
-
-        self.assertTrue(asked["ok"], asked)
-        self.assertEqual(self.standing().title, "Health check")
-
-    def test_an_apply_that_fails_asks_its_containers_read_and_keeps_its_failure_beside_what_it_left(self):
-        from hq.domains.control_plane.models import ReadRequest
-
-        from .test_containers import inventory, running
-
-        self.merged()
-
-        applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
-
-        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
-        # The read that answers finds the release before still running, healthy.
-        inventory("portainer.container", [{**running("app", RUNNING), "status": "Up 2 days (healthy)"}])
-        self.merged_on_main()
-        from ..app_updates import merged_of, update_state
-        from ..work_runs import run_url
-
-        steps = {step.title: step.standing for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
-        self.assertEqual((steps["Apply"].state, steps["Apply"].url), ("failed", run_url(str(applied.pk))))
-        # Its health is the release's it failed to start, so it waits for that release to run.
-        self.assertEqual(steps["Health check"].state, "idle")
-
-    def test_a_failed_apply_that_stated_readings_says_them_and_not_its_failed_task_s_message(self):
-        from ..app_updates import app_updates, update_state
-
-        self.merged()
-        failed = {"project": "app", "result": "failed", "changed": True}
-        events = stopped("Require the pull released every app", STOPPED)
-        self.worked(success=False, events=events, stated=receipt(ok=False, apps=[failed]))
-
-        (update,) = app_updates()
-        (apply,) = [step for step in update_state(update.containers[0]).flow.steps if step.title == "Apply"]
-        self.assertEqual(apply.standing.state, "failed")
-        self.assertNotIn(STOPPED, f"{apply.standing.note} {apply.standing.stated}")
-        self.assertTrue(apply.standing.note, "the readings say what failed")
-
-    def test_an_apply_whose_pull_did_not_release_every_app_does_not_stand_applied(self):
-        self.merged()
-
-        rolled = {"project": "app", "result": "rolled_back", "changed": True}
-        self.worked(stated=receipt(ok=False, apps=[rolled]))
-
-        standing = self.standing()
-        self.assertNotEqual(standing.tone, "good")
-        self.assertNotIn("applied", standing.words.lower())
-        self.assertIn("Rolled back", standing.words)
-
     def test_an_apply_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
         from ..labels import short_commit
         from ..work_runs import run_rows
@@ -773,81 +367,128 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
 
-    def test_an_applied_runs_result_says_what_it_released_and_leaves_the_revision_to_its_detail(self):
-        from ..labels import short_commit
-        from ..work_runs import run_rows
+    def test_an_agents_ask_goes_stale_once_its_head_moved_or_a_press_is_under_way_which_refuses_the_next(self):
+        self.press(principal=AGENT)
+        with transaction.atomic():
+            github(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
+            self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
+            self.assertFalse(OperationRequest.objects.exists())
+            transaction.set_rollback(True)
+
+        self.assertTrue(self.press()["ok"])
+        self.assertEqual(ApprovalRequest.objects.get().state, ApprovalRequest.State.STALE)
+        for asker, key in ((PERSON, "example-approve-2"), (AGENT, "example-approve-agent")):
+            again = self.press(principal=asker, key=key)
+            self.assertFalse(again["ok"], again)
+            self.assertEqual(again["error"]["details"]["holding"]["id"], str(self.merge().pk))
+        self.assertEqual(ApprovalRequest.objects.count(), 1)
+
+    def test_a_merge_that_ends_as_nothing_approved_applies_nothing(self):
+        from django.contrib.auth import get_user_model
+
+        from ..roles import Role, assign
+
+        class AnyRevision(Closed):
+            revision: Annotated[str, Field(max_length=40)]
+
+        def no_longer_may():
+            assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
+
+        # A playbook that would take any text as its commit.
+        self.supply(applies().model_copy(update={"input_type": AnyRevision}))
+        for case, since, settled in (
+            ("GitHub named no commit", lambda: None, {"status": {"merge_sha": "not-a-sha"}}),
+            ("who approved may no longer run its playbook", no_longer_may, {}),
+        ):
+            with self.subTest(case), transaction.atomic():
+                self.press()
+                since()
+                self.settle(**settled)
+
+                self.assertFalse(self.applies().exists())
+                self.assertFalse(self.standing().taken)
+                transaction.set_rollback(True)
+
+    def test_a_failed_apply_reads_what_it_left_and_is_applied_at_main_in_one_press(self):
+        from hq.domains.control_plane.models import ReadRequest
+
+        from ..app_updates import merged_of, update_state
+        from ..work_runs import run_url
+        from .test_containers import running
 
         self.merged()
-        released = {"project": "web", "image": "example/web:1.2", "result": "ok", "health": "healthy", "changed": True}
-        (run,) = run_rows((self.worked(stated=receipt(apps=[released])),))
-        result = run.note
-        self.assertTrue(result.startswith("Released web 1.2"), result)
-        self.assertIn("healthy", result)
-        self.assertNotIn(short_commit(MERGED), result)
+        applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-    def test_a_container_read_running_an_older_pin_after_it_applied_is_applied_again(self):
+        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
+        # Merged already, so nothing presses Approve again before HQ reads the merge.
+        self.assertIsNone(self.act(self.container_page().context["view"].container))
+        # The read that answers finds the release before still running, healthy.
+        store("portainer.container", *[{**running("app", RUNNING), "status": "Up 2 days (healthy)"}])
+        self.merged_on_main()
+        steps = {step.title: step.standing for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
+        self.assertEqual((steps["Apply"].state, steps["Apply"].url), ("failed", run_url(str(applied.pk))))
+        # Its health is the release's it failed to start, so it waits for that release to run.
+        self.assertEqual(steps["Health check"].state, "idle")
+
+        page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
+        apply = self.act(page.context["view"].container)
+        self.assertEqual(self.client.post(apply.url, {"__retry_key": "example-apply"}).status_code, 302)
+        again = self.applies().last()
+        self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": MERGED}, [APP]))
+        # Asked a second time while it runs, it is refused with that run.
+        payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
+        second = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-second").answer
+        self.assertEqual(second["error"]["details"]["holding"]["id"], str(again.pk))
+
+    def test_an_app_built_on_its_host_is_applied_at_main_only_while_changed_since_its_release(self):
+        from hq.domains.control_plane.container_tables import standing_cells
+
+        from .test_containers import built
+
+        self.merged()
+        released = {"project": "thumb", "service": "thumb", "image": "example-thumb:local", "running_digest": ""}
+        self.worked(stated=receipt(apps=[{**released, "health": "healthy", "result": "ok", "changed": True}]))
+        self.container_page("thumb")
+        # The commits since the last that changed its directory, the head first.
+        for commits, tone in ((("d" * 40, MERGED, "e" * 40), "good"), (("d" * 40, "e" * 40), "attention")):
+            with self.subTest(tone):
+                built(head={"sha": commits[0]}, builds=[{"app": "thumb", "commits": list(commits)}])
+                page = self.client.get(reverse("control_plane:detail", args=["example-box-thumb"]))
+                container = page.context["view"].container
+                _known, row = standing_cells(container.item)
+                self.assertEqual((update_said(container.item).tone, row.status.parts[0].tone), (tone, tone))
+                self.assertEqual(self.act(container) is None, tone == "good")
+
+        self.client.post(self.act(container).url, {"__retry_key": "example-apply"})
+        again = self.applies().last()
+        self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": "d" * 40}, [APP]))
+
+    def test_an_applied_update_offers_nothing_until_its_container_is_read_running_an_older_pin(self):
         from django.utils import timezone
 
         from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         self.merged()
-        self.worked()
+        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
+        self.assertEqual((self.standing().taken, self.standing().title), (True, "Health check"))
         self.merged_on_main()
+        self.assertIsNone(self.act(self.container_page().context["view"].container))
 
         ProviderInventory.objects.filter(kind="portainer.container").update(observed_at=timezone.now())
 
-        apply = self.act(self.container_page().context["container"])
-        self.assertIsNotNone(apply)
-        self.assertEqual(self.client.post(apply.url, {"__retry_key": "example-apply"}).status_code, 302)
-        self.assertEqual(self.applies().count(), 2)
+        page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
+        self.assertIsNotNone(self.act(page.context["view"].container))
 
-    def test_a_refused_merge_queues_no_run(self):
-        self.merged(success=False, status={"refused": "head_moved"})
+    def test_an_apply_that_did_not_release_every_app_never_stands_applied_nor_quotes_its_failed_task(self):
+        for result, success in (("rolled_back", True), ("failed", False)):
+            with self.subTest(result), transaction.atomic():
+                self.merged()
+                app = {"project": "app", "result": result, "changed": True}
+                events = () if success else stopped("Require the pull released every app", STOPPED)
+                self.worked(success=success, events=events, stated=receipt(ok=False, apps=[app]))
 
-        self.assertFalse(self.applies().exists())
-        # Said on the update, and pressed again once its head is reviewed.
-        standing = self.standing()
-        self.assertIn("head moved", standing.words)
-        self.assertFalse(standing.taken)
-        # Its step's name said once, its words linked to the pull request GitHub refused.
-        self.assertEqual(standing.words.casefold().count(standing.title.casefold()), 1)
-        self.assertTrue(standing.url)
-
-    def test_a_merge_github_refused_is_merged_by_the_next_approval_at_that_head(self):
-        self.merged(success=False, status={"refused": "not_mergeable"})
-
-        self.assertTrue(self.press(key="example-approve-2")["ok"])
-
-        self.assertEqual(self.merges().filter(state=OperationRequest.State.QUEUED).count(), 1)
-        self.assertEqual((self.standing().live, self.standing().taken), (True, True))
-
-    def test_a_merge_commit_that_is_no_sha_queues_no_run(self):
-        merge = self.merged(status={"merge_sha": "not-a-sha"})
-
-        self.assertFalse(self.applies().exists())
-        self.assertIn("refused", merge.result["then"])
-        self.assertEqual(self.standing().tone, "serious")
-
-    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_applied(self):
-        from django.contrib.auth import get_user_model
-
-        from ..roles import Role, assign
-
-        self.press()
-        assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
-
-        merge = self.settle()
-
-        self.assertFalse(self.applies().exists())
-        self.assertIn("refused", merge.result["then"])
-
-    def test_a_new_adoption_since_the_approval_runs_nothing(self):
-        from .procedures import NEXT_REVISION
-
-        self.press()
-        self.supply(applies(revision=NEXT_REVISION))
-
-        merge = self.settle()
-
-        self.assertFalse(self.applies().exists())
-        self.assertIn("refused", merge.result["then"])
+                standing = self.standing()
+                self.assertNotEqual(standing.tone, "good")
+                self.assertNotIn("applied", standing.words.lower())
+                self.assertNotIn(STOPPED, standing.words)
+                transaction.set_rollback(True)

@@ -10,7 +10,7 @@ lazy from django.utils.timezone import localdate
 
 from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, EnvironmentRecord
 from hq.domains.control_plane.provider_adapters.pocket_id import (
     API_RECORD as POCKET_ID_API,
     BUILT_IN_POLICY,
@@ -27,6 +27,7 @@ from ..absence import NotRead
 from ..action_links import READ_NOW_CAPABILITY, Press
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
+from ..connections.rows import FORGET
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
@@ -56,7 +57,7 @@ from .steps import ByHand, Do, Fix, Runs, Why, Yours
 lazy from ..certificates import served
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
-lazy from ..facts import Emptied, emptied_through, inventory_records
+lazy from ..facts import Emptied, emptied_through, records_of
 lazy from ..instances import spoken_for
 lazy from ..inventory import still_listed
 lazy from ..moments import moment
@@ -147,28 +148,30 @@ _AGENT_TYPES = frozenset({"agent", "edge agent"})
 _CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 
 
-def _environment_on(emptied: Emptied) -> dict:
+def _environment_on(emptied: Emptied) -> EnvironmentRecord | None:
     """The Portainer environment the last read filed for ``emptied``'s machine, or none."""
 
     return next(
         (
-            dict(record)
-            for _snapshot, record in inventory_records(ENVIRONMENT_KIND)
-            if record.get("host") == emptied.part and record.get("connection_ref") == emptied.connection_ref
+            record
+            for record in records_of(EnvironmentRecord)
+            if record.host == emptied.part and record.connection_ref == emptied.connection_ref
         ),
-        {},
+        None,
     )
 
 
-def _reader(environment: dict) -> tuple[str, str]:
+def _reader(docker_environment: EnvironmentRecord | None) -> tuple[str, str]:
     """What reads Docker for this environment, and the label that finds its container."""
 
-    if environment.get("local"):
+    if docker_environment is None:
+        return "", ""
+    if docker_environment.local:
         return _PORTAINER
-    return _AGENT if environment.get("type") in _AGENT_TYPES else ("", "")
+    return _AGENT if docker_environment.type in _AGENT_TYPES else ("", "")
 
 
-def _restart(machine: str, environment: dict) -> tuple[ByHand, ...]:
+def _restart(machine: str, environment: EnvironmentRecord | None) -> tuple[ByHand, ...]:
     """Restart the containers that mount Docker's socket on ``machine``, as its declarations
     name it (``socket_holders``), then what reads Docker through it: each
     holder keeps the socket Docker replaced, and the reader its link to it."""
@@ -205,7 +208,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
         if (subject := machine_nodes()(machine)) not in seen:
             continue
         environment = _environment_on(emptied)
-        name = str(environment.get("name", "") or "")
+        name = environment.name if environment else ""
         restart = _restart(machine, environment)
         containers = sorted(
             (records[resource.key].record for resource in emptied.resources if resource.key in records),
@@ -227,7 +230,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                 gist=say(t"Listed {counted(len(containers), 'container')} until {when(emptied.listed_at)}."),
                 evidence=(
                     ("Environment", name or machine),
-                    *((("Status", str(environment["status"])),) if environment.get("status") else ()),
+                    *((("Status", environment.status),) if environment and environment.status else ()),
                     ("Listed until", when(emptied.listed_at)),
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
@@ -680,40 +683,50 @@ def _keeps_failing(node: TopologyRecord, unfinished: tuple[str, ...], machine: s
 
 
 def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A controller that reported connections, and now reports none.
+    """Each connection a controller reported and now leaves out, and a controller that reports none at all.
 
-    A machine whose runtime directory was cleared installs the empty set a new
-    host would, which the refresh job cannot keep from happening. HQ keeps the
-    rows that report would have removed, marked, so it is the one place that
-    still knows there were connections; a host that never had one raises nothing.
+    A vault item deleted by mistake leaves its connection out of the report, and
+    a machine whose runtime directory was cleared reports the empty set a new
+    host would. HQ keeps each row, marked, so it is the one place that still
+    knows there were connections; a host that never had one raises nothing. A
+    person who removed one on purpose has HQ forget it.
     """
 
     by_id = {node.id: node for node in estate.nodes()}
     held: dict[str, list[TopologyNode]] = {}
     for edge in estate.topology.edges:
         connection = by_id.get(edge.target)
-        if edge.kind == "carries" and edge.source in by_id and connection and fact_values(connection, UNREPORTED):
+        if edge.kind == "carries" and edge.source in by_id and connection is not None:
             held.setdefault(edge.source, []).append(connection)
     found: list[Finding] = []
     for controller_id, connections in sorted(held.items()):
         node = by_id[controller_id]
-        since = when(min(fact_values(connection, UNREPORTED)[0] for connection in connections))
-        found.append(
-            Finding(
-                rule="connections-lost",
-                subject=node.id,
-                claim="The controller reports no connections",
-                severity=Tone.SERIOUS,
-                gist=say(t"None since {since}."),
-                evidence=(
-                    *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
-                    ("None since", since),
-                ),
-                # The refresh job reports them, which no read of HQ's starts.
-                fixes=_refresh_steps(node.label),
-                look_into=LookInto(machine=node.label, service_unit=SECRETS_UNIT),
+        lost = sorted((each for each in connections if fact_values(each, UNREPORTED)), key=lambda each: each.label)
+        whole = len(lost) == len(connections)
+        for subject, about in ((node.id, lost),) if whole and lost else ((each.id, [each]) for each in lost):
+            since = when(min(fact_values(each, UNREPORTED)[0] for each in about))
+            found.append(
+                Finding(
+                    rule="connections-lost",
+                    subject=subject,
+                    claim="The controller reports no connections" if whole else "The controller no longer reports it",
+                    severity=Tone.SERIOUS,
+                    gist=say(t"None since {since}.") if whole else say(t"Not reported since {since}."),
+                    evidence=(
+                        *(("Last reported", node_link(each)) for each in about),
+                        ("None since" if whole else "Not reported since", since),
+                    ),
+                    # The refresh job reports them, which no read of HQ's starts.
+                    fixes=(
+                        *_refresh_steps(node.label),
+                        *(
+                            Press(FORGET, each.connection_ref, intent=f"Forget {each.label}" if len(about) > 1 else "")
+                            for each in about
+                        ),
+                    ),
+                    look_into=LookInto(machine=node.label, service_unit=SECRETS_UNIT),
+                )
             )
-        )
     return tuple(found)
 
 
@@ -783,12 +796,11 @@ class PocketIDLeft:
 
 
 def public_key_step(public_key: str) -> Do:
-    """The step that pins one of HQ's keys on a client's federated credential."""
+    """The step that pins one of HQ's public keys on its client's federated credential."""
 
     return Do(
-        "On the client's Credentials tab, under Signing keys, choose Public keys, paste this Public key, press Add "
-        "public key, turn Replay protection on, and save. Replay protection makes Pocket ID spend each assertion "
-        "once.",
+        "On the client's Credentials tab, under Advanced, choose Public keys, paste this Public key, press Add "
+        "public key, and save with Replay protection on.",
         value=public_key,
         label="Public key",
     )
@@ -808,7 +820,7 @@ def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key:
         *((public_key_step(public_key),) if absent else ()),
         *(
             Do(
-                "On the client's Credentials tab, under Signing keys, remove this key and save.",
+                "On the client's Credentials tab, under Advanced, remove this key and save.",
                 value=key,
                 label="Remove key",
             )
@@ -816,7 +828,7 @@ def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key:
         ),
         *(
             Do(
-                "On the client's Credentials tab, remove the federated credential that names this key set, and save.",
+                "On the client's Credentials tab, under Advanced, remove the credential that names this key set, and save.",
                 value=address,
                 label="Remove key set",
             )
@@ -836,7 +848,7 @@ def _pocket_id_replay(client: PocketIDClient, owner: str) -> Iterator[PocketIDLe
         f"{claim}, where it was on before" if client.held_replay else claim,
         (
             Do(
-                "On the client's Credentials tab, under Federated client credentials, turn Replay protection on and "
+                "On the client's Credentials tab, under Advanced, turn Replay protection on and "
                 "save. Pocket ID then takes each assertion once.",
                 label="Turn on Replay protection",
             ),
@@ -999,7 +1011,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "connections-lost",
-        "No connections reported",
+        "A connection is no longer reported",
         Tone.SERIOUS,
         _connections_lost,
         remedy=Yours(
@@ -1010,7 +1022,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "Only the machine's vault holds its connection items.",
         ),
-        bars={Tone.SERIOUS: "the controller reports no connections at all"},
+        bars={Tone.SERIOUS: "the controller leaves out a connection it reported before"},
     ),
     FindingRule(
         "work-that-keeps-failing",
@@ -1048,6 +1060,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ restarts containers through Portainer, which cannot reach Docker there.",
         ),
         bars={Tone.SERIOUS: "a Docker environment that had containers lists none"},
+        tools=("portainer",),
     ),
     FindingRule(
         "skipped-by-a-sweep",

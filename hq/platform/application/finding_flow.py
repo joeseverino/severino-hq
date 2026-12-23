@@ -17,7 +17,7 @@ from pydantic import TypeAdapter, ValidationError
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .automation_runs import manifest_of, playbook_named
 from .freshness import FIRST_SEEN
 from .instance_rows import recent_rows, steps_said
@@ -63,7 +63,7 @@ class FindingRun:
 
 def _run(way: FindingRun) -> Read | None:
     if way.asked is not None:
-        return Read(waits_for_person(way.asked))
+        return Read.asked_of(way.asked)
     return Read(standing(way.run)) if way.run is not None else None
 
 
@@ -252,6 +252,8 @@ FINDING_RUN = SequenceSpec(
     (RUN, SETTLED),
     about=_about,
     subject=_subject,
+    # A finding is raised from no stale reading, and its work settles by when the finding was read.
+    stands_on=None,
     # Its instances are the findings offering a run, each pressed from its finding's row.
     offering=finding_offers,
     needs=_asks_still,

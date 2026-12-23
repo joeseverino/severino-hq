@@ -1,4 +1,6 @@
-"""The identity provider's back-channel logout ends the HQ sessions of the person it names, and nothing else.
+"""A session ends here and at the provider together, whichever is asked: a sign-out
+is sent on to the provider, and its back-channel logout ends the HQ sessions of
+the person it names, and nothing else.
 
 The tokens take their shape from Pocket ID's (backend/internal/backchannellogout/logout_token.go):
 `typ` logout+jwt, `aud` a list naming the client, `sub`, `iat`, `exp`, `jti`
@@ -7,10 +9,13 @@ and the back-channel logout event, and a `sid` when it ends one session.
 
 import uuid
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
+from django.conf import settings
+from django.contrib.auth import SESSION_KEY
 from django.contrib.sessions.backends.db import SessionStore
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -156,3 +161,26 @@ class BackchannelLogoutTests(CallbackMixin, TestCase):
         self.assertTrue(all(self._live(key) for key in [*self.sessions, self.others]))
         self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.LOGOUT).exists())
         self.assertEqual(InboundEvent.objects.get().outcome, InboundOutcome.IGNORED)
+
+
+@SIGN_IN
+class SignOutTests(CallbackMixin, TestCase):
+    def test_signing_out_goes_on_to_end_the_providers_session_with_the_token_the_sign_in_kept(self):
+        token = _id_token(sub=SUBJECT)
+        self._callback(CLAIMS, id_token=token)
+        self.assertIn(SESSION_KEY, self.client.session)
+
+        with override_settings(OIDC_OP_LOGOUT_ENDPOINT=f"{ISSUER}/api/oidc/end-session"):
+            response = self.client.post(reverse("logout"))
+
+        target = urlsplit(response["Location"])
+        self.assertEqual(f"{target.scheme}://{target.netloc}{target.path}", f"{ISSUER}/api/oidc/end-session")
+        self.assertEqual(
+            parse_qs(target.query),
+            {
+                "id_token_hint": [token],
+                "client_id": [CLIENT],
+                "post_logout_redirect_uri": [f"http://testserver{settings.LOGOUT_REDIRECT_URL}"],
+            },
+        )
+        self.assertNotIn(SESSION_KEY, self.client.session)

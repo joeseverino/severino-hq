@@ -2,9 +2,10 @@
 A declared row's actions (`Row(actions=)`): one cell,
 the pair that moves the row in the reader's order (`order`) and the reader's
 own mark on it (`mark`, a star) first, the star last of them so it keeps the
-column's edge in every row, then each action a compact control and each ask (`asks`), the reader's
+column's edge in every row, then the press that opens the row's editor
+(`editor`), each action a compact control and each ask (`asks`), the reader's
 own way to set the row aside the last of them and quiet. An ask is heard
 there (`heard`): its button and the line the row opens to say it. A table
 that draws its rows' controls in their line (`DataTable.controls_per_row`)
 draws `presses` alone at the line's end.
-{% endcomment %}<td class="row-actions"{{ marks }}>{% partialdef presses inline %}{% for press in order.presses %}{% button press.label offer=press look="glyph" hit=True %}{% endfor %}{% if mark %}{% button mark.press.label offer=mark.press look="glyph" pressed=mark.on hit=True %}{% endif %}{% if gap %}{% include "partials/_write_gap.html" with gap=gap in_row=True only %}{% else %}{% for action in actions %}{% include "partials/_page_action.html" with action=action extra="compact" heard=True only %}{% endfor %}{% for ask in asks %}{% include "partials/_ask.html" with ask=ask heard=True only %}{% endfor %}{% endif %}{% if put_away %}{% include "partials/_page_action.html" with action=put_away extra="compact ghost" only %}{% endif %}{% endpartialdef %}</td>
+{% endcomment %}<td class="row-actions"{{ marks }}>{% partialdef presses inline %}{% for press in order.presses %}{% button press.label offer=press look="glyph" hit=True %}{% endfor %}{% if mark %}{% button mark.press.label offer=mark.press look="glyph" pressed=mark.on hit=True %}{% endif %}{% if gap %}{% include "partials/_write_gap.html" with gap=gap in_row=True only %}{% else %}{% if editor %}{% include "partials/_row_editor.html#way_in" with open=editor.open slug=editor.slug label=editor.label look=editor.look open_url=editor.open_url close_url=editor.close_url only %}{% endif %}{% for action in actions %}{% include "partials/_page_action.html" with action=action extra="compact" heard=True only %}{% endfor %}{% for ask in asks %}{% include "partials/_ask.html" with ask=ask heard=True only %}{% endfor %}{% endif %}{% if put_away %}{% include "partials/_page_action.html" with action=put_away extra="compact ghost" only %}{% endif %}{% endpartialdef %}</td>

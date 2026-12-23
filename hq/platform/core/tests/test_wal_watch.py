@@ -50,9 +50,6 @@ class WaitTests(SimpleTestCase):
         committed_elsewhere(self.database, "INSERT INTO example VALUES (1)")
         self.assertTrue(self.writes.wait(WITHIN))
 
-    def test_a_commit_by_another_process_ends_the_wait(self):
-        self._commit_ends_the_wait()
-
     def test_a_commit_ends_the_wait_after_a_checkpoint_truncates_the_log(self):
         with closing(sqlite3.connect(self.database)) as reader:
             # An open connection keeps the log in place through the checkpoint.

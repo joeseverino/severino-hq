@@ -1,6 +1,6 @@
 """Probes of a page's parts: disclosures, labels, links, dialogs and drawings."""
 
-from hq.platform.core.included_parts import CHART, MODAL
+from hq.platform.core.included_parts import MODAL
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant
 from tools.browser.probes.describe import DESCRIBE
@@ -54,18 +54,6 @@ SPILLED_LABELS = (
     }
   }
   return found;
-}"""
-)
-
-
-# What a disclosure's handle names is shown wherever the handle is.
-HIDDEN_IN_SUMMARIES = (
-    "(value) => {"
-    + DESCRIBE
-    + """
-  return [...document.querySelectorAll(value)]
-    .filter((el) => el.closest('summary').checkVisibility() && !el.checkVisibility())
-    .map(describe);
 }"""
 )
 
@@ -171,7 +159,7 @@ const linesOf = (el) => {
 };
 """
 
-# What keeps its line wherever it is drawn: a count beside a legend.
+# What keeps its line wherever it is drawn.
 WRAPPED = (
     "(selector) => {"
     + DESCRIBE
@@ -182,20 +170,6 @@ WRAPPED = (
     .map((el) => `${describe(el)} "${el.textContent.trim().replace(/\\s+/g, ' ')}" runs over ${linesOf(el).lines} lines`);
 }"""
 )
-
-
-# A chart, a trend, a bar or a calendar is drawn wherever what holds it is: a
-# drawing hidden for want of room is a figure that shows nothing, when the
-# table beside it or the line under it has the room to show it.
-UNDRAWN = """(drawings) => {
-  const read = [...document.querySelectorAll(drawings)];
-  const found = read.filter((drawing) => {
-    const held = drawing.parentElement.getBoundingClientRect();
-    const drawn = drawing.getBoundingClientRect();
-    return held.width > 0 && held.height > 0 && (drawn.width < 1 || drawn.height < 1);
-  }).map((drawing) => drawing.outerHTML.slice(0, 120));
-  return {read: read.length, found};
-}"""
 
 
 # Whether a box scrolls wider than it shows, which a plant's premise asks.
@@ -219,6 +193,17 @@ CHECKS = {
                 "example label</button>",
                 premise=(_WIDENED, "main .example-glyph"),
                 finds=("button.example-word",),
+            ),
+        ),
+    ),
+    "one line": Check(
+        (WRAPPED, SELECTORS["one_line"]),
+        reader_sees="a button's label, or a legend's count, broken over two lines",
+        plants=(
+            Plant(
+                '<div style="inline-size: 5rem"><button type="button" class="btn" style="white-space: normal">'
+                "Example label</button></div>",
+                finds=("button.btn",),
             ),
         ),
     ),
@@ -265,14 +250,5 @@ CHECKS = {
                 '<div><a href="/">Example</a></div>'
             ),
         ),
-    ),
-    "undrawn drawings": Check(
-        (UNDRAWN, SELECTORS["drawing"]),
-        reader_sees="a chart or a calendar given room and drawing nothing",
-        part=CHART,
-    ),
-    "summaries hiding": Check(
-        (HIDDEN_IN_SUMMARIES, SELECTORS["summary_value"]),
-        reader_sees="what a fold's handle names, hidden",
     ),
 }

@@ -1,11 +1,12 @@
 {% comment %}
 A page's head, from `page` (application.pages.Page). The only place a head is
-drawn: a page template extends page.html rather than including this.
+drawn: page.html draws it on every page.
 `page_badges`, when a view supplies it, is what the thing is, beside its name:
 (label, tone, title) as application.pages.PageBadge. Context rather than a
 Page field, so the SDK's Page is unchanged. `page_aside`, the same way, names
 a template drawn on the line under the name: what a page says about its
-subject at a glance (how it is doing, where it runs). `page_facts`, the same way, is markup:
+subject at a glance (how it is doing, where it runs). `page_status` is how the page's thing stands
+(`PageMixin.status`). `page_facts`, the same way, is markup:
 a line of short facts under the lede (where a thing lives and runs, when it
 last changed), drawn the head's width where the lede keeps the measure. The
 trail's line ends with the note of a page about one thing (`page_visit`,
@@ -20,7 +21,7 @@ and what needs you.
   <div class="page-head-copy{% if page_aside and page_facts %} is-column{% endif %}">
     {% if page.trail or page_dateline or page_visit %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a href="{{ url }}">{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" %}{% endif %}</div>{% endif %}
     <div class="page-name"><h1>{{ page.title }}</h1>{% for badge in page_badges %}{% status badge.state tone=badge.tone title=badge.title %}{% endfor %}</div>
-    {% if page_aside and not page_facts %}{% include page_aside %}{% endif %}
+    {% if page_aside and not page_facts %}{% include page_aside %}{% endif %}{% if page_status %}{% status_line page_status %}{% endif %}
     {% if page.lede %}<p class="page-lede">{{ page.lede }}</p>{% endif %}
     {% if page_facts %}<p class="page-facts">{{ page_facts }}</p>{% endif %}
   </div>

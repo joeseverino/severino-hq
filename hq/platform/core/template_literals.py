@@ -1,20 +1,16 @@
-"""A value a template writes as a literal is read as the template compiles.
+"""A value a template writes as a tag's literal is read as the template compiles.
 
 A filter's or a tag's parameter declares how what a page writes is read,
 once, on its annotation: a ``Reads`` function, or the values a ``Literal`` or
 an enum names. ``reading`` reads each argument through it on every call, and
-the engine reads each literal through the same function as it compiles a
-template (``held``, from template_engine's loaders, and the compile function
-of each ``Part``), so a phrase, a form or a choice a page writes wrong is
-refused before any page draws it. A value an include hands over by name
-(``{% include "x.html" with name="lock" %}``) is read where the included
-template hands it to a filter.
+the compile function of each ``Part`` reads each literal its tag is written
+with through the same function, so a form or a choice written wrong is refused
+before any page draws it.
 """
 
 import functools
 import inspect
-from collections.abc import Callable, Iterator, Mapping
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from itertools import chain
@@ -22,17 +18,12 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin, get_type_hints
 
 from django.template import TemplateSyntaxError
-from django.template.base import FilterExpression, Node, NodeList, Variable
-from django.template.defaulttags import ForNode, WithNode
-from django.template.loader_tags import IncludeNode
-from django.template.smartif import TokenBase
+from django.template.base import FilterExpression, Variable
 
 type Reader = Callable[[Any], Any]
 
 # What a literal is, read where Django leaves a word for render time.
 _WORDS = {"True": True, "False": False, "None": None}
-# The templates being read now, so an include of itself reads once.
-_reading: ContextVar[frozenset[str]] = ContextVar("reading", default=frozenset())
 
 
 @dataclass(frozen=True)
@@ -128,10 +119,9 @@ def reading[F: Callable[..., Any]](function: F) -> F:
     return cast(F, called)
 
 
-def literal(value: Any, bound: Mapping[str, Any] | None = None) -> tuple[bool, Any]:
+def literal(value: Any) -> tuple[bool, Any]:
     """``(True, the value)`` when ``value``, an expression or a variable of a
-    compiled template, is written as a literal or names one ``bound`` holds;
-    else ``(False, None)``."""
+    compiled template, is written as a literal; else ``(False, None)``."""
 
     if isinstance(value, FilterExpression):
         if value.filters:
@@ -144,103 +134,4 @@ def literal(value: Any, bound: Mapping[str, Any] | None = None) -> tuple[bool, A
     lookups = value.lookups or ()
     if len(lookups) == 1 and lookups[0] in _WORDS:
         return True, _WORDS[lookups[0]]
-    if bound and len(lookups) == 1 and lookups[0] in bound:
-        return True, bound[lookups[0]]
     return False, None
-
-
-def _expressions(value: Any, line: int, bound: Mapping[str, Any], seen: set[int]) -> Iterator[tuple[int, Any, Any]]:
-    """Each filter expression under ``value``, with its line, what is bound
-    there by name, and the node it stands in."""
-
-    if id(value) in seen:
-        return
-    seen.add(id(value))
-    if isinstance(value, FilterExpression):
-        yield line, value, bound
-    elif isinstance(value, Node):
-        line = getattr(getattr(value, "token", None), "lineno", None) or line
-        if isinstance(value, ForNode):
-            bound = {name: given for name, given in bound.items() if name not in value.loopvars}
-        elif isinstance(value, WithNode):
-            bound = {name: given for name, given in bound.items() if name not in value.extra_context}
-        elif isinstance(value, IncludeNode):
-            yield line, value, bound
-        for attribute in vars(value).values():
-            yield from _expressions(attribute, line, bound, seen)
-    elif isinstance(value, TokenBase):
-        for attribute in vars(value).values():
-            yield from _expressions(attribute, line, bound, seen)
-    elif isinstance(value, (NodeList, list, tuple)):
-        for item in value:
-            yield from _expressions(item, line, bound, seen)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _expressions(item, line, bound, seen)
-
-
-@dataclass(frozen=True)
-class _Walk:
-    """One template's read: the engine that loads what it includes, and, in a
-    template another includes, the literals that include hands over by name,
-    which are all it reads there (the template reads its own as it loads)."""
-
-    engine: Any
-    included: bool = False
-
-    def written(self, value: Any, bound: Mapping[str, Any]) -> tuple[bool, Any]:
-        given, said = literal(value, bound)
-        return (given and not literal(value)[0], said) if self.included else (given, said)
-
-    def filtered(self, expression: FilterExpression, bound: Mapping[str, Any]) -> Iterator[str]:
-        """Each refusal of a literal ``expression`` hands a filter."""
-
-        given, value = self.written(expression.var, bound)
-        for function, arguments in expression.filters:
-            found = dict(readers(inspect.unwrap(function)).values())
-            reads = [(0, given, value)] + [
-                (at, *self.written(argument, bound)) if lookup else (at, not self.included, argument)
-                for at, (lookup, argument) in enumerate(arguments, 1)
-            ]
-            for at, read_here, said in reads:
-                if read_here and at in found:
-                    try:
-                        found[at](said)
-                    except (ValueError, TemplateSyntaxError) as error:
-                        yield f"|{getattr(function, '_filter_name', function.__name__)}: {error}"
-            given = False
-
-    def include(self, node: IncludeNode, bound: Mapping[str, Any]) -> Iterator[str]:
-        """Each refusal of a literal the include hands over by name."""
-
-        written, name = literal(node.template, bound)
-        if not written or not isinstance(name, str) or name.partition("#")[0] in _reading.get():
-            return
-        handed = {}
-        for key, value in node.extra_context.items():
-            given, said = self.written(value, bound)
-            if given:
-                handed[key] = said
-        if handed:
-            inner = _Walk(self.engine, included=True)
-            yield from (said for _line, said in inner.refusals(self.engine.get_template(name).nodelist, handed))
-
-    def refusals(self, nodelist: NodeList, bound: Mapping[str, Any]) -> list[tuple[int, str]]:
-        """Each literal under ``nodelist`` a filter refuses, by line."""
-
-        found = []
-        for line, value, there in _expressions(nodelist, 1, bound, set()):
-            reads = self.include(value, there) if isinstance(value, IncludeNode) else self.filtered(value, there)
-            found += [(line, said) for said in reads]
-        return found
-
-
-def held(template: Any) -> Any:
-    """``template``, compiled, once no literal it writes is refused."""
-
-    name = template.origin.template_name or template.origin.name
-    with _reading.set(_reading.get() | {name}):
-        found = _Walk(template.engine).refusals(template.nodelist, {})
-    if found:
-        raise TemplateSyntaxError("; ".join(f"{name}:{line}: {said}" for line, said in found))
-    return template

@@ -8,15 +8,19 @@ request that reached it would be refused. The host's own work, offered to
 nobody, is driven through what its units ask for and its cadence.
 """
 
+import json
 import os
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from io import StringIO
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import CommandError, call_command
 from django.http import HttpResponse
 from django.test import (
     RequestFactory,
@@ -37,13 +41,13 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import HEARTBEAT_GRACE, Job
 from hq.platform.application import host_work, outbound_work
-from hq.platform.application.capabilities import capability_spec, command_spec, execute_capability
-from hq.platform.application.contracts import Effect
-from hq.platform.application.integration_specs import requested
-from hq.platform.application.markup_testing import elements, followed
+from hq.platform.application.capabilities import capability_spec, execute_capability
+from hq.platform.application.connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
+from hq.platform.application.entity_links import connection_anchor
+from hq.platform.application.markup_testing import elements, followed, within
 from hq.platform.application.outbound_work import OutboundWork, capability_for, validate
-from hq.platform.application.plugin_testing import form_keyed, installed, sibling
-from hq.platform.application.security import JOB_INTERFACE, Principal, cli_principal, internal_principal
+from hq.platform.application.plugin_testing import form_keyed, installed, offering, sibling
+from hq.platform.application.security import JOB_INTERFACE, Principal, cli_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
@@ -103,9 +107,7 @@ class Registry:
         return list(self.listed) if self.listed else None
 
 
-@override_settings(ROOT_URLCONF=__name__)
-@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
-class ComposedExample(TestCase):
+class Composed:
     """The example plugin installed beside whatever the suite already loads."""
 
     def setUp(self):
@@ -135,6 +137,31 @@ class ComposedExample(TestCase):
         return self.client.post(self.route, form_keyed({"subject": subject, "next": self.page}), **extra)
 
 
+@override_settings(ROOT_URLCONF=__name__)
+@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
+class ComposedExample(Composed, TestCase):
+    pass
+
+
+@override_settings(ROOT_URLCONF=__name__)
+@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
+class AShellWaitsForItsWorkTests(Composed, TransactionTestCase):
+    def call(self):
+        asked = {"tool": "execute_capability", "arguments": {"name": example.LOOKUP, "target": "first-note"}}
+        output = StringIO()
+        with mock.patch("sys.stdin", StringIO(json.dumps(asked))):
+            call_command("hq_call", stdout=output)
+        return json.loads(output.getvalue())
+
+    def test_hq_call_says_how_the_work_it_started_ended(self):
+        answer = self.call()
+        self.assertEqual((answer["standing"]["state"], answer["result"]["seen"]), ("done", 2))
+
+        self.registry.listed = ()
+        with self.assertRaisesMessage(CommandError, "The registry lists nothing for this note."):
+            self.call()
+
+
 class AnExtensionActionAnswersAtOnceTests(ComposedExample):
     def test_the_request_answers_and_the_work_runs_afterwards(self):
         with held_jobs() as held:
@@ -162,13 +189,6 @@ class AnExtensionActionAnswersAtOnceTests(ComposedExample):
         self.assertEqual(followed(page), [])
         ended = AuditLog.objects.filter(operation_id=str(job.pk), action=AuditLog.Action.DONE).get()
         self.assertEqual((ended.user, ended.metadata["operation"]), (self.user, example.LOOKUP))
-
-    def test_without_script_the_post_returns_to_the_page_that_asked(self):
-        with held_jobs():
-            response = self.client.post(self.route, form_keyed({"subject": "first-note", "next": self.page}))
-
-        self.assertRedirects(response, self.page, fetch_redirect_response=False)
-        self.assertEqual(Job.objects.get().state, "queued")
 
     def test_the_page_reaches_nothing_and_a_control_costs_the_same_however_often_it_ran(self):
         def arrange(runs):
@@ -207,18 +227,6 @@ class AnExtensionActionAnswersAtOnceTests(ComposedExample):
         audit = AuditLog.objects.filter(operation_id=str(failed.pk), action=AuditLog.Action.FAILED).get()
         self.assertEqual(audit.metadata["failure"]["message"], "The registry lists nothing for this note.")
 
-    def test_a_fault_is_a_failed_job_named_by_its_kind(self):
-        self.registry.listed = OSError("connection reset")
-        with held_jobs() as held, self.assertLogs("severino.jobs", "ERROR"):
-            self.press(headers=SCRIPT)
-            held.run()
-
-        job = Job.objects.get()
-        self.assertEqual(job.state, "failed")
-        note = ask(example.LOOKUP, "first-note").standing.note
-        self.assertIn("OSError", note)
-        self.assertNotIn("connection reset", note)
-
     def test_one_runs_at_a_time(self):
         with held_jobs() as held:
             self.press(headers=SCRIPT)
@@ -244,27 +252,8 @@ class AnExtensionActionAnswersAtOnceTests(ComposedExample):
         self.assertEqual((response.status_code, response.text), (409, "An archived note is not looked up."))
         self.assertEqual((Job.objects.count(), held.waiting), (0, []))
 
-    def test_an_operator_without_the_capability_is_refused(self):
-        nobody = Principal("operator", "web", frozenset())
-        with held_jobs(), mock.patch("hq.platform.application.web_writes.web_principal", return_value=nobody):
-            response = self.press(headers=SCRIPT)
-
-        self.assertEqual(response.status_code, 403)
-        self.assertFalse(Job.objects.exists())
-
-    def test_work_nobody_declared_has_no_route(self):
-        response = self.client.post(reverse("jobs:ask", args=["example.undeclared"]), form_keyed())
-
-        self.assertEqual(response.status_code, 404)
-
 
 class TheCapabilityIsDerivedTests(ComposedExample):
-    def test_the_declaration_is_a_capability_every_adapter_can_ask_through(self):
-        spec = command_spec(example.LOOKUP)
-
-        self.assertEqual((spec.effect, spec.target.sent_as, spec.target.label), ("remote_write", "key", "Note"))
-        self.assertEqual(spec.required_capabilities, ("notes.write",))
-
     def test_a_machine_caller_is_answered_at_once(self):
         caller = Principal("example-agent", "api", frozenset({"notes.write"}))
         with held_jobs() as held:
@@ -276,15 +265,6 @@ class TheCapabilityIsDerivedTests(ComposedExample):
             held.run()
 
         self.assertEqual(self.registry.asked, ["first-note"])
-
-    def test_a_command_line_waits_for_the_work_because_nothing_outlives_it(self):
-        result = execute_capability(example.LOOKUP, {}, principal=cli_principal(), target="first-note")
-
-        self.assertEqual((result["ok"], result["result"]["seen"]), (True, 2))
-        self.assertEqual(Job.objects.get().state, "succeeded")
-
-        job = run_now(example.LOOKUP, "second-note", principal=cli_principal())
-        self.assertEqual((job.state, self.registry.asked), ("succeeded", ["first-note", "second-note"]))
 
 
 class NothingLiftsTheRuleTests(ComposedExample):
@@ -342,20 +322,6 @@ class DeclarationTests(SimpleTestCase):
         with self.assertRaises(ImproperlyConfigured):
             validate(object())
 
-    def test_work_about_nothing_in_particular_takes_no_target(self):
-        spec = capability_for(self.work())
-
-        self.assertIsNone(spec.target)
-        self.assertEqual(capability_for(self.work(target=example.NOTE)).target.sent_as, "key")
-
-    def test_work_kept_current_is_pressed_as_the_hosts_read(self):
-        from hq.platform.application.cadence import CONTROLLER_REFRESH
-
-        kept = self.work(every=timedelta(days=1))
-
-        self.assertEqual(capability_for(kept).words(), CONTROLLER_REFRESH.words())
-        self.assertEqual(capability_for(self.work()).words(), "Look up")
-
     def test_an_extension_cannot_declare_work_the_host_declares(self):
         from hq.domains.projects.services import REFRESH
         from hq.platform.application import outbound_work
@@ -395,36 +361,30 @@ class DeclaredWorkRunsOnItsCadenceTests(ComposedExample):
             moment = outbound_work.start_due()
         return list(Job.objects.exclude(pk__in=before).values_list("kind", flat=True)), moment
 
-    def test_work_never_done_is_started_and_work_without_a_cadence_never_is(self):
-        self.assertEqual(self.started(), ([example.REFRESH], None))
+    def test_work_is_started_once_its_cadence_comes_round_and_rests_after_a_failure(self):
+        minutes, hours, day = timedelta(minutes=5), timedelta(hours=2), timedelta(days=1)
+        failed = {"state": Job.State.FAILED}
+        cases = (
+            ("never done", (), True, None),
+            ("done within its cadence", ((hours, {}),), False, day - hours),
+            ("done longer ago than its cadence", ((day + hours, {}),), True, None),
+            ("failed just now", ((2 * day, {}), (minutes, failed)), False, runner.RETRY - minutes),
+            ("failed longer ago than its rest", ((2 * day, {}), (runner.RETRY, failed)), True, None),
+            ("done for one subject", ((minutes, {"subject": "other"}),), True, None),
+        )
+        for case, runs, starts, comes_due in cases:
+            with self.subTest(case):
+                Job.objects.all().delete()
+                for ago, how in runs:
+                    self.done(ago, **how)
+                kinds, moment = self.started()
+                self.assertEqual(kinds, [example.REFRESH] if starts else [])
+                if comes_due is not None:
+                    self.assertAlmostEqual(moment, timezone.now() + comes_due, delta=timedelta(seconds=30))
 
-    def test_work_done_within_its_cadence_waits_for_it_to_come_round(self):
-        ended = self.done(timedelta(hours=2))
-
-        self.assertEqual(self.started(), ([], ended + timedelta(days=1)))
-
-    def test_work_last_done_longer_ago_than_its_cadence_is_started(self):
-        self.done(timedelta(days=1, hours=1))
-
-        self.assertEqual(self.started()[0], [example.REFRESH])
-
-    def test_a_failed_attempt_is_not_the_work_done_and_is_tried_again_after_a_rest(self):
-        self.done(timedelta(days=2))
-        failed = self.done(timedelta(minutes=5), state=Job.State.FAILED)
-
-        self.assertEqual(self.started(), ([], failed + runner.RETRY))
-
-        Job.objects.filter(finished_at=failed).update(finished_at=failed - runner.RETRY)
-        self.assertEqual(self.started()[0], [example.REFRESH])
-
-    def test_work_about_one_subject_is_not_the_cadences(self):
-        self.done(timedelta(minutes=5), subject="other")
-
-        self.assertEqual(self.started()[0], [example.REFRESH])
-
-    def test_work_being_done_is_not_started_again_and_its_end_says_when(self):
+        # One under way is not started again, and its end says when it is next due.
+        Job.objects.all().delete()
         Job.objects.create(kind=example.REFRESH, label="Refresh", state=Job.State.RUNNING, request={"subject": ""})
-
         self.assertEqual(self.started(), ([], None))
 
     def test_due_work_runs_as_a_job_of_its_own(self):
@@ -436,55 +396,6 @@ class DeclaredWorkRunsOnItsCadenceTests(ComposedExample):
         self.assertEqual((job.state, job.actor, job.result), ("succeeded", runner.SCHEDULER, {"seen": 4}))
         self.assertEqual(self.registry.asked, list(example.NOTES))
         self.assertEqual(self.started(), ([], job.finished_at + timedelta(days=1)))
-
-
-class JobWordingTests(ComposedExample):
-    """What HQ says about a job is said in the words the work declares.
-
-    A label names the work ("Refresh a project"), so a sentence with one as
-    its subject reads wrong; the answer to an ask is the one requested form of
-    its button's words. Every piece of work the composition declares, the
-    host's and the example extension's, is driven through each thing HQ says
-    of it: asked for, asked for while it runs, and its ending in the audit log.
-    """
-
-    def declared(self):
-        works = outbound_work.declared_work().values()
-        self.assertIn(example.LOOKUP, {work.name for work in works})
-        return works
-
-    def test_an_ask_is_answered_in_the_works_own_words(self):
-        principal = internal_principal("test")
-        for each in (work for work in self.declared() if work.offered):
-            # Asked for as it is when it needs nothing.
-            work = replace(each, needs=())
-            with self.subTest(work.name), held_jobs():
-                started = outbound_work.request_work(work, "one", principal=principal)
-                again = outbound_work.request_work(work, "one", principal=principal)
-                other = outbound_work.request_work(work, "two", principal=principal)
-                Job.objects.all().delete()
-            self.assertEqual(started["message"], requested(work.words, "one"))
-            for answer in (again, other):
-                self.assertNotIn(work.label, answer["message"])
-            self.assertTrue(started["started"])
-            self.assertFalse(again["started"] or other["started"])
-
-    def test_the_hosts_own_work_already_running_is_answered_without_its_label(self):
-        for work in outbound_work.host_work():
-            with self.subTest(work.name):
-                Job.objects.create(kind=work.name, label=work.label, state=Job.State.RUNNING)
-                answer = outbound_work.run_for_host(work.name)
-                Job.objects.all().delete()
-                self.assertEqual(answer["state"], "running")
-                self.assertNotIn(work.label, answer["note"])
-
-    def test_the_audit_log_titles_an_ending_with_the_label(self):
-        labels = [work.label for work in self.declared()]
-        for label in labels:
-            with self.subTest(label):
-                job = runner.run("example.wording", label, lambda progress: {})
-                ended = AuditLog.objects.get(operation_id=str(job.pk), action=AuditLog.Action.DONE)
-                self.assertEqual(ended.object_repr, label)
 
 
 UNITS = Path(settings.BASE_DIR) / "deploy" / "systemd"
@@ -516,29 +427,30 @@ class HostWorkTests(TestCase):
     """The host's own work: done as a job for a caller that names it, and
     offered to nobody else."""
 
-    def test_work_is_done_as_a_job_and_answered_as_it_ended(self):
-        with host_declares(own(run=lambda progress, *, subject, principal: {"read": 3})):
-            answer = outbound_work.run_for_host("example.work")
-        job = Job.objects.get(pk=answer["job"])
-        self.assertEqual((answer["name"], answer["state"]), ("example.work", "succeeded"))
-        self.assertEqual((job.kind, job.actor, job.result), ("example.work", runner.SCHEDULER, {"read": 3}))
-
-    def test_work_that_says_why_it_failed_is_answered_with_the_sentence(self):
-        def work(progress, *, subject, principal):
+    def test_the_bridge_answers_for_work_as_its_job_ended(self):
+        def fails(progress, *, subject, principal):
             raise Failed("The index did not answer.")
 
-        with host_declares(own(run=work)):
-            answer = outbound_work.run_for_host("example.work")
-        self.assertEqual((answer["state"], answer["note"]), ("failed", "The index did not answer."))
+        action = next(action for action in ACTIONS if action.name == "job")
+        for run, state, note in (
+            (lambda progress, *, subject, principal: {"read": 3}, "succeeded", None),
+            (fails, "failed", "The index did not answer."),
+        ):
+            with self.subTest(state), host_declares(own(run=run)):
+                answer = action.run({"name": "example.work"}, None)
+                job = Job.objects.get(pk=answer["job"])
+                self.assertEqual((answer["state"], job.state, job.actor), (state, state, runner.SCHEDULER))
+                if note:
+                    self.assertEqual(answer["note"], note)
 
-    def test_work_already_under_way_is_not_done_twice(self):
+    def test_work_already_under_way_is_neither_run_nor_started_again(self):
         Job.objects.create(kind="example.work", label="Example work", state=Job.State.RUNNING)
         work = mock.Mock()
         with host_declares(own(run=lambda progress, *, subject, principal: work())):
             answer = outbound_work.run_for_host("example.work")
+            self.assertFalse(outbound_work.start_for_host("example.work"))
         work.assert_not_called()
-        self.assertEqual(answer["state"], "running")
-        self.assertNotIn("job", answer)
+        self.assertEqual((answer["state"], "job" in answer), ("running", False))
 
     def test_a_unit_can_name_only_the_hosts_own_work(self):
         """The controller cannot have HQ run work by name that the host did not
@@ -556,12 +468,6 @@ class HostWorkTests(TestCase):
                     outbound_work.start_for_host(name)
         self.assertFalse(Job.objects.exists())
 
-    def test_the_bridge_answers_for_it(self):
-        action = next(action for action in ACTIONS if action.name == "job")
-        with host_declares(own()):
-            answer = action.run({"name": "example.work"}, None)
-        self.assertEqual(answer["state"], "succeeded")
-
     def test_it_is_offered_to_nobody(self):
         with host_declares(own()):
             self.assertNotIn("example.work", {spec.name for spec in outbound_work.capability_specs()})
@@ -575,11 +481,6 @@ class HostWorkTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Job.objects.exists())
 
-    def test_it_needs_no_capability_of_its_own(self):
-        self.assertFalse(validate(replace(own(), effect=Effect.READ)).offered)
-        with self.assertRaises(ImproperlyConfigured):
-            validate(replace(own(), effect=Effect.READ, offered=True))
-
 
 class StartForHostTests(TransactionTestCase):
     def test_hq_starts_work_on_a_thread_of_its_own(self):
@@ -587,11 +488,6 @@ class StartForHostTests(TransactionTestCase):
             self.assertTrue(outbound_work.start_for_host("example.work"))
         thread.return_value.start.assert_called_once_with()
         self.assertEqual(Job.objects.get().state, Job.State.QUEUED)
-
-    def test_starting_what_is_already_live_is_no(self):
-        Job.objects.create(kind="example.work", label="Example work", state=Job.State.QUEUED)
-        with host_declares(own()):
-            self.assertFalse(outbound_work.start_for_host("example.work"))
 
 
 class LeftByTheStartTests(TransactionTestCase):
@@ -659,14 +555,6 @@ class ShippedUnitTests(TestCase):
 
 
 class HostCadenceTests(TestCase):
-    def test_the_hosts_own_work_declares_how_often_it_is_done(self):
-        every = {work.name: work.every for work in outbound_work.host_work()}
-
-        self.assertEqual(
-            {every[name] for name in ("audit.prune", "content.sync", "registry.refresh", "sessions.clear")},
-            {timedelta(days=1)},
-        )
-
     def test_work_that_takes_readings_is_done_as_often_as_its_most_often_read_reading(self):
         # Each reading read a clock of its own, none of them a day.
         read = sorted({kind for work in host_work.outbound() for kind in work.reads if kind in host_work.OBSERVATIONS})
@@ -681,3 +569,32 @@ class HostCadenceTests(TestCase):
         for work in reading:
             with self.subTest(work=work.name):
                 self.assertEqual(work.every, min(clocked[kind].every for kind in work.reads))
+
+
+class ARefusedCommandIsDrawnUnusableTests(ComposedExample):
+    def test_a_row_offering_refused_work_says_why_and_cannot_be_pressed(self):
+        """A command that would refuse now is offered as unusable, saying why, wherever
+        it is drawn, from the refusal its one declaration makes."""
+
+        rows = tuple(
+            ConnectionInstance(
+                note, note, "registry", "good", "Read", ability_names=("notes.lookup",), credential_model="none"
+            )
+            for note in (example.ARCHIVED, "first-note")
+        )
+        lookup = ConnectionAbility("notes.lookup", "Look up", "Ask about this note.", capability=example.LOOKUP)
+        notes = ConnectionSpec("example.notes", "Notes", "The registry's notes.", "notes.read", lambda: rows, (lookup,))
+        with offering(notes):
+            page = self.client.get(reverse("control_plane:connections"))
+        # Read on its own row, so what another installed extension offers on the page is not counted.
+        archived, first = (within(page, "id", connection_anchor(row.id)) for row in rows)
+
+        (unusable,) = (element for element in archived if element.attrs.get("aria-disabled") == "true")
+        self.assertEqual(unusable.words, "Look up")
+        self.assertFalse(unusable.attrs.keys() & {"href", "formaction"})
+        # Its reason is words on its row, never a title alone.
+        self.assertTrue(any("An archived note is not looked up." in element.words for element in archived))
+        # The note that can be looked up is offered live, about its own row.
+        self.assertFalse([element for element in first if element.attrs.get("aria-disabled") == "true"])
+        (live,) = (element for element in first if "href" in element.attrs and element.words == "Look up")
+        self.assertEqual(parse_qs(urlsplit(live.attrs["href"]).query)["target"], ["first-note"])

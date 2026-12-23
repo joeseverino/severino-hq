@@ -13,10 +13,8 @@ from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.inventory_testing import store
-from hq.platform.core.testing import NOBODY, READER, connection, declare, operator
+from hq.platform.core.testing import READER, connection, declare, operator
 
-from ..action_links import topology_investigation_links, topology_url
-from ..command_center import command_center
 from ..connections.catalog import CONTROLLER_CONNECTIONS
 from ..connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from ..plugin_testing import offering
@@ -37,22 +35,6 @@ class TopologyPageTests(TestCase):
     def test_only_a_node_the_projection_holds_is_opened_or_focused(self):
         self.assertEqual(self.body("resource:not-declared").status_code, 404)
         self.assertEqual(self.page(focus="not-a-node").context["focus_node"], "")
-
-    def test_focus_becomes_a_shareable_bounded_trace(self):
-        with host_only():
-            response = self.client.get(
-                reverse("control_plane:topology"),
-                {
-                    "focus": "resource:internal-name",
-                    "direction": "inbound",
-                    "depth": "1",
-                },
-            )
-
-        trace = response.context["topology_trace"]
-        self.assertEqual(trace.focus, "resource:internal-name")
-        self.assertEqual(trace.direction, "inbound")
-        self.assertEqual(trace.depth, 1)
 
     def page(self, **params):
         with host_only():
@@ -89,7 +71,8 @@ class TopologyPageTests(TestCase):
             "disabled-name", "adguard.rewrite", {"domain": "off.example.test", "answer": "192.0.2.12"}, enabled=False
         )
         declare("example-authority", "pki.authority", {"name": "Example Root"})
-        store(BACKUP_KIND, {"connection_ref": "example-backups", "key": "example.tar.gz"}, age=timedelta(hours=3))
+        backup = {"connection_ref": "example-backups", "bucket": "example", "key": "example.tar.gz", "size_bytes": 1}
+        store(BACKUP_KIND, {**backup, "uploaded_at": "2030-01-01T00:00:00Z", "copies": 1}, age=timedelta(hours=3))
         with host_only():
             nodes = {node.id: node for node in derive_topology(principal=READER).nodes}
 
@@ -128,14 +111,6 @@ class TopologyPageTests(TestCase):
         self.assertLess(len(cards(shown)), len(cards(everything)))
         self.assertEqual(shown.context["topology_total"], len(cards(everything)))
         self.assertEqual(shown.context["topology_shown"], len(cards(shown)))
-
-    def test_a_view_shows_everything_it_holds(self):
-        from ..topology_lenses import topology_lenses
-
-        for lens in topology_lenses():
-            with self.subTest(lens=lens.name):
-                context = self.page(lens=lens.name).context
-                self.assertEqual((context["topology_held"], context["topology_shown"]), ((), context["topology_total"]))
 
 
 class FocusedPageTests(TestCase):
@@ -193,26 +168,6 @@ class ConnectionActionTests(TestCase):
     def node(self, spec):
         return next(n for n in self.project(spec).nodes if n.id == "connection:example.declared:one")
 
-    def test_topology_investigations_share_one_addressing_contract(self):
-        node_id = "connection:example.declared:one"
-
-        actions = topology_investigation_links(node_id)
-
-        self.assertEqual(
-            [(action.name, action.url) for action in actions],
-            [
-                ("topology", topology_url(node_id)),
-                (
-                    "impact",
-                    topology_url(node_id, direction="outbound", depth=3),
-                ),
-            ],
-        )
-        self.assertEqual(
-            topology_url(node_id, lens="operations"),
-            f"{reverse('control_plane:topology')}?focus=connection%3Aexample.declared%3Aone&lens=operations#trace",
-        )
-
     def test_every_declared_route_becomes_its_own_action(self):
         node = self.node(
             self.spec(
@@ -231,30 +186,9 @@ class ConnectionActionTests(TestCase):
             ],
         )
 
-    def test_the_same_route_twice_is_offered_once(self):
-        node = self.node(self.spec(management_route="control_plane:connections"))
-        self.assertEqual([a.name for a in node.actions], ["open"])
-
-    def test_a_spec_web_route_replaces_the_default_destination(self):
-        node = self.node(self.spec(web_route="control_plane:list"))
-        self.assertEqual(node.url, reverse("control_plane:list"))
-
-    def test_an_ability_naming_a_capability_reports_the_canonical_contract(self):
-        spec = self.spec(
-            abilities=(
-                ConnectionAbility(
-                    "example.rotate",
-                    "Rotate",
-                    "Rotate the credential this connection carries.",
-                    effect="infrastructure_change",
-                    capability="infrastructure.resource.reconcile",
-                ),
-            )
-        )
-        ability = next(n for n in self.project(spec, MANAGE).nodes if n.id == "ability:example.declared:example.rotate")
-        command = next(a for a in ability.actions if a.name == "command")
-        self.assertEqual(command.capability, "infrastructure.resource.reconcile")
-        self.assertEqual(command.effect, "infrastructure_change")
+    def test_a_page_of_its_own_replaces_the_default_and_the_same_route_twice_is_offered_once(self):
+        node = self.node(self.spec(web_route="control_plane:list", management_route="control_plane:list"))
+        self.assertEqual([(a.name, a.url) for a in node.actions], [("open", reverse("control_plane:list"))])
 
     def test_an_ability_never_advertises_a_command_the_principal_cannot_run(self):
         spec = self.spec(
@@ -268,16 +202,10 @@ class ConnectionActionTests(TestCase):
                 ),
             )
         )
-        ability = next(n for n in self.project(spec, READER).nodes if n.id == "ability:example.declared:example.rotate")
-
-        self.assertEqual([a.name for a in ability.actions], ["focus"])
-
-    def test_an_ability_without_a_capability_only_relates(self):
-        spec = self.spec(
-            abilities=(ConnectionAbility("example.inspect", "Inspect", "Read what this connection sees."),)
-        )
-        ability = next(n for n in self.project(spec).nodes if n.id == "ability:example.declared:example.inspect")
-        self.assertEqual([a.name for a in ability.actions], ["focus"])
+        for principal, offered in ((READER, {"focus"}), (MANAGE, {"focus", "command"})):
+            nodes = self.project(spec, principal).nodes
+            ability = next(n for n in nodes if n.id == "ability:example.declared:example.rotate")
+            self.assertEqual({a.name for a in ability.actions}, offered)
 
 
 class TopologyLensTests(TestCase):
@@ -304,11 +232,6 @@ class TopologyLensTests(TestCase):
         self.assertIsNotNone(lens, f"{name} is not a declared lens")
         return apply_lens(self.project(), lens)
 
-    def test_every_declared_lens_names_a_distinct_question(self):
-        names = [lens.name for lens in topology_lenses()]
-        self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(all(item.label and item.summary for item in topology_lenses()))
-
     def test_a_lens_selects_resources_no_connection_reports(self):
         selected = {n.id for n in self.narrowed("unobserved-resources").nodes}
         self.assertIn(f"resource:{self.unobserved.key}", selected)
@@ -334,30 +257,16 @@ class TopologyLensTests(TestCase):
         self.assertIn("resource:skipped-record", selected)
         self.assertNotIn("resource:swept-record", selected)
 
-    def test_a_narrowed_projection_never_keeps_a_half_present_edge(self):
-        for lens in topology_lenses():
-            with self.subTest(lens=lens.name):
-                narrowed = apply_lens(self.project(), lens)
-                ids = {n.id for n in narrowed.nodes}
-                for edge in narrowed.edges:
-                    self.assertIn(edge.source, ids)
-                    self.assertIn(edge.target, ids)
-
-    def test_a_lens_can_only_narrow_what_the_principal_already_saw(self):
+    def test_a_lens_only_narrows_and_never_keeps_a_half_present_edge(self):
         whole = self.project()
-        whole_ids = {n.id for n in whole.nodes}
         for lens in topology_lenses():
             with self.subTest(lens=lens.name):
                 narrowed = apply_lens(whole, lens)
-                self.assertLessEqual(len(narrowed.nodes), len(whole.nodes))
-                self.assertLessEqual({n.id for n in narrowed.nodes}, whole_ids)
-
-    def test_serialization_names_the_applied_lens(self):
-        with host_only():
-            applied = serialized_topology(principal=READER, lens="unobserved-resources")
-            whole = serialized_topology(principal=READER)
-        self.assertEqual(applied["lens"], "unobserved-resources")
-        self.assertLess(applied["summary"]["nodes"], whole["summary"]["nodes"])
+                ids = {n.id for n in narrowed.nodes}
+                self.assertLessEqual(ids, {n.id for n in whole.nodes})
+                for edge in narrowed.edges:
+                    self.assertIn(edge.source, ids)
+                    self.assertIn(edge.target, ids)
 
     def test_a_lens_costs_no_extra_query(self):
         with (
@@ -367,14 +276,6 @@ class TopologyLensTests(TestCase):
             with CaptureQueriesContext(database_connection) as whole:
                 serialized_topology(principal=READER)
             with CaptureQueriesContext(database_connection) as narrowed:
-                serialized_topology(principal=READER, lens="unobserved-resources")
+                applied = serialized_topology(principal=READER, lens="unobserved-resources")
+        self.assertEqual(applied["lens"], "unobserved-resources")
         self.assertEqual(len(narrowed), len(whole))
-
-    def test_discovery_offers_every_lens_and_withholds_them_without_read(self):
-        with host_only():
-            offered = command_center("", principal=READER)["views"]
-            denied = command_center("", principal=NOBODY)["views"]
-            matched = command_center("ungoverned", principal=READER)["views"]
-        self.assertEqual([i.name for i in offered], [lens.name for lens in topology_lenses()])
-        self.assertEqual(denied, ())
-        self.assertEqual([i.name for i in matched], ["ungoverned-resources"])

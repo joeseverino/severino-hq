@@ -11,16 +11,19 @@ import functools
 import re
 from dataclasses import dataclass
 
+from django.template import Context
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import escape
 from django.utils.text import slugify
 
 from hq.domains.control_plane import inbound_worker
-from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.labels import capfirst
 from hq.platform.application.printable import format_html
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell
 from hq.platform.application.ui import PageNavigation, PageSection, counted
+from hq.platform.core.drawn_tables import drawn
 from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Example, Part, Purpose
 from hq.platform.core.templatetags.stylesheet_tags import sheet_links
@@ -107,8 +110,6 @@ DESIGN_LEAVES_OUT = {
 NAME = "partials/_section_head.html"
 # The map of the Design page's groups, as a page draws its own.
 NAVIGATION = "partials/_page_navigation.html"
-# The families, as a page lists places to go.
-LISTED = "partials/_record_list.html"
 # The column an entry is drawn in on a page of its own.
 COLUMN = '<div class="content">{}</div>'
 # A control's autofocus, as a tag draws it. A part takes the focus of the page
@@ -212,12 +213,19 @@ def index_body() -> str:
                 ),
             )
         )
-    families = [
-        ListRow(RowTitle(shelf.title, at(address)), meta=counted(len(shelf.entries), "entry"))
-        for address, shelf in SHELVES.items()
-        if shelf.part is None
-    ]
-    groups.append(group("Families", len(families), [render_to_string(LISTED, {"rows": families, "whole_rows": True})]))
+    families = short_list(
+        "Families",
+        (
+            (Cell(shelf.title, at(address)), counted(len(shelf.entries), "entry"))
+            for address, shelf in SHELVES.items()
+            if shelf.part is None
+        ),
+    )
+    groups.append(
+        group(
+            "Families", len(families.rows), [render_to_string("partials/_data_table.html", drawn(families, Context()))]
+        )
+    )
     navigation = render_to_string(NAVIGATION, {"navigation": PageNavigation(tuple(sections), label="Groups")})
     return _drawn([navigation, *(f"<div>{each}</div>" for each in groups)])
 

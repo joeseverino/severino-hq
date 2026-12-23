@@ -27,7 +27,8 @@ from typing import Any
 from django.conf import settings
 from django.template.loader import render_to_string
 
-from hq.platform.application.pages import MISSING as PAGE_MISSING, Page
+from hq.platform.application.linked import Linked
+from hq.platform.application.pages import MISSING as PAGE_MISSING, PAGE, Page
 from hq.platform.core import source
 
 from .inbound_spec import LOGOUT_ARRIVAL, Sender, pointed
@@ -194,10 +195,9 @@ def pages(**frame: object) -> dict[str, str]:
     site = settings.SEVERINO_SITE_NAME
     lede = f"The Cloudflare Worker that receives {site}'s webhooks, so {site} itself is never exposed to the internet."
     head = Page(title="Inbound events", lede=lede)
-    links = (("Demo", source.DEMO), ("Repository", source.REPOSITORY))
-    root = {"page": head, "links": links}
+    root = {"page": head, "page_status": (Linked("Demo", source.DEMO), Linked("Repository", source.REPOSITORY))}
     return {
-        ROOT: _drawn("control_plane/inbound_worker.html", {**root, **frame}),
+        ROOT: _drawn(PAGE, {**root, **frame}),
         MISSING: _drawn("404.html", {**PAGE_MISSING, "back": "Back to inbound events", **frame}),
     }
 

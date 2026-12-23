@@ -157,6 +157,7 @@ RULES: tuple[FindingRule, ...] = (
         clears="a release goes live with every check passing",
         domain="hq.self",
         gathered=True,
+        tools=("github_app",),
     ),
     FindingRule(
         SERVER_ERRORS,

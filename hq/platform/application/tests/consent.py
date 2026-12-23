@@ -10,6 +10,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from hq.domains.control_plane.models import ApprovalRequest
+
+from ..approvals import APPROVE
 from ..capabilities import Consent, Consented, _seal, execute_capability
 from ..contracts import Effect
 from ..integration_specs import CapabilitySpec
@@ -39,6 +42,15 @@ def pressed(
     """What the command ``name`` answers ``principal``, who presses it."""
 
     return execute_capability(name, keyed(payload), principal=principal, target=target)
+
+
+def decided(held: ApprovalRequest) -> str:
+    """The state a person's approval leaves it in, kept though the press that
+    settled it was refused inside its retry key's transaction."""
+
+    pressed(APPROVE, approval_id=str(held.pk))
+    held.refresh_from_db()
+    return held.state
 
 
 # The name of the command ``another_command_writing`` registers.

@@ -75,5 +75,6 @@ RULES: tuple[FindingRule, ...] = (
         clears="Tailscale sees the machine again",
         domain="hq.estate",
         gathered=True,
+        tools=("tailscale",),
     ),
 )

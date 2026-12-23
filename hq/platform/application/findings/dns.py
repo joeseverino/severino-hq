@@ -116,6 +116,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ has no command that switches AdGuard's protection on.",
         ),
         bars={Tone.ATTENTION: "AdGuard's protection is switched off"},
+        tools=("adguard",),
     ),
     FindingRule(
         name="dns-filtering-off",
@@ -127,6 +128,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ has no command that switches AdGuard's filtering on.",
         ),
         bars={Tone.ATTENTION: "AdGuard's filtering is switched off"},
+        tools=("adguard",),
     ),
     FindingRule(
         name="dns-plain-upstream",
@@ -141,6 +143,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ has no command that changes AdGuard's upstream servers.",
         ),
         bars={Tone.NEUTRAL: "an upstream server takes lookups unencrypted"},
+        tools=("adguard",),
     ),
     FindingRule(
         name="dns-name-unused",
@@ -156,5 +159,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.NEUTRAL: "no device has looked up a name AdGuard answers for"},
         unserved_names=True,
+        tools=("adguard",),
     ),
 )

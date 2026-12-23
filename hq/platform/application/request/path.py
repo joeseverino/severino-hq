@@ -105,12 +105,7 @@ def caller_hop(found: Connection) -> Hop:
             detail=found.peer_address,
             unread=_device_gap(found),
         )
-    presence = found.presence
-    source = HopSource(
-        TAILNET_KIND,
-        presence.connection_ref if presence is not None else "",
-        device.observed_at,
-    )
+    source = HopSource(TAILNET_KIND, "", device.observed_at)
     return Hop("device", "Device", found.device_name, link, detail=_whose(found, device), source=source)
 
 
@@ -234,7 +229,7 @@ def _with_leg(hop: Hop, found: Connection) -> Hop:
         hop,
         name=found.leg_label,
         detail=dotted(hop.detail, f"handshake {found.handshake}"),
-        source=HopSource(TAILNET_KIND, presence.connection_ref, presence.observed_at),
+        source=HopSource(TAILNET_KIND, "", presence.observed_at),
     )
 
 
@@ -248,7 +243,9 @@ def _device(_hop: Hop, context: _Context):
     return evidence, _device_check(found)
 
 
-def _device_check(found: Connection) -> HopCheck:
+def _device_check(found: Connection) -> HopCheck | None:
+    """Whether HQ knows the device; None where nothing it could read would name one."""
+
     channel = found.channel.id
     if found.untrusted_forwarding:
         return HopCheck(
@@ -270,6 +267,8 @@ def _device_check(found: Connection) -> HopCheck:
                 Standing.MET,
                 f"HQ knows {found.machine_name} at {found.address}, the address this request came from.",
             )
+        if not found.facts.tailnet_here:
+            return None
         return HopCheck(
             Standing.UNAVAILABLE,
             f"HQ knows no device at {ended(found.address)}",
@@ -637,7 +636,7 @@ class RequestPath:
     def confirmed(self) -> str:
         """How many of its checked steps this request confirms."""
 
-        checked = [hop for hop in self.hops if hop.check is not None or hop.checks]
+        checked = [hop for hop in self.hops if hop.check is not None or hop.marks]
         proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"All {len(checked)} steps confirmed by this request"

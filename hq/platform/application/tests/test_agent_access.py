@@ -1,77 +1,178 @@
-"""Tests for the agent pause switch."""
+"""The brakes on agents (``agent_access``) and the agents HQ knows (``agent_registry``):
+who sets one, whom it stops, and what outlives it.
+
+The pause is refused at each door by ``api.tests.test_promises_each_door``, a
+device by ``test_agent_devices``, and what an agent already asked for by
+``test_one_pause``.
+"""
 
 from unittest import mock
 
 from django.db import DatabaseError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.models import AgentAccess, AuditLog
-from hq.platform.core.testing import operator
+from hq.domains.control_plane.models import CapabilityRule
+from hq.domains.projects.models import Project
+from hq.platform.api.tests.doors import Caller, at_the_door, each_door
+from hq.platform.api.tests.tokens import ISSUER
+from hq.platform.core.audit import audited_labels
+from hq.platform.core.models import AgentAccess, AgentDevice, AgentIdentity, AuditLog
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, person, resolving
 
-from ..agent_access import SET_AGENT_ACCESS, agents_paused
-from ..security import OPERATOR_CAPABILITIES, Capability, Principal
+from .. import roles
+from ..agent_access import REMOVE_AGENT, SET_AGENT_ACCESS, SET_AGENT_BLOCK, SET_AGENT_GRANT, refusal
+from ..agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
+from ..agent_limits import Limits, Slot
+from ..agent_registry import observe
+from ..capabilities import CAPABILITY_AUDIT_TYPE, command_spec
+from ..capability_policy import SET_POLICY
+from ..linked_accounts import bind_sign_in, sign_in_subject
+from ..refusal_codes import Code
+from ..role_choices import Role
+from ..security import OPERATOR_CAPABILITIES, Capability, Principal, subject_of, web_principal
+from .consent import pressed
+
+AGENT, OTHER = "example-agent", "example-other-agent"
+KEY = "example-key"
+LAPTOP = "nLAPTOP1CNTRL"
 
 
-def _said():
-    return [event.message for event in AuditLog.objects.filter(object_type="Agent access").order_by("id")]
-
-
-def _denials() -> int:
-    return AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=SET_AGENT_ACCESS).count()
-
-
-class StateTests(TestCase):
-    def test_a_fresh_deployment_allows_agents(self):
-        self.assertFalse(AgentAccess.objects.exists())
-        self.assertFalse(agents_paused())
-
-    def test_an_unreadable_switch_refuses_agents(self):
-        with mock.patch.object(AgentAccess.objects, "filter", side_effect=DatabaseError("locked")):
-            self.assertTrue(agents_paused())
-
-
-class SwitchTests(TestCase):
+class BrakeTests(TestCase):
     def setUp(self):
-        self.user = operator(self.client, "op")
+        self.person = operator(self.client)
+        bind_sign_in(self.person, KEY)
+        self.agent = AgentIdentity.objects.create(client_id=AGENT, person_key=KEY, person=self.person, granted=["read"])
+        self.device = AgentDevice.objects.create(identity=self.agent, person=self.person, node_id=LAPTOP)
+        self.subject = subject_of(AGENT, KEY)
 
-    def _set(self, paused: str):
-        return self.client.post(
-            reverse("agent_access"), form_keyed({"paused": paused}), HTTP_X_REQUESTED_WITH="XMLHttpRequest"
-        )
+    def test_each_switch_is_set_never_toggled_and_each_change_names_who_made_it(self):
+        def state(row, field):
+            return lambda: bool(getattr(type(row).objects.get(pk=row.pk), field))
 
-    def test_pausing_holds_and_is_attributed(self):
-        self._set("1")
+        paused = AgentAccess.objects.create(pk=1)
+        for command, target, field, stands in (
+            (SET_AGENT_ACCESS, None, "paused", state(paused, "paused")),
+            (SET_AGENT_BLOCK, self.subject, "blocked", state(self.agent, "blocked_at")),
+            (APPROVE_AGENT_DEVICE, str(self.device.pk), "approved", state(self.device, "approved_at")),
+            (BLOCK_AGENT_DEVICE, str(self.device.pk), "blocked", state(self.device, "blocked_at")),
+        ):
+            with self.subTest(command):
+                for on in (True, True, False):
+                    answer = pressed(command, target, principal=web_principal(self.person), **{field: on})
+                    self.assertTrue(answer["ok"], answer)
+                    self.assertEqual(stands(), on)
+                # The changes, apart from the act of a press that changed nothing.
+                changes = AuditLog.objects.filter(metadata__operation=command).exclude(
+                    object_type=CAPABILITY_AUDIT_TYPE
+                )
+                self.assertEqual([row.actor_label for row in changes], ["operator"] * 2)
 
-        self.assertTrue(agents_paused())
-        event = AuditLog.objects.get(object_type="Agent access")
-        self.assertEqual(event.message, "Agents paused")
-        self.assertEqual(event.user, self.user)
-        self.assertEqual(event.metadata["operation"], SET_AGENT_ACCESS)
+    def test_nothing_that_governs_an_agent_is_set_without_the_grant_to_govern_agents(self):
+        lacking = Principal("operator", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
+        for command in (
+            SET_AGENT_ACCESS,
+            SET_AGENT_BLOCK,
+            SET_AGENT_GRANT,
+            SET_POLICY,
+            REMOVE_AGENT,
+            APPROVE_AGENT_DEVICE,
+            BLOCK_AGENT_DEVICE,
+        ):
+            with self.subTest(command):
+                target = "example-target" if command_spec(command).target else None
+                self.assertEqual(pressed(command, target, principal=lacking)["error"]["code"], Code.FORBIDDEN)
 
-    def test_an_operator_without_the_grant_is_refused_with_the_reason(self):
-        lacking = Principal("op", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
-        with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            refused = self._set("1")
+    def test_a_brake_hq_cannot_read_refuses(self):
+        agent = Principal(AGENT, "mcp", frozenset({"read"}), person_key=KEY, device=LAPTOP)
+        AgentDevice.objects.update(approved_at=timezone.now())
+        self.assertIsNone(refusal(agent))
+        for model, code in (
+            (AgentAccess, Code.AGENTS_PAUSED),
+            (AgentIdentity, Code.AGENT_BLOCKED),
+            (AgentDevice, Code.DEVICE_BLOCKED),
+        ):
+            unreadable = mock.patch.object(model.objects, "filter", side_effect=DatabaseError("locked"))
+            with self.subTest(code), unreadable:
+                self.assertEqual(refusal(agent).code, code)
 
-        self.assertEqual(refused.status_code, 403)
-        self.assertIn(b"govern_agents", refused.content)
-        self.assertFalse(agents_paused())
-        self.assertEqual(_denials(), 1)
+    def test_a_removed_agent_takes_its_devices_and_its_own_rules_and_no_other_agents(self):
+        AgentIdentity.objects.create(client_id=OTHER, granted=["read"])
+        for subject in (self.subject, OTHER):
+            CapabilityRule.objects.create(subject=subject, capability="project.create", rule="deny")
 
-    def test_a_double_click_on_pause_stays_paused(self):
-        self._set("1")
-        self._set("1")
+        answer = pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))
 
-        self.assertTrue(agents_paused())
-        self.assertEqual(_said(), ["Agents paused"])
+        self.assertEqual((answer["client_id"], answer["devices"], answer["rules"]), (AGENT, 1, 1))
+        self.assertEqual(AgentIdentity.objects.get().client_id, OTHER)
+        self.assertFalse(AgentDevice.objects.exists())
+        self.assertEqual(CapabilityRule.objects.get().subject, OTHER)
+        event = AuditLog.objects.get(metadata__operation=REMOVE_AGENT, object_type=audited_labels()[AgentIdentity])
+        self.assertEqual((event.actor_label, event.action), ("operator", AuditLog.Action.DELETED))
+        self.assertIn(AGENT, event.message)
 
-    def test_the_menu_shows_the_state_and_asks_for_the_other_one(self):
-        page = self.client.get(reverse("dashboard")).content.decode()
-        self.assertIn('name="paused" value="1"', page)
+    def test_a_page_offers_the_state_agents_are_not_in_and_names_whom_each_acts_for(self):
+        viewer = person(username="riley")
+        roles.assign(viewer, Role.VIEWER)
+        AgentIdentity.objects.create(client_id=OTHER, granted=["read"], person=viewer)
+        for paused, offered in ((False, "1"), (True, "0")):
+            AgentAccess.objects.update_or_create(pk=1, defaults={"paused": paused})
+            page = self.client.get(reverse("agent_policy"))
+            self.assertContains(self.client.get(reverse("dashboard")), f'name="paused" value="{offered}"')
+        self.assertContains(page, "riley")
+        self.assertContains(page, 'data-role="viewer"')
 
-        self._set("1")
 
-        page = self.client.get(reverse("dashboard")).content.decode()
-        self.assertIn('name="paused" value="0"', page)
+@GROUPS_GIVE_ROLES
+class OneSubjectPerAgentAndPersonTests(TestCase):
+    """One client two people signed in is two agents: a retry key, a block and
+    a rule kept against one person's leave the other's as it was."""
+
+    def test_what_is_kept_against_one_persons_agent_is_not_the_others(self):
+        at_the_door(self)
+        callers = []
+        for name in ("example-anna", "example-ben"):
+            bind_sign_in(operator(username=name), sign_in_subject(ISSUER, name))
+            callers.append(Caller(AGENT, "read write_projects", {"sub": name, **resolving()}))
+        anna, ben = callers
+        subject = {"client_id": AGENT, "person_key": sign_in_subject(ISSUER, "example-anna")}
+        rule = {"subject": subject_of(*subject.values()), "capability": "project.create", "rule": "deny"}
+        for door in each_door(self, anna):
+            with door:
+
+                def asked(caller, key, door=door):
+                    answer = door.as_(caller).capability("project.create", {"name": "Shared", "idempotency_key": key})
+                    return None if answer["ok"] else answer["error"]["code"]
+
+                self.assertEqual((asked(anna, "same"), asked(ben, "same")), (None, None))
+                self.assertEqual(Project.objects.filter(name="Shared").count(), 2)
+                CapabilityRule.objects.create(**rule)
+                self.assertEqual((asked(anna, "ruled"), asked(ben, "ruled")), (Code.DENIED_BY_POLICY, None))
+                if door.name in ("api", "mcp"):
+                    AgentIdentity.objects.filter(**subject).update(blocked_at=timezone.now())
+                    self.assertEqual((asked(anna, "blocked"), asked(ben, "blocked")), (Code.AGENT_BLOCKED, None))
+
+
+class ObservedTests(TestCase):
+    def test_only_a_token_is_an_agent_and_a_sighting_never_blocks_a_call(self):
+        read = frozenset({Capability.READ})
+        for caller in (None, Principal("op", "web", read), Principal("mcp-service-account", "mcp", read)):
+            observe(caller)
+        with mock.patch.object(AgentIdentity.objects, "filter", side_effect=RuntimeError("locked")):
+            observe(Principal(AGENT, "mcp", read, granted=read))
+
+        self.assertFalse(AgentIdentity.objects.exists())
+
+
+@override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=2, SEVERINO_AGENT_CALLS_AT_ONCE_OVERALL=3)
+class AtOnceTests(SimpleTestCase):
+    def test_a_call_given_back_twice_frees_one_place(self):
+        limits = Limits(lambda: 1000.0)
+        slot, _held = limits.occupy(AGENT), limits.occupy(AGENT)
+        for _ in range(2):
+            with slot:
+                pass
+
+        self.assertIsInstance(limits.occupy(AGENT), Slot)
+        self.assertEqual(limits.occupy(AGENT).code, Code.TOO_MANY_CALLS)

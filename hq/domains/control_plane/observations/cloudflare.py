@@ -6,17 +6,18 @@ drops them. A part a reading could not read is declared in its ``parts`` and
 stored as a part refusal, never in a record.
 """
 
-from collections.abc import Mapping
-from typing import Any
+from datetime import datetime
 
 from hq.platform.application.labels import field_label
 from hq.platform.application.tone import Phrase, Tone
 
 from ..certificate_authorities import authority_name
 from ..consoles import cloudflare_dashboard, cloudflare_zero_trust
+from ..dns_record_types import DNS_RECORD_TYPES_BY_ID
 from ..names import normalized_hostname
 from ..permissions import Cloudflare
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .join_keys import Address, Hostname, Upstream
 
 CONTACT_SUBMISSION_KIND = "cloudflare.contact_submission"
 WORKER_KIND = "cloudflare.worker"
@@ -27,17 +28,6 @@ EDGE_CERTIFICATE_KIND = "cloudflare.edge_certificate"
 ALERT_KIND = "cloudflare.alert"
 # The credential's own token, read through it (``TokenRecord``).
 API_TOKEN_KIND = "cloudflare.api_token"  # noqa: S105 - a reading's kind, never a token
-
-
-def _present(*values: Any) -> tuple[str, ...]:
-    found: list[str] = []
-    for value in values:
-        items = value if isinstance(value, (list, tuple)) else (value,)
-        for item in items:
-            text = normalized_hostname(item)
-            if text and text not in found:
-                found.append(text)
-    return tuple(found)
 
 
 class DomainRegistration(ObservationRecord):
@@ -53,7 +43,7 @@ class DomainRegistration(ObservationRecord):
 class ZoneRecord(ObservationRecord):
     """One domain the credential can see."""
 
-    zone: str
+    zone: Hostname
     connection_ref: str = ""
     account_id: str = ""
     status: str = ""
@@ -67,6 +57,7 @@ class ZoneRecord(ObservationRecord):
 class DnsRecordRecord(ObservationRecord):
     """One DNS record as Cloudflare holds it."""
 
+    connection_ref: str = ""
     zone: str
     record_id: str = ""
     name: str
@@ -76,6 +67,23 @@ class DnsRecordRecord(ObservationRecord):
     priority: int | None = None
     proxied: bool = False
     ttl: int = 1
+
+    @property
+    def _serves(self) -> bool:
+        kind = DNS_RECORD_TYPES_BY_ID.get(self.record_type)
+        return kind is not None and kind.declares_service
+
+    @property
+    def names(self) -> Hostname:
+        """The name something answers at. A TXT, MX or CAA record carries policy, never a service."""
+
+        return self.name if self._serves else ""
+
+    @property
+    def leads_to(self) -> Upstream:
+        """Where it sends the name: the address, or the name it is an alias for."""
+
+        return self.content if self._serves else ""
 
 
 class D1DatabaseRecord(ObservationRecord):
@@ -209,6 +217,12 @@ class WorkerRecord(ObservationRecord):
 
         return workers_dev_address(self.name, self.subdomain, on=self.on_workers_dev)
 
+    @property
+    def answers_at(self) -> tuple[Hostname, ...]:
+        """The names it answers at: its custom domains, then workers.dev."""
+
+        return (*self.domains, self.workers_dev)
+
 
 def workers_dev_address(name: str, subdomain: str, *, on: bool) -> str:
     """Where Cloudflare serves the Worker ``name`` under the account's
@@ -217,22 +231,10 @@ def workers_dev_address(name: str, subdomain: str, *, on: bool) -> str:
     return f"{name}.{subdomain}.workers.dev" if on and subdomain else ""
 
 
-def worker_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
-    """The names a Worker answers at: its custom domains, then workers.dev."""
-
-    return _present(
-        record.get("domains") or (),
-        workers_dev_address(
-            str(record.get("name") or ""), str(record.get("subdomain") or ""), on=bool(record.get("on_workers_dev"))
-        ),
-    )
-
-
-def _deployed(record: Mapping[str, Any]) -> str:
+def _deployed(record: WorkerRecord) -> datetime | None:
     """When its latest deployment was made, the first Cloudflare lists."""
 
-    latest: Mapping[str, Any] = next(iter(record.get("deployments") or ()), {})
-    return str(latest.get("created_on") or "")
+    return record.deployments[0].created_on if record.deployments else None
 
 
 class AlertRecord(ObservationRecord):
@@ -271,10 +273,10 @@ ALERTED = {
 }
 
 
-def _alert_said(record: Mapping[str, Any]) -> str:
+def _alert_said(record: AlertRecord) -> str:
     """An alert's type in its declared words, else its name in words."""
 
-    alert_type = str(record.get("alert_type") or "")
+    alert_type = record.alert_type
     return str(ALERTED[alert_type][0]) if alert_type in ALERTED else field_label(alert_type)
 
 
@@ -309,6 +311,12 @@ class AccessAppRecord(ObservationRecord):
     session_duration: str = ""
     policies: tuple[AccessPolicyRecord, ...] = ()
 
+    @property
+    def guards(self) -> tuple[Hostname, ...]:
+        """The names it stands in front of, its main domain first, less the path."""
+
+        return (self.domain.partition("/")[0], *self.destinations)
+
 
 class AccessAppRef(ObservationRecord):
     id: str = ""
@@ -326,14 +334,14 @@ class AccessServiceTokenRecord(ObservationRecord):
 
 
 class TunnelIngressRecord(ObservationRecord):
-    hostname: str
+    hostname: Hostname
     service: str = ""
 
 
 class TunnelConnectionRecord(ObservationRecord):
     version: str = ""
     colo: str = ""
-    origin_ip: str = ""
+    origin_ip: Address = ""
 
 
 class TunnelRecord(ObservationRecord):
@@ -357,7 +365,7 @@ class EdgeCertificateRecord(ObservationRecord):
     zone: str
     id: str = ""
     type: str = ""
-    hosts: tuple[str, ...] = ()
+    hosts: tuple[Hostname, ...] = ()
     status: str = ""
     certificate_authority: str = ""
     # The earliest expiry among the pack's certificates.
@@ -383,44 +391,38 @@ class RedirectRecord(ObservationRecord):
     preserve_query_string: bool | None = None
     enabled: bool = True
 
+    @property
+    def answers(self) -> tuple[Hostname, ...]:
+        """The names it sends elsewhere while it is on."""
 
-def redirect_target(record: Mapping[str, Any]) -> str:
+        return self.hostnames if self.enabled else ()
+
+
+def redirect_target(target_host: str, *, on: bool) -> str:
     """The host a redirect sends its names to, or "" when its target names none."""
 
-    return normalized_hostname(record.get("target_host")) if record.get("enabled", True) else ""
+    return normalized_hostname(target_host) if on else ""
 
 
-def _redirect_title(record: Mapping[str, Any]) -> str:
-    return str(record.get("target_host") or record.get("target") or "")
+def _redirect_title(record: RedirectRecord) -> str:
+    return str(record.target_host or record.target or "")
 
 
-def _ingress_hosts(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return _present([entry.get("hostname") for entry in record.get("ingress") or ()])
-
-
-def _tunnel_service(record: Mapping[str, Any], hostname: str) -> str:
+def _tunnel_service(record: TunnelRecord, hostname: str) -> str:
     return next(
-        (
-            str(entry.get("service") or "")
-            for entry in record.get("ingress") or ()
-            if normalized_hostname(entry.get("hostname")) == hostname
-        ),
+        (entry.service for entry in record.ingress or () if normalized_hostname(entry.hostname) == hostname),
         "",
     )
 
 
-def _origin_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return _present([entry.get("origin_ip") for entry in record.get("connections") or ()])
-
-
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         API_TOKEN_KIND,
         "cloudflare_api",
         "Cloudflare API token",
         TokenRecord,
         requires=(Cloudflare.API_TOKENS_READ,),
-        title=lambda record: str(record.get("id", "")),
+        title=lambda record: record.id,
         relation="Token of",
     ),
     ObservationSpec(
@@ -430,9 +432,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         D1DatabaseRecord,
         requires=(Cloudflare.D1_READ,),
         parts=(ReadingPart("file_size", "Database size", (Cloudflare.D1_READ,)),),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Backed by D1 database",
-        console=lambda record: cloudflare_dashboard(record, "workers", "d1", "databases", str(record.get("uuid", ""))),
+        console=lambda record: cloudflare_dashboard(record.account_id, "workers", "d1", "databases", record.uuid),
     ),
     ObservationSpec(
         WORKER_KIND,
@@ -446,15 +448,14 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             # (x-api-token-group of analytics-engine-sql-query-post).
             ReadingPart("answers", "Worker answers by route", (Cloudflare.ACCOUNT_ANALYTICS_READ,)),
         ),
-        hostnames=worker_addresses,
         fronted_as="cloudflare.dns_record",
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Runs on Worker",
         facet="runtime",
         names_services=True,
         at=_deployed,
         console=lambda record: cloudflare_dashboard(
-            record, "workers", "services", "view", str(record.get("name", "")), "production"
+            record.account_id, "workers", "services", "view", record.name, "production"
         ),
     ),
     ObservationSpec(
@@ -463,10 +464,10 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Cloudflare alert",
         AlertRecord,
         requires=(Cloudflare.NOTIFICATIONS_READ,),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         describe=_alert_said,
         relation="Alerted on",
-        at=lambda record: str(record.get("sent", "") or ""),
+        at=lambda record: record.sent,
     ),
     ObservationSpec(
         CONTACT_SUBMISSION_KIND,
@@ -474,7 +475,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Contact message",
         ContactSubmissionRecord,
         requires=(Cloudflare.D1_READ,),
-        title=lambda record: f"Message #{record.get('id', '')}",
+        title=lambda record: f"Message #{record.id}",
         relation="Received through the contact form",
         withheld=True,
     ),
@@ -485,16 +486,12 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         AccessAppRecord,
         short_label="Cloudflare Access",
         requires=(Cloudflare.ACCESS_APPS_AND_POLICIES_READ,),
-        hostnames=lambda record: _present(
-            record.get("domain", "").split("/", 1)[0],
-            record.get("destinations") or (),
-        ),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Behind Access",
         names_services=True,
         request_header="Cf-Access-Jwt-Assertion",
         restricts=True,
-        console=lambda record: cloudflare_zero_trust(record, "access", "apps"),
+        console=lambda record: cloudflare_zero_trust(record.account_id, "access", "apps"),
     ),
     ObservationSpec(
         ACCESS_SERVICE_TOKEN_KIND,
@@ -503,9 +500,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         AccessServiceTokenRecord,
         requires=(Cloudflare.ACCESS_SERVICE_TOKENS_READ, Cloudflare.ACCESS_APPS_AND_POLICIES_READ),
         parts=(ReadingPart("apps", "Applications admitting it", (Cloudflare.ACCESS_APPS_AND_POLICIES_READ,)),),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Let in by service token",
-        expires=lambda record: str(record.get("expires_at", "")),
+        expires=lambda record: record.expires_at,
     ),
     ObservationSpec(
         TUNNEL_KIND,
@@ -517,15 +514,13 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             ReadingPart("configuration", "Tunnel ingress", (Cloudflare.TUNNEL_READ,)),
             ReadingPart("connections", "Tunnel connections", (Cloudflare.TUNNEL_READ,)),
         ),
-        hostnames=_ingress_hosts,
-        addresses=_origin_addresses,
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Published through tunnel",
-        address_relation="Runs connector for tunnel",
+        relations=frozendict({"addresses": "Runs connector for tunnel"}),
         facet="proxy",
         names_services=True,
         upstream=_tunnel_service,
-        console=lambda record: cloudflare_zero_trust(record, "networks", "tunnels"),
+        console=lambda record: cloudflare_zero_trust(record.account_id, "networks", "tunnels"),
     ),
     ObservationSpec(
         EDGE_CERTIFICATE_KIND,
@@ -533,17 +528,14 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Edge certificate",
         EdgeCertificateRecord,
         requires=(Cloudflare.ZONE_READ, Cloudflare.SSL_AND_CERTIFICATES_READ),
-        hostnames=lambda record: _present(record.get("hosts") or ()),
-        title=lambda record: str(record.get("zone", "")),
+        title=lambda record: record.zone,
         relation="Covered by edge certificate",
         facet="certificate",
         fronted_by="cloudflare.dns_record",
-        console=lambda record: cloudflare_dashboard(
-            record, str(record.get("zone", "")), "ssl-tls", "edge-certificates"
-        ),
+        console=lambda record: cloudflare_dashboard(record.account_id, record.zone, "ssl-tls", "edge-certificates"),
         short_label="Edge",
-        expires=lambda record: str(record.get("expires_on", "")),
-        issuer=lambda record: authority_name(record.get("certificate_authority")),
+        expires=lambda record: record.expires_on,
+        issuer=lambda record: authority_name(record.certificate_authority),
     ),
     ObservationSpec(
         "cloudflare.redirect",
@@ -559,11 +551,11 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             ReadingPart("rules", "Redirect rules", (Cloudflare.SINGLE_REDIRECT_READ,)),
             ReadingPart("page_rules", "Page rules", (Cloudflare.PAGE_RULES_READ,)),
         ),
-        hostnames=lambda record: _present(record.get("hostnames") or ()) if record.get("enabled", True) else (),
         title=_redirect_title,
         relation="Redirects to",
         names_services=True,
-        redirects_to=redirect_target,
-        console=lambda record: cloudflare_dashboard(record, str(record.get("zone", "")), "rules", "redirect-rules"),
+        redirects_to=lambda record: redirect_target(record.target_host, on=record.enabled),
+        redirect_status=lambda record: record.status_code,
+        console=lambda record: cloudflare_dashboard(record.account_id, record.zone, "rules", "redirect-rules"),
     ),
 )

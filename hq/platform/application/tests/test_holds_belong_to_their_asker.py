@@ -29,7 +29,8 @@ from ..capabilities import IDEMPOTENCY_FIELD, run_capability
 from ..dashboard import readable_queue
 from ..instance_rows import close_ended
 from ..record_errors import RecordNotFound
-from ..security import MCP_INTERFACE, Capability, Principal, web_principal
+from ..resources import list_resource
+from ..security import DEVICE_INTERFACE, MCP_INTERFACE, Capability, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
 from ..tokens import token_principal
 from .consent import pressed
@@ -77,6 +78,16 @@ class HoldsBelongToTheirAskerTests(TestCase):
         self.assertEqual(answered["approval"]["id"], str(written[0].pk))
         self.assertEqual(ApprovalRequest.objects.count(), 1)
 
+    def test_a_credential_lists_only_what_it_asked_for_and_a_persons_device_every_hold(self):
+        other = Principal("other-agent", "mcp", GRANT)
+        device = Principal("example-phone", DEVICE_INTERFACE, frozenset({Capability.READ}))
+        for asker in (FIRST, other):
+            ask_reconcile(asker)
+        for reader, askers in ((other, {other.actor}), (device, {FIRST.actor, other.actor})):
+            with self.subTest(reader.actor):
+                listed = list_resource("approvals", {}, principal=reader)["items"]
+                self.assertEqual({item["requested_actor"] for item in listed}, askers)
+
     def test_who_asked_reads_alike_on_every_surface_that_lists_the_hold(self):
         from hq.platform.core.models import AuditLog, LinkedAccount
         from hq.platform.core.testing import operator
@@ -84,9 +95,8 @@ class HoldsBelongToTheirAskerTests(TestCase):
         from ..attention import rows as queued_rows
         from ..held_reads import list_held
         from ..instances import stands
-        from ..linked_accounts import SIGN_IN
 
-        LinkedAccount.objects.create(user=operator(), provider=SIGN_IN, login="example-key")
+        LinkedAccount.objects.create(user=operator(), provider=LinkedAccount.Provider.SIGN_IN, login="example-key")
         agent = Principal("example-agent", "mcp", GRANT, person_key="example-key")
         answered = ask_reconcile(agent)
         self.assertEqual(answered["status"], "awaiting_approval")
@@ -143,7 +153,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
 class AFindingsAskTests(TestCase):
     """An ask from a finding waits for as long as the finding does."""
 
-    def test_only_a_reading_that_says_it_cleared_settles_it(self):
+    def test_only_a_reading_that_says_it_cleared_settles_it_and_only_its_reader_is_told_where_it_stands(self):
         cleared = (
             ("finding-asked", "restart", "restart", "host.reboot", {"pending": False}),
             ("fix-from-finding", "finding_run", "disk_cleanup", "host.filesystem", {"free_bytes": 20 * 2**30}),
@@ -153,10 +163,10 @@ class AFindingsAskTests(TestCase):
                 capability = capability_name(f"homelab.{playbook}")
                 ruled(owner, capability, CapabilityRule.Rule.APPROVE)
                 agent = token_principal(CLAIMS, MCP_INTERFACE)
-                key = WorkflowInstance.objects.filter(workflow=workflow).latest("opened_at").key
+                row = WorkflowInstance.objects.filter(workflow=workflow).latest("opened_at")
                 payload = {"hosts": [MACHINE], "correlation": ""}
 
-                def ask(principal, sent, instance=f"{workflow}:{key}", capability=capability, payload=payload, **more):
+                def ask(principal, sent, instance=row.name, capability=capability, payload=payload, **more):
                     fields = {**payload, **more, IDEMPOTENCY_FIELD: sent}
                     return run_capability(capability, fields, principal=principal, instance=instance).answer
 
@@ -167,6 +177,16 @@ class AFindingsAskTests(TestCase):
                 with doors.page("command", name=capability):
                     previewed = ask(web_principal(owner), "example-preview", check=True)
                 self.assertTrue(previewed["ok"], previewed)
+
+                with transaction.atomic():
+                    # Of the instance's work, only the ask is left.
+                    row.operations.update(instance=None)
+                    # A restart's finding opens a workflow of its own, which every reader is told.
+                    stranger = Principal("other-agent", "mcp", GRANT)
+                    for reader, told in ((web_principal(owner), True), (stranger, workflow == "restart")):
+                        named = [item["instance"] for item in readable_queue(reader)]
+                        self.assertEqual(row.name in named, told, reader.actor)
+                    transaction.set_rollback(True)
 
                 # The edge's own reading is of the same machine, and says the same.
                 readings = ProviderInventory.objects.filter(kind__in=(kind, "host.edge_reboot"))
@@ -182,22 +202,3 @@ class AFindingsAskTests(TestCase):
                 held.refresh_from_db()
                 self.assertEqual(held.state, "stale")
                 transaction.set_rollback(True)
-
-    def test_a_findings_item_names_the_workflow_it_was_asked_in_to_a_reader_of_the_ask_alone(self):
-        with throwaway_media(), seeds.built("fix-from-finding") as owner:
-            capability = capability_name("homelab.disk_cleanup")
-            ruled(owner, capability, CapabilityRule.Rule.APPROVE)
-            row = WorkflowInstance.objects.filter(workflow="finding_run").latest("opened_at")
-            # Of the instance's work, only the ask is left.
-            row.operations.update(instance=None)
-            fields = {"hosts": [MACHINE], "correlation": "", IDEMPOTENCY_FIELD: "example-ask"}
-            with doors.mcp():
-                asker = token_principal(CLAIMS, MCP_INTERFACE)
-                held = run_capability(capability, fields, principal=asker, instance=row.name).answer
-            self.assertEqual(held["status"], "awaiting_approval")
-
-            def told(reader: Principal) -> list[str]:
-                return [item["instance"] for item in readable_queue(reader)]
-
-            self.assertIn(row.name, told(web_principal(owner)))
-            self.assertNotIn(row.name, told(Principal("other-agent", "mcp", GRANT)))

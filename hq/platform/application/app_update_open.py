@@ -90,7 +90,7 @@ lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, opted_in, request_open
 lazy from .findings.model import matter_key
-lazy from .infrastructure import declare, save_managed_resource
+lazy from .infrastructure import save_managed_resource
 lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
 lazy from .projection import read_once
@@ -99,6 +99,7 @@ lazy from .resource_operations import (
     STEP_REFUSALS,
     THEN,
     OperationAsked,
+    declare_one,
     refusal,
     request_step,
 )
@@ -284,7 +285,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
     spec = proposal_of(item, command.check)
     applies = applies_on((item,), consented=consented)
     save = partial(save_managed_resource, consented=consented)
-    proposal = declare(PROPOSAL_KIND, spec, "repository", "branch", save=save)
+    proposal, _ = declare_one(PROPOSAL_KIND, spec, save)
     repository, branch, app = spec["repository"], spec["branch"], _held_file(item).app
     # The update its pull request will be, found again by its branch, and the finding
     # its check raises, whichever page it was pressed on.
@@ -381,6 +382,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label=LABEL,
             wants="have Renovate open an app update's pull request",
+            tools=("github_app",),
         ),
         CapabilitySpec(
             FIX,
@@ -407,5 +409,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Fix hardening check",
             verb="Fix",
             wants="fix a container's hardening check through a pull request",
+            tools=("portainer",),
         ),
     )

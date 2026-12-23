@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.gate.landing import git, landing
-from tools.gate.tree import working_tree
 from tools.pipeline.plugin_identity import PLUGINS, identity, manifest_file, plugin_api_version, required_api, spoken
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -126,7 +125,7 @@ def repository(checkout: Path) -> str:
 
 def standing(checkout: Path) -> str:
     """``checkout``'s repository and the commit HEAD names there, with the work past it where its files hold
-    any: what a composing step says it composed, the same on the second machine as where the run was sent from."""
+    any: what a composing step says it composed."""
 
     head = (git(checkout, "rev-parse", "HEAD") or "").strip()
     past = " with uncommitted changes" if git(checkout, "status", "--porcelain") else ""
@@ -150,8 +149,7 @@ def moved_past(repository: Path, commit: str) -> int | None:
     An extension's commit is made against the host it lands beside, and may use what that host
     added at the same plugin API, so the commits that fit ``commit`` are those made before the
     host moved on from it: the earliest commit made on it. A commit named is read on HEAD's own
-    line where it is on it, which every clone of the tree holds alike (the gate's second machine
-    included). A tree's ``HEAD`` is read from the shared history it stands on, the newest of its
+    line where it is on it, which every clone of the tree holds alike. A tree's ``HEAD`` is read from the shared history it stands on, the newest of its
     commits on a branch or remote but its own branch, past which the rest are its own work."""
 
     sha = (git(repository, "rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip()
@@ -420,21 +418,8 @@ def pick(
 
 def for_tree(tree: Path, environ: Mapping[str, str] = os.environ) -> Pick:
     """The set a step composes for the host checked out at ``tree``: an extension's branch named as the
-    one the tree lands on where its repository carries one, as CI composes it. On the second machine, the
-    tree a gate was sent (HQ_GATE_SENT) composes the set as it stands: the sending machine picked it for
-    that tree and sent what it picked (tools/gate/remote.py), and the copy there lands on no branch."""
+    one the tree lands on where its repository carries one, as CI composes it."""
 
-    plugins, sources = _named(environ)
-    sent = environ.get("HQ_GATE_SENT")
-    if plugins and sources and sent and working_tree(tree) == sent:
-        tops = dict.fromkeys(package.top for source in sources if (package := _package(source)))
-        commits = tuple(standing(top) for top in tops)
-        return Pick(
-            sources,
-            plugins,
-            f"Extensions composed from {'; '.join(commits)}, as picked where sent from",
-            commits=commits,
-        )
     return pick(
         lambda: int(plugin_api_version(tree)), str(tree), before=moved_past(tree, "HEAD"), host=tree, environ=environ
     )

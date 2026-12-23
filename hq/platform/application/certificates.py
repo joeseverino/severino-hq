@@ -19,7 +19,7 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import Field
 
-from hq.domains.control_plane.desired_state import desired_fingerprint
+from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
@@ -33,7 +33,6 @@ from hq.platform.core.audit import say_on_save
 from .answer_fields import CallMessage
 from .command_fields import Describe
 from .derivations import written_with
-from .infrastructure import delivery_targets
 from .moments import moment, when_day
 from .projection import iso, projected
 from .record_errors import CertificateError
@@ -177,24 +176,15 @@ def store_certificate(
             "domains": details["domains"],
         },
     )
+    # A renewal at the same names moves no field anyone set, so its row says it.
+    say_on_save(resource, f"Certificate uploaded for {', '.join(details['domains'])}")
     # What it covers, written where a failed resolution cannot lose it: a
     # certificate whose install target is removed still covers its names.
     # Read from the artifact, so an upload is what keeps it true.
-    resource.spec = {**resource.spec, "domains": details["domains"]}
     # New material is new work, even when it covers exactly what the last one
     # did: a renewal is a different certificate at the same names, and the whole
     # point of uploading it is to get it installed, so the generation moves.
-    resource.generation += 1
-    resource.desired_fingerprint = desired_fingerprint(
-        resource.kind,
-        resource.spec,
-        enabled=resource.enabled,
-        targets=delivery_targets(),
-        resource_key=resource.key,
-    )
-    # A renewal at the same names moves no field anyone set, so its row says it.
-    say_on_save(resource, f"Certificate uploaded for {', '.join(details['domains'])}")
-    resource.save(update_fields=("spec", "generation", "desired_fingerprint", "updated_at"))
+    write_desired(resource, {**resource.spec, "domains": details["domains"]}, new_material=True)
     return {
         "ok": True,
         "resource": resource.key,

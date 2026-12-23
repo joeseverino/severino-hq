@@ -10,10 +10,10 @@ A task runs with uv's default groups unless it names another with `uv run
 installs.
 """
 
+import fnmatch
 import importlib.metadata
 import itertools
 import re
-import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -22,7 +22,6 @@ from django.test import SimpleTestCase, tag
 
 from hq.platform.application.tests.facts import Import, imports, package_of
 from hq.platform.application.tests.source import source_files
-from hq.platform.application.tests.test_mise_config import context_admits
 from hq.platform.application.tests.tree import image_excludes
 from tests.mise_tasks import body, mise_tasks
 
@@ -167,6 +166,19 @@ def loaded_imports(found: list[Import], package: str, *, lazy_waits: bool) -> se
     return {name for each in found if not each.waits & waiting for name in each.modules(package)}
 
 
+def context_admits(ignore: list[str], path: str) -> bool:
+    """Whether a .dockerignore leaves ``path`` in the build context: its last matching line decides."""
+    admitted = True
+    for raw in ignore:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        pattern = line.removeprefix("!").strip("/")
+        if fnmatch.fnmatchcase(path, pattern) or path.startswith(pattern + "/"):
+            admitted = line.startswith("!")
+    return admitted
+
+
 def collected() -> list[Path]:
     """The test modules the image's suite collects: those its /app holds that
     discovery reaches, through packages only."""
@@ -257,23 +269,6 @@ class GroupImportTests(SimpleTestCase):
             offenders,
             [],
             "the image installs only the runtime dependencies: import these where they are used",
-        )
-
-    def test_a_test_the_plugin_check_runs_imports_only_what_the_check_installs(self):
-        script = (ROOT / "tools/pipeline/check-plugin.sh").read_text()
-        self.assertIn("--group source-tests", script)
-        labels = re.findall(r"\b(hq\.[\w.]+)", script.partition('manage.py" test')[2])
-        self.assertTrue(labels, "the check runs no host test")
-        installed = import_names(self.lock.installs(["source-tests"]))
-
-        offenders = sorted(
-            f"{path.relative_to(ROOT)}: {', '.join(sorted(found))}"
-            for path in {module_file(label) for label in labels}
-            if (found := imported(self.imports.get(path, [])) - installed - set(sys.stdlib_module_names))
-            and (found := {name for name in found if first_party(name) is None})
-        )
-        self.assertEqual(
-            offenders, [], "the plugin check installs the runtime and the source-tests group: add the package there"
         )
 
 

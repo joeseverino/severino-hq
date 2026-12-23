@@ -1,29 +1,44 @@
 """What a workflow instance's own page shows beside the read of it
-(``jobs/workflow_detail.html``, ``sequence_reads.get_sequence``): its way as
+(``sequence_reads.get_sequence``): its way as
 its reader may read it, what it changes and where, who asked for it and when
 it ended, the press its row offers, and every audit entry of its chain."""
 
+from dataclasses import dataclass
 from typing import Any
 
-from hq.domains.control_plane.models import WorkflowInstance
+from hq.domains.control_plane.models import ApprovalState, WorkflowInstance
+from hq.domains.jobs.models import JobState
 
-from .asks import Held
+from .action_links import READ_NOW_CAPABILITY, Press, offer
 from .dashboard import readable_queue
 from .decisions import Doing, decision, doing
 from .entity_links import EntityLink, declared_link, entity_link, record_link
-from .history import ENTRIES, HistoryGroup, chains_made
+from .history import ENTRIES, chains_made
 from .instance_rows import Carried, asker, by_id, carried, newest, reads, way
 from .labels import Listed
+from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .projection import projection_scope
 from .routes import reverse
 from .security import web_principal
 from .sequences import named
 from .tables import Fact
+from .tone import Toned
 
 
-def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user: Any) -> dict[str, Any]:
-    """The context of the page at ``url`` of the instance ``row``, or, before
+@dataclass(frozen=True, slots=True)
+class WorkflowPage:
+    """What the page of an instance shows, and whether and how it is read again."""
+
+    sections: tuple[Section, ...] = ()
+    state: Toned | None = None
+    actions: tuple[PageAction, ...] = ()
+    follows: str = "estate"
+    live: bool = False
+
+
+def workflow_page(row: WorkflowInstance | None, name: str, url: str, *, user: Any) -> WorkflowPage:
+    """The page at ``url`` of the instance ``row``, or, before
     any work is filed in it, of the subject ``name``, for ``user``, who may
     read it: the resource layer answered its read first."""
 
@@ -31,7 +46,7 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
     workflow, _, key = name.partition(":")
     with projection_scope():
         if (spec := named(workflow)) is None:
-            return {}
+            return WorkflowPage()
         if row is not None:
             sequence, held = way(spec, row, principal), carried(row)
         else:
@@ -40,32 +55,32 @@ def workflow_context(row: WorkflowInstance | None, name: str, url: str, *, user:
             sequence = spec.of(subject, key) if subject is not None else None
             held = (spec.carries(subject) if spec.carries and subject is not None else None) or Carried()
         if sequence is None:
-            return {}
+            return WorkflowPage()
         item = next(iter(readable_queue(principal, only=lambda row: row["instance"] == name)), None)
         listed = decision(item) if item is not None else None
-        asks = Held.NEEDS_APPROVAL if item is not None and doing(item) == Doing.APPROVE else None
-        at = sequence.at or next(iter(sequence.steps[-1:]), None)
-        shown = {
-            "workflow": sequence,
-            "state": (at.standing.mark if at else None) or asks,
-            "facts": _facts(held, row, asker(row, principal) if row else ""),
-            "actions": tuple(
-                PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url)
-            )
+        asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None
+        done = JobState.SUCCEEDED if sequence.steps else None
+        actions = (
+            tuple(PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url))
             if listed and (row is None or row.ended_at is None)
-            else (),
-        }
-        if row is None:
-            return shown
+            else ()
+        )
+        if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
+            actions = (PageAction.of(read),)
         # Of its requests, those its reader may read.
-        asked = [each for each in row.requests if reads(str(each.pk), principal)]
-        log = chains_made(*asked, *row.runs) if offered(user, reverse("core:audit_list")) else ()
-    return {
-        **shown,
-        "row": row,
-        "entries": (HistoryGroup(log),) if log else (),
-        "entries_heading": ENTRIES,
-    }
+        asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
+        log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
+        return WorkflowPage(
+            (
+                Section("Workflow", _facts(held, row, asker(row, principal) if row else "")),
+                Section("Steps", Steps(sequence, actions)),
+                Section(ENTRIES, History(log), folded=True),
+            ),
+            (sequence.at.standing.mark if sequence.at else done) or asks,
+            actions,
+            sequence.follows or "estate",
+            sequence.live,
+        )
 
 
 def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:

@@ -7,9 +7,10 @@ findings raised about the tailnet, and each tailnet reading HQ could not read
 with the reason. None of them derives a fact the others cannot return.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
+from hq.domains.control_plane.observations.tailscale import PolicyGrant, PolicySSHRule, PolicyTag
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
@@ -39,7 +40,6 @@ from .tailnet import (
     policy,
 )
 from .tailnet_ports import grant_ports
-from .tailnet_presence import tailnet_presence
 from .tailnet_signers import Signer, signers
 from .tone import Tone
 from .topology import derive_topology
@@ -55,17 +55,19 @@ def tailnet_providers() -> frozenset[str]:
 
 
 @dataclass(frozen=True, slots=True)
-class NamedRule:
+class NamedRule[R: (PolicyGrant, PolicySSHRule)]:
     """A grant or shell rule, and the machines its sources and destinations name."""
 
-    rule: dict
+    rule: R
     sources: tuple[PolicyName, ...]
     destinations: tuple[PolicyName, ...]
+    # Each port entry a grant opens, with its name.
+    ports: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class TagRow:
-    tag: dict
+    tag: PolicyTag
     devices: tuple[EntityLink, ...]
     # Devices were read and none of them has this tag.
     unworn: bool = False
@@ -79,8 +81,8 @@ class TailnetContext:
     settings: dict[str, str | tuple[PolicyName, ...]]
     # The findings page filtered to the rule a setting breaks, by its label.
     problems: dict[str, str]
-    grants: tuple[NamedRule, ...]
-    ssh_rules: tuple[NamedRule, ...]
+    grants: tuple[NamedRule[PolicyGrant], ...]
+    ssh_rules: tuple[NamedRule[PolicySSHRule], ...]
     tags: tuple[TagRow, ...]
     findings: tuple[Finding, ...]
     # Each key tailnet lock trusts to sign, and the machine holding it.
@@ -161,21 +163,19 @@ class TailnetContext:
             ],
             "grants": [_grant(item) for item in self.grants],
             "ssh_rules": [_rule(item) for item in self.ssh_rules],
-            "groups": [
-                {"name": group.get("name", ""), "members": list(group.get("members") or ())} for group in found.groups
-            ],
+            "groups": [{"name": group.name, "members": list(group.members)} for group in found.groups],
             "tags": [
                 {
-                    "name": row.tag.get("name", ""),
-                    "owners": list(row.tag.get("owners") or ()),
+                    "name": row.tag.name,
+                    "owners": list(row.tag.owners),
                     "machines": [as_written(link) for link in row.devices],
                 }
                 for row in self.tags
             ],
-            "services": [dict(service) for service in found.services],
-            "app_connectors": [dict(connector) for connector in found.app_connectors],
+            "services": [service.stored() for service in found.services],
+            "app_connectors": [connector.stored() for connector in found.app_connectors],
             "funnel": list(found.funnel) if found.funnel is not None else None,
-            "tests": [dict(test) for test in found.tests],
+            "tests": [test.stored() for test in found.tests],
             "locked_out": list(found.locked_out),
             "signers": [
                 {"key": signer.key, "votes": signer.votes, "machine": signer.machine or None} for signer in self.signers
@@ -190,19 +190,19 @@ def _names(names: tuple[PolicyName, ...]) -> list[dict[str, Any]]:
     return [as_written(name) for name in names]
 
 
-def _grant(item: NamedRule) -> PolicyGrantPart:
+def _grant(item: NamedRule[PolicyGrant]) -> PolicyGrantPart:
     return {
         **_rule(item),
-        "ports": [{"entry": entry, "name": name} for entry, name in item.rule.get("ports") or ()],
+        "ports": [{"entry": entry, "name": name} for entry, name in item.ports],
     }
 
 
-def _rule(item: NamedRule) -> PolicyRulePart:
-    shown = {key: value for key, value in item.rule.items() if key not in ("src", "dst", "ports")}
+def _rule(item: NamedRule[PolicyGrant] | NamedRule[PolicySSHRule]) -> PolicyRulePart:
+    written: dict[Any, Any] = item.rule.stored()
     return {
-        **shown,
-        "src": list(item.rule.get("src") or ()),
-        "dst": list(item.rule.get("dst") or ()),
+        **written,
+        "src": list(item.rule.src),
+        "dst": list(item.rule.dst),
         "sources": _names(item.sources),
         "destinations": _names(item.destinations),
     }
@@ -288,15 +288,14 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
 
     with projection_scope():
         found = policy()
-        found = replace(found, grants=grant_ports(found.grants))
         names = PolicyNames(hosts=found.hosts)
         known = devices()
         carried = tagged(known, names)
-        worn = {tag for device in known.values() for tag in device.tags}
+        worn = {tag for device in known.values() for tag in device.tags or ()}
         unread, refusal = _sight()
         findings = _findings(principal)
         # A key nobody is seen to hold is an unknown signer only once every device's key was read.
-        keys_read = all(presence.lock_key is not None for presence in tailnet_presence().values())
+        keys_read = all(device.lock_key is not None for device in known.values())
         held = tuple(signer for signer in signers() if signer.machine or keys_read)
         return TailnetContext(
             policy=found,
@@ -305,18 +304,15 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
             problems=_setting_problems(findings),
             signers=signers(),
             grants=tuple(
-                NamedRule(rule, names.of(rule.get("src") or ()), names.of(rule.get("dst") or ()))
-                for rule in found.grants
+                NamedRule(grant, names.of(grant.src), names.of(grant.dst), ports)
+                for grant, ports in grant_ports(found.grants)
             ),
-            ssh_rules=tuple(
-                NamedRule(rule, names.of(rule.get("src") or ()), names.of(rule.get("dst") or ()))
-                for rule in found.ssh_rules
-            ),
+            ssh_rules=tuple(NamedRule(rule, names.of(rule.src), names.of(rule.dst)) for rule in found.ssh_rules),
             tags=tuple(
                 TagRow(
                     tag,
-                    carried.get(str(tag.get("name") or ""), ()),
-                    unworn=bool(known) and tag.get("name") not in worn,
+                    carried.get(tag.name, ()),
+                    unworn=bool(known) and tag.name not in worn,
                 )
                 for tag in found.tags
             ),

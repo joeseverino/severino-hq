@@ -42,6 +42,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.web_writes import execute_posted
+from hq.platform.core.models import free_slug
 
 __all__ = [
     "KEPT",
@@ -74,6 +75,7 @@ __all__ = [
     "every_call",
     "execute_capability",
     "execute_posted",
+    "free_slug",
     "mcp_principal",
     "stored",
     "web_principal",

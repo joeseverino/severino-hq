@@ -92,7 +92,7 @@
       }
     },
     {
-      "description": "mise.toml's go is a template that reads go.mod's toolchain line, which the rule above moves; mise reads go.mod only from controller/ and below, so the template stays, and Renovate would read its text as a version.",
+      "description": "mise.toml's go is a template that reads go.mod's toolchain line, which the rule above moves, and Renovate would read its text as a version.",
       "matchManagers": ["mise"],
       "matchDepNames": ["go"],
       "enabled": false

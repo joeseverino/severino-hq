@@ -65,12 +65,12 @@ def _supply_chain(item: Any) -> dict[str, Any]:
     against those packages, fixed versions included."""
 
     standing = item.standing
-    provenance = standing.provenance or {}
+    provenance, attested = standing.provenance, standing.attested
     return {
         "source": standing.upstream,
         "source_known_by": standing.source_from,
         "provenance": (
-            {key: provenance.get(key, "") for key in ("format", "revision", "builder")}
+            {key: getattr(provenance, key) for key in ("format", "revision", "builder")}
             | {
                 "built_at": iso(standing.built_at),
                 "built_on": list(standing.built_on),
@@ -80,17 +80,15 @@ def _supply_chain(item: Any) -> dict[str, Any]:
             else None
         ),
         "packages": standing.packages,
-        "sbom": str((standing.attested or {}).get("sbom", "") or ""),
-        "attestations_unread": str((standing.attested or {}).get("unread", "") or "")
-        if standing.attested
-        else NotRead("its registry").words,
+        "sbom": attested.sbom if attested else "",
+        "attestations_unread": attested.unread if attested else NotRead("its registry").words,
         "vulnerabilities_read_at": iso(standing.checked_at),
         "vulnerabilities": [
-            {key: finding.get(key, "") for key in ("id", "package", "installed", "severity", "summary", "url")}
-            | {"fixed": list(finding.get("fixed") or ())}
+            {key: getattr(finding, key) for key in ("id", "package", "installed", "severity", "summary", "url")}
+            | {"fixed": list(finding.fixed)}
             for finding in standing.findings
         ],
-        "urgent": [finding.get("id", "") for finding in standing.urgent],
+        "urgent": [finding.id for finding in standing.urgent],
     }
 
 
@@ -138,19 +136,10 @@ def serialize_container(item: Any) -> ContainerRecord:
             "summary": standing.summary,
             "newer": list(standing.newer),
             "latest": standing.latest,
-            "release": (
-                {
-                    "tag": standing.release.get("tag", ""),
-                    "url": standing.release.get("url", ""),
-                    "published": iso(standing.release.get("published")),
-                }
-                if standing.release
-                else None
-            ),
+            "release": (_release(standing.release)),
             "advisories": [
-                {key: advisory.get(key, "") for key in ("id", "severity", "summary", "url")}
-                | {"vulnerabilities": [list(pair) for pair in advisory.get("vulnerabilities") or ()]}
-                for advisory in standing.advisories
+                said | {"vulnerabilities": [list(pair) for pair in advisory.vulnerabilities]}
+                for advisory, said in zip(standing.advisories, _advisories(standing.advisories), strict=True)
             ],
             "unmatched_advisories": standing.unmatched,
             "unread": standing.unread,
@@ -168,7 +157,7 @@ def serialize_container(item: Any) -> ContainerRecord:
             if (managed := managed_by(item)) is not None
             else None
         ),
-        "runtime": dict(item.runtime) if item.runtime is not None else None,
+        "runtime": item.runtime.stored() | {"host": item.machine.name} if item.runtime is not None else None,
         "usage": _usage(item.usage),
         "posture": serialize_measurement(item.posture),
         "supply_chain": _supply_chain(item) | {"standard": serialize_measurement(item.supply_chain)},
@@ -205,8 +194,12 @@ def get_container(address: str) -> ContainerRecord:
     return _one(containers, address, serialize_container)
 
 
+def _release(release: Any) -> dict[str, Any] | None:
+    return release and {"tag": release.tag, "url": release.url, "published": iso(release.published_at)}
+
+
 def _advisories(items) -> list[dict[str, Any]]:
-    return [{key: item.get(key, "") for key in ("id", "severity", "summary", "url")} for item in items]
+    return [{key: getattr(item, key) for key in ("id", "severity", "summary", "url")} for item in items]
 
 
 def serialize_plan(plan: Any) -> UpgradeRecord:
@@ -218,18 +211,10 @@ def serialize_plan(plan: Any) -> UpgradeRecord:
         plan,
         UpgradeRecord,
         address=plan.container.address,
-        release=(
-            {
-                "tag": plan.release.get("tag", ""),
-                "url": plan.release.get("url", ""),
-                "published": iso(plan.release.get("published")),
-            }
-            if plan.release
-            else None
-        ),
+        release=_release(plan.release),
         fixes=_advisories(plan.fixes),
         introduces=_advisories(plan.introduces),
-        data=[dict(mount) for mount in plan.data],
+        data=[mount.stored() for mount in plan.data],
         **ends,
     )
 

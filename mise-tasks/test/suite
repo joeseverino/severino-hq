@@ -3,7 +3,6 @@
 #MISE hide=true
 #MISE extends="django"
 #MISE env={DJANGO_DEBUG=false}
-#MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 
 # DJANGO_DEBUG unset: the settings take the defaults production takes (secure
@@ -12,13 +11,8 @@
 # hq/platform/core/test_runner.py makes workers safe on the WAL database.
 # Coverage follows the workers, and its report combines their data and judges
 # it against the floor (pyproject.toml), printing its verdict after the total
-# and exiting 2 under it. On GitHub it also records what each test module ran,
-# which fast selects tests by (tools/gate/ran.py): each class's lines kept
-# under its module's name (hq/platform/core/run_report.py ``measuring``), and
-# the record goes to the step's output for the artifact the workflow keeps.
+# and exiting 2 under it.
 set -eu
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
@@ -27,21 +21,8 @@ status=0
 # stopped would otherwise be combined into this one's total.
 mkdir -p var/coverage
 uv run coverage erase
-tree=""
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    tree="$(uv run python -m tools.gate.ran --tree)"
-    export HQ_TEST_RECORD=1
-fi
 uv run coverage run manage.py test --noinput --parallel auto --durations 10 >"$log" 2>&1 || status=$?
 cat "$log"
-# Every class's seconds and the run's CPU beside its wall, kept per Python
-# whether or not the run passed, so where a run's time went is read from data
-# rather than gate totals. The runner writes the same table to the job summary.
-classes="$(awk '/^Slowest test classes/ { on = 1; print; next } on && /^  / { print; next } { on = 0 }' "$log")"
-if [ -n "$classes" ]; then
-    mkdir -p var/gate
-    printf '%s\n' "$classes" >"var/gate/test-classes-${UV_PYTHON:-default}.txt"
-fi
 [ "$status" -eq 0 ]
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     ran="$(sed -nE 's/^Ran ([0-9]+) tests? in ([0-9.]+)s$/\1 tests in \2s/p' "$log")"
@@ -64,10 +45,6 @@ total="$(uv run coverage report --format=total --precision=2)" || {
     exit "$status"
 }
 echo "coverage ${total}%"
-if [ -n "$tree" ]; then
-    uv run python -m tools.gate.ran --write var/coverage/data "$tree" var/test-record/record.json
-    echo "record=${tree}" >>"$GITHUB_OUTPUT"
-fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "### Suite coverage ${total}%" >>"$GITHUB_STEP_SUMMARY"
 fi

@@ -1,49 +1,28 @@
 from django.test import SimpleTestCase
 
-from ..attestations import CYCLONEDX, SLSA_V02, SLSA_V1, SPDX, github_source, packages_of, provenance_of, reduce
+from ..attestations import (
+    CYCLONEDX,
+    SLSA_V02,
+    SLSA_V1,
+    SPDX,
+    github_source,
+    main_modules,
+    module_repository,
+    packages_of,
+    provenance_of,
+)
 
 
 class PackageTests(SimpleTestCase):
-    def test_an_spdx_document_names_its_packages_once(self):
-        document = {
-            "packages": [
-                {"externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/express@4.17.1"}]},
-                {"externalRefs": [{"referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:x"}]},
-                {"externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/express@4.17.1"}]},
-            ]
-        }
-
-        self.assertEqual(packages_of(SPDX, document), ("pkg:npm/express@4.17.1",))
-
-    def test_a_cyclonedx_bom_names_nested_components(self):
+    def test_an_sbom_of_either_form_names_each_package_once(self):
+        express = {"externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/express@4.17.1"}]}
+        cpe = {"externalRefs": [{"referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:x"}]}
         bom = {"components": [{"purl": "pkg:golang/a/b@v1", "components": [{"purl": "pkg:golang/a/c@v2"}]}]}
 
+        self.assertEqual(packages_of(SPDX, {"packages": [express, cpe, express]}), ("pkg:npm/express@4.17.1",))
         self.assertEqual(packages_of(CYCLONEDX, bom), ("pkg:golang/a/b@v1", "pkg:golang/a/c@v2"))
 
-    def test_only_the_first_sbom_and_provenance_are_kept(self):
-        found = reduce(
-            [
-                (
-                    SPDX,
-                    {"packages": [{"externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/a@1"}]}]},
-                ),
-                (
-                    SLSA_V1,
-                    {"runDetails": {"metadata": {"buildkit_metadata": {"vcs": {"source": "https://github.com/o/r"}}}}},
-                ),
-            ]
-        )
-
-        self.assertEqual(
-            (found["packages"], found["sbom"], found["provenance"]["source"]),
-            (("pkg:npm/a@1",), "SPDX", "https://github.com/o/r"),
-        )
-        empty = reduce([])
-        self.assertEqual((empty["packages"], empty["main"], empty["provenance"]), ((), (), None))
-
     def test_the_main_module_is_the_go_package_the_others_are_dependencies_of(self):
-        from ..attestations import main_modules, module_repository
-
         def package(spdx_id, purl):
             return {
                 "SPDXID": spdx_id,

@@ -11,7 +11,6 @@ What a request derived, waited for another thread to derive, and was served
 while refreshed, is named in its ``Server-Timing`` (``timed``).
 """
 
-import logging
 import pickle
 import threading
 from collections import OrderedDict
@@ -23,9 +22,6 @@ from datetime import datetime
 from time import monotonic
 from typing import Any
 
-logger = logging.getLogger("severino.derivations")
-
-
 # ----- One thread derives an answer ---------------------------------------------
 
 
@@ -35,9 +31,9 @@ class _InFlight:
     since storing waits for the write lock and a waiter needs only the answer."""
 
     done: threading.Event = field(default_factory=threading.Event)
-    # The answer and its moment, pickled as the cache would keep them, so no
-    # two threads share one object.
-    answer: bytes = b""
+    # The answer pickled as the cache keeps it, so no two threads share one
+    # object, and its moment; None until it is derived, or where it cannot be.
+    answer: tuple[bytes, datetime | None] | None = None
 
 
 # The answers being derived right now, by key. A second thread that wants one
@@ -64,26 +60,24 @@ def awaited(key: Hashable | None, name: str) -> tuple[Any, datetime | None] | No
     began = monotonic()
     done = flight.done.wait(WAITS)
     note("awaited", name, (monotonic() - began) * 1000)
-    if not done or not flight.answer:
+    if not done or flight.answer is None:
         return None
-    return pickle.loads(flight.answer)  # noqa: S301 - pickled by this process, as the cache's values are
+    value, until = flight.answer
+    return pickle.loads(value), until  # noqa: S301 - pickled by this process, as the cache's values are
 
 
 @contextmanager
-def deriving(key: Hashable | None) -> Iterator[Callable[[Any, datetime | None], None]]:
+def deriving(key: Hashable | None) -> Iterator[Callable[[bytes | None, datetime | None], None]]:
     """Say that ``key`` is being derived, until it has been stored or failed;
-    what it yields hands the answer to those waiting, as soon as it is derived."""
+    what it yields hands the pickled answer to those waiting, as soon as it is derived."""
 
     flight = _InFlight()
     with _IN_FLIGHT_LOCK:
         mine = key is not None and _IN_FLIGHT.setdefault(key, flight) is flight
 
-    def derived(value: Any, until: datetime | None) -> None:
+    def derived(value: bytes | None, until: datetime | None) -> None:
         if mine:
-            try:
-                flight.answer = pickle.dumps((value, until))
-            except Exception:  # an answer that cannot be pickled is not handed on, nor stored
-                logger.debug("A derived answer could not be handed on.", exc_info=True)
+            flight.answer = (value, until) if value is not None else None
             flight.done.set()
 
     try:

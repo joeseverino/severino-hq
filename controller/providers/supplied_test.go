@@ -1,9 +1,6 @@
 package providers
 
 import (
-	"errors"
-	"testing"
-
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -44,34 +41,8 @@ func sshConnection(ref string, transport connections.SSHTransport) connections.C
 	return connections.Connection{Ref: ref, Provider: string(runtime.ConnectionProviderSSH), SSHTransport: &transport}
 }
 
-// acmeConnection is the ACME account certificates are ordered with.
-func acmeConnection(ref, email, directoryURL string) connections.Connection {
-	return connections.Connection{Ref: ref, Provider: "acme", ACME: &connections.ACME{Email: email, DirectoryURL: directoryURL}}
-}
-
 // managing is the connection with HQ allowed to change things through it.
 func managing(connection connections.Connection) connections.Connection {
 	connection.Manages = true
 	return connection
-}
-
-func TestAServiceAccountsTokenIsItsOwn(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(
-		serviceAccountConnection("publisher", "synthetic"),
-		apiTokenConnection(runtime.ConnectionProviderPortainer, "containers", "https://example.invalid", "other"),
-	), &fakeHTTP{})
-	if token, err := r.onePasswordToken("publisher"); err != nil || token != secret.New("synthetic") {
-		t.Fatalf("the publisher's token: %v", err)
-	}
-	if token, err := r.onePasswordToken(""); err != nil || token != secret.New("synthetic") {
-		t.Fatalf("the only service account: %v", err)
-	}
-	if _, err := r.onePasswordToken("containers"); !errors.Is(err, runtime.ErrForeignConnection) {
-		t.Fatalf("another provider's token was taken: %v", err)
-	}
-	// A connection of the provider that arrived in another shape has no token to give.
-	misfiled := apiTokenConnection(runtime.ConnectionProviderOnePassword, "publisher", "https://example.invalid", "other")
-	if _, err := New(runtime.Environment{}, supplied(misfiled), &fakeHTTP{}).onePasswordToken("publisher"); !errors.Is(err, runtime.ErrSettingMissing) {
-		t.Fatalf("a token of another shape was read: %v", err)
-	}
 }

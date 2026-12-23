@@ -6,7 +6,6 @@ answers. The query log leaves the controller only as the aggregate
 ``AdGuardQuerySummaryRecord`` names: per rewritten name, never a query.
 """
 
-from collections.abc import Mapping
 from datetime import timedelta
 from ipaddress import ip_address
 from typing import Any
@@ -19,6 +18,7 @@ lazy from hq.platform.application.reach import network_of
 
 from ..names import normalized_hostname
 from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .join_keys import Address, Hostname, Upstream
 
 CLIENT_KIND = "adguard.client"
 QUERY_KIND = "adguard.query_summary"
@@ -47,8 +47,8 @@ class RewriteRecord(ObservationRecord):
     """One name AdGuard answers with an address."""
 
     connection_ref: str = ""
-    domain: str
-    answer: str
+    domain: Hostname
+    answer: Upstream
     # Whether AdGuard answers it: a rewrite can be switched off there.
     enabled: bool = True
 
@@ -61,8 +61,8 @@ class AdGuardClientRecord(ObservationRecord):
     source: str
     # The client's identifiers: addresses, CIDRs, MACs or ClientIDs.
     ids: tuple[str, ...] = ()
-    # The identifiers that are single addresses: the join keys.
-    addresses: tuple[str, ...] = ()
+    # The identifiers that are single addresses.
+    addresses: tuple[Address, ...] = ()
     # Persistent clients only.
     use_global_settings: bool | None = None
     filtering_enabled: bool | None = None
@@ -78,7 +78,7 @@ class AdGuardQuerySummaryRecord(ObservationRecord):
     """One rewritten name over the window: counts, never the queries."""
 
     connection_ref: str = ""
-    domain: str
+    domain: Hostname
     queries: int = 0
     blocked: int = 0
     client_count: int = 0
@@ -113,6 +113,20 @@ class AdGuardDnsRecord(ObservationRecord):
     querylog_enabled: bool | None = None
     querylog_retention_hours: float | None = None
     anonymize_client_ip: bool | None = None
+
+    @property
+    def listens_at(self) -> tuple[Address, ...]:
+        """The addresses the DNS server answers on; the unspecified address names none."""
+
+        found = []
+        for item in self.dns_addresses:
+            try:
+                address = ip_address(item)
+            except ValueError:  # noqa: S112 - an entry that is no address is no address served on
+                continue
+            if not address.is_unspecified:
+                found.append(str(address))
+        return tuple(found)
 
 
 CLIENTS_KEPT = 10
@@ -162,23 +176,23 @@ def is_local(host: str) -> bool:
     return network_of(host) in {"loopback", "tailnet", "network"}
 
 
-def plain_upstreams(record: Mapping[str, Any]) -> tuple[str, ...]:
+def plain_upstreams(record: AdGuardDnsRecord) -> tuple[str, ...]:
     """Upstreams queried over unencrypted DNS off the site."""
 
     return tuple(
         dict.fromkeys(
-            str(item.get("host", ""))
-            for item in record.get("upstreams") or ()
-            if item.get("transport") == "dns" and item.get("host") and not is_local(item["host"])
+            item.host
+            for item in record.upstreams or ()
+            if item.transport == "dns" and item.host and not is_local(item.host)
         )
     )
 
 
-def _dns_facts(record: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+def _dns_facts(record: AdGuardDnsRecord) -> tuple[tuple[str, str], ...]:
     found: list[tuple[str, str]] = []
-    if record.get("protection_enabled") is False:
+    if record.protection_enabled is False:
         found.append((PROTECTION_OFF, "Off"))
-    if record.get("filtering_enabled") is False:
+    if record.filtering_enabled is False:
         found.append((FILTERING_OFF, "Off"))
     found.extend((PLAIN_UPSTREAM, host) for host in plain_upstreams(record))
     return tuple(found)
@@ -188,12 +202,12 @@ def _dns_facts(record: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
 UNUSED_AFTER_HOURS = 12
 
 
-def _query_facts(record: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
-    if record.get("queries"):
+def _query_facts(record: AdGuardQuerySummaryRecord) -> tuple[tuple[str, str], ...]:
+    if record.queries:
         return ()
-    if float(record.get("window_hours") or 0) < UNUSED_AFTER_HOURS:
+    if record.window_hours < UNUSED_AFTER_HOURS:
         return ()
-    return ((NAME_UNUSED, str(record.get("domain", ""))),)
+    return ((NAME_UNUSED, record.domain),)
 
 
 def window_phrase(hours: Any) -> str:
@@ -206,58 +220,40 @@ def window_phrase(hours: Any) -> str:
     return Span(timedelta(hours=max(1.0, value)))
 
 
-def _query_title(record: Mapping[str, Any]) -> str:
-    window = window_phrase(record.get("window_hours"))
-    queries = int(record.get("queries") or 0)
+def _query_title(record: AdGuardQuerySummaryRecord) -> str:
+    window = window_phrase(record.window_hours)
+    queries = record.queries
     if not queries:
         return f"Not looked up in the last {window}"
-    clients = int(record.get("client_count") or 0)
+    clients = record.client_count
     text = f"{counted(queries, 'lookup')} from {counted(clients, 'device')} in {window}"
-    blocked = int(record.get("blocked") or 0)
+    blocked = record.blocked
     if blocked:
         text = f"{text}, {blocked:,} blocked"
-    names = [
-        str(client.get("name") or client.get("address") or "")
-        for client in (record.get("clients") or ())[:_CLIENTS_NAMED]
-    ]
-    names = [name for name in names if name]
+    named = (client.name or client.address for client in (record.clients or ())[:_CLIENTS_NAMED])
+    names = [name for name in named if name]
     if not names:
         return text
     more = clients - len(names)
     return f"{text}: {', '.join(names)}" + (f" and {more:,} more" if more > 0 else "")
 
 
-def _dns_title(record: Mapping[str, Any]) -> str:
-    parts = [f"AdGuard {record.get('version', '')}".strip()]
-    if record.get("protection_enabled") is False:
+def _dns_title(record: AdGuardDnsRecord) -> str:
+    parts = [f"AdGuard {record.version}".strip()]
+    if record.protection_enabled is False:
         parts.append("protection off")
-    if record.get("filtering_enabled") is False:
+    if record.filtering_enabled is False:
         parts.append("filtering off")
     return str(dotted(*parts))
 
 
-def _listen_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
-    """Addresses the DNS server answers on; the unspecified address names none."""
-
-    found = []
-    for item in record.get("dns_addresses") or ():
-        try:
-            address = ip_address(str(item))
-        except ValueError:  # noqa: S112 - an entry that is no address is no address served on
-            continue
-        if not address.is_unspecified:
-            found.append(str(address))
-    return tuple(found)
-
-
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         CLIENT_KIND,
         "adguard",
         "DNS client",
         AdGuardClientRecord,
-        addresses=lambda record: tuple(record.get("addresses") or ()),
-        title=lambda record: str(record.get("name") or next(iter(record.get("addresses") or ()), "")),
+        title=lambda record: str(record.name or next(iter(record.addresses), "")),
         relation="Name in AdGuard",
     ),
     ObservationSpec(
@@ -267,7 +263,6 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         AdGuardQuerySummaryRecord,
         # By name only: joined to a device, the aggregate would become a list of
         # what that device looks up.
-        hostnames=lambda record: (str(record.get("domain", "")),),
         title=_query_title,
         counts=True,
         relation="DNS lookups",
@@ -279,7 +274,6 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "adguard",
         "DNS server",
         AdGuardDnsRecord,
-        addresses=_listen_addresses,
         title=_dns_title,
         relation="DNS server",
         facts=_dns_facts,

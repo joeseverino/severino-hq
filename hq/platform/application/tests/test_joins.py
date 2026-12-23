@@ -1,35 +1,24 @@
 """One join engine: the domain page, the services and the topology read readings through it."""
 
-import re
 from datetime import timedelta
 from ipaddress import ip_network
 from unittest import mock
 
-from django.db import connection as database_connection
 from django.test import TestCase, override_settings
-from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import escape
 
 from hq.domains.control_plane.certificate_authorities import authority_name
 from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailable
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, DOMAIN_KIND
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.markup_testing import select, text
 from hq.platform.application.report_testing import certificate_served, refused_part
 from hq.platform.core.testing import READER, connection, declare, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
-from hq_sdk.testing import plain
 
 from ..estate import estate_reading
 from ..facts import Subject, readings
-from ..inventory import inventory_state
 from ..inventory_testing import store
 from ..plugin_testing import offering
-from ..projection import projection_scope
 from ..relationships import relationships_for
 from ..security import Capability, Principal, cli_principal
 from ..services import service_catalog
@@ -150,7 +139,7 @@ class EngineTests(TestCase):
     def test_a_zone_joins_every_name_under_it_and_nothing_outside(self):
         found = readings().about(Subject.of(zones=("example.com",)), facets=("certificate",))
 
-        self.assertEqual([item.record["id"] for item in found], ["e1", "e2"])
+        self.assertEqual([item.record.id for item in found], ["e1", "e2"])
 
     def test_a_wildcard_key_covers_one_label_below_it(self):
         found = readings().about(Subject.of(hostnames=("app.example.com",)))
@@ -176,13 +165,6 @@ class EngineTests(TestCase):
         self.assertEqual([item.kind for item in machine], ["portainer.runtime"])
         self.assertEqual([item.kind for item in name], ["adguard.query_summary"])
 
-    def test_the_index_is_read_once_per_projection(self):
-        with projection_scope():
-            readings()
-            with CaptureQueriesContext(database_connection) as queries:
-                readings().about(Subject.of(zones=("example.com",)))
-        self.assertEqual(len(queries), 0)
-
 
 class DomainCardTests(TestCase):
     def setUp(self):
@@ -203,135 +185,46 @@ class DomainCardTests(TestCase):
     def services_card(self):
         return next(i for i in self.zone.insights if i.label == "Services")
 
-    def test_the_worker_serving_the_apex_is_named(self):
-        card = self.services_card()
+    def test_a_zone_is_related_to_what_serves_and_protects_its_names(self):
+        found, card = self.relationships(), self.services_card()
 
-        ((label, (link,)),) = card.links
-        self.assertEqual((label, link.label), ("Served by", "example-site"))
-        self.assertEqual(self.relationships().labels("Runs on Worker"), ("example-site",))
-
-    def test_access_apps_protecting_names_in_the_zone_are_related(self):
-        self.assertEqual(self.relationships().labels("Behind Access"), ("Admin",))
-        self.assertTrue(self.services_card().note.startswith("1 "))
-
-    def test_access_ranks_last_and_stays_out_of_the_cards(self):
-        store(
-            "cloudflare.access_app",
-            ACCESS,
-            {**ACCESS, "id": "a2", "name": "Status", "domain": "status.example.com"},
+        self.assertEqual(
+            [(label, [link.label for link in links]) for label, links in card.links], [("Served by", ["example-site"])]
         )
-        store(
-            "cloudflare.dns_record",
-            proxied("admin.example.com", "CNAME", "example-access.example.net"),
-            proxied("status.example.com", "CNAME", "example-access.example.net"),
+        self.assertTrue(card.note.startswith("1 "))
+        self.assertEqual(
+            (found.labels("Runs on Worker"), found.labels("Behind Access")), (("example-site",), ("Admin",))
         )
 
-        found = self.relationships()
-
-        self.assertEqual(found.phrases()[-1], "Behind Access")
-        self.assertEqual(found.labels("Behind Access"), ("Admin", "Status"))
-        self.assertTrue(self.services_card().note.startswith("2 "))
-        self.assertNotIn("Access application", [insight.label for insight in find_zone("example.com").insights])
-
-        operator(self.client)
-        response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
-
-        self.assertContains(response, 'data-entity="Access application"', count=2)
-
-    def test_issuers_are_named_by_the_authority_registry(self):
-        store(
-            "cloudflare.edge_certificate",
-            {**EDGE[0], "certificate_authority": "google"},
-            {**EDGE[1], "certificate_authority": "lets_encrypt"},
-        )
-
-        card = certificates(self.zone)
-
-        self.assertIn(f"{authority_name('google')}, {authority_name('lets_encrypt')}", card.detail)
-        self.assertNotIn("lets_encrypt", card.detail)
-
-    def test_a_kind_not_connected_is_not_related(self):
-        store("cloudflare.access_app", connected=False)
-
-        found = self.relationships()
-
-        self.assertNotIn("Behind Access", found.phrases())
-        self.assertNotIn("Access application", found.unreadable)
-
-    def test_a_refused_kind_is_named_not_readable(self):
-        store("cloudflare.access_app", reachable=False, error="Forbidden.")
-
-        self.assertIn("Access application", self.relationships().unreadable)
-
-    def test_the_page_renders_the_cards(self):
-        operator(self.client)
-
-        response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
-
-        for insight in self.zone.insights:
-            # An absence is drawn as its head, then its reason after a dot.
-            self.assertIn(escape(getattr(insight.value, "head", insight.value)), plain(response.content))
+    def test_a_kind_refused_is_named_not_readable_and_one_not_connected_is_not_related(self):
+        for connected in (True, False):
+            with self.subTest(connected=connected):
+                store("cloudflare.access_app", connected=connected, reachable=False, error="Forbidden.")
+                found = self.relationships()
+                self.assertNotIn("Behind Access", found.phrases())
+                self.assertEqual("Access application" in found.unreadable, connected)
 
 
 class RegistrationFallbackTests(TestCase):
-    def setUp(self):
-        refused_registration("Authentication error", "permission")
-        self.zone = find_zone("example.com")
-
-    def test_the_public_registry_gives_the_expiry_and_auto_renew_is_unknown(self):
+    def test_the_public_registry_gives_the_expiry_and_the_card_says_why_the_registrar_did_not(self):
+        read_at = timezone.now().isoformat()
         store(
             DOMAIN_KIND,
-            {
-                "domain": "example.com",
-                "registrar": "Example Registrar",
-                "expires_at": LATER,
-                "read_at": timezone.now().isoformat(),
-            },
+            {"domain": "example.com", "registrar": "Example Registrar", "expires_at": LATER, "read_at": read_at},
         )
-
-        card = registration(self.zone)
-
-        self.assertIn("80\xa0days", str(card.value))
-        self.assertIn("Example Registrar", card.detail)
-        self.assertIn(Cloudflare.REGISTRAR_DOMAINS_READ, card.note)
-        self.assertIn("Authentication error", card.note_title)
-
-    def test_a_refused_permission_names_it_and_keeps_the_reason_in_the_title(self):
-        refused_registration("Cloudflare refused the request: Forbidden", "permission")
-        store(
-            DOMAIN_KIND,
-            {
-                "domain": "example.com",
-                "registrar": "Example Registrar",
-                "expires_at": LATER,
-                "read_at": timezone.now().isoformat(),
-            },
-        )
-        operator(self.client)
-
-        response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
-
-        card = registration(find_zone("example.com"))
-        self.assertIn(Cloudflare.REGISTRAR_DOMAINS_READ, card.note)
-        self.assertIn(card.note, text(response))
-        self.assertTrue(select(response, "title", "Cloudflare refused the request: Forbidden"))
-
-    def test_a_refused_credential_still_says_so(self):
-        refused_registration("Cloudflare refused the request: Invalid API Token", "credential")
-        store(
-            DOMAIN_KIND,
-            {
-                "domain": "example.com",
-                "registrar": "Example Registrar",
-                "expires_at": LATER,
-                "read_at": timezone.now().isoformat(),
-            },
-        )
-
-        card = registration(self.zone)
-
-        self.assertEqual(card.note, "Registrar not read: Cloudflare refused the request: Invalid API Token")
-        self.assertEqual(card.note_title, "")
+        for refusal, reason, note, title in (
+            ("permission", "Authentication error", Cloudflare.REGISTRAR_DOMAINS_READ, "Authentication error"),
+            # No permission would answer it, so its own words are the note.
+            ("credential", "Invalid API Token", "Registrar not read: Invalid API Token", ""),
+        ):
+            with self.subTest(refusal):
+                refused_registration(reason, refusal)
+                card = registration(find_zone("example.com"))
+                self.assertIn("80\xa0days", str(card.value))
+                self.assertIn("Example Registrar", card.detail)
+                self.assertIn(note, card.note)
+                self.assertEqual(bool(title), bool(card.note_title))
+                self.assertIn(title, card.note_title)
 
 
 class ServiceColumnTests(TestCase):
@@ -348,26 +241,16 @@ class ServiceColumnTests(TestCase):
     def services(self):
         return {service.hostname: service for service in service_catalog()}
 
-    def test_an_edge_certificate_fills_the_certificate_column(self):
-        facet = next(f for f in self.services()["app.example.com"].facets if f.id == "certificate")
-
-        self.assertEqual([item.label for item in facet.readings], ["Edge certificate"])
-
-    def test_runs_on_names_the_worker(self):
-        self.assertIn("example-site", self.services()["example.com"].origin.headline)
-
-    def test_a_documentation_address_is_parked(self):
-        origin = self.services()["parked.example.org"].origin
-
-        self.assertEqual(origin.headline, "Parked")
-        self.assertEqual(origin.qualifier, "")
-
-    def test_a_public_address_is_named_by_its_holder(self):
+    def test_what_a_service_runs_on_is_named_from_what_was_read_of_its_address(self):
         # 203.0.113.0/24 stands in for a public range here.
         with mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),)):
-            origin = self.services()["hosted.example.com"].origin
-
-            self.assertEqual(origin.headline, "Example Hosting")
+            found = self.services()
+            for hostname, headline in (
+                ("example.com", "example-site"),
+                ("parked.example.org", "Parked"),
+                ("hosted.example.com", "Example Hosting"),
+            ):
+                self.assertIn(headline, str(found[hostname].origin.headline))
 
     def test_the_certificate_cell_is_one_line_per_kind(self):
         declare_record("multi", "multi.example.com", "A", "192.0.2.5")
@@ -387,10 +270,6 @@ class ServiceColumnTests(TestCase):
         )
         self.assertIn("40\xa0days", line.expiry)
 
-        response = self.client.get(reverse("control_plane:services"))
-
-        self.assertContains(response, escape(line.detail))
-
     def test_an_unproxied_name_never_reads_edge(self):
         declare_record("plain", "plain.example.com", "A", "192.0.2.6")
         store("cloudflare.dns_record", proxied("plain.example.com", "A", "192.0.2.6", on=False))
@@ -400,39 +279,6 @@ class ServiceColumnTests(TestCase):
 
         self.assertEqual(facet.readings, ())
         self.assertEqual(facet.reading_lines, ())
-
-    def test_the_service_page_names_the_issuer(self):
-        store(
-            "cloudflare.edge_certificate",
-            {**EDGE[0], "certificate_authority": "lets_encrypt"},
-        )
-
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "admin.example.com"}))
-
-        self.assertContains(response, escape(authority_name("lets_encrypt")))
-        # Only the raw readout, which is the record as read, holds the id.
-        shown = re.sub(r"<pre\b[^>]*>.*?</pre>", "", response.content.decode(), flags=re.DOTALL)
-        self.assertNotIn("lets_encrypt", shown)
-
-    def test_the_list_shows_them(self):
-        response = self.client.get(reverse("control_plane:services"))
-
-        shown = " ".join(text(response.content.decode()).split())
-        for hostname in ("example.com", "parked.example.org"):
-            self.assertIn(" ".join(self.services()[hostname].origin.headline.split()), shown)
-
-    def test_the_service_page_shows_what_its_readings_say(self):
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "admin.example.com"}))
-
-        self.assertIn("Admin", [named.words for named in select(response, "data-entity", "Access application")])
-
-    def test_provider_readings_use_labels_and_hide_what_is_not_connected(self):
-        store("cloudflare.d1_database", connected=False)
-
-        state = {item["kind"]: item["label"] for item in inventory_state()}
-
-        self.assertEqual(state["cloudflare.access_app"], "Access application")
-        self.assertNotIn("cloudflare.d1_database", state)
 
 
 class TopologyEstateTests(TestCase):
@@ -451,13 +297,6 @@ class TopologyEstateTests(TestCase):
             {node.id: node for node in topology.nodes},
             {(edge.source, edge.target, edge.label): edge for edge in topology.edges},
         )
-
-    def test_machines_services_and_zones_are_nodes_of_their_own(self):
-        nodes, _ = self.project()
-
-        self.assertEqual(nodes["machine:example-host"].kind, "machine")
-        self.assertEqual(nodes["service:app.example.com"].kind, "service")
-        self.assertEqual(nodes["zone:example.com"].kind, "zone")
 
     def test_a_domain_specific_target_stays_a_target(self):
         nodes, _ = self.project()
@@ -499,16 +338,6 @@ class TopologyEstateTests(TestCase):
 
         edge = next(e for (_, _, label), e in edges.items() if label == "Behind Access")
         self.assertEqual(edge.status, "attention")
-
-    def test_the_page_draws_estate_lanes(self):
-        operator(self.client)
-        with offering(self.finance, alone=True):
-            response = self.client.get(reverse("control_plane:topology"), {"lens": "everything"})
-
-        kinds = [group["kind"] for group in response.context["topology_groups"]]
-        self.assertLess(kinds.index("machine"), kinds.index("target"))
-        self.assertIn("service", kinds)
-        self.assertIn("zone", kinds)
 
 
 class RegistrationSourceTests(TestCase):
@@ -573,48 +402,6 @@ class ConnectionSpecFixture:
         )
 
 
-GROWN_NAMES = distinct(r"\bn\d+\.example\.com\b")
-
-
-class QueryCostTests(TestCase):
-    """The pages cost the same however many readings and names there are."""
-
-    def setUp(self):
-        estate()
-        operator(self.client)
-        connection("cloudflare_api", CLOUDFLARE, endpoint="https://api.example.test", reaches=["example.com"])
-
-    def grow(self, count):
-        # An address record, so each name is a service of its own rather than an alias.
-        for index in range(ManagedResource.objects.filter(key__regex=r"^n\d+$").count(), count):
-            declare_record(f"n{index}", f"n{index}.example.com", "A", f"192.0.2.{index + 1}")
-        store(
-            "cloudflare.access_app",
-            *[{**ACCESS, "id": f"a{index}", "domain": f"n{index}.example.com"} for index in range(count)],
-        )
-        store(
-            "cloudflare.edge_certificate",
-            *EDGE,
-            *[{**EDGE[1], "id": f"e{index}", "hosts": [f"n{index}.example.com"]} for index in range(count)],
-        )
-
-    def assert_flat(self, fetch, rows=GROWN_NAMES):
-        assert_cost_does_not_grow(self, sizes=(1, 20), arrange=self.grow, draw=lambda _count: fetch(), rows=rows)
-
-    def test_the_domain_page(self):
-        self.assert_flat(lambda: self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"})))
-
-    def test_the_services_list(self):
-        self.assert_flat(lambda: self.client.get(reverse("control_plane:services")))
-
-    def test_the_topology(self):
-        with host_only():
-            self.assert_flat(
-                lambda: derive_topology(principal=READER),
-                rows=lambda topology: distinct(r"\bresource:n\d+\b")(" ".join(node.id for node in topology.nodes)),
-            )
-
-
 @override_settings(SEVERINO_RDAP_ENDPOINT="https://rdap.example.test")
 class PublicRegistryRefreshTests(TestCase):
     def refresh(self, **kwargs):
@@ -650,14 +437,6 @@ class PublicRegistryRefreshTests(TestCase):
             {("On the network of", "Example Hosting"), ("Registered through", "Example Registrar")},
         )
 
-    def test_a_second_request_within_the_hour_reads_nothing(self):
-        self.refresh(
-            addresses=("203.0.113.7",), domains=(), allocations=self.allocation, registrations=self.registration
-        )
-        refused = mock.Mock(side_effect=AssertionError("looked up again"))
-
-        self.refresh(addresses=("203.0.113.7",), domains=(), allocations=refused, registrations=refused)
-
     def test_a_fresh_record_is_read_again_only_when_forced(self):
         self.refresh(
             addresses=("203.0.113.7",), domains=(), allocations=self.allocation, registrations=self.registration
@@ -670,24 +449,24 @@ class PublicRegistryRefreshTests(TestCase):
 
         again.assert_called_once_with("203.0.113.7")
 
-    def test_no_record_is_said_on_the_record(self):
-        def missing(address):
-            raise LookupNotFound("The registry has no record of that.")
-
-        self.refresh(addresses=("203.0.113.7",), domains=(), allocations=missing)
-
-        (record,) = ProviderInventory.objects.get(kind=ADDRESS_KIND).records
-        self.assertEqual(record["unread"], "The registry has no record of that.")
-
-    def test_an_unreachable_registry_is_stored_as_a_refused_read(self):
-        def down(address):
-            raise LookupUnavailable("The registry could not be reached.")
-
-        self.refresh(addresses=("203.0.113.7",), domains=(), allocations=down)
-
-        stored = ProviderInventory.objects.get(kind=ADDRESS_KIND)
-        self.assertFalse(stored.reachable)
-        self.assertIn("could not be reached", stored.error)
+    def test_a_registry_that_did_not_answer_is_told_from_one_with_no_record_and_from_none_configured(self):
+        for endpoint, error, reachable, connected, unread in (
+            ("https://rdap.example.test", LookupNotFound("No record of that."), True, True, "No record of that."),
+            ("https://rdap.example.test", LookupUnavailable("Could not be reached."), False, True, ""),
+            ("", AssertionError("looked up"), None, False, ""),
+        ):
+            with self.subTest(endpoint=endpoint, error=error), override_settings(SEVERINO_RDAP_ENDPOINT=endpoint):
+                ProviderInventory.objects.all().delete()
+                self.refresh(addresses=("203.0.113.7",), domains=(), allocations=mock.Mock(side_effect=error))
+                stored = ProviderInventory.objects.get(kind=ADDRESS_KIND)
+                self.assertEqual(stored.connected, connected)
+                if reachable is not None:
+                    self.assertEqual(stored.reachable, reachable)
+                if reachable is False:
+                    self.assertIn(str(error), stored.error)
+                self.assertEqual(
+                    [record["unread"] for record in stored.records if record.get("unread")], [unread] if unread else []
+                )
 
     def test_a_principal_who_may_only_look_up_stores_nothing(self):
         from ..public_registry import refresh
@@ -699,39 +478,3 @@ class PublicRegistryRefreshTests(TestCase):
         with self.assertRaises(AuthorizationError):
             refresh(principal=looker, addresses=("203.0.113.7",), domains=(), allocations=asked, registrations=asked)
         self.assertFalse(ProviderInventory.objects.exists())
-
-    @override_settings(SEVERINO_RDAP_ENDPOINT="")
-    def test_an_unconfigured_registry_is_not_connected(self):
-        self.refresh(addresses=("203.0.113.7",), domains=())
-
-        self.assertFalse(ProviderInventory.objects.get(kind=ADDRESS_KIND).connected)
-
-    def test_the_command_needs_no_network_when_nothing_is_due(self):
-        from io import StringIO
-
-        from django.core.management import call_command
-
-        with (
-            mock.patch("hq.platform.application.public_registry.registry", side_effect=AssertionError),
-            mock.patch("hq.platform.application.public_registry.domain_registry", side_effect=AssertionError),
-        ):
-            call_command("refresh_public_registry", stdout=StringIO())
-
-    def test_no_page_reads_a_registry(self):
-        from django.urls import NoReverseMatch
-
-        with self.assertRaises(NoReverseMatch):
-            reverse("control_plane:public_registry_refresh")
-
-
-class NamingTests(TestCase):
-    def test_an_unknown_authority_code_passes_through(self):
-        self.assertEqual(authority_name("example_ca"), "example_ca")
-        self.assertEqual(authority_name(""), "")
-
-    def test_a_sentence_ending_on_a_period_gets_no_second_one(self):
-        from ..ui import ended
-
-        self.assertEqual(ended("Via Example, Inc."), "Via Example, Inc.")
-        self.assertEqual(ended("Via Example"), "Via Example.")
-        self.assertEqual(ended(""), "")

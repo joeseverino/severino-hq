@@ -79,17 +79,6 @@ class SubscribeTests(TestCase):
                 self.assertEqual(result["error"]["code"], "invalid_input", result)
         self.assertFalse(ManagedResource.objects.exists())
 
-    def test_removing_it_forgets_its_address_and_its_events(self):
-        key = subscribe()["calendar"]
-        read(an_event(key, "a@example.com", (timezone.localdate() + timedelta(days=3)).isoformat()))
-
-        result = execute_capability(feeds.REMOVE, keyed({"confirm": key}), principal=cli_principal(), target=key)
-
-        # The person is told which calendar went by its name, never its key.
-        self.assertEqual(result["deleted"]["label"], "Example school", result)
-        self.assertFalse(SealedSecret.objects.exists())
-        self.assertFalse(FeedEvent.objects.exists())
-
 
 @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
 class StoredEventsTests(TestCase):
@@ -103,52 +92,51 @@ class StoredEventsTests(TestCase):
     def held(self):
         return {(row.uid, row.occurrence) for row in FeedEvent.objects.filter(subscription__key=self.key)}
 
-    def test_a_read_writes_what_the_feed_lists_and_keeps_what_has_ended(self):
+    def test_a_read_keeps_what_the_feed_lists_what_has_ended_and_what_it_could_not_read(self):
         read(
             an_event(self.key, "past@example.com", self.day(-3)),
-            an_event(self.key, "next@example.com", self.day(2), url="javascript:alert(1)"),
+            an_event(self.key, "next@example.com", self.day(2)),
             an_event(self.key, "weekly@example.com", f"{self.day(4)}T14:00:00Z", occurrence=f"{self.day(4)}T14:00:00Z"),
         )
-        read(an_event(self.key, "later@example.com", self.day(9), title="Essay due"))
-
+        read(an_event(self.key, "later@example.com", self.day(9), title="Essay due", url="javascript:alert(1)"))
         # What the feed no longer lists goes, unless it has ended.
-        self.assertEqual(self.held(), {("past@example.com", ""), ("later@example.com", "")})
-        self.assertEqual(FeedEvent.objects.get(uid="later@example.com").title, "Essay due")
+        kept = {("past@example.com", ""), ("later@example.com", "")}
+        self.assertEqual(self.held(), kept)
+        later = FeedEvent.objects.get(uid="later@example.com")
+        self.assertEqual((later.title, later.url), ("Essay due", ""))
 
-    def test_a_feed_that_could_not_be_read_keeps_its_last_events(self):
-        read(an_event(self.key, "next@example.com", self.day(2)))
-        refusal = {"part": "", "connection_ref": "", "scope": self.key, "refusal": "network", "reason": "x"}
+        read(refused=[{"part": "", "connection_ref": "", "scope": self.key, "refusal": "network", "reason": "x"}])
 
-        read(refused=[refusal])
-
-        self.assertEqual(self.held(), {("next@example.com", "")})
+        self.assertEqual(self.held(), kept)
         self.assertEqual(feeds.standing_of(ManagedResource.objects.get(key=self.key))["failure"], "x")
 
-    def test_its_events_are_a_source_of_their_own_on_the_agenda(self):
-        read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
+    def test_its_events_are_a_source_named_as_it_is_until_it_is_removed(self):
+        def agenda():
+            read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
+            return list_agenda(days=7, source=feeds.source_id(self.key))["items"]
 
-        items = list_agenda(days=7, source=feeds.source_id(self.key))["items"]
-
+        (item,) = agenda()
         self.assertEqual(
-            [(item["calendar"], item["title"], item["url"]) for item in items],
-            [("Example school", "Midterm", "https://lms.example.com/1")],
+            (item["calendar"], item["title"], item["url"]), ("Example school", "Midterm", "https://lms.example.com/1")
         )
+
+        renamed = execute_capability(
+            feeds.RENAME, keyed({"name": "Example college"}), principal=cli_principal(), target=self.key
+        )
+
+        self.assertTrue(renamed["ok"], renamed)
+        (again,) = agenda()
         # The same event keeps its id from one read to the next.
-        read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
-        again = list_agenda(days=7, source=feeds.source_id(self.key))["items"]
-        self.assertEqual([item["id"] for item in again], [items[0]["id"]])
+        self.assertEqual((again["id"], again["calendar"]), (item["id"], "Example college"))
 
-    def test_renaming_it_renames_its_calendar(self):
-        result = execute_capability(
-            feeds.RENAME,
-            keyed({"name": "Example college"}),
-            principal=cli_principal(),
-            target=self.key,
+        gone = execute_capability(
+            feeds.REMOVE, keyed({"confirm": self.key}), principal=cli_principal(), target=self.key
         )
 
-        self.assertTrue(result["ok"], result)
-        labels = {source.id: source.label for source in feeds.sources()}
-        self.assertEqual(labels[feeds.source_id(self.key)], "Example college")
+        # The person is told which calendar went by its name, never its key.
+        self.assertEqual(gone["deleted"]["label"], "Example college", gone)
+        self.assertFalse(SealedSecret.objects.exists())
+        self.assertFalse(FeedEvent.objects.exists())
 
 
 def course_of(event):
@@ -170,11 +158,9 @@ class AboutTests(TestCase):
         self.key = subscribe()["calendar"]
         self.soon = (timezone.localdate() + timedelta(days=3)).isoformat()
 
-    def test_an_event_its_kind_names_is_listed_on_the_rows_page(self):
-        read(
-            an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]"),
-            an_event(self.key, "game@example.com", self.soon, title="Home game"),
-        )
+    def test_an_event_its_kind_names_is_listed_on_the_rows_page_until_it_is_retitled(self):
+        exam = an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]")
+        read(exam, an_event(self.key, "game@example.com", self.soon, title="Home game"))
 
         listed = referenced_by_row(self.course, principal=cli_principal())
 
@@ -186,10 +172,7 @@ class AboutTests(TestCase):
             [event.title for event in feeds.events_about([self.course])[self.course]], ["Midterm [EX-101]"]
         )
 
-    def test_an_event_the_feed_retitles_follows_its_new_title(self):
-        read(an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]"))
-        read(an_event(self.key, "exam@example.com", self.soon, title="Midterm, moved"))
-
+        read({**exam, "title": "Midterm, moved"})
         self.assertEqual(feeds.events_about([self.course]), {self.course: ()})
 
     def test_a_demos_calendar_links_its_events_and_gives_the_controller_nothing_to_fetch(self):

@@ -15,13 +15,8 @@ so a change that passes on a laptop passes in CI
 | --- | --- |
 | Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
 | See what a page change looks like | `mise run dev:look`, screenshots as the browser gates draw them |
-| Check a change while editing | `mise run fast`, the tests it reaches and the quick gates |
-| Check a branch before it is pushed | `mise run check`, every gate CI runs |
-| Run the browser suite on one change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches, there rather than on the laptop |
-
-Heavy tasks take turns on one lock, so agents in several checkouts never run
-two suites at once
-([Heavy gates take turns](Development.md#heavy-gates-take-turns)).
+| Check a change while editing | `mise run fast`, the quick gates and the tests named for what changed |
+| Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |
 
 Tests and lint rules hold the architecture: the `test_architecture*.py`
 modules, `lint:ast-grep` and
@@ -80,7 +75,7 @@ refusal under its name, beside the change it asked for next:
 
 ### Holds, approvals and the pause switch
 
-The **Agents** page (`/agents/`) lists each agent HQ has seen, with its
+The **Agents** page (`/agents/`) adds an agent, and lists each one, with its
 person, their role, what of its grant is in force and what is beyond that
 role. Beside each action, a column per agent sets it on, ask me first, or
 off, over the default. A rule only narrows the identity provider's grant. An
@@ -110,9 +105,10 @@ Tests that hold these promises:
 | An agent's delete waits, and happens only once approved; a rule binds its own agent alone, on every surface, and never past the identity provider's grant; nothing governed by policy may set it | `hq/platform/application/tests/test_capability_policy.py` |
 | No token approves its own request, even one holding every capability | `hq/platform/application/tests/test_approvals.py` |
 | The pause switch fails closed, and no credential can change it | `hq/platform/application/tests/test_agent_access.py` |
-| Pausing agents refuses an agent on every surface through one helper, holds what it already asked for, and never pauses a person | `hq/platform/application/tests/test_one_pause.py` |
+| Pausing agents refuses an agent at both doors, and never a person's own device | `hq/platform/api/tests/test_promises_each_door.py` |
+| The pause holds what an agent already asked for, and never what a person did | `hq/platform/application/tests/test_one_pause.py` |
 | A held request is its asker's: a second agent asking the same change holds its own, the change applies once, and an agent reads only its own held requests | `hq/platform/application/tests/test_holds_belong_to_their_asker.py` |
-| A write the token does not grant is refused on MCP and the machine API alike, and one it grants runs on both with nothing set in HQ | `hq/platform/api/tests/test_agent_grant.py` |
+| A write the token does not grant is refused on MCP and the machine API alike, and one it grants runs on both with nothing set in HQ | `hq/platform/api/tests/test_token_claims.py` |
 
 ### How much an agent may ask
 
@@ -135,15 +131,15 @@ agent's open streams beside its calls and refusals.
 
 | Promise | Tests |
 | --- | --- |
-| One agent's slow call never holds up another agent's call | `hq/platform/mcp/tests/test_calls_at_once.py` |
+| One agent's slow call never holds up another agent's call | `hq/platform/mcp/tests/test_sessions.py` |
 | Work outside a request runs on a thread of its own, its connections closed after it and never inside an open transaction | `hq/platform/core/tests/test_outside_requests.py` |
-| Each limit is answered on both doors in their own protocol | `hq/platform/application/tests/test_agent_limits_at_the_doors.py` |
-| A flood of refusals is one row a window, with its count | `hq/platform/application/tests/test_limited_denials.py` |
+| Each limit is answered on both doors in their own protocol | `hq/platform/api/tests/test_promises_each_door.py` |
+| A flood of refusals is one row a window, with its count | `hq/platform/application/tests/test_denials.py` |
 | A listen stream costs work in proportion to what changed, within its agent's rate | `hq/platform/mcp/tests/test_listen_work.py` |
 | Two writes at once with one retry key act once, by any two doors | `hq/platform/api/tests/test_promises_each_door.py` |
 | An open listen stream holds no thread | `hq/platform/mcp/tests/test_listen.py` |
-| A stream held back while its agent is paused hears once the brake lifts | `hq/platform/mcp/tests/test_listen_resume.py` |
-| The Agents page counts each agent's open streams against its cap, and says nothing for one holding none | `hq/platform/application/tests/test_agent_activity.py` |
+| A stream held back while its agent is paused hears once the brake lifts | `hq/platform/mcp/tests/test_listen_bus.py` |
+| The Agents page counts each agent's open streams against its cap, and says nothing for one holding none | `hq/platform/application/tests/test_agent_access.py` |
 
 ### What an agent can and cannot do
 

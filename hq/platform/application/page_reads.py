@@ -3,25 +3,31 @@
 A view names the things its page shows (``page_reads``) by their declared
 names: a resource kind, a reading, or a connection provider for data that is
 neither. Each one's declaration says which connection reads it, so an empty
-page's remedy ("Connect Portainer") and the Connections page's order follow
-from those names alone, and neither is written per page.
+page's remedy ("Connect Portainer"), the Connections page's order and whether
+the install has anything to show there (``here``) follow from those names
+alone, and none is written per page. A page that also shows something of HQ's
+own names that too (``machine``), so it is always there.
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from django.urls import resolve
+from django.urls import URLResolver, get_resolver, get_urlconf, resolve
 
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS
 lazy from hq.domains.control_plane.models import ProviderConnection
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.provider_adapters import DECLARATIONS
+lazy from hq.domains.control_plane.providers import PROVIDERS
 
+from .derivations import derivation
+from .process_caches import kept
 from .routes import reverse, routed
+lazy from .connections.rows import connection_rows
 lazy from .entity_links import NODE_KINDS
+lazy from .facts import stored_snapshots
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,18 +41,70 @@ class Remedy:
 def readers(names: Iterable[str]) -> tuple[str, ...]:
     """The connection providers that read these things, in the order named."""
 
-    by_kind = {definition.kind: definition.connection_providers for definition in DECLARATIONS}
     found: list[str] = []
     for name in names:
-        reading = OBSERVATIONS.get(name)
-        found += [name, *by_kind.get(name, ()), *((reading.provider,) if reading else ())]
+        declared, reading = PROVIDERS.get(name), OBSERVATIONS.get(name)
+        found += [name, *(declared.connection_providers if declared else ()), *((reading.provider,) if reading else ())]
     return tuple(provider for provider in dict.fromkeys(found) if provider in CONNECTION_KINDS)
+
+
+@derivation(
+    "page_reads.held",
+    reads=("control_plane.ProviderConnection", "control_plane.ProviderInventory"),
+    compared=True,
+)
+def _held() -> tuple[str, ...]:
+    """Each connection provider and each kind there is evidence of. A provider:
+    a connection of it that HQ holds, one its controller no longer reports
+    included, or a kind only it reads that something on the host answers for.
+    A kind: something answers for it, or no connection reads it and no sweep
+    has said that nothing here does. A read that failed is evidence too
+    (``ProviderInventory.connected``)."""
+
+    held = {row.provider for row in connection_rows()}
+    stored = stored_snapshots()
+    for kind in PROVIDERS.keys() | OBSERVATIONS.keys():
+        rows, found = stored.get(kind, ()), readers((kind,))
+        if any(row.connected for row in rows):
+            held.add(kind)
+            # A kind several providers read says only that one of them is here.
+            if len(found) == 1:
+                held.update(found)
+        elif not rows and not found:
+            held.add(kind)
+    return tuple(sorted(held))
+
+
+def here(names: Iterable[str]) -> bool:
+    """Whether the install has one of ``names``, each a connection provider
+    or a kind, here where one that reads it is; true of no names. It decides
+    what HQ says and never who it lets in: admission stays on its settings."""
+
+    asked = frozenset(names)
+    if unknown := {name for name in asked - CONNECTION_KINDS.keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
+        raise LookupError(f"no connection is or reads a {', '.join(sorted(unknown))}")
+    return not asked or not asked.union(readers(asked)).isdisjoint(_held())
+
+
+def unconnected(names: Iterable[str]) -> str:
+    """The connections that would read ``names``, in words, where HQ holds none of them."""
+
+    providers = readers(names)
+    if not providers or not {row.provider for row in connection_rows()}.isdisjoint(providers):
+        return ""
+    return " or ".join(CONNECTION_LABELS[provider] for provider in providers)
+
+
+def setup_part(provider: str) -> str:
+    """The section of the Connections page on how to connect ``provider``, by its id."""
+
+    return f"setup-{provider.replace('_', '-')}"
 
 
 def setup_url(provider: str) -> str:
     """The Connections page, opened at how to connect ``provider``."""
 
-    return with_query(reverse("control_plane:connections"), {"setup": provider}, fragment=f"setup-{provider}")
+    return with_query(reverse("control_plane:connections"), {"open": (part := setup_part(provider))}, fragment=part)
 
 
 def remedy(names: Iterable[str]) -> Remedy | None:
@@ -71,10 +129,28 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     return Remedy(f"Connect {CONNECTION_LABELS[providers[0]]}", setup_url(providers[0]))
 
 
+@kept
+def _pages(resolver: URLResolver) -> Mapping[str, Any]:
+    """Each page of one URL configuration that names what it reads, by its route's name."""
+
+    found: dict[str, Any] = {}
+    for route in routed(resolver):
+        found.setdefault(route.name, route.view)
+    return {name: view for name, view in found.items() if getattr(view, "page_reads", ())}
+
+
+def page_here(route: str) -> bool:
+    """Whether the page ``route`` names shows a thing of HQ's own, or one a
+    tool of this install reads; true of one that names nothing it reads."""
+
+    view = _pages(get_resolver(get_urlconf())).get(route)
+    return view is None or here(view.page_reads)
+
+
 def pages_reading() -> tuple[Any, ...]:
     """Every routed page that names what it reads, once each."""
 
-    return tuple(dict.fromkeys(route.view for route in routed() if getattr(route.view, "page_reads", ())))
+    return tuple(dict.fromkeys(_pages(get_resolver(get_urlconf())).values()))
 
 
 def need() -> dict[str, tuple[bool, int]]:

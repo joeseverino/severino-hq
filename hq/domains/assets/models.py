@@ -5,6 +5,7 @@ from typing import override
 from django.db import models
 
 from hq.platform.application import business_use
+from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.references import CERTIFICATE, Kind, Referable, ReferenceField
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.core.models import free_slug
@@ -45,9 +46,9 @@ class Asset(TimestampedModel):
         RETURNED = "returned", Tone.NEUTRAL, "Returned"
         REPLACED = "replaced", Tone.NEUTRAL, "Replaced"
 
-    item_name = models.CharField(max_length=160)
+    item_name = QuotedCharField(max_length=160)
     slug = models.SlugField(max_length=180, unique=True, blank=True)
-    vendor = models.CharField(max_length=120, blank=True)
+    vendor = QuotedCharField(max_length=120, blank=True)
     category = models.CharField(max_length=30, choices=ASSET_CATEGORY_CHOICES, default="other")
     purchase_date = models.DateField(null=True, blank=True)
     # Null until it is known: a cost of zero is a free asset.
@@ -89,7 +90,7 @@ class Asset(TimestampedModel):
     @override
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = free_slug(self, self.item_name, "asset")
+            self.slug = free_slug(Asset.objects, "slug", self.item_name, "asset")
         super().save(*args, **kwargs)
 
     def get_absolute_url(self) -> str:

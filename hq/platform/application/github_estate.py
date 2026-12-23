@@ -25,9 +25,7 @@ from hq.domains.control_plane.observations.github import (
     FAILING_CONCLUSIONS,
     LEAKED_CREDENTIALS,
     PROVIDER,
-    PULL_REQUEST_KIND,
     REPOSITORY_KIND,
-    WORKFLOW_RUN_KIND,
     AlertCounts,
     CheckRun,
     Checks,
@@ -47,7 +45,6 @@ from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
-from .card_items import Badge, ListRow, RowTitle
 from .check_refusals import Refused, refused
 from .containers.image_findings import SERIOUS
 from .expiry import days_until
@@ -58,13 +55,14 @@ from .labels import say
 from .moments import Span, moment, when
 from .projection import projected, read_once
 from .sequence_steps import Step
+from .tables import Cell, Said
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
 from .ui import counted
 from .web_addresses import web_url
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
-lazy from .facts import loaded, snapshots_of
+lazy from .facts import last_held, loaded, snapshots_of
 lazy from .images import GHCR, ImageRef
 
 # An admission artifact that lapses stops the composition admitting its
@@ -126,7 +124,7 @@ UPDATE_BRANCHES = (UPDATE_BRANCH, PROPOSAL_BRANCH)
 PRODUCTION = "production"
 
 
-def workflow_run(run: WorkflowRunRecord) -> ListRow:
+def workflow_run(run: WorkflowRunRecord) -> tuple[Said, ...]:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
     the workflow, its failing jobs and why (``failing_said``), what it came
     to (or where it is while it has not finished) in its tone, then its
@@ -135,11 +133,12 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     said = run.conclusion or run.status
     state = check_state(said) if said else None
     failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
-    return ListRow(
-        RowTitle(run.name or "Workflow", web_url(run.url), external=True),
-        detail=str(dotted(*failing_said(failing, run.failures))),
-        meta=str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
-        state=Badge(state.word, state.tone) if state else None,
+    named = Cell(run.name or "Workflow").leading_to(web_url(run.url))
+    return (
+        named.beside(
+            str(dotted(*failing_said(failing, run.failures))), Phrase(state.word, state.tone) if state else None
+        ),
+        str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
     )
 
 
@@ -158,15 +157,11 @@ def _age(stamp: datetime | None) -> str:
     return when(stamp) if stamp else ""
 
 
-def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Badge | None = None) -> ListRow:
+def _pull_row(pull: PullRequestRecord, checks: PullChecks, *details: str, age: str) -> tuple[Said, ...]:
     """A pull request as a row: its title leading to it on GitHub, its number first in the detail."""
 
-    return ListRow(
-        RowTitle(pull.title, web_url(pull.url), external=True),
-        detail=str(dotted(f"#{pull.number}", *details)),
-        meta=meta,
-        state=state,
-    )
+    said = str(dotted(f"#{pull.number}", *details))
+    return Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone)), age
 
 
 class PullChecks(NamedTuple):
@@ -416,7 +411,7 @@ class Repository:
         return tuple(found)
 
     @property
-    def workflow_runs(self) -> tuple[ListRow, ...]:
+    def workflow_runs(self) -> tuple[tuple[Said, ...], ...]:
         """Each workflow's newest run on any branch, as the repository's panel shows it."""
 
         newest = {run.name: run for run in reversed(self.runs)}
@@ -487,7 +482,7 @@ class Repository:
         return tuple(pull for pull in self.pull_requests if not pull.branch.startswith(UPDATE_BRANCHES))
 
     @property
-    def pull_rows(self) -> tuple[ListRow, ...]:
+    def pull_rows(self) -> tuple[tuple[Said, ...], ...]:
         """``other_pulls`` as rows: each one's number, author, whether it is a
         draft, its failing checks and why, the code scanning alerts open on its
         merge ref, its age, and how its checks stand."""
@@ -499,19 +494,19 @@ class Repository:
             rows.append(
                 _pull_row(
                     pull,
+                    checks,
                     pull.author,
                     "draft" if pull.draft else "",
                     checks.failing,
                     checks.why,
                     counted(alerts, "code scanning alert", "code scanning alerts") if alerts else "",
-                    meta=_age(pull.updated_at),
-                    state=Badge(checks.badge, checks.tone),
+                    age=_age(pull.updated_at),
                 )
             )
         return tuple(rows)
 
     @property
-    def update_rows(self) -> tuple[ListRow, ...]:
+    def update_rows(self) -> tuple[tuple[Said, ...], ...]:
         """The update pull requests, then the Dependabot alerts none of them
         answers, as one list: a pull request with how its checks stand (the
         failing ones named), an alert with its severity and what would fix it."""
@@ -525,23 +520,24 @@ class Repository:
             checks = pull_checks_of(pull)
             opened = say(t"opened {when(pull.created_at)}") if pull.created_at else ""
             said = apps.get(pull.number, ())
-            rows.append(
-                _pull_row(pull, *said, checks.failing, checks.why, meta=opened, state=Badge(checks.badge, checks.tone))
-            )
+            rows.append(_pull_row(pull, checks, *said, checks.failing, checks.why, age=opened))
         for alert in self.unmatched_alerts:
             fixed = alert.get("first_patched_version")
             severity = Severity.of(alert.get("severity")) if alert.get("severity") else None
             rows.append(
-                ListRow(
-                    RowTitle(str(alert.get("package") or ""), web_url(alert.get("url")), external=True),
-                    detail=str(
-                        dotted(
-                            "No update open",
-                            f"fixed in {fixed}" if fixed else "no fixed version yet",
-                            str(alert.get("manifest_path") or ""),
-                        )
+                (
+                    Cell(str(alert.get("package") or ""))
+                    .leading_to(web_url(alert.get("url")))
+                    .beside(
+                        str(
+                            dotted(
+                                "No update open",
+                                f"fixed in {fixed}" if fixed else "no fixed version yet",
+                                str(alert.get("manifest_path") or ""),
+                            )
+                        ),
+                        Phrase(str(severity), severity.tone) if severity else None,
                     ),
-                    state=Badge(severity, severity.tone) if severity else None,
                 )
             )
         return tuple(rows)
@@ -788,14 +784,13 @@ def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tupl
     return checks
 
 
-def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: type[R]) -> dict[str, list[R]]:
+def _by_repository[R: WorkflowRunRecord | PullRequestRecord](shape: type[R]) -> dict[str, list[R]]:
     """A kind's records by the repository each names, as its schema reads them."""
 
     found: dict[str, list[R]] = {}
-    for snapshot in snapshots_of(kind):
-        for record in loaded(snapshot, shape):
-            if record.repository:
-                found.setdefault(record.repository, []).append(record)
+    for _snapshot, record in last_held(shape, connected=True):
+        if record.repository:
+            found.setdefault(record.repository, []).append(record)
     return found
 
 
@@ -803,13 +798,13 @@ def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: t
 def _runs() -> dict[str, tuple[WorkflowRunRecord, ...]]:
     return {
         name: tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
-        for name, runs in _by_repository(WORKFLOW_RUN_KIND, WorkflowRunRecord).items()
+        for name, runs in _by_repository(WorkflowRunRecord).items()
     }
 
 
 @projected
 def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
-    return {name: tuple(pulls) for name, pulls in _by_repository(PULL_REQUEST_KIND, PullRequestRecord).items()}
+    return {name: tuple(pulls) for name, pulls in _by_repository(PullRequestRecord).items()}
 
 
 @projected

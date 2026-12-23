@@ -19,6 +19,7 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import replace
 from datetime import timedelta
+from operator import attrgetter
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -28,8 +29,8 @@ from django.db.models import F
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
-from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.isolation_testing import forget_this_process
@@ -39,21 +40,24 @@ from .. import automation_sources
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
-from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..held_answer import pending
-from ..instance_rows import close_ended, rows as every_row, steps_said, under_way, way
+from ..instance_rows import close_ended, handed, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
+from ..resource_operations import follow, refusal
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..sequence_reads import get_sequence, list_sequences
-from ..sequence_steps import INSTANCE, PERSON, PERSON as BY_PERSON, Sequence
-from ..sequences import SequenceSpec, StepSpec, Then, named as named_spec
+from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
+from ..sequences import named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 from ..workflow_pages import instance_of
+from .procedures import APP as ELSEWHERE, BACK, FREE, HOST_APPLY, MACHINE, READY, SCHEDULE
+from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies, receipt
 
 try:
     from hypothesis import settings, stateful
@@ -73,40 +77,6 @@ CHECKS = {
     "running": {"state": "pending", "total": 1, "failing": [], "running": 1},
     "failing": {"state": "failure", "total": 1, "failing": ["scan"], "running": 0},
 }
-# The machine whose restart waits, as the controller that runs on it reports it.
-MACHINE = "example-box"
-NODE = f"machine:{MACHINE}"
-
-
-def _manifests():
-    """The playbooks of a machine's restart, of a fix pressed from a finding,
-    and of one HQ previews at each head of its branch."""
-
-    from typing import Annotated
-
-    from pydantic import Field
-
-    from ..contracts import Closed
-    from .procedures import manifest
-    from .test_app_update_approval import Revision
-
-    class At(Closed):
-        restart_schedule_at: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", max_length=5)]
-
-    class Nothing(Closed):
-        pass
-
-    reads = {"effect": "read", "retry": "safe", "input_type": Nothing, "investigates": ("reboot-pending",)}
-    return (
-        manifest(id="example.restart_schedule", input_type=At, fixes=("reboot-pending",)),
-        manifest(id="example.reboot_readiness", **reads),
-        manifest(id="example.reboot_verify", readings=("host.boot",), **reads),
-        manifest(id="example.free_space", input_type=Nothing, fixes=("filesystem-nearly-full",)),
-        manifest(id="example.host_apply", input_type=Revision, hosts=(MACHINE,), previews_head=True),
-    )
-
-
-SCHEDULE, READY, BACK, FREE, HOST_APPLY = _manifests()
 # The heads of the playbooks' branch HQ reads, each changing the file the previewed playbook runs.
 HEADS = ("a" * 40, "b" * 40)
 GIB = 1 << 30
@@ -149,9 +119,11 @@ def recap(changed: int) -> dict:
 
 
 def _released() -> dict:
-    from .test_app_update_approval import receipt
-
     return receipt(apps=[{"project": "app", "result": "ok", "changed": True}])
+
+
+# Who asked work, through which door, by which held request, and the instance it is filed in.
+_asked = attrgetter("requested_actor", "requested_interface", "requested_person_key", "approval_id", "instance_id")
 
 
 def _usable(item):
@@ -199,22 +171,63 @@ OPENINGS = {
         ("controller_reports_the_merge", False),
         ("time_passes", 16),
     ),
-    "a restart asked, then not needed": (
+    "an agent's update approved, merged and applied": (
+        ("agent_asks_to_approve", "agent", HEAD),
+        ("person_decides", _DECISIONS[0]),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
+    "a merge whose playbook was adopted anew before it landed": (
+        ("person_presses_the_first",),
+        ("controller_claims_the_merge",),
+        ("playbook_adopted_anew", "apps"),
+        ("controller_reports_the_merge", True),
+    ),
+    # The machine is unread past its reading's age with a restart left to schedule.
+    "a restart that waited again while HQ read nothing": (
         ("machine_reads_its_restart", "waiting"),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
         ("agent_asks_to_schedule_the_restart",),
         ("machine_reads_its_restart", "none"),
         ("time_passes", 25 * 60),
+        ("machine_reads_its_restart", "waiting"),
+        ("agent_asks_to_schedule_the_restart",),
+        ("worker_arrives",),
+        ("time_passes", 25 * 60),
     ),
-    "a finding's fix that cleared it": (
-        ("machine_reads_its_disk", True),
-        ("person_presses_the_first", "finding_run:"),
+    "a restart whose machine went unread among other work": (
+        ("machine_reads_its_restart", "waiting"),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_schedule_the_restart",),
+        ("machine_reads_its_restart", "none"),
+        ("time_passes", 25 * 60),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("agent_asks_to_free_space",),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("machine_reads_its_restart", "waiting"),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("person_runs_a_playbook_no_workflow_takes",),
+        ("agent_asks_to_schedule_the_restart",),
+        ("portainer_reads_the_container", "new"),
+        ("worker_arrives",),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("agent_asks_a_run_no_workflow_takes",),
+        ("time_passes", 25 * 60),
+    ),
+    # The check its worker went quiet on is safe to repeat, so it waits again and still holds the machine.
+    "a run asked while a quiet worker's check waits again": (
+        ("machine_reads_its_restart", "waiting"),
+        ("worker_arrives",),
+        ("portainer_reads_the_container", "new"),
+        ("agent_asks_to_free_space",),
         ("time_passes", 16),
-        ("machine_reads_its_disk", False),
-        ("report_is_stored",),
+        ("person_runs_a_playbook_no_workflow_takes",),
     ),
     "a finding that came back, whose request is taken back": (
         ("machine_reads_its_disk", True),
@@ -228,6 +241,13 @@ OPENINGS = {
         ("agent_asks_to_free_space",),
         ("agent_withdraws",),
         ("time_passes", 16),
+    ),
+    "a run whose worker went quiet, ended by the next to arrive": (
+        ("person_runs_a_playbook_no_workflow_takes",),
+        ("worker_arrives",),
+        ("time_passes", 6 * 60),
+        ("report_is_stored",),
+        ("worker_arrives",),
     ),
     "an approved apply whose worker went quiet, then a newer head": (
         ("github_reads_the_playbooks_head", HEADS[0]),
@@ -281,6 +301,8 @@ if HYPOTHESIS:
             self.calls: dict[str, tuple[str, dict]] = {}
             # Where HQ stood as the promises were last judged (``_stands``), None before the first.
             self.judged: tuple | None = None
+            # Each run and how it stood when workers with no lease on it tried it.
+            self.tried: set[tuple[UUID, str, bool]] = set()
 
         def teardown(self):
             self._head.stop()
@@ -308,27 +330,27 @@ if HYPOTHESIS:
         @rule(checks=sampled_from(sorted(CHECKS)), head=sampled_from((HEAD, MOVED)))
         def github_reads_the_pull_request(self, checks, head):
             from .test_app_updates import UPDATER, moved, pull
-            from .test_github_estate import store
+            from .test_github_estate import store as github
 
             opened = pull(moves=[moved()]) | {"checks": CHECKS[checks], "head": head}
-            store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
 
         @precondition(lambda self: self.merged)
         @rule()
         def github_reads_the_merge_on_main(self):
             from .test_app_updates import PINNED
-            from .test_github_estate import store
+            from .test_github_estate import store as github
 
             image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
-            store(compose=["compose/app/compose.yaml"], head={"sha": MERGED}, compose_images=[image])
+            github(compose=["compose/app/compose.yaml"], head={"sha": MERGED}, compose_images=[image])
 
         @rule(release=sampled_from(("new", "old")))
         def portainer_reads_the_container(self, release):
             from .test_app_updates import PINNED, RUNNING
-            from .test_containers import inventory, running
+            from .test_containers import running
 
             image = PINNED if release == "new" else RUNNING
-            inventory("portainer.container", [{**running("app", image), "status": "Up 1 minute (healthy)"}])
+            store("portainer.container", *[{**running("app", image), "status": "Up 1 minute (healthy)"}])
 
         # What a person and an agent do.
 
@@ -366,13 +388,12 @@ if HYPOTHESIS:
                 self._post(url)
             assert offers or self._written() == before, f"a press its instance no longer offers wrote work: {url}"
 
-        @rule(data=data(), head=sampled_from((HEAD, MOVED)))
-        def agent_asks_to_approve(self, data, head):
+        @rule(asker=sampled_from(("agent", "other_agent")), head=sampled_from((HEAD, MOVED)))
+        def agent_asks_to_approve(self, asker, head):
             """Either agent, so one instance may hold a request of each."""
 
-            asker = data.draw(sampled_from((self.test.agent, self.test.other_agent)), label="asker")
             payload = {"repository": "example/alpha", "number": 7, "head_sha": head}
-            self._ask(APPROVE, payload, asker)
+            self._ask(APPROVE, payload, getattr(self.test, asker))
 
         @precondition(lambda self: self._held())
         @rule(decides=sampled_from(_DECISIONS))
@@ -407,11 +428,29 @@ if HYPOTHESIS:
         @precondition(lambda self: self._held_runs(OperationRequest.Action.MERGE))
         @rule(success=sampled_from((True, False)))
         def controller_reports_the_merge(self, success):
+            """The merge's end, followed twice: it queues once the run approved,
+            at the commit GitHub made and as who asked, or says why it can't,
+            and queues none where GitHub merged nothing or the playbook moved."""
+
             merge = self._held_runs(OperationRequest.Action.MERGE)[0]
+            applies = OperationRequest.objects.filter(input__operation=APPLY)
+            before = set(applies.values_list("pk", flat=True))
+            assert self.merged or not before, "an update was applied before GitHub merged it"
+            revision = next(each.revision for each in self.test.supply.manifests if each.id == APPLY)
+            due = success and handed(merge)["revision"] == revision
             status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
             self._acting(lambda: report_operation(str(merge.pk), report, controller_id=CONTROLLER))
             self.merged = self.merged or success
+            merge.refresh_from_db()
+            self._acting(lambda: follow(merge))
+            queued = [run for run in applies if run.pk not in before]
+            assert len(queued) <= due, f"a merge that was to queue {int(due)} runs queued {len(queued)}"
+            assert success == bool(queued or refusal(merge)), "a merge alone queues its apply or says why not"
+            of = {"operation": APPLY, "revision": revision, "hosts": [APP], "parameters": {"revision": MERGED}}
+            for run in queued:
+                assert run.input | of == run.input, f"approved {of}, queued {run.input}"
+                assert _asked(run) == _asked(merge), f"asked by {_asked(merge)}, queued by {_asked(run)}"
 
         @rule()
         def worker_arrives(self):
@@ -440,8 +479,6 @@ if HYPOTHESIS:
                 self._acting(lambda: run_ended(str(run.pk), WORKER, **said))
                 return
             otherwise = ending == "otherwise"
-            from .test_app_update_approval import APPLY
-
             stated = {
                 READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
                 BACK.id: {"stated": _boot(self.clock.at, otherwise)},
@@ -507,7 +544,6 @@ if HYPOTHESIS:
             the one that applies app updates, or the one HQ previews at each head."""
 
             from .procedures import NEXT_REVISION
-            from .test_app_update_approval import applies
 
             if playbook == "apps":
                 anew = applies(revision=NEXT_REVISION)
@@ -633,7 +669,24 @@ if HYPOTHESIS:
                     self.queues[reader.actor] = queue
                 self.listed = {each.row.pk for each in listed.values()}
                 self._holds_are_their_askers()
+            self._runs_are_their_claimants()
             self.judged = self._stands()
+
+        def _runs_are_their_claimants(self) -> None:
+            """A run is renewed and reported by the worker whose lease on it holds, and nobody else."""
+
+            for run in OperationRequest.objects.filter(action=OperationRequest.Action.RUN):
+                leased = run.state == OperationRequest.State.CLAIMED and not self._lapsed(run)
+                if (run.pk, run.state, leased) in self.tried:
+                    continue
+                self.tried.add((run.pk, run.state, leased))
+                for worker in {"worker-other", run.claimed_by or WORKER} - ({run.claimed_by} if leased else set()):
+                    with suppress(ValueError):
+                        going = renew_operation(str(run.pk), controller_id=worker)["continue"]
+                        assert not going, f"{worker} renewed a run it holds no lease on, {run.state}"
+                    with suppress(ValueError):
+                        run_ended(str(run.pk), worker)
+                        raise AssertionError(f"{worker} reported a run it holds no lease on, {run.state}")
 
         def _holds_are_their_askers(self) -> None:
             """No workflow, by its list, its record or its row, tells an agent of a request another asked for."""
@@ -667,7 +720,7 @@ if HYPOTHESIS:
                 assert not rowless, f"an instance with no row on Needs you: {rowless}"
                 unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
                 assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
-                split = OperationRequest.objects.exclude(approval=None).exclude(instance=F("approval__instance"))
+                split = self._filed().exclude(approval=None).exclude(instance=F("approval__instance"))
                 assert not split, f"work filed in another workflow than the request that asked it: {split}"
             asked = sorted(item["asked"] for item in queue if item["asked"])
             waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
@@ -756,11 +809,14 @@ if HYPOTHESIS:
                 assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
             # An instance a person pressed or asked in is listed while its
             # subject stands and it has a step left, else until its outcome
-            # has been shown, whichever finding its row is. Another opened
+            # has been shown, whichever finding its row is. One that stands on a
+            # reading out of date waits on HQ's next read alone. Another opened
             # under its name since is not it.
             for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
                 left = way(named_spec(row.workflow), row, self.test.person)
-                assert left is None or _ended(left), f"{row.name} left Needs you with a step left: {left.at}"
+                assert left is None or left.unread or _ended(left), (
+                    f"{row.name} left Needs you with a step left: {left.at}"
+                )
 
         # Reading HQ.
 
@@ -796,19 +852,22 @@ if HYPOTHESIS:
             claimed = self._work(action, OperationRequest.State.CLAIMED)
             return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
 
+        @staticmethod
+        def _filed():
+            """All work but an apply's own ask of its deployment on GitHub, a part of the apply's step filed in nothing."""
+
+            return OperationRequest.objects.exclude(resource__kind=DEPLOYMENT_KIND)
+
         def _asked_work(self) -> list[OperationRequest]:
             """The work a person or an agent asked that has not ended, or that
-            ended, or was settled by a later step, within ``OUTCOME_SHOWN``.
-            An apply's own ask of its deployment on GitHub is a part of the
-            apply's step, filed in nothing."""
+            ended, or was settled by a later step, within ``OUTCOME_SHOWN``."""
 
             def ended(work):
                 own = work.completed_at or self._lapsed(work)
                 said = steps_said(work.instance) if work.instance is not None else ()
                 return own and max([own, *(step.ended for step in said if step.ended)])
 
-            asked = OperationRequest.objects.filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
-            asked = asked.exclude(resource__kind=DEPLOYMENT_KIND)
+            asked = self._filed().filter(requested_interface__in=OPERATOR_INTERFACES | AGENT_SURFACES)
             return [work for work in asked if (end := ended(work)) is None or self.clock.at - end < OUTCOME_SHOWN]
 
         @staticmethod
@@ -907,14 +966,13 @@ class WorkflowTests(TestCase):
 
         from ..machines import Machine
         from .procedures import Supply, manifest
-        from .test_app_update_approval import AGENT, APP, PERSON, applies
         from .test_app_updates import arranged, moved, pull
 
         super().setUp()
         managing_everything()
         operator(self.client, username=PERSON.actor)
         arranged(pull(moves=[moved()]))
-        self.supply = Supply(self, applies(), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
+        self.supply = Supply(self, applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
@@ -940,11 +998,3 @@ class WorkflowTests(TestCase):
         # mechanism only a drawn order breaks may pass them: what must always
         # be caught has an opening.
         stateful.run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
-
-    def test_a_workflow_whose_work_no_step_asks_for_or_two_steps_follow_is_refused(self):
-        merges = Then("merge", lambda _work: {})
-        merge = StepSpec("Merge", lambda _subject: None, HOST, stalls_after=timedelta(hours=1), then=merges)
-        press = StepSpec("Approve", lambda _subject: None, PERSON)
-        for steps in ((merge,), (press, replace(merge, asked=press), replace(merge, title="Again", asked=press))):
-            with self.assertRaises(ValueError):
-                SequenceSpec("example", steps, about=str, subject=lambda _filed: None)

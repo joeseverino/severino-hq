@@ -9,3 +9,4 @@ gives the arrows and Today their keys, on the one page that holds them.
   {% if next %}<a href="{{ next }}" rel="next" aria-label="Next {{ unit }}"{% if hotkeys %} data-hotkey="ArrowRight j n"{% endif %}>&rsaquo;</a>{% else %}<span aria-hidden="true" aria-disabled="true">&rsaquo;</span>{% endif %}
   {% if close %}<a href="{{ close }}" aria-label="Close this {{ unit }}" data-hotkey="Escape">&times;</a>{% endif %}
 </nav>
+{% partialdef adds %}{% comment %}A new event on the open day, by its key.{% endcomment %}<div><a href="{{ url }}" data-hotkey="c">{% words "calendar.entry.create" %}</a></div>{% endpartialdef %}

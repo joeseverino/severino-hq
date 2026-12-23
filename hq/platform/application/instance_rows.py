@@ -34,6 +34,7 @@ from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, named
 from .tone import Phrase, words_and_tone
+lazy from .approval_review import change_said
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import asked_as, reads_every_hold, unread_since
@@ -298,15 +299,20 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
         sequence = spec.live(row, reader)
     else:
         sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)), ended=True)
-    return replace(sequence, steps=tuple(_told(step, reader) for step in sequence.steps))
+    asked = {str(held.pk): held for held in row.requests}
+    return replace(sequence, steps=tuple(_told(step, reader, asked.get(step.held)) for step in sequence.steps))
 
 
-def _told(step: Step, reader: Principal | None) -> Step:
-    """``step`` as ``reader`` may be told of it: where its words tell of a
-    held request they may not read, its title and whether it was done."""
+def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) -> Step:
+    """``step`` as ``reader`` may be told of it: where it stands as a request
+    ``held`` does, with what that asks; where they may not read that
+    request, its title and whether it was done."""
 
-    if not step.held or reads(step.held, reader):
+    if not step.held:
         return step
+    if reads(step.held, reader):
+        note = str(dotted(change_said(held, reader) if held is not None else "", step.standing.note))
+        return replace(step, standing=replace(step.standing, note=note))
     return Step(step.title, Standing(DONE if step.done else IDLE), by=step.by)
 
 

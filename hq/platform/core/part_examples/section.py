@@ -6,19 +6,19 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.card_items import Badge, ListRow, RowTitle
 lazy from hq.platform.application.drawings import AllocationBar, Share
-lazy from hq.platform.application.tables import Field
+lazy from hq.platform.application.short_lists import short_list
+lazy from hq.platform.application.tables import Cell, Field
 lazy from hq.platform.application.tone import Phrase, Tone
 
+# A band in a frame stands as far from the line above it as from the one below.
+_BAND_APART = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
+  const [above, own, below] = [band.previousElementSibling, band, band.nextElementSibling].map((part) => part.getBoundingClientRect());
+  const [over, under] = [own.top - above.bottom, below.top - own.bottom];
+  return over < under - 1 ? [`the line above the band is ${over}px off it, the one below ${under}px`] : [];
+})"""
+
 SECTION_STATES = {
-    # Folds drawn as one line inside a box, one closed and one the server drew open.
-    "line": Example(
-        '{% card label="Example lines" %}'
-        '{% section "Example checks" fold=True line=True %}<p>An example check.</p>{% aside %}2 of 3 passed{% endsection %}'
-        '{% section "Example apps" fold=True line=True open=True %}<p>An example app.</p>{% aside %}1 failing{% endsection %}'
-        "{% endcard %}"
-    ),
     # A table in a section of its own name, one that fits and one that
     # scrolls in a card of its own name, as a record page and a ledger draw
     # them: each name is one landmark on the page.
@@ -72,10 +72,11 @@ SECTION_STATES = {
         },
     ),
     # A band of facts, which draws its own cells, fills the frame as a table
-    # does, the prose after it in the frame's padding; as a project's GitHub
-    # panel draws one.
+    # does, the prose after it in the frame's padding, as a project's GitHub
+    # panel draws one; a line above it stands as far off it, as a container's upgrade does.
     "band": Example(
-        '{% section "Example repository" %}{% facts layout="band" items=items %}'
+        '{% section "Example repository" %}{% list %}<li>An example line above the band.</li>{% endlist %}'
+        '{% facts layout="band" items=items %}'
         "<p>An example line after the band.</p>{% endsection %}",
         lambda: {
             "items": (
@@ -84,6 +85,7 @@ SECTION_STATES = {
                 Fact("Example alerts", "Clear", icon="shield"),
             )
         },
+        premise=(_BAND_APART, ".section-body > .facts-band"),
     ),
     # A section that stands out while in a state, its tone down its frame's
     # starting edge: framed whole as a held request's card is, and framed by
@@ -172,14 +174,17 @@ SECTION_STATES = {
     # by the stack gap, after prose and after a list of rows alike.
     "nested-rows": Example(
         '{% section "Example repository 2" %}<p>An example line about the repository.</p>'
-        '{% section "Example pull requests" counts=rows %}{% include "partials/_record_list.html" %}{% endsection %}'
+        '{% section "Example pull requests" counts=pulls.rows %}{% data_table pulls %}{% endsection %}'
         '{% section "Example workflows" %}<p>Example build, example test</p>{% endsection %}'
         "{% endsection %}",
         lambda: {
-            "rows": [
-                ListRow(RowTitle("Example change", "/example/41/"), detail="#41"),
-                ListRow(RowTitle("Another example change", "/example/42/"), detail="#42", state=Badge("Draft")),
-            ]
+            "pulls": short_list(
+                "Example pull requests",
+                (
+                    (Cell("Example change", "/example/41/").beside("#41"),),
+                    (Cell("Another example change", "/example/42/").beside("#42", Phrase("Draft", Tone.NEUTRAL)),),
+                ),
+            )
         },
     ),
     # A section in a section: the inner head in the outer frame, the inner

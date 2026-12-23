@@ -4,9 +4,10 @@ fails, unless ``PLUGIN_API_VERSION`` moves with it.
 Griffe's ``find_breaking_changes`` judges it, and ``changed_types`` the annotations
 griffe leaves alone. Griffe's ``check`` command would compare names alone,
 since the exports are re-exported from ``hq``, and it checks the base out on a
-branch two worktrees cannot both create. A break is admitted by a version other
-than the base's or the released extensions'. A branch moves the version once, to
-main's next, so every break a release makes asks each extension to move once.
+branch two worktrees cannot both create. A break is admitted by a version past
+the one main's tip speaks, which the released extensions are built against. A
+branch moves the version once, to main's next, so every break a release makes
+asks each extension to move once.
 """
 
 import io
@@ -23,7 +24,7 @@ from typing import Any, override
 
 import griffe
 
-from tools.gate.chain import ROOT, answered, merge_base, released_fork
+from tools.gate.forks import ROOT, answered, merge_base, released_fork
 from tools.pipeline.plugin_identity import PLUGINS, plugin_api_version, spoken
 
 PACKAGE = "hq_sdk"
@@ -225,15 +226,27 @@ def breakages(base: str, root: Path) -> tuple[list[str], str]:
         return lines, plugin_api_version(before)
 
 
-def released(root: Path) -> str | None:
-    """The ``PLUGIN_API_VERSION`` released extensions speak: the default branch's where HEAD left
-    it, or None where no default branch exists."""
+def released(root: Path) -> tuple[str, str] | None:
+    """The default branch and the ``PLUGIN_API_VERSION`` its tip speaks, or None where no default
+    branch exists. The tip, since a release squashes to one commit past where HEAD left it."""
 
     if not (released := released_fork(root)):
         return None
-    ref, fork = released
-    source = answered("show", f"{fork}:{PLUGINS.as_posix()}", root=root)
-    return spoken(f"{ref}:{PLUGINS.as_posix()}", "\n".join(source)) if source else None
+    ref, _ = released
+    source = answered("show", f"{ref}:{PLUGINS.as_posix()}", root=root)
+    return (ref, spoken(f"{ref}:{PLUGINS.as_posix()}", "\n".join(source))) if source else None
+
+
+def unreleased(found: list[str], tip: str, root: Path) -> list[str]:
+    """The breaks of ``found`` that also break an extension built against ``tip``: a branch that
+    left it before a release still reads that release's own breaks as its change."""
+
+    def broken(line: str) -> list[str]:
+        _where, what, kind, *_ = line.split(": ")
+        return [what, kind]
+
+    against_tip = [broken(line) for line in breakages(tip, root)[0]]
+    return [line for line in found if broken(line) in against_tip]
 
 
 def main(argv: list[str]) -> int:
@@ -242,8 +255,8 @@ def main(argv: list[str]) -> int:
     found, at_base = breakages(base, ROOT)
     # A pull request into main is checked out as its merge commit alone, whose first parent, the
     # base, is main's tip.
-    current, on_main = plugin_api_version(ROOT), released(ROOT) or at_base
-    if int(current) not in {int(on_main), int(on_main) + 1}:
+    current, (tip, on_main) = plugin_api_version(ROOT), released(ROOT) or (base, at_base)
+    if int(current) > int(on_main) + 1:
         print(
             f"lint:sdk-breaking: PLUGIN_API_VERSION is {current}, and main speaks {on_main}, so this branch"
             f" already moved it: a release moves it once, to {int(on_main) + 1}. Set it to that in"
@@ -251,16 +264,18 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
+    moved = int(current) > int(on_main)
+    if found and not moved and tip != base:
+        found = unreleased(found, tip, ROOT)
     if not found:
         return 0
     print("\n".join(found), flush=True)
-    moved = [version for version in (at_base, on_main) if version != current]
     if moved:
-        print(f"lint:sdk-breaking: {len(found)} breaks above, admitted by PLUGIN_API_VERSION {moved[0]} -> {current}")
+        print(f"lint:sdk-breaking: {len(found)} breaks above, admitted by PLUGIN_API_VERSION {on_main} -> {current}")
         return 0
     print(
         f"lint:sdk-breaking: each of the {len(found)} changes above breaks an extension built against hq_sdk."
-        " Keep the old shape, or move PLUGIN_API_VERSION in hq/platform/application/plugins.py"
+        f" Keep the old shape, or move PLUGIN_API_VERSION to {int(on_main) + 1} in hq/platform/application/plugins.py"
         " and every extension's declared api_version with it (docs/Plugins.md).",
         file=sys.stderr,
     )

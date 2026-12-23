@@ -427,6 +427,9 @@ class FindingRule:
     # Whether HQ may queue its press by itself, for an action the controller
     # already runs unattended (``derived.auto_remediable``).
     unattended: bool = False
+    # The tools it is about, by connection provider: the Checks page and search
+    # list it where the install has one (``page_reads.here``).
+    tools: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         as_members(self)

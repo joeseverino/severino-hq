@@ -7,16 +7,17 @@ the machine alone where no name leads to it. How each hop is found, and stated
 when HQ cannot see it: docs/Derived-Facts.md#request-paths.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
-from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_spec, record_spec
+from hq.platform.core.network import host_of, split_endpoint
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
@@ -24,7 +25,6 @@ from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import Listed, dotted, lower_first, short_commit
-from .locate import host_of, split_endpoint
 from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import projected, read_once
@@ -51,7 +51,8 @@ MAX_ALIASES = 3
 @dataclass(frozen=True, slots=True)
 class _Row:
     kind: str
-    record: Mapping[str, Any]
+    # None for a declaration no sweep reads back.
+    record: ObservationRecord | None
     spec: Mapping[str, Any]
     source: HopSource
     # The declaration this record is, when HQ declares it: a read record and
@@ -110,11 +111,11 @@ def _swept(kind: str) -> dict[str, list[_Row]]:
     for snapshot in snapshots_of(kind):
         if not snapshot.reachable or not provider.sweeps:
             continue
-        for record in snapshot.records or ():
+        for record in snapshot.loaded:
             spec = record_spec(kind, record)
             if spec is None:
                 continue
-            source = HopSource(kind, str(record.get("connection_ref", "") or ""), snapshot.observed_at)
+            source = HopSource(kind, record.through, snapshot.observed_at)
             declaration = declared.get(record_identity(kind, spec), "")
             for name in _names(provider, spec):
                 found.setdefault(name, []).append(_Row(kind, record, spec, source, declaration))
@@ -129,7 +130,7 @@ def _declared(kind: str) -> dict[str, list[_Row]]:
             continue
         source = HopSource(kind, str(resource.spec.get("connection_ref", "") or ""), declared=resource.key)
         for name in _names(provider, resource.spec):
-            found.setdefault(name, []).append(_Row(kind, {}, resource.spec, source))
+            found.setdefault(name, []).append(_Row(kind, None, resource.spec, source))
     return found
 
 
@@ -141,6 +142,12 @@ def _rows(kind: str) -> dict[str, list[_Row]]:
     """
 
     return _declared(kind) if why_unread(kind) else _swept(kind)
+
+
+def routing(name: str, facet: str) -> Iterator[_Row]:
+    """The records of ``facet`` that route ``name``, each kind's in turn."""
+
+    return (row for kind in _kinds(facet) for row in _rows(kind).get(name, ()))
 
 
 def routed_names() -> tuple[str, ...]:
@@ -271,7 +278,7 @@ def _routes(name: str, *, depth: int) -> list[Route]:
 
 
 def _fronted_as(name: str, kind: str) -> tuple[Joined, ...]:
-    return tuple(joined for joined in _about(name) if joined.spec.fronted_as == kind and name in joined.hostnames)
+    return tuple(joined for joined in _about(name) if joined.spec.fronted_as == kind and name in joined.on.hostnames)
 
 
 def _at_edge(name: str, kind: str, joined: Joined) -> tuple[Hop, ...]:
@@ -305,7 +312,7 @@ def _forwards(route: Route) -> list[Route]:
             target = spec.upstream(joined.record, "")
             if not target:
                 continue
-            port = int(joined.record.get("incoming_port") or 0) or None
+            port = spec.listens_on(joined.record)
             hop = Hop(
                 "ingress",
                 spec.label,
@@ -320,17 +327,11 @@ def _forwards(route: Route) -> list[Route]:
 def _forward_records(kind: str, connection: str) -> tuple[Joined, ...]:
     """Every stored record of a forwarding kind read through ``connection``."""
 
-    spec = OBSERVATIONS[kind]
-    found = []
-    for snapshot in snapshots_of(kind):
-        if not snapshot.reachable:
-            continue
-        for record in snapshot.records or ():
-            ref = str(record.get("connection_ref", "") or "")
-            if connection and ref and ref != connection:
-                continue
-            found.append(Joined(spec, record, ref, snapshot.observed_at))
-    return tuple(found)
+    return tuple(
+        joined
+        for joined in readings().of(OBSERVATIONS[kind].record)
+        if not connection or joined.connection_ref in ("", connection)
+    )
 
 
 def _answer(row: _Row) -> str:
@@ -338,16 +339,9 @@ def _answer(row: _Row) -> str:
     return "" if origin is None else str(read_spec(row.kind, row.spec, origin) or "")
 
 
-def _fronted(row: _Row) -> bool:
-    provider = PROVIDERS[row.kind]
-    if provider.fronts is None:
-        return False
-    return bool(read_spec(row.kind, row.spec, provider.fronts))
-
-
 def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
     answer = _answer(row)
-    fronted = _fronted(row)
+    fronted = PROVIDERS[row.kind].in_front(row.spec)
     record_type = str(row.spec.get("record_type", "") or "")
     hops = [
         Hop(
@@ -449,7 +443,7 @@ def _redirect(name: str, *, at_ingress: bool = False) -> list[Hop]:
                     joined.relation,
                     target,
                     entity_link("service", target),
-                    detail=str(joined.record.get("status_code") or ""),
+                    detail=str(joined.spec.redirect_status(joined.record) or ""),
                     source=_reading_source(joined),
                     certificate=_ingress_certificate(name) if at_ingress else None,
                 )
@@ -519,13 +513,9 @@ def _tunnel(name: str) -> list[Hop]:
             )
         ]
         if upstream:
-            hops.extend(_upstream(_endpoint(upstream), joined.addresses or _connector(joined)))
+            hops.extend(_upstream(_endpoint(upstream), joined.on.addresses or joined.keys.addresses))
         return hops
     return []
-
-
-def _connector(joined: Joined) -> tuple[str, ...]:
-    return tuple(host_of(address) for address in joined.spec.addresses(joined.record))
 
 
 def _endpoint(value: str) -> str:
@@ -622,7 +612,7 @@ def _machine_source(name: str) -> HopSource | None:
         return None
     presence = machine.presence
     if presence is not None:
-        return HopSource(TAILNET_KIND, presence.connection_ref, presence.observed_at)
+        return HopSource(TAILNET_KIND, "", presence.observed_at)
     return HopSource("machine", declared=machine.declaration) if machine.declaration else None
 
 
@@ -649,24 +639,22 @@ def _whereabouts(build):
 def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
     """The proxy that answers for ``name`` on the machine ``on``, then what it forwards to."""
 
-    kinds = _kinds("proxy")
-    for kind in kinds:
-        for row in _rows(kind).get(name, ()):
-            hop = Hop(
-                "ingress",
-                row.source.label,
-                row.declaration or row.source.declared or row.source.connection or row.source.label,
-                pointing_at(row.link, _answer(row)),
-                detail=_answer(row),
-                source=row.source,
-                certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
-                admits=_admits(row),
-            )
-            return [hop, *_upstream(_answer(row), on=on)]
+    for row in routing(name, "proxy"):
+        hop = Hop(
+            "ingress",
+            row.source.label,
+            row.declaration or row.source.declared or row.source.connection or row.source.label,
+            pointing_at(row.link, _answer(row)),
+            detail=_answer(row),
+            source=row.source,
+            certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
+            admits=_admits(row),
+        )
+        return [hop, *_upstream(_answer(row), on=on)]
     answered = _redirect(name, at_ingress=True) or _not_found(name)
     if answered:
         return answered
-    gap = _reading_gap(kinds)
+    gap = _reading_gap(_kinds("proxy"))
     if gap:
         return [Hop("ingress", "Ingress", unread=gap)]
     return []
@@ -676,7 +664,7 @@ def _admits(row: _Row) -> str:
     """The network the proxy record's access list admits requests from."""
 
     read = PROVIDERS[row.kind].ingress_policy
-    return admitted_network(read(dict(row.record))) if read is not None and row.record else ""
+    return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
 
 
 def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
@@ -684,19 +672,18 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     if declared is not None:
         return declared
     provider = PROVIDERS[row.kind]
-    if provider.served_certificate is not None and row.record:
-        served = provider.served_certificate(dict(row.record))
+    if provider.served_certificate is not None and row.record is not None:
+        served = provider.served_certificate(row.record)
         if served is not None and served.unread:
             return Certificate(role, unread=f"not read: {role} certificate, because {served.unread}")
         if served is not None:
-            certificate = served.certificate
             return Certificate(
                 role,
-                name=str(certificate.get("name", "") or ""),
+                name=served.name,
                 issuer=served.issuer,
-                expiry=expiry_phrase(str(certificate.get("expires_on", "") or "")),
+                expiry=expiry_phrase(served.expires_on) if served.expires_on else "",
                 source=row.source,
-                left=_days_left(moment(str(certificate.get("expires_on", "") or ""))),
+                left=_days_left(served.expires_on),
             )
     reason = (
         f"{row.source.label} does not report the certificate it serves"

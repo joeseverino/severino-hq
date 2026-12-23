@@ -105,6 +105,8 @@ def _presence(machine: Any) -> PresencePart | None:
     return row(
         presence,
         PresencePart,
+        tailnet_name=presence.name,
+        client_version=presence.client_version or "",
         lan_address=tailnet_sightings().lan_address(presence),
         signs_tailnet_lock=signer_of(machine.name) is not None,
         peering=row(presence, PeeringPart, path=presence.peer_path) if presence.peered else None,
@@ -394,9 +396,7 @@ def list_readings(*, provider: str | None = None, limit: int = 50) -> dict[str, 
 def _stored(kind: str, row: ProviderInventory | None) -> list[dict[str, Any]]:
     """The records ``row`` holds of ``kind``, as its schema admits them; none of a kind HQ withholds."""
 
-    spec = OBSERVATIONS[kind]
-    stored = row.records if row is not None and isinstance(row.records, list) and not spec.withheld else []
-    return [spec.admitted(record) for record in stored if isinstance(record, dict)]
+    return [] if row is None or OBSERVATIONS[kind].withheld else [record.stored() for record in row.loaded]
 
 
 def get_reading(kind: str) -> ReadingRecord:

@@ -59,6 +59,12 @@ def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
     return read
 
 
+def admitted(kind: str, records: Iterable[Any]) -> tuple[tuple[ObservationRecord, ...], int]:
+    """The records ``kind``'s schema admits, and how many it does not."""
+
+    return (record_type(kind) or ObservationRecord).admit(records)
+
+
 @cache
 def _records(record: type[ObservationRecord]) -> TypeAdapter[Any]:
     # Built at runtime: a type held in a variable is no static type.
@@ -80,6 +86,7 @@ __all__ = [
     "ObservationSpec",
     "ReadingPart",
     "Stamp",
+    "admitted",
     "read_together",
     "registry",
     "snapshot_records",

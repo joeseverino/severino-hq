@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, ClassVar, Final, override
 from django.utils.formats import date_format
 from django.utils.html import strip_tags
 
-from .card_items import TimelineItem
 from .chart_numbers import (
     Axis,
     _format_reading,
@@ -38,7 +37,7 @@ lazy from .absence import DoesNotApply
 
 if TYPE_CHECKING:
     from .activity_calendar import ActivityCalendar
-    from .tables import Fact
+    from .tables import Fact, Row
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -798,7 +797,8 @@ class DomainOverview:
     kpis: tuple[Fact, ...]
     charts: tuple[StackedBarChart, ...] = ()
     calendars: tuple[ActivityCalendar, ...] = ()
-    timeline: tuple[TimelineItem, ...] = ()
+    # What it holds with a day ahead of it, each a ``short_lists.due``.
+    timeline: tuple[Row, ...] = ()
     # The window every KPI shares, such as "Latest 4 weeks". Said once beside
     # the domain's name rather than repeated in each label.
     period: str = ""

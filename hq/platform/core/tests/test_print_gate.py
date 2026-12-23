@@ -1,4 +1,4 @@
-"""A page prints only text and numbers, whatever HQ or extension template prints the value."""
+"""A page prints only text and numbers, whatever template of HQ's prints the value."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from enum import Enum

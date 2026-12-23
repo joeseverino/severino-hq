@@ -28,6 +28,8 @@ lazy from .denials import record_denial
 lazy from .integration_specs import STALE_WRITE_KEYWORD, CapabilitySpec
 lazy from .refusal_pointers import RefusalPointers
 lazy from .resources import InvalidResourceInput, ResourceError
+lazy from .routes import reverse
+lazy from .site import site_url
 
 logger = logging.getLogger("severino.capabilities")
 
@@ -247,6 +249,13 @@ def refusal_response(answer: dict[str, Any]) -> HttpResponse:
     return HttpResponse(refusal.said, status=refusal.status, content_type="text/plain; charset=utf-8")
 
 
+def wants_scope(scope: str) -> RefusalPointers:
+    """What gets past a token without ``scope``: the permission, and the rows
+    of the Agents page, where an operator grants it to the token's client."""
+
+    return {"scope": scope, "grant_url": site_url(f"{reverse('agent_policy')}#agents")}
+
+
 def _mapped(exc: Exception, name: str) -> Refusal:
     if isinstance(exc, PydanticValidationError):
         refused = pydantic_refusal(name, exc.errors())
@@ -265,7 +274,7 @@ def _mapped(exc: Exception, name: str) -> Refusal:
         # what gets past it.
         return Refusal(exc.code, exc.reason, exc.details)
     if isinstance(exc, InsufficientScope):
-        return Refusal(exc.code, exc.reason, {"scope": exc.scope})
+        return Refusal(exc.code, exc.reason, wants_scope(exc.scope))
     if isinstance(exc, AuthorizationError):
         # What tells a caller what it has to change.
         return Refusal(exc.code, exc.reason)

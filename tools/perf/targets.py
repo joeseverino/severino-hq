@@ -23,7 +23,6 @@ from tools.dev.extension_set import NAMED
 from tools.perf import parse, runs
 from tools.task import PREFIX, trusted_mise
 lazy from hq.platform.core import seeds
-lazy from tools.gate import turn
 
 READY = "/health/ready/"
 USER = "operator"
@@ -32,13 +31,12 @@ USER = "operator"
 def shown_under(seed: str) -> dict[str, str]:
     """The settings ``seed`` is shown under, from its one declaration."""
 
-    return dict(seeds.get(seed).settings)
+    return seeds.get(seed).environment
 
 
-# What each target's memory counts. A scratch server's is read from what tools/lib/measured reads
-# on the same system: on Linux each process's proportional set size and its swapped share
-# (smaps_rollup), so pages the processes share count once; elsewhere its macOS footprint, dirty,
-# compressed and swapped memory and no clean page of a file. The two are not one measure, so each
+# What each target's memory counts. A scratch server's is, on Linux, each process's proportional
+# set size and its swapped share (smaps_rollup), so pages the processes share count once;
+# elsewhere its macOS footprint, dirty, compressed and swapped memory and no clean page of a file. The two are not one measure, so each
 # names itself, and a kept report stands in only under the same. An image's is its cgroup's anon,
 # as a release's page shows production's: docker stats adds the page cache charged to the container,
 # which is whatever files it read first, not anything the code holds.
@@ -83,12 +81,10 @@ class NotMeasured(Exception):
 def clean_env(**extra: str) -> dict[str, str]:
     """This environment without what the run set for itself, plus ``extra``."""
 
-    # The turn this run holds stays named, so a heavy task it starts (a tree's image:build) goes
-    # ahead inside it rather than waiting on it.
     kept = {
         name: value
         for name, value in os.environ.items()
-        if name == turn.HELD or (name not in _OURS and not name.startswith((PREFIX, "MISE_TASK_")))
+        if name not in _OURS and not name.startswith((PREFIX, "MISE_TASK_"))
     }
     return kept | extra
 

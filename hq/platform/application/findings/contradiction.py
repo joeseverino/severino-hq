@@ -12,18 +12,21 @@ from typing import Any, NotRequired, TypedDict
 
 from django.utils.text import Truncator
 
-from hq.domains.control_plane.names import in_zone, normalized_hostname
+from hq.domains.control_plane.names import in_zone
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+lazy from hq.domains.control_plane.observations.portainer import ContainerRecord
 
 from ..action_links import Press
+from ..display_words import Code
 from ..entity_links import entity_link
 from ..exposure import FRONT_DOOR_PORTS, front_door_names, listening_ports, public_name, publicly_answering
+from ..labels import say
+from ..quoted import Quoted
 from ..references import Kind
 from ..resource_capabilities import UPDATE_CAPABILITY
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import agreed, counted, ended
 from .model import (
     CANNOT_EDIT_COMPOSE,
@@ -38,7 +41,7 @@ from .steps import Advice, ByHand, Do, Runs, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..certificates import served
 lazy from ..containers.running import container_watchers, containers
-lazy from ..facts import inventory_records
+lazy from ..facts import readings, records_of
 lazy from ..infrastructure import enabled_resources
 lazy from ..path_model import Route
 lazy from ..paths import answers_at, path_to, routed_names
@@ -147,21 +150,18 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
 # ----- A route that ends where nothing runs ----------------------------------
 
 
-def _containers_by_place() -> dict[tuple[str, str], Mapping[str, Any]]:
-    return {
-        (str(record.get("host", "")), str(record.get("name", ""))): record
-        for _snapshot, record in inventory_records(CONTAINER_KIND)
-    }
+def _container_states() -> dict[tuple[str, str], str]:
+    return {(record.host, record.name): record.state for record in records_of(ContainerRecord)}
 
 
-def _dead_ends(route, containers) -> list[tuple[str, str, str]]:
+def _dead_ends(route, states: Mapping[tuple[str, str], str]) -> list[tuple[str, str, str]]:
     """``(machine, container, state)`` for each container the route forwards
     to that is not running, and ``(machine, "", address)`` where it ends at a
     port no container publishes on a machine whose containers HQ reads."""
 
     found = []
     for forward in route.forwards:
-        state = str((containers.get((forward.machine, forward.container)) or {}).get("state", "") or "")
+        state = states.get((forward.machine, forward.container), "")
         if forward.container and state and state != "running":
             found.append((forward.machine, forward.container, state))
     end = route.forwards[-1] if route.forwards else None
@@ -187,11 +187,11 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
 
 
 def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
-    containers = _containers_by_place()
+    states = _container_states()
     found = []
     for name in routed_names():
         for route in path_to(name).routes:
-            for machine, container, state in _dead_ends(route, containers):
+            for machine, container, state in _dead_ends(route, states):
                 proxies = _declared(name, (kind for kind, provider in PROVIDERS.items() if provider.facet == "proxy"))
                 if container:
                     claim = f"Leads to {container} on {machine}, which is {_said(state)}"
@@ -232,12 +232,12 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
     for spec in OBSERVATIONS.values():
         if not spec.restricts:
             continue
-        for _snapshot, record in inventory_records(spec.kind):
-            title = spec.title(record)
-            for name in sorted({normalized_hostname(host) for host in spec.hostnames(record)} - {""}):
+        for joined in readings().of(spec.record):
+            title = Quoted(joined.title)
+            for name in sorted(joined.keys.hostnames):
                 if "*" in name or answers_at(name) or not any(in_zone(name, zone) for zone in domains):
                     continue
-                console = spec.console(record)
+                console = spec.console(joined.record)
                 found.append(
                     Finding(
                         rule="gate-guards-nothing",
@@ -245,11 +245,14 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                         claim="Has an access rule but no DNS record",
                         part_label=name,
                         severity=Tone.NEUTRAL,
-                        gist=ended(f"Named by {spec.label} {title}"),
-                        evidence=(("Access rule", f"{spec.label} {title}"), ("Name", entity_link("service", name))),
+                        gist=say(t"Named by {Phrase(joined.label)} {title}."),
+                        evidence=(
+                            ("Access rule", say(t"{Phrase(joined.label)} {title}")),
+                            ("Name", entity_link("service", name)),
+                        ),
                         fixes=(
                             Do(
-                                f"Remove {name} from {title}",
+                                say(t"Remove {Code(name)} from {title}"),
                                 notes=((console,) if console else ()),
                                 label="Remove name",
                             ),
@@ -487,6 +490,7 @@ RULES: tuple[FindingRule, ...] = (
             Tone.SERIOUS: "a proxy route leads to a stopped container",
             Tone.ATTENTION: "a proxy route forwards to a port no container publishes",
         },
+        tools=("portainer",),
     ),
     FindingRule(
         "gate-guards-nothing",
@@ -500,6 +504,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
         unserved_names=True,
+        tools=("cloudflare_api",),
     ),
     FindingRule(
         "split-horizon-disagrees",
@@ -528,6 +533,7 @@ RULES: tuple[FindingRule, ...] = (
             CANNOT_EDIT_COMPOSE,
         ),
         bars={Tone.SERIOUS: "a container's port is open to the internet with no proxy in front"},
+        tools=("portainer",),
     ),
     FindingRule(
         "service-wiring-incomplete",

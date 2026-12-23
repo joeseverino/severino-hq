@@ -30,32 +30,29 @@ class ReleaseTests(TransactionTestCase):
         with closing(sqlite3.connect(path)) as copy:
             return {name for (name,) in copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
-    def test_a_pending_migration_keeps_the_whole_database_first(self):
-        self.release(pending=True)
+    def test_the_database_is_kept_whole_before_a_pending_migration_and_only_then(self):
+        found = b"the database before the first attempt"
+        for case, pending, named, before, kept in (
+            ("nothing pending", False, None, None, False),
+            ("a host that names no path", True, "", None, False),
+            ("a schema about to change", True, None, None, True),
+            # From an earlier attempt at this release, so it is never replaced.
+            ("a copy already kept", True, None, found, True),
+        ):
+            with self.subTest(case):
+                self.migrate.reset_mock()
+                self.kept.unlink(missing_ok=True)
+                if before:
+                    self.kept.write_bytes(before)
 
-        self.assertIn("django_migrations", self.tables(self.kept))
-        self.assertIn("jobs_job", self.tables(self.kept))
-        self.migrate.assert_called_once_with("migrate", interactive=False, verbosity=1)
-        self.assertFalse(self.kept.with_name(self.kept.name + ".partial").exists())
+                self.release(pending=pending, named=named)
 
-    def test_nothing_pending_keeps_nothing(self):
-        self.release(pending=False)
-
-        self.assertFalse(self.kept.exists())
-        self.migrate.assert_called_once()
-
-    def test_a_copy_already_kept_is_the_one_the_release_found(self):
-        self.kept.write_bytes(b"the database before the first attempt")
-
-        self.release(pending=True)
-
-        self.assertEqual(self.kept.read_bytes(), b"the database before the first attempt")
-
-    def test_a_host_that_names_no_path_is_only_migrated(self):
-        self.release(pending=True, named="")
-
-        self.assertEqual(list(self.dir.iterdir()), [])
-        self.migrate.assert_called_once()
+                self.assertEqual([each.name for each in self.dir.iterdir()], [self.kept.name] if kept else [])
+                self.migrate.assert_called_once_with("migrate", interactive=False, verbosity=1)
+                if before:
+                    self.assertEqual(self.kept.read_bytes(), before)
+                elif kept:
+                    self.assertLessEqual({"django_migrations", "jobs_job"}, self.tables(self.kept))
 
     def test_a_copy_that_fails_migrates_nothing(self):
         with (
@@ -66,16 +63,16 @@ class ReleaseTests(TransactionTestCase):
 
         self.migrate.assert_not_called()
 
-    def test_a_database_with_nothing_applied_has_nothing_to_keep(self):
-        with patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value={}):
-            self.assertFalse(release.pending())
-
-    def test_an_unapplied_migration_on_a_standing_schema_is_pending(self):
+    def test_only_a_standing_schema_with_a_migration_unapplied_is_pending(self):
         applied = release.MigrationExecutor(release.connection).loader.applied_migrations
         latest = max(key for key in applied if key[0] == "jobs")
         rest = {key: value for key, value in applied.items() if key != latest}
-        with patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=rest):
-            self.assertTrue(release.pending())
+        for case, recorded, pending in (("nothing applied", {}, False), ("one short", rest, True)):
+            with (
+                self.subTest(case),
+                patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=recorded),
+            ):
+                self.assertEqual(release.pending(), pending)
 
 
 class ReleaseReprojectionTests(TransactionTestCase):

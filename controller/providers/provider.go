@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,21 @@ func decodeAs[T any](raw []byte, message string) (T, error) {
 		return out, &ProviderError{Message: message, Err: err}
 	}
 	return out, nil
+}
+
+// readRefused is why what could not be read, by its class: the credential
+// refused, or the permission it needs. Any other failure keeps its own words.
+func readRefused(err error, what, needs string) error {
+	switch failure, _, _ := runtime.Classify(err); failure {
+	case runtime.FailureClassCredential:
+		return &ProviderError{Message: what + ": credential refused", Failure: failure, Err: err}
+	case runtime.FailureClassPermission:
+		return &ProviderError{Message: what + " needs " + needs, Failure: failure, Err: err}
+	}
+	if _, ok := errors.AsType[*ProviderError](err); ok {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return &ProviderError{Message: what, Err: err}
 }
 
 // recast is an answer as the contract's type that names the same JSON.
@@ -169,9 +185,11 @@ type Registry struct {
 	actions  map[actionKey]Action
 	readers  map[string]Reader
 	// turns is where in its provider's turn each kind is read, when not first.
-	turns      map[string]readTurn
-	held       map[string]heldSource
-	probes     map[runtime.ConnectionProvider]Probe
+	turns  map[string]readTurn
+	held   map[string]heldSource
+	probes map[runtime.ConnectionProvider]Probe
+	// appKeys is each GitHub App's signing key read so far, by its file (appKey).
+	appKeys    sync.Map
 	snapshotMu sync.Mutex
 	// githubLedger is what this sweep has spent of each GitHub App
 	// installation's hourly allowance (github_limit.go).
@@ -228,10 +246,7 @@ func mustSpec(kind runtime.ResourceKind, held reflect.Type) {
 	if held.Name() != "" && held.NumField() > 0 && held.Field(0).Anonymous {
 		held = held.Field(0).Type
 	}
-	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "spec"
-	if strings.ToLower(held.Name()) != name || held.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
-		panic(held.String() + " is not the contract's spec of " + string(kind))
-	}
+	runtime.MustBe(kind, "Spec", held)
 }
 
 // read declares the kind's reader by the type its records are, which is the

@@ -20,11 +20,6 @@ class CostTotals:
     total: Decimal = ZERO
     deductible: Decimal = ZERO
     count: int = 0
-    # A search or a filter is on, so the sums are of what matches.
-    narrowed: bool = False
-
-    def __bool__(self) -> bool:
-        return bool(self.total or self.deductible)
 
 
 # Each sum in the database, in the whole cents each row already holds.

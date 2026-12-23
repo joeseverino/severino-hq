@@ -1,7 +1,10 @@
 """Dashboard + audit-log views."""
 
 import re
+from collections.abc import Mapping
+from dataclasses import replace
 from datetime import timedelta
+from functools import cached_property
 from typing import Any, ClassVar, override
 
 from django import forms
@@ -15,45 +18,49 @@ from hq.domains.contacts import inbox
 from hq.platform.application import (
     agent_access,
     agent_activity,
-    agent_devices,
     capability_policy,
     fragments,
     history,
 )
+from hq.platform.application.action_links import Press
 from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS, SET_AGENT_BLOCK, SET_AGENT_GRANT
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.avatars import avatar_of
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import capfirst
+from hq.platform.application.labels import restates
+from hq.platform.application.linked import Linked
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, address_facts, stored_address
-from hq.platform.application.moments import Span, moment
-from hq.platform.application.pages import PageAction, PageMixin, runs_here
+from hq.platform.application.moments import Span
+from hq.platform.application.page_body import Band, Body, Empty, Filters, Form, History, Section, Way
+from hq.platform.application.pages import PageAction, PageMixin, PageVisit, runs_here
+from hq.platform.application.pieces import Partial
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.references import Kind
+from hq.platform.application.quoted import Found
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
-from hq.platform.application.security import agent_grantable, safe_next, web_principal
-from hq.platform.application.tables import Fact, RowEditor
-from hq.platform.application.ui import PageNavigation, PageSection
+from hq.platform.application.security import Capability, safe_next, web_principal
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell, DataTable, Fact, Piece, RowEditor, quiet
+from hq.platform.application.ui import PageNavigation, PageSection, counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.web_writes import scripted
 from hq.platform.core.templatetags.value_tags import code_spans
+lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
+lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.application.held_answer import awaiting_ids
-lazy from hq.platform.application.hq_context import hq_context
-lazy from hq.platform.application.posture import estate_posture, guide as posture_guide
+lazy from hq.platform.application.hq_context import HQContext, hq_context
+lazy from hq.platform.application.posture import estate_posture
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
 lazy from hq.platform.mcp import address as mcp_address, listing
@@ -190,7 +197,7 @@ def _set(
     ``value``, the record traveling in the body since its identifier
     may be any string."""
 
-    return PageAction.post(command, sends={name: value, **target}, variant=state, primary=primary)
+    return PageAction.of(Press(command, sends={name: value, **target}, variant=state), primary=primary)
 
 
 def _offered(*actions: PageAction | None) -> tuple[PageAction, ...]:
@@ -201,13 +208,15 @@ def access_action(paused: bool) -> PageAction | None:
     """The one control that pauses every agent, or resumes them while paused."""
 
     if paused:
-        return PageAction.post(SET_AGENT_ACCESS, sends={"paused": "0"}, variant="off", primary=True)
-    return PageAction.post(SET_AGENT_ACCESS, sends={"paused": "1"}, variant="on")
+        return PageAction.of(Press(SET_AGENT_ACCESS, sends={"paused": "0"}, variant="off"), primary=True)
+    return PageAction.of(Press(SET_AGENT_ACCESS, sends={"paused": "1"}, variant="on"), boxed=True)
 
 
 def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[PageAction, ...]:
     """What may be done to one agent from its row: let it back in or block it, and remove it."""
 
+    if not standing.called:
+        return ()
     target = {"__target": standing.subject, "next": here}
     if standing.identity.blocked_at:
         access = [_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True)]
@@ -215,7 +224,7 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
         access = [_grant(standing, here), _set(SET_AGENT_BLOCK, "on", target, "blocked", "1")]
     return _offered(
         *access,
-        PageAction.command(REMOVE_AGENT, standing.subject, query={"next": here}),
+        PageAction.of(Press(REMOVE_AGENT, standing.subject, {"next": here})),
     )
 
 
@@ -227,7 +236,7 @@ def _grant(standing: agent_activity.AgentStanding, here: str) -> PageAction | No
     if standing.grant != "none" or not standing.identity.person_key:
         return None
     sends = {"delegated": "true", "next": here}
-    return PageAction.post(SET_AGENT_GRANT, standing.identity.client_id, sends=sends, primary=True)
+    return PageAction.of(Press(SET_AGENT_GRANT, standing.identity.client_id, sends=sends), primary=True)
 
 
 def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor | None:
@@ -238,13 +247,16 @@ def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor
     if identity.person_key or identity.blocked_at or not standing.grant or form is None:
         return None
     client = identity.client_id
+    held = agent_access.machine_grant(client)
+    words = command_spec(SET_AGENT_GRANT).words("change" if held else "")
     return RowEditor(
         form,
         client,
-        label=command_spec(SET_AGENT_GRANT).words(""),
+        label=words,
         action=reverse("agent_grant", args=[client]),
-        verb=command_spec(SET_AGENT_GRANT).words(""),
-        initial={"machine": list(agent_access.machine_grant(client))},
+        verb=words,
+        initial={"machine": list(held or (Capability.READ,))},
+        primary=not held,
     )
 
 
@@ -274,7 +286,7 @@ def device_actions(device: agent_activity.DeviceRow, here: str) -> tuple[PageAct
 def grant_form(*args, **kwargs):
     """The form a machine agent's row editor draws: the permissions it holds as itself."""
 
-    held = tuple(CommandTargetOption(key, key) for key in sorted(agent_grantable()))
+    held = tuple(CommandTargetOption(*permission) for permission in agent_access.machine_permissions())
     spec = command_spec(SET_AGENT_GRANT)
     return command_form_class(spec, fields=("machine",), record_choices={"machine": held})(*args, **kwargs)
 
@@ -322,102 +334,201 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
     field: it carries what was wrong with a save, said over the tables.
     """
 
-    template_name = "core/agent_policy.html"
     page_title = "Agents"
     form_class = forms.Form
     submits = capability_policy.SET_POLICY
     success_url_name = "agent_policy"
-    # The part that says what an agent finds at the MCP endpoint. Asking the
-    # server takes its SDK into the process, so it is read only when somebody
-    # opens it, or asks for it by address without script.
-    ENDPOINT_PART = "mcp_endpoint"
-    # The rules left at the default: one select per action and column, most of
-    # the page, so drawn only when somebody opens them. The form posts only the
-    # rules drawn, and a rule not posted is left as it holds.
-    EVERY_PART = "every_rule"
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        part = fragments.requested(self.request)
-        # The endpoint is read for its own part, or for the whole page asked
-        # with it open; another part asked at that address draws without it.
-        if part == self.ENDPOINT_PART or (not part and "endpoint" in self.request.GET):
-            context["endpoint"] = endpoint = listing.endpoint()
-            context["reached"] = endpoint and (
+    def get_page_actions(self):
+        return (PageAction("Add an agent", "#add-agent", primary=True),)
+
+    @cached_property
+    def standings(self):
+        return agent_activity.standings(self.request.user)
+
+    @cached_property
+    def held(self):
+        """Every rule HQ holds, read once for the count and the tables."""
+
+        return capability_policy.rules()
+
+    @cached_property
+    def rules(self) -> tuple[DataTable | None, DataTable | None]:
+        """The rules that differ from the default, then every other, each in
+        one table only, so the form posts it once. They are chosen by whoever
+        may save them, and read as they hold by anyone else."""
+
+        columns, groups = capability_policy.matrix(self.held)
+        settable = runs_here(capability_policy.SET_POLICY)
+        changed, defaults = capability_policy.split_by_default(groups)
+        return (
+            capability_policy.table("Rules", columns, changed, settable=settable) if changed else None,
+            capability_policy.table("Defaults", columns, defaults, settable=settable) if defaults else None,
+        )
+
+    def _defaults(self) -> DataTable | None:
+        """The rules left at the default: most of the page, so drawn only once
+        opened. The form posts the rules drawn, and one not posted is left as it holds."""
+
+        return self.rules[1]
+
+    def _endpoint(self) -> Body | tuple[Body, ...]:
+        """What an agent finds at the MCP endpoint, read from the server the way
+        a client reads it. Asking takes its SDK into the process."""
+
+        endpoint = listing.endpoint()
+        if endpoint is None:
+            off = "Off: agents cannot connect until HQ's settings name the address their tokens are issued for."
+            return Cell(off, muted=True)
+        told = {
+            "id": "mcp-told",
+            "title": "Agent instructions",
+            "lede": "Sent by the MCP server before an agent's first call.",
+            "bodies": tuple(Cell(quoted=paragraph) for paragraph in endpoint.told),
+        }
+        return (
+            (
                 Fact("Address", Code(endpoint.url)),
                 Fact("Sign-in", endpoint.sign_in, url=web_url(endpoint.sign_in)),
                 Fact("Protocol", Code(endpoint.protocol)),
-            )
-            context["endpoint_read"] = True
-            context["offers"] = agent_tables.offers(endpoint) if endpoint else None
-        if part == self.ENDPOINT_PART:
-            return context
-        # The rules are drawn as a form only for whoever may save them, and
-        # read as they hold for anyone else.
-        context.update(self._rules(settable=runs_here(capability_policy.SET_POLICY)))
-        context["every_read"] = part == self.EVERY_PART or "all" in self.request.GET
-        if part == self.EVERY_PART:
-            return context
-        context["standings"] = standings = agent_activity.standings(self.request.user)
-        # Each row with what may be done to it, which returns to this view.
-        here = self.request.get_full_path()
-        form = grant_form() if runs_here(SET_AGENT_GRANT) else None
-        context["agents"] = agent_tables.agents(
-            [(standing, agent_actions(standing, here), grant_editor(standing, form)) for standing in standings]
+            ),
+            *((Piece(Partial.ABOUT, told, "Agent instructions"),) if endpoint.told else ()),
+            agent_tables.offers(endpoint),
         )
-        prompts = [(prompt, device_actions(prompt.device, here)) for prompt in agent_activity.prompts(standings)]
-        context["prompts"] = agent_tables.prompts(prompts) if prompts else None
-        # The steps for adding an agent start open until one has connected.
-        context["setup_open"] = not standings
-        device_groups = [
+
+    regions = frozendict({"mcp_endpoint": _endpoint, "every_rule": _defaults})
+
+    @override
+    def body(self):
+        """Whether agents may act at all, what waits, each agent, how one is
+        added, what they did, then what they find at HQ and what they may do."""
+
+        paused = agent_access.pause_drawn()
+        # Each row with what may be done to it, which returns to this view.
+        here, address = self.request.get_full_path(), mcp_address() or ""
+        prompts = [(each, device_actions(each.device, here)) for each in agent_activity.prompts(self.standings)]
+        called = [
             (standing, [(device, device_actions(device, here)) for device in standing.devices])
-            for standing in standings
+            for standing in self.standings
             if standing.devices
         ]
-        context["device_groups"] = agent_tables.devices(device_groups) if device_groups else None
-        context["recent_days"] = agent_activity.RECENT.days
-        # Each client's latest events, drawn as the audit log draws its rows,
-        # once however many people signed it in: an audit row names the client.
-        by_client = {standing.identity.client_id: standing for standing in standings}
-        context["agent_entries"] = tuple(
-            history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
-            for standing in by_client.values()
-            if standing.activity.latest
-        )
-        context["client_setup"] = agent_activity.CLIENT_SETUP
-        context["mcp_address"] = mcp_address()
-        context["placement"] = agent_devices.placement_posture()
-        context["access_action"] = access_action(agent_access.agents_paused())
-        log, days = reverse("core:audit_list"), Span(agent_activity.RECENT)
-        context["band"] = (
-            Fact("Rules", context["rule_count"]),
-            Fact("Held for approval", len(awaiting_ids()) or None, url=with_query(log, {"awaiting": 1})),
-            Fact(
-                f"Refused in the last {days}",
-                sum(standing.activity.refused for standing in by_client.values()),
-                url=with_query(log, {"action": "denied"}),
+        lede = f"Activity over the last {Span(agent_activity.RECENT)}"
+        # An audit row names the client, however many people signed it in.
+        by_client = {standing.identity.client_id: standing for standing in self.standings}
+        return (
+            Section(
+                "Access",
+                self._band(by_client.values()),
+                id="agent-access",
+                lede="Every agent call is refused." if paused else "",
+                aside=Cell.toned("Paused", "attention", dot=True)
+                if paused
+                else Cell.toned("Allowed", "good", dot=True),
+                presses=(access_action(paused),),
             ),
+            Section("Needs approval", agent_tables.prompts(prompts), id="device-prompts"),
+            Section(
+                "Agents",
+                self._agents(here, address) if self.standings else Empty("No agent has connected yet."),
+                lede=lede,
+            ),
+            self._adding(address),
+            Section(
+                "Latest entries",
+                History(
+                    groups=tuple(
+                        history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
+                        for standing in by_client.values()
+                        if standing.activity.latest
+                    )
+                ),
+                id="agent-entries",
+            ),
+            Section("Devices", agent_tables.devices(called), id="agent-devices", lede=lede),
+            Section(
+                "MCP server",
+                self.asked("mcp_endpoint", "Ask HQ's MCP server", "HQ could not reach its MCP server."),
+                folded=True,
+                id="mcp",
+            ),
+            self._rules(),
         )
-        return context
 
-    @staticmethod
-    def _rules(*, settable: bool) -> dict:
-        """The policy form's tables and what their headings say."""
+    def _band(self, standings) -> Band:
+        log, days = reverse("core:audit_list"), Span(agent_activity.RECENT)
+        return Band(
+            (
+                Fact("Rules", len(self.held)),
+                Fact("Held for approval", len(awaiting_ids()) or None, url=with_query(log, {"awaiting": 1})),
+                Fact(
+                    f"Refused in the last {days}",
+                    sum(standing.activity.refused for standing in standings),
+                    url=with_query(log, {"action": "denied"}),
+                ),
+            )
+        )
 
-        current = capability_policy.rules()
-        columns, groups = capability_policy.matrix(current)
-        # Nearly every rule is at its default, so the page opens on the ones
-        # that are not, and the rest fold under their own heading.
-        changed, defaults = capability_policy.split_by_default(groups)
-        return {
-            "rule_count": len(current),
-            "rules_settable": settable,
-            "changed_rules": capability_policy.table("Rules", columns, changed, settable=settable) if changed else None,
-            "default_rules": capability_policy.table("Defaults", columns, defaults, settable=settable)
-            if defaults
-            else None,
-        }
+    def _agents(self, here: str, address: str) -> DataTable:
+        form = grant_form() if runs_here(SET_AGENT_GRANT) else None
+        return agent_tables.agents(
+            [
+                (
+                    standing,
+                    agent_actions(standing, here),
+                    grant_editor(standing, form),
+                    pocket_id_manager.agent_values(standing.identity.client_id, address)
+                    if standing.page and not standing.identity.person_key
+                    else (),
+                )
+                for standing in self.standings
+            ]
+        )
+
+    def _adding(self, address: str) -> Section:
+        """The one guide to adding an agent, which docs/API.md points to."""
+
+        person = pocket_id_manager.person_agent_steps(address)
+        itself = offered(pocket_id_manager.agent_steps(), web_principal(self.request.user))
+        return Section(
+            "Add an agent",
+            (
+                Section(
+                    "One you sign in",
+                    Piece(Partial.OPERATOR_STEPS, {"steps": person}, "One you sign in"),
+                    id="add-signed-in",
+                    folded=True,
+                    lede="Claude Code, Codex",
+                ),
+                Section(
+                    "One that signs in as itself",
+                    Piece(
+                        Partial.OPERATOR_STEPS, {"steps": itself, "place": "add-agent"}, "One that signs in as itself"
+                    )
+                    if itself
+                    else Cell("Register HQ's manager client", f"{reverse('control_plane:connections')}#pocket-id"),
+                    id="add-itself",
+                    folded=True,
+                    lede="A nightly job, a bot",
+                ),
+            ),
+            aside=Cell("Caller guide", web_url(agent_activity.CLIENT_SETUP), external=True),
+        )
+
+    def _rules(self) -> Section:
+        """The rules that differ from the default, then the rest in a fold, in
+        one form for whoever may save them."""
+
+        changed, defaults = self.rules
+        tables: list[Body] = [changed] if changed else []
+        if defaults:
+            asked = self.asked(
+                "every_rule", "Show the defaults", "HQ could not load these rules.", counts=defaults.things
+            )
+            tables.append(Section("Defaults", asked, folded=True, id="every-action"))
+        if not runs_here(capability_policy.SET_POLICY):
+            return Section("Rules", tuple(tables))
+        return Section("Rules", Form(self.form, "Save changes", holds=tuple(tables), bar=True, hook="data-policy"))
 
     @override
     def payload(self, form):
@@ -429,11 +540,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         # now hold, beside the ones that did.
         if not answer.get("problems"):
             return super()._replay(answer)
-        form = self.get_form()
-        form.is_valid()
+        self.form.is_valid()
         for problem in answer["problems"]:
-            form.add_error(None, problem)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
+            self.form.add_error(None, problem)
+        return self.render_to_response(self.get_context_data(), status=400)
 
 
 # Each group of places a search finds, by its key, with its heading, in the
@@ -446,6 +556,27 @@ DISCOVERY_GROUPS = {
     "views": "Map views",
     "checks": "Checks",
 }
+
+
+def _match(item: Mapping[str, Any]) -> Cell:
+    """What a search found, by its title, what it is and how often it came, over
+    where the words were found, unless that only says the line above it again."""
+
+    found = Found(item["snippet"])
+    line = Cell(item["title"], item["url"]).beside(item["badge"], item["repeated"])
+    again = not any(matched for _text, matched in found.runs) and (
+        restates(found, item["title"]) or restates(found, item["badge"])
+    )
+    return line if again else replace(line, lines=quiet(found))
+
+
+def _place(item: Any) -> tuple[Cell, ...]:
+    """A place a search found: its name, a line of what it is, where its name
+    does not say it, and a word or two of state."""
+
+    return (Cell(item.label, item.url).beside(item.summary, *map(Cell.chip, filter(None, item.badges))),)
+
+
 # What an empty search page offers to start from, each a section whose id is
 # its key: what to do, then where to go.
 STARTING_GROUPS = ("commands", "resources")
@@ -456,7 +587,6 @@ SCOPE_ID = re.compile(r"[^a-z0-9-]+")
 
 
 class SearchView(PageMixin, TemplateView):
-    template_name = "search.html"
     page_title = "Search"
     result_limit = 8
     palette_search_limit = 3
@@ -505,143 +635,129 @@ class SearchView(PageMixin, TemplateView):
                 break
         return visible
 
-    @staticmethod
-    def _discovery_sections(discovery) -> list[dict]:
-        """The places a search found, a section of rows per group that has
-        any: the name a person knows each by, one line of what it is, and at
-        most a word of state. A page's name says what it is, so it has no
-        line."""
+    @cached_property
+    def q(self) -> str:
+        return self.request.GET.get("q", "").strip()
 
-        return [
-            {
-                "id": key,
-                "label": label,
-                "rows": [
-                    ListRow(
-                        RowTitle(item.label, item.url),
-                        detail="" if key == "resources" else item.summary,
-                        chips=tuple(badge for badge in item.badges if badge),
+    def _found(self, *, palette: bool = False) -> tuple[dict[str, tuple[Any, ...]], dict[str, Any]]:
+        """The places a search finds, each group's, and the records, no more
+        of them for the header's palette than it draws. With nothing asked,
+        the palette opens on every page as declared, and this page on every
+        command beside them."""
+
+        principal = web_principal(self.request.user)
+        records: dict[str, Any] = {"groups": [], "total": 0}
+        if self.q:
+            places = command_center(self.q, principal=principal, live=True, shown=True)
+        else:
+            every = command_center(self.q, principal=principal, shown=True)
+            starts = ("resources",) if palette else STARTING_GROUPS
+            places = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: every[key] for key in starts}}
+        if len(self.q) >= (2 if palette else 1):
+            records = global_search(
+                self.q,
+                principal=principal,
+                limit_per_scope=self.palette_search_limit if palette else self.result_limit,
+                found=frozenset(item.url for item in places["estate"]),
+            )
+        # A page to go to: a resource with no page of its own is the API's.
+        return {**places, "resources": tuple(item for item in places["resources"] if item.url)}, records
+
+    def _matches(self, places: Mapping[str, tuple[Any, ...]], records: Mapping[str, Any]) -> int:
+        """Every match, each counted once, that the page or the palette shows a part of."""
+
+        return (sum(map(len, places.values())) if self.q else 0) + records["total"]
+
+    @override
+    def get(self, request, *args, **kwargs):
+        if fragments.requested(request) == "results":
+            return fragments.render(request, "partials/_command_center.html#results", self._palette)
+        return super().get(request, *args, **kwargs)
+
+    def _palette(self) -> dict[str, Any]:
+        """The header's search: the few of each group it draws, the estate leading records."""
+
+        # One scope, so records search and discovery share the machine and
+        # connection reads they both make.
+        with projection_scope():
+            places, records = self._found(palette=True)
+        groups = self._palette_groups(places, self.q)
+        found = self._palette_search_groups(records["groups"])
+        return {
+            "q": self.q,
+            "palette_estate": [group for group in groups if group["key"] == "estate"],
+            "palette_groups": [group for group in groups if group["key"] != "estate"],
+            "palette_search_groups": found,
+            "palette_count": sum(len(group["items"]) for group in (*groups, *found)),
+            "match_total": self._matches(places, records),
+        }
+
+    @override
+    def body(self):
+        with projection_scope():
+            places, records = self._found()
+        contacts = inbox.search(self.q, limit=self.result_limit) if self.q else []
+        total = self._matches(places, records) + len(contacts)
+        results = self._results(records["groups"], contacts)
+        return (
+            Filters(
+                search="Find anything",
+                query=self.q,
+                asks=True,
+                says=counted(total, "match", "matches") if total else None,
+            ),
+            # Each place by the name a person knows it by, one line of what it
+            # is and a word of state; a page's name says what it is, so it has no line.
+            *(
+                Section(
+                    label,
+                    short_list(
+                        "",
+                        (_place(replace(item, summary="") if key == "resources" else item) for item in places[key]),
+                    ),
+                    id=key,
+                )
+                for key, label in DISCOVERY_GROUPS.items()
+            ),
+            # A way to each group of results, over them, once there are two.
+            Piece(
+                Partial.PAGE_NAVIGATION,
+                {
+                    "navigation": PageNavigation(
+                        tuple(PageSection(each.id, each.heading) for each in results), label="Result groups"
                     )
-                    for item in discovery[key]
-                ],
-            }
-            for key, label in DISCOVERY_GROUPS.items()
-            if discovery[key]
-        ]
+                },
+                words="Result groups",
+            )
+            if len(results) > 1
+            else None,
+            *results,
+            Empty("Nothing matches.") if self.q and not total else None,
+        )
 
-    @staticmethod
-    def _result_sections(q: str, groups: list[dict], contacts: list) -> list[dict]:
-        """The page's results, a section of record rows per group that found
-        something, the messages last; each section's id is a fragment the
-        navigation over them links."""
+    def _results(self, groups: list[dict], contacts: list) -> list[Section]:
+        """A section of record rows for each group that found something, the messages last."""
 
-        # An audit entry has no page of its own: its row opens the log at the
-        # same search.
-        audit = with_query(reverse("core:audit_list"), {"q": q})
+        audit = with_query(reverse("core:audit_list"), {"q": self.q})
         sections = [
-            {
-                "id": f"scope-{SCOPE_ID.sub('-', group['scope'].lower()).strip('-')}",
-                "label": group["label"],
-                "rows": [
-                    ListRow(
-                        RowTitle(item["title"], item["url"] or audit),
-                        detail=item["badge"],
-                        meta=item["repeated"],
-                        at=item["timestamp"],
-                        snippet=tuple(item["snippet"]),
-                    )
-                    for item in group["items"]
-                ],
-            }
+            Section(
+                group["label"],
+                short_list(
+                    "",
+                    # An audit entry has no page of its own: its row opens the log at the same search.
+                    ((_match({**item, "url": item["url"] or audit}), item["timestamp"]) for item in group["items"]),
+                ),
+                id=f"scope-{SCOPE_ID.sub('-', group['scope'].lower()).strip('-')}",
+            )
             for group in groups
             if group["count"]
         ]
         if contacts:
+            every = Linked("Search messages", with_query(reverse("contacts:list"), {"q": self.q}))
             sections.append(
-                {
-                    "id": "scope-contacts",
-                    "label": "Messages",
-                    "rows": [
-                        ListRow(
-                            entity_link(Kind.MESSAGE, str(item["id"]), label=item["name"]),
-                            detail=capfirst(item.get("status") or ""),
-                            at=moment(item.get("created_at")),
-                        )
-                        for item in contacts
-                    ],
-                    "more_label": "Search messages",
-                    "more_url": with_query(reverse("contacts:list"), {"q": q}),
-                }
+                Section("Messages", short_list("", map(inbox.line, contacts)), id="scope-contacts", more=every)
             )
         return sections
-
-    @override
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        q = self.request.GET.get("q", "").strip()
-        groups: list[dict] = []
-        contacts: list = []
-        total = 0
-        principal = web_principal(self.request.user)
-        palette_request = fragments.requested(self.request) == "palette"
-        # One scope, so records search and discovery share the machine and
-        # connection reads they both make.
-        with projection_scope():
-            # With nothing asked, the palette opens on where to go, every page
-            # as declared, and the page on every command beside them.
-            if q:
-                discovery = command_center(q, principal=principal, live=True)
-            else:
-                every = command_center(q, principal=principal)
-                starts = ("resources",) if palette_request else STARTING_GROUPS
-                discovery = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: every[key] for key in starts}}
-            if q and (not palette_request or len(q) >= 2):
-                outcome = global_search(
-                    q,
-                    principal=principal,
-                    limit_per_scope=(self.palette_search_limit if palette_request else self.result_limit),
-                    found=frozenset(item.url for item in discovery["estate"]),
-                )
-                groups = outcome["groups"]
-                total = outcome["total"]
-                if not palette_request:
-                    contacts = inbox.search(q, limit=self.result_limit)
-                    total += len(contacts)
-        # A page to go to: a resource with no page of its own is the API's.
-        discovery = {
-            **discovery,
-            "resources": tuple(item for item in discovery["resources"] if item.url),
-        }
-        palette_groups = self._palette_groups(discovery, q)
-        palette_search_groups = self._palette_search_groups(groups)
-        palette_search_count = sum(len(group["items"]) for group in palette_search_groups)
-        discovery_total = sum(len(discovery[key]) for key in discovery) if q else 0
-        sections = [] if palette_request else self._result_sections(q, groups, contacts)
-        ctx.update(
-            q=q,
-            search_query=q,
-            groups=groups,
-            result_sections=sections,
-            # A way to each group of results, over them, once there are two.
-            result_navigation=(
-                PageNavigation(
-                    tuple(PageSection(section["id"], section["label"]) for section in sections),
-                    label="Result groups",
-                )
-                if len(sections) > 1
-                else None
-            ),
-            discovery_sections=[] if palette_request else self._discovery_sections(discovery),
-            # The estate leads, above records and the audit log.
-            palette_estate=[group for group in palette_groups if group["key"] == "estate"],
-            palette_groups=[group for group in palette_groups if group["key"] != "estate"],
-            palette_search_groups=palette_search_groups,
-            palette_count=(sum(len(group["items"]) for group in palette_groups) + palette_search_count),
-            # Every match the page or the palette shows a part of, counted once.
-            match_total=discovery_total + total,
-            palette_result_limit=self.palette_result_limit,
-        )
-        return ctx
 
 
 class ConnectionPageView(PageMixin, TemplateView):
@@ -653,25 +769,26 @@ class ConnectionPageView(PageMixin, TemplateView):
     send it to themselves.
     """
 
-    template_name = "core/connection.html"
     page_title = "Your connection"
+    panel = "connection"
+
+    @cached_property
+    def request_path(self):
+        """What HQ makes of the request from facts it keeps: opening the panel
+        never probes a proxy or handles a credential."""
+
+        return request_path(self.request)
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        # Provider observations are cached facts. The request explanation may
-        # derive from them, but opening the panel never probes NPM or handles a
-        # credential.
-        found = request_path(self.request)
-        context["request_path"] = found
-        context["connection"] = found.connection
-        context["posture"] = estate_posture(connection_catalog(principal=web_principal(self.request.user)))
-        context["posture_guide"] = posture_guide()
-        context["tables"] = connection_tables.panel(found)
+    def visit(self):
         # Whoever opened the panel is looking at these readings now, so it
         # asks for those that are due once it is showing.
-        context["ask_readings"] = worth_asking("page", "connection")
-        return context
+        return PageVisit("page", "connection") if worth_asking("page", "connection") else None
+
+    @override
+    def body(self):
+        posture = estate_posture(connection_catalog(principal=web_principal(self.request.user)))
+        return tuple(connection_tables.panel(self.request_path, posture))
 
 
 class HQView(PageMixin, TemplateView):
@@ -679,16 +796,50 @@ class HQView(PageMixin, TemplateView):
     runs, where, how it is doing, what it can see and what is wrong with it.
     Everything on it is the ``hq`` resource's one projection."""
 
-    template_name = "core/hq.html"
     # As the nav names it; the site's own name is HQ's to say on the page.
     page_title = "HQ"
 
+    @cached_property
+    def hq(self) -> HQContext:
+        return hq_context(self.request, principal=web_principal(self.request.user))
+
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["hq"] = hq_context(self.request, principal=web_principal(self.request.user))
-        context["page_aside"] = "core/_hq_status.html"
-        return context
+    def status(self):
+        tone, said = self.hq.status
+        first = f"#hq-{self.hq.parts[0]}-heading" if self.hq.parts else ""
+        return (Cell.toned(said, tone, "#problems-here" if self.problems() else first),)
+
+    @override
+    def problems(self):
+        return self.hq.framed
+
+    @override
+    def body(self):
+        hq, work = self.hq, self.hq.work
+        filed = hq.filed
+        reached: tuple[Body, ...] = (
+            (
+                Piece(Partial.EXAMPLE_CONNECTION, {"notice": True}, ""),
+                Way(hq.route),
+                *connection_tables.contradicted(hq.request_path),
+            )
+            if hq.request_path
+            else ()
+        )
+        return (
+            Section("Summary", Band(hq.tiles)),
+            Section("Runs on", hq.where_facts, id="hq-where", problems=filed["where"]) if hq.machine else None,
+            Section("Playbook workers", work.workers_table, id="hq-workers"),
+            Section("Reached through", reached, id="hq-reach", problems=filed["reach"]),
+            Section("Release", hq.release_facts, id="hq-release", problems=filed["release"]),
+            Section(
+                "Units and schedules",
+                (Cell(work.unread, muted=True), work.jobs_table, work.facts, work.scheduled_table),
+                id="hq-work",
+                aside=Cell.reading(reading=work.reading) if work.jobs and work.read_at else None,
+                problems=filed["work"],
+            ),
+        )
 
 
 class DesignView(PageMixin, TemplateView):
@@ -697,21 +848,24 @@ class DesignView(PageMixin, TemplateView):
     the page of one part's states, or of a family's entries: read-only, the
     same for every reader."""
 
-    template_name = "core/design.html"
     page_title = "Design"
+
+    @cached_property
+    def drawn(self):
+        return design_gallery.page(self.kwargs.get("shelf", design_gallery.INDEX))
+
+    @override
+    def body(self):
+        return () if self.drawn else (Empty("No gallery in this build."),)
 
     @override
     def get_context_data(self, **kwargs):
-        shelf = self.kwargs.get("shelf")
-        drawn = design_gallery.page(design_gallery.INDEX if shelf is None else shelf)
-        if shelf is not None:
-            if drawn is None:
+        if "shelf" in self.kwargs:
+            if self.drawn is None:
                 raise Http404
-            self.page_title, self.page_lede = drawn["title"], code_spans(drawn["about"])
+            self.page_title, self.page_lede = self.drawn["title"], code_spans(self.drawn["about"])
             self.page_trail = (("Design", reverse("design")),)
-        context = super().get_context_data(**kwargs)
-        context["gallery"] = drawn and drawn["body"]
-        return context
+        return super().get_context_data(**kwargs) | {"gallery": self.drawn["body"] if self.drawn else ""}
 
 
 # A refused GET is recorded, and the fragment is drawn on every connection page
@@ -730,7 +884,7 @@ def lookup_action(address: str, reading: Any) -> dict[str, PageAction | None]:
     """The fragment's press that looks ``address`` up, or again beside its ``reading``."""
 
     mode = AGAIN if reading else FIRST
-    return {"lookup": PageAction.post(LOOK_UP_ADDRESS, sends={"address": address}, variant=mode)}
+    return {"lookup": PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": address}, variant=mode))}
 
 
 class PublicAddressView(View):

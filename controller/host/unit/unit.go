@@ -101,7 +101,7 @@ type Runner struct {
 	Units host.Units
 	// Command builds a program's command with the environment root's run
 	// keeps.
-	Command func(ctx context.Context, name string, args ...string) *exec.Cmd
+	Command func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// Shipped lists the unit files the installed release ships; nil ships
 	// none, so only the container grammar is read.
 	Shipped func() ([]string, error)
@@ -176,8 +176,8 @@ func admit(stdin io.Reader) error {
 }
 
 // rootCommand gives a program root's own environment, never a caller's.
-func rootCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
-	return hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)
+func rootCommand(ctx context.Context, name string, args ...string) *hostcore.Cmd {
+	return &hostcore.Cmd{Cmd: hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)}
 }
 
 // Serve reads one request line and answers it.

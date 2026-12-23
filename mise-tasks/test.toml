@@ -37,11 +37,11 @@ run = "uv run --group fuzz python manage.py test tests.fuzz.api_properties tests
 # interpreter loop. gotestsum renders go test's JSON events as text, and writes
 # them to the file GOTESTSUM_JSONFILE names, which `test --at --go` reads.
 ["test:controller"]
-description = "The Go controller's tests under the race detector"
+description = "The Go controller's tests, on GitHub uncached and under the race detector"
 hide = true
-extends = "heavy"
-# A quick gate too: fast runs it when its sources moved, beside its tests in
-# the heavy turn it holds for them (tools/gate/fast.py, heavy_gates).
+timeout = "30m"
+# A quick gate too: here go test reruns only the packages whose files moved. The
+# race detector triples a package's memory, so it is GitHub's.
 tags = ["fast"]
 # What the Go tests read, which tools/pipeline/legs.py and fast match a change
 # against, so the Test job and fast leave them out when none moved: the
@@ -49,6 +49,8 @@ tags = ["fast"]
 # and the files of elsewhere its tests open.
 sources = [
   "controller/**/*",
+  "go.mod",
+  "go.sum",
   "deploy/**/*",
   "hq/config/controller-connections.json",
   "Dockerfile",
@@ -63,7 +65,7 @@ sources = [
   "tools/pipeline/toolchain.env",
 ]
 outputs = []
-run = "gotestsum --format standard-quiet --raw-command -- go -C controller test -json -race ./..."
+run = "gotestsum --format standard-quiet --raw-command -- go -C controller test -json ${CI:+-race -count=1} ./..."
 
 # The inbound-events Worker's tests, run inside workerd by Cloudflare's Vitest
 # plugin with the Worker's own wrangler.jsonc.

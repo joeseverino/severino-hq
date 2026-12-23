@@ -16,19 +16,21 @@ from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
+from hq.platform.application.findings.derived import rule_of
+from hq.platform.application.findings.rules import rule_origin
 from hq.platform.application.labels import Listed
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction
 from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal
-from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, Said
+from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, Said, codes
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
-from hq.platform.core.templatetags.status_tags import origin_tip
 from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (Field("Item"),)
@@ -48,8 +50,10 @@ class Where:
     on the page of the thing it is about (``here``), where the reader sorts
     their own queue (``triage``), away from the queue (``glance``), and, on
     a page holding several, the id its families' rows keep apart (``prefix``)
-    with the address that dismisses a family whole (``aside_url``), and the
-    words the heading over its rows says already (``heading``)."""
+    with the address that dismisses a family whole (``aside_url``), the words
+    the heading over its rows says already (``heading``), and the keys of the
+    rows whose own address says what raised them (``dashboard.rows_by_key``);
+    any other row carries it."""
 
     grouped: bool = False
     here: bool = False
@@ -58,6 +62,7 @@ class Where:
     prefix: str = ""
     aside_url: str = ""
     heading: str = ""
+    answered: frozenset[str] = frozenset()
 
 
 def table(context: Any, items: Iterable[QueueItem], where: Where, *, fold: bool = False) -> DataTable:
@@ -142,8 +147,10 @@ def _rows(context: Any, items: Iterable[QueueItem], where: Where, *, folded: str
             # A row HQ is acting on is drawn again as that work moves, until it ends.
             data={
                 "attention-item": "",
-                # What raised it opens from its row (app.js).
-                "origin": f"modal-{item['origin']['panel']}",
+                # What raised it opens from its row, asked for there unless the row carries it (app.js).
+                "origin": with_query(reverse("action_item_origin"), {"key": item["key"]})
+                if item["key"] in where.answered
+                else "",
                 **region("queue", bool(item.get("under_way"))),
             },
             folded=folded,
@@ -196,7 +203,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
-        tip=origin_tip(item, "mark"),
+        tip=f"{item['urgency']}. {ended(_why(item))} ⌘-click for more.",
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
@@ -212,7 +219,6 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         *(() if standing and standing.label else (mark,)),
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
         *((_mark_of(standing),) if standing and standing.label and not said_by_title else ()),
-        Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item, "facts": origin_facts(item["origin"])}, words="")),
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item.get("detail"):
@@ -227,9 +233,11 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
             cut=cut,
             parts=Listed(late, join="spaced"),
         )
-        line.insert(-1, said)
+        line.append(said)
     elif late:
-        line.insert(-1, replace(late, shows="gist"))
+        line.append(replace(late, shows="gist"))
+    if item["key"] not in where.answered:
+        line.append(Cell(piece=Piece(Partial.ORIGIN_PANEL, raised_by(item), words="")))
     # What the work does now, where its claim is not that work's own words, is said in its fold.
     doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
     # Away from the queue a row of work folds nothing: what it did is its page's.
@@ -249,19 +257,31 @@ def _read_value(value: Mapping[str, Any]) -> Said:
     return Code(value["text"]) if value["code"] else moment(value["text"]) or Quoted(value["text"])
 
 
-def origin_facts(origin: Mapping[str, Any]) -> tuple[Fact, ...]:
-    """Why an item is as urgent as it is, and what raised it (``decisions._origin``)."""
+def _why(item: Mapping[str, Any]) -> str:
+    """Why ``item`` is as urgent as it is, in its raiser's words, and what clears it."""
 
-    rule = origin.get("rule")
-    return (
-        Fact("Why", origin["why"]),
-        Fact("Domain", Quoted(origin["source"])),
-        Fact("Rule", rule and Listed(origin["title"], Code(rule), join="spaced")),
-        Fact("Severity", rule and origin["severity"]),
-        Fact("Defined at", rule and Code(origin["where"])),
-        Fact("Key", Code(origin["key"])),
-        Fact("Stands in for", Listed(*map(Code, origin.get("subsumes") or ()), join="spaced")),
+    why, clears = item.get("why", ""), item.get("clears", "")
+    return f"{why} {ended(f'Clears once {clears}')}" if why and clears else why
+
+
+def raised_by(item: Mapping[str, Any]) -> dict[str, Any]:
+    """What a row's panel draws (``partials/_origin_panel.html``): why, then the
+    domain, for a finding its rule and where that is declared, and the key."""
+
+    rule = rule_origin(rule_of(item["key"]))
+    facts = (
+        Fact("Why", _why(item)),
+        Fact("Domain", Quoted(item["source"])),
+        *((Fact("Rule", Listed(rule["title"], Code(rule["rule"]), join="spaced")),) if rule else ()),
+        *(
+            (Fact("Severity", Cell.state(rule["severity"].urgency)), Fact("Defined at", Code(rule["where"])))
+            if rule
+            else ()
+        ),
+        Fact("Key", Code(item["key"])),
+        *((Fact("Stands in for", codes(rule["subsumes"])),) if rule else ()),
     )
+    return {"item": item, "facts": facts}
 
 
 def _mark_of(standing: Standing) -> Cell:

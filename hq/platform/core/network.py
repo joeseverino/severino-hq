@@ -9,6 +9,8 @@ the VPN's and the healthcheck's loopback are served, and anywhere else refused.
 import logging
 from functools import cache
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from typing import Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.http import HttpResponseForbidden
@@ -60,6 +62,53 @@ def split_host_port(value: str) -> tuple[str, str]:
         host, _, port = candidate.rpartition(":")
         return host, port
     return candidate, ""
+
+
+def split_endpoint(value: Any) -> tuple[str, str]:
+    """An endpoint as ``(host, port)``, whichever shape it arrived in.
+
+    A URL, a ``host:port``, a bracketed IPv6 endpoint and a bare address all
+    reach HQ as "where this is". Either half may be empty, and a missing port
+    is load-bearing: it is how HQ tells a DNS record pointing elsewhere on the
+    internet from an ingress forwarding inside the network.
+    """
+
+    text = str(value or "").strip()
+    if not text:
+        return "", ""
+    if "://" in text:
+        parsed = urlsplit(text)
+        try:
+            port = parsed.port
+        except ValueError:
+            # A malformed authority is not an endpoint. Reporting the host
+            # without the port would be inventing half a fact.
+            return "", ""
+        return parsed.hostname or "", str(port) if port else ""
+    return split_host_port(text)
+
+
+def host_of(value: Any) -> str:
+    """The address half of an endpoint, with any port and brackets removed."""
+
+    return split_endpoint(value)[0]
+
+
+def join_endpoint(host: str, port: str) -> str:
+    """An address and a port, written the way something else can read back.
+
+    IPv6 gets its brackets here or not at all: ``fd00::1:8000`` is a valid
+    address in its own right, so an unbracketed join produces a string that
+    parses cleanly and means something else entirely.
+    """
+
+    if not host:
+        return ""
+    if not port:
+        return host
+    if ":" in host and not host.startswith("["):
+        return f"[{host}]:{port}"
+    return f"{host}:{port}"
 
 
 def strict_host(value: str) -> str:

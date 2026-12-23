@@ -13,26 +13,13 @@ from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 
-from hq.platform.application import references
+from hq.platform.application import doors
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.entity_links import EntityLink
 from hq.platform.application.pages import Page
 from hq.platform.core.template_parts import Example
 from hq.platform.core.templatetags import write_tags
 from hq.platform.core.tests.browser.serving import NONCE
 lazy from hq.platform.core.part_examples.moment import DRAWN_AT
-
-# What names a thing, for {% referenced_by %}: the gallery is built with no
-# database, so the rows a reference is held in are these.
-EXAMPLE_MENTIONS = (
-    references.Mentions(
-        "Example records",
-        (
-            references.Mention(EntityLink("example-record-01", "/example/1/"), "An example note"),
-            references.Mention(EntityLink("example-record-02", "/example/2/")),
-        ),
-    ),
-)
 
 # The retry key and CSRF token every example form carries. No session issued
 # the token, so an entry's form can act nowhere, and one fixed key makes each
@@ -60,7 +47,8 @@ def alone(example: Example, name: str) -> str:
         mock.patch.object(write_tags, "csrf_token", return_value=EXAMPLE_KEY),
         frozen(DRAWN_AT),
         connection.execute_wrapper(_asked),
-        mock.patch.object(references, "referenced_by", return_value=EXAMPLE_MENTIONS),
+        # No Pocket ID lists an example's agent, so each reads by its client id.
+        mock.patch.object(doors, "client_names", return_value={}),
     ):
         given = example.given()
         # A form names its fields' ids after the entry, as a page drawing

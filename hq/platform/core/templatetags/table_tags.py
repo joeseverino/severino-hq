@@ -14,8 +14,7 @@ from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Field, Row, check_drop, column_kind
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, Purpose, answers, slotted
-lazy from hq.platform.application.cadence_chart import CadenceMatrix
+from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.core.drawn_tables import drawn
 
 register = template.Library()
@@ -131,14 +130,6 @@ def chart_table(chart: Any) -> DataTable:
     return DataTable(chart.title, columns, rows, region={"chart": True})
 
 
-@answers(register)
-def cadence_table(matrix: CadenceMatrix, *, label: str = "", compact: bool = False) -> DataTable:
-    """``{% cadence_table matrix label=... compact=... as table %}``: a
-    cadence matrix as its table of marks (``CadenceMatrix.table``)."""
-
-    return matrix.table(label or "", compact=bool(compact))
-
-
 def data_table(
     context: Any,
     table: Annotated[Any, Describe("A `DataTable`: its columns and its rows, or its groups of rows.")],
@@ -211,8 +202,7 @@ ROW_ACTIONS = Part(
     A row reads from its first line: the toggle stands there, so every cell is set at the top, and no
     page sets its table's cells otherwise. What can be done to a row's record ends the row as
     `Row(actions=)`, under a heading of kind `control`. Each is a `PageAction` drawn as a
-    compact control with its middle on the first line's. A page never draws a button in a cell
-    (*Gate:* the `cell` shape). A row's controls stand side by side on one line,
+    compact control with its middle on the first line's. A row's controls stand side by side on one line,
     which their column asks for, and the words beside them wrap first; in a narrow box they take the
     row's last line. Every row's controls end on one edge, and each draws its edge of its own but the
     last, which is quiet only when it sets the row aside (`put_away`, a button). A cell of the row's
@@ -234,7 +224,6 @@ ROW_ACTIONS = Part(
     about="The cell that ends a row with what can be done to its record, each a compact control.",
     partial="partials/_row_actions.html",
     example=tags.ROW_ACTIONS,
-    public_classes=("row-actions",),
     states=tags.ROW_ACTIONS_STATES,
 )
 ROW_SELECT = Part(
@@ -385,7 +374,8 @@ DATA_TABLE = Part(
     held back holds no control, which a copy would draw twice: the region refuses one, so a button
     stands in place or moves whole (`row-below`). A row's open line a script adds is
     `{% open_line %}`. *Gates:* the byte budgets `ROW_BYTES` and `CHROME_BYTES`
-    (`test_table_once.py`), and `test_a_cell_held_back_holds_no_control` (`test_part_refusals.py`).
+    (`test_table_contract.py`), and `test_a_table_names_the_cell_or_the_value_it_cannot_draw`
+    (`test_part_refusals.py`).
 
     - A `row-below` block, which the row's line never shows, and the row's editor are moved into a
       line the server draws after the row (`tr.row-detail`, `drawn_tables`), shown while the
@@ -408,10 +398,8 @@ DATA_TABLE = Part(
 
     **A table is laid out before any script runs.** Nothing is measured to lay a table out:
     `tables.js` only sorts, selects and opens rows, and loads deferred (*Gate:*
-    `test_the_table_script_lays_nothing_out`). No table is drawn by hand, an extension's included:
-    a table is a `DataTable` its view declares, and the `cell` shape of `hand_drawn.SHAPES` refuses
-    a `<td>` or a `<th>` in any template of the host or an extension but the table's own partials,
-    as it loads. *Gate:* the `cell` shape.
+    `test_the_table_script_lays_nothing_out`). A table is a `DataTable` its view declares, never one
+    a template writes.
 
     A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
     third line by a clamp with its mark (`.cell-clamp`, cuts.css), its whole value where its row
@@ -474,7 +462,7 @@ DATA_TABLE = Part(
     A region whose tables hold no row draws the one empty state (`partials/_empty_state.html`) in their
     place, so no page draws headings over nothing. Its `empty=` says what is missing in the page's
     words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` with `clear=` says its
-    filter emptied it, with the way back. A table whose rows open an editor (`Cell(editor=)`) is a
+    filter emptied it, with the way back. A table whose rows open an editor (`Row(editor=)`) is a
     region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
     closes in place.
 
@@ -488,11 +476,10 @@ DATA_TABLE = Part(
     partial="partials/_data_table.html",
     function=data_table,
     marked_in=table_layout,
-    public=True,
     example=tags.DATA_TABLE,
     states=tags.DATA_TABLE_STATES,
     # Its box, and a row that is open.
-    classes=("is-expanded", "table-scroll"),
+    classes=("is-expanded",),
 )
 slotted(DATA_TABLE, library=register)
 ROW_TOGGLE = Part(

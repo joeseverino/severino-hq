@@ -4,9 +4,7 @@ from django.test import SimpleTestCase
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hq.platform.application.automation_manifest import (
-    DuplicateOperation,
     OperationManifest,
-    OperationRegistry,
 )
 from hq.platform.application.contracts import Closed
 
@@ -39,47 +37,55 @@ def manifest(**changes: Any) -> OperationManifest:
     return OperationManifest(**declared(**changes))
 
 
-class InputTypeTests(SimpleTestCase):
-    def test_an_execution_field_however_it_is_spelled(self) -> None:
-        class PlaybookPath(Closed):
-            playbook_path: str
+class PlaybookPath(Closed):
+    playbook_path: str
 
-        class Inventory(Closed):
-            inventory: str
 
-        class ExtraVars(Closed):
-            extra: str = Field(alias="extra-vars")
+class Inventory(Closed):
+    inventory: str
 
-        class Limit(Closed):
-            limit: str
 
-        for model in (PlaybookPath, Inventory, ExtraVars, Limit):
+class ExtraVars(Closed):
+    extra: str = Field(alias="extra-vars")
+
+
+class Limit(Closed):
+    limit: str
+
+
+class Loose(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class NestsLoose(Closed):
+    options: Loose | None = None
+
+
+class Bag(Closed):
+    values: dict[str, str]
+
+
+class Anything(Closed):
+    value: Any
+
+
+class Revision(Closed):
+    revision: str
+
+
+class RevisionAndMount(Revision):
+    mount: str
+
+
+class ManifestTests(SimpleTestCase):
+    def test_an_input_that_could_change_what_runs_or_takes_anything_is_refused(self) -> None:
+        for model in (PlaybookPath, Inventory, ExtraVars, Limit, NestsLoose, Bag, Anything):
             with self.subTest(model.__name__), self.assertRaises(ValidationError):
                 manifest(input_type=model)
 
-    def test_a_nested_input_that_takes_undeclared_fields(self) -> None:
-        class Loose(BaseModel):
-            model_config = ConfigDict(extra="allow")
-
-        class Outer(Closed):
-            options: Loose | None = None
-
-        with self.assertRaises(ValidationError):
-            manifest(input_type=Outer)
-
-    def test_a_free_form_field(self) -> None:
-        class Bag(Closed):
-            values: dict[str, str]
-
-        class Anything(Closed):
-            value: Any
-
-        for model in (Bag, Anything):
-            with self.subTest(model.__name__), self.assertRaises(ValidationError):
-                manifest(input_type=model)
-
-
-class RegistryTests(SimpleTestCase):
-    def test_it_refuses_a_duplicate_id(self) -> None:
-        with self.assertRaises(DuplicateOperation):
-            OperationRegistry((manifest(), manifest(timeout_seconds=60)))
+    def test_only_a_change_for_named_hosts_whose_one_required_input_is_its_revision_previews_each_head(self) -> None:
+        change = {"effect": "infrastructure_change", "retry": "never", "input_type": Revision, "previews_head": True}
+        self.assertTrue(manifest(**change).previews_head)
+        for refused in ({"effect": "read"}, {"hosts": ()}, {"input_type": RevisionAndMount}):
+            with self.subTest(refused=sorted(refused)), self.assertRaises(ValidationError):
+                manifest(**{**change, **refused})

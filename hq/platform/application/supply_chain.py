@@ -11,7 +11,12 @@ provenance) is a fact on its page, never a check its operator could fail.
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
+from hq.domains.control_plane.observations.public_registry import (
+    IMAGE_KIND,
+    AdvisoryRecord,
+    VulnerabilitiesRecord,
+    VulnerabilityFinding,
+)
 
 from .checks import Check, Examples, Reading
 from .containers.findings import UPDATE
@@ -76,6 +81,12 @@ def _tag_current(container: Any) -> Reading:
     return Reading.judged(not standing.moved_to)
 
 
+def _scan(*findings: VulnerabilityFinding) -> VulnerabilitiesRecord:
+    """An example's packages checked against OSV, with what was found."""
+
+    return VulnerabilitiesRecord(digest="sha256:aaa", findings=findings)
+
+
 STANDARD: tuple[Check, ...] = (
     Check(
         "source-known",
@@ -98,19 +109,17 @@ STANDARD: tuple[Check, ...] = (
         unmet="Has a serious vulnerability its update fixes",
         breaks=(
             {
-                "aimed": Aim("1.3.0", checked={"findings": []}),
-                "checked": {"findings": [{"id": "GHSA-1", "severity": "high", "fixed": ["1.2.1"]}]},
+                "aimed": Aim("1.3.0", checked=_scan()),
+                "checked": _scan(VulnerabilityFinding(id="GHSA-1", severity="high", fixed=("1.2.1",))),
             },
         ),
         # Only a serious one a release fixes is urgent.
         keeps=(
             {
-                "checked": {
-                    "findings": [
-                        {"id": "GHSA-2", "severity": "low", "fixed": ["1.2.1"]},
-                        {"id": "GHSA-3", "severity": "critical", "fixed": ["1.2.1"]},
-                    ]
-                }
+                "checked": _scan(
+                    VulnerabilityFinding(id="GHSA-2", severity="low", fixed=("1.2.1",)),
+                    VulnerabilityFinding(id="GHSA-3", severity="critical", fixed=("1.2.1",)),
+                )
             },
         ),
     ),
@@ -123,9 +132,11 @@ STANDARD: tuple[Check, ...] = (
         serious=True,
         raised_by=UPDATE,
         unmet="An advisory its update fixes names its version",
-        breaks=({"aimed": Aim("1.1"), "advisories": ({"id": "GHSA-4", "vulnerabilities": [["< 1.1", "1.1"]]},)},),
+        breaks=(
+            {"aimed": Aim("1.1"), "advisories": (AdvisoryRecord(id="GHSA-4", vulnerabilities=(("< 1.1", "1.1"),)),)},
+        ),
         # One nothing published fixes is said, never failed.
-        keeps=({"advisories": ({"id": "GHSA-5", "vulnerabilities": [["<= 1.0", ""]]},)},),
+        keeps=({"advisories": (AdvisoryRecord(id="GHSA-5", vulnerabilities=(("<= 1.0", ""),)),)},),
     ),
     Check(
         "tag-current",
@@ -154,6 +165,6 @@ EXAMPLES = Examples(
         "source": "https://github.com/example/web",
         "read_at": _READ,
         "upstream_read_at": _READ,
-        "checked": {"findings": []},
+        "checked": _scan(),
     },
 )

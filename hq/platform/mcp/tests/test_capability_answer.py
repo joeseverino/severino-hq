@@ -1,99 +1,117 @@
-"""describe_capabilities answers an index until a name or a resource narrows
-it, and a narrowed answer holds each schema definition once."""
+"""The catalogs an agent finds its calls in: each entry says, for the caller,
+whether it is permitted; describe_capabilities answers an index until a name
+or a resource narrows it, and a narrowed answer holds each schema definition
+once."""
 
-import json
 from unittest import mock
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
-from mcp import Client
+from pydantic import ValidationError
 
+from hq.platform.api.tests.doors import Caller, at_the_door, each_door
 from hq.platform.application import capabilities
-from hq.platform.application.capabilities import describe_capabilities
+from hq.platform.application.capabilities import InvalidCapabilityQuery, describe_capabilities
+from hq.platform.application.resources import describe_resources
 from hq.platform.application.security import Principal, operator_capabilities
+from hq.platform.core.testing import MCP_READER
 
 from ..identity import set_principal
 from ..server import mcp
 
-READER = Principal("example-reader", "mcp", operator_capabilities())
+HOLDER = Principal("example-reader", "mcp", operator_capabilities())
+READER = Caller("example-reader", "read")
 LOCAL = "#/$defs/"
 
 
-def _refs(value, found=None):
-    """Each local ``$ref`` ``value`` holds, by the definition it names."""
+def _within(value, key):
+    """Each value ``value`` holds under ``key``, at any depth."""
 
-    found = set() if found is None else found
     if isinstance(value, dict):
-        for key, inner in value.items():
-            if key == "$ref" and isinstance(inner, str) and inner.startswith(LOCAL):
-                found.add(inner.removeprefix(LOCAL))
-            else:
-                _refs(inner, found)
+        for name, inner in value.items():
+            if name == key:
+                yield inner
+            yield from _within(inner, key)
     elif isinstance(value, list):
         for inner in value:
-            _refs(inner, found)
-    return found
+            yield from _within(inner, key)
 
 
-def _defined(value, found=None):
-    """Each ``$defs`` map ``value`` holds."""
+class PermittedTests(TestCase):
+    def test_each_entry_is_permitted_exactly_when_the_reader_holds_what_it_requires(self):
+        at_the_door(self)
+        for tool, key in (
+            ("describe_capabilities", "capabilities"),
+            ("describe_resources", "resources"),
+            ("describe_connections", "connections"),
+        ):
+            for door in each_door(self, READER, tool):
+                with self.subTest(tool), door:
+                    entries = door(tool)[key]
+                    # The capability and resource indexes name no permission; their full entries do.
+                    described = entries
+                    if key == "capabilities":
+                        described = describe_capabilities(principal=MCP_READER)["capabilities"]
+                        # A command only a person can run is not one to grant a token.
+                        self.assertFalse({"certificate.upload", "receipt.upload"} & {each["name"] for each in entries})
+                    elif key == "resources":
+                        described = [describe_resources(name=entry["name"])["resources"][0] for entry in entries]
+                    required = {entry["name"]: set(entry["required_capabilities"]) for entry in described}
 
-    found = [] if found is None else found
-    if isinstance(value, dict):
-        for key, inner in value.items():
-            if key == "$defs":
-                found.append(inner)
-            _defined(inner, found)
-    elif isinstance(value, list):
-        for inner in value:
-            _defined(inner, found)
-    return found
+                    self.assertTrue(entries)
+                    # MCP's index states a refusal; the full catalogs say `permitted`. MCP leaves out false.
+                    index = (door.name, key) == ("mcp", "capabilities")
+                    field, held = ("refused", False) if index else ("permitted", True)
+                    self.assertEqual(
+                        {entry["name"]: entry.get(field, False) == held for entry in entries},
+                        {entry["name"]: required[entry["name"]] <= {"read"} for entry in entries},
+                    )
 
 
 class CapabilityAnswerTests(TestCase):
-    def _answered(self, **arguments):
-        async def run():
-            async with Client(mcp.server) as client:
-                return await client.call_tool("describe_capabilities", arguments)
+    def setUp(self):
+        self.enterContext(set_principal(HOLDER))
+        self.whole = describe_capabilities(principal=HOLDER)["capabilities"]
 
-        with set_principal(READER):
-            answer = async_to_sync(run)()
-        self.assertFalse(answer.is_error, answer.structured_content)
-        return json.loads(answer.content[0].text)
+    def _answered(self, **arguments):
+        return async_to_sync(mcp.tools["describe_capabilities"].call)(arguments)
 
     def test_with_no_narrowing_it_names_every_capability_without_building_a_schema(self):
-        everything = describe_capabilities(principal=READER)["capabilities"]
         with mock.patch.object(capabilities, "capability_schema", wraps=capabilities.capability_schema) as built:
-            index = self._answered()
+            index = self._answered()["capabilities"]
+            built.assert_not_called()
             narrowed = self._answered(name="project")["capabilities"]
         self.assertEqual([call.args[0].name for call in built.call_args_list], [entry["name"] for entry in narrowed])
+        self.assertEqual([entry["name"] for entry in index], [entry["name"] for entry in self.whole])
+        self.assertFalse(any(entry.get("refused") or "input_schema" in entry for entry in index))
 
-        self.assertEqual([entry["name"] for entry in index["capabilities"]], [entry["name"] for entry in everything])
-        self.assertFalse(any(entry.get("refused") for entry in index["capabilities"]))
-        self.assertEqual(_defined(index), [])
-        self.assertFalse(any("input_schema" in entry for entry in index["capabilities"]))
+    def test_it_narrows_to_whole_segments_of_a_name_or_to_a_resource_and_refuses_neither(self):
+        def names(**arguments):
+            return {entry["name"] for entry in self._answered(**arguments)["capabilities"]}
 
-    def test_a_narrowed_answer_holds_each_definition_once_and_every_reference_finds_it(self):
-        for arguments in ({"name": "project"}, {"resource": "infrastructure"}):
-            with self.subTest(arguments=arguments):
-                answer = self._answered(**arguments)
-                entries = answer["capabilities"]
-                definitions = answer.get("$defs", {})
+        under = {entry["name"] for entry in self.whole if entry["name"].startswith("infrastructure.")}
+        self.assertEqual(names(name="infrastructure"), under)
+        self.assertEqual(names(name="infra"), set())
+        acting = {entry["name"] for entry in self.whole if entry["resource"] == "infrastructure"}
+        self.assertEqual(names(resource="infrastructure"), acting)
+        for refused, arguments in (
+            (InvalidCapabilityQuery, {"name": "Infrastructure!"}),
+            (InvalidCapabilityQuery, {"resource": "example.nothing"}),
+            (ValidationError, {"name": 5}),
+        ):
+            with self.subTest(arguments=arguments), self.assertRaises(refused):
+                self._answered(**arguments)
 
-                self.assertTrue(entries)
-                self.assertTrue(all("input_schema" in entry for entry in entries))
-                self.assertEqual(_defined(entries), [], "no schema carries definitions of its own")
-                self.assertLessEqual(_refs(answer), set(definitions))
-
-    def test_every_capabilitys_narrowed_schema_reads_as_its_whole_one_does(self):
-        whole = {
-            entry["name"]: entry["input_schema"] for entry in describe_capabilities(principal=READER)["capabilities"]
-        }
-
+    def test_every_narrowed_schema_reads_as_its_whole_one_with_each_definition_held_once(self):
+        whole = {entry["name"]: entry["input_schema"] for entry in self.whole}
         for segment in sorted({name.split(".")[0] for name in whole}):
             answer = self._answered(name=segment)
             definitions = answer.get("$defs", {})
-            for entry in answer["capabilities"]:
+            entries = answer["capabilities"]
+            self.assertEqual(list(_within(entries, "$defs")), [], "no schema carries definitions of its own")
+            refs = {ref.removeprefix(LOCAL) for ref in _within(answer, "$ref") if str(ref).startswith(LOCAL)}
+            self.assertLessEqual(refs, set(definitions))
+            for entry in entries:
                 with self.subTest(capability=entry["name"]):
                     schema = whole[entry["name"]]
                     own = {name: definitions.get(name) for name in schema.get("$defs", {})}

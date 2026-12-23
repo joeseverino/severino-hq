@@ -1,5 +1,6 @@
 """Root runs the renderer the signed image built, from the manifested tree."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -43,3 +44,10 @@ class RendererDeliveryTests(unittest.TestCase):
         unit = UNIT.read_text()
         self.assertNotIn("LoadCredential", unit)
         self.assertNotIn("Environment=", unit)
+
+    def test_the_web_listener_is_not_the_socket(self):
+        command = re.search(r"^CMD \[(.+?)\]$", DOCKERFILE.read_text(), re.MULTILINE | re.DOTALL).group(1)
+        self.assertIn('"hq.config.serve"', command)
+        self.assertNotIn("--uds", command)
+        self.assertNotIn("--fd", command)
+        self.assertNotIn("bridge", command)

@@ -15,7 +15,7 @@ from django.db import transaction
 from pydantic import Field
 
 from hq.domains.contacts import inbox
-from hq.domains.control_plane.desired_state import desired_fingerprint
+from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.cloudflare import (
     ASSIGNEE_LENGTH,
@@ -24,7 +24,6 @@ from hq.domains.control_plane.provider_adapters.cloudflare import (
     ContactStatus,
     SubmissionStatus,
 )
-from hq.domains.control_plane.providers import validate_spec
 from hq.platform.application.adoption import WriteGap, write_gap
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.cadence import ask
@@ -193,20 +192,10 @@ def _declare(spec: dict[str, Any], *, consented: Consented, said: str) -> None:
     """Write the declaration and queue the controller to apply it; ``said`` is what its audit row says."""
 
     consent(consented).require(inbox.DECLARATION)
-    validated = validate_spec(inbox.DECLARATION, spec)
-    resource = ManagedResource.objects.select_for_update().filter(key=inbox.DECLARATION_KEY).first()
-    if resource is None:
-        resource = ManagedResource(key=inbox.DECLARATION_KEY, kind=inbox.DECLARATION)
-    elif resource.spec != validated:
-        resource.generation += 1
-    resource.spec = validated
-    resource.enabled = True
-    resource.desired_fingerprint = desired_fingerprint(
-        resource.kind, validated, enabled=True, resource_key=resource.key
-    )
-    resource.full_clean()
+    kept = ManagedResource.objects.select_for_update().filter(key=inbox.DECLARATION_KEY).first()
+    resource = kept or ManagedResource(key=inbox.DECLARATION_KEY, kind=inbox.DECLARATION)
     say_on_save(resource, said)
-    resource.save()
+    write_desired(resource, spec, enabled=True)
     queue_reconcile(resource, consented=consented, reason="A contact message was changed.")
     ask(reads=(inbox.READING,))
 

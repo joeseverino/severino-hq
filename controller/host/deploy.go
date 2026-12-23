@@ -11,12 +11,12 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 )
 
@@ -72,17 +72,12 @@ type Deployer struct {
 	Source Source
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
-	// Exec replaces this process with another program: the release's own
-	// hq-host. A test records the call instead.
-	Exec func(argv0 string, argv, env []string) error
 	// Drain bounds the wait for a run that started before the deploy.
 	Drain, Poll time.Duration
 	// FreeBytes is the floor of free space a deploy needs on FreeOn, the
 	// filesystem docker keeps images on.
 	FreeBytes uint64
 	FreeOn    string
-	// Free reports the free bytes under a path.
-	Free func(path string) (uint64, error)
 	// Rehearsal is where a release rehearses itself before it is installed.
 	Rehearsal Rehearsal
 	// Lock is the deploy lock (DeployLock), held from the hold to the
@@ -132,21 +127,24 @@ func (d *Deployer) verified(ctx context.Context, image, what string) error {
 // verifies and pulls the image, then hands over to the image's own hq-host,
 // so the release being installed is the one that installs it.
 // credentials holds "user\ntoken\n", or nothing for a host with its own.
-func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Reader) error {
-	image, err := d.Source.Deployable(image)
+func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Reader) (err error) {
+	image, err = d.Source.Deployable(image)
 	if err != nil {
 		return err
 	}
 	// Everything this deploy stages lives here, the registry credential with
-	// it, and the release stage removes it whether it succeeds or not.
+	// it, and the release removes it whether it succeeds or not.
 	stage, err := os.MkdirTemp(d.Runtime, "severino-hq-release.")
 	if err != nil {
 		return err
 	}
-	cleanup := func() { os.RemoveAll(stage) }
+	defer func() {
+		if err != nil {
+			os.RemoveAll(stage)
+		}
+	}()
 	config, err := d.registryConfig(stage, credentials)
 	if err != nil {
-		cleanup()
 		return err
 	}
 	env := []string{"PATH=" + hostcore.RootPath}
@@ -159,38 +157,33 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 	// distrusts, and the shape above is exactly what a stolen registry token
 	// could also push.
 	if err := d.verified(ctx, image, "it"); err != nil {
-		cleanup()
 		return err
 	}
 	fmt.Fprintln(d.Out, "Signature verified.")
 	// Read before the prune below, so a release image it pulls again is one
 	// the prune keeps.
-	running, err := d.runningExtensions(ctx, stage)
+	running, err := d.runningExtensions(ctx)
 	if err != nil {
-		cleanup()
 		return fmt.Errorf("refusing to deploy %s: %w", image, err)
 	}
 	d.prune(ctx, d.standing()...)
-	if free, err := d.Free(d.FreeOn); err == nil && free < d.FreeBytes {
-		cleanup()
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
 		return fmt.Errorf("a deploy needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
 	}
 	if err := d.private(ctx, "Image pull", "pull", "docker", "pull", image); err != nil {
-		cleanup()
 		return err
 	}
-	if err := d.keepsExtensions(ctx, stage, image, running); err != nil {
-		cleanup()
+	if err := d.keepsExtensions(ctx, image, running); err != nil {
 		return err
 	}
 	next := filepath.Join(stage, "hq-host")
 	// --pull never: what is copied out is the image verified above, or nothing.
 	if err := d.copyOut(ctx, image, "/app/deploy/bin/hq-host", next); err != nil {
-		cleanup()
 		return err
 	}
-	if err := d.Exec(next, []string{next, "release", "--stage", stage, image}, env); err != nil {
-		cleanup()
+	release := d.Command(ctx, next, "release", "--stage", stage, image)
+	release.Env = env
+	if err := release.Exec(); err != nil {
 		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
 	}
 	return nil
@@ -331,16 +324,14 @@ func (d *Deployer) prune(ctx context.Context, keep ...string) {
 // wrong shape names nothing to keep.
 func (d *Deployer) standing() []string {
 	var refs []string
-	if data, err := os.ReadFile(d.ReleasePath()); err == nil {
-		if ref, err := d.Source.Deployable(strings.TrimSpace(string(data))); err == nil {
+	keep := func(path, name string) {
+		data, _ := os.ReadFile(path)
+		if ref, err := d.Source.pinnedTo(name, strings.TrimSpace(string(data))); err == nil {
 			refs = append(refs, ref)
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(d.Lib, AutomationImage)); err == nil {
-		if ref, err := d.Source.RunnerImage(strings.TrimSpace(string(data))); err == nil {
-			refs = append(refs, ref)
-		}
-	}
+	keep(d.ReleasePath(), d.Source.Composition())
+	keep(filepath.Join(d.Lib, AutomationImage), d.Source.Runner())
 	return refs
 }
 
@@ -350,18 +341,9 @@ func (d *Deployer) standing() []string {
 // never pulling it. It runs in the release's own hq-host, so the release that
 // first pins an image is the one that pulls it.
 func (d *Deployer) pullRunner(ctx context.Context, image string) (string, error) {
-	dir, err := os.MkdirTemp(d.Runtime, "severino-hq-runner.")
+	data, err := d.fileOf(ctx, image, "/app/"+AutomationImage)
 	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(dir)
-	pin := filepath.Join(dir, "image")
-	if err := d.copyOut(ctx, image, "/app/"+AutomationImage, pin); err != nil {
 		return "", fmt.Errorf("refusing to deploy %s: %w", image, err)
-	}
-	data, err := os.ReadFile(pin)
-	if err != nil {
-		return "", err
 	}
 	runner := strings.TrimSpace(string(data))
 	if err := d.pullVerified(ctx, runner); err != nil {
@@ -440,6 +422,9 @@ func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
 func (d *Deployer) rollBack(kept *undo, held []string) error {
 	ctx := context.Background()
 	fmt.Fprintf(d.Out, "Restoring %s.\n", kept.image)
+	// The failed release's setup may have started its units, some of which the
+	// kept one has not; a tree that cannot be read has the rest put back.
+	_, _ = d.still(ctx)
 	restored, err := d.unitsToRestore(kept.units)
 	errs := []error{err, d.Record(kept.image), d.restoreTree(kept.tree), d.putUnits(restored), d.run(ctx, "systemctl", "daemon-reload")}
 	// The previous image knows only the schema it was built with, so the
@@ -515,22 +500,12 @@ func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
 	return nil
 }
 
-// hold stops every timer and path unit the tree ships that is active, so
-// nothing starts against a half-replaced release, and waits for the runs
-// they already started. It takes the deploy lock first and returns what it
-// stopped, with the lock's release.
-func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
-	release, err := Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
+// still stops every timer and path unit the tree ships that is active, so
+// nothing starts against a half-replaced release, and returns them.
+func (d *Deployer) still(ctx context.Context) ([]string, error) {
 	shipped, err := Shipped(d.UnitDir())
 	if err == nil {
 		shipped, err = Reported(d.UnitDir(), shipped)
-	}
-	if err != nil {
-		release()
-		return nil, nil, err
 	}
 	var held []string
 	for _, name := range shipped {
@@ -540,6 +515,21 @@ func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
 	}
 	if len(held) > 0 {
 		_ = d.run(ctx, "systemctl", append([]string{"stop"}, held...)...)
+	}
+	return held, err
+}
+
+// hold stills the host and waits for the runs under way. It takes the deploy lock first and returns what it
+// stopped, with the lock's release.
+func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
+	release, err := Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	held, err := d.still(ctx)
+	if err != nil {
+		release()
+		return nil, nil, err
 	}
 	deadline := time.Now().Add(d.Drain)
 	for time.Now().Before(deadline) {
@@ -565,18 +555,11 @@ func (d *Deployer) restoreTree(backup string) error {
 	ctx := context.Background()
 	staged := d.Lib + ".restore"
 	os.RemoveAll(staged)
+	defer os.RemoveAll(staged)
 	if err := d.run(ctx, "cp", "-a", backup, staged); err != nil {
 		return err
 	}
-	old := d.Lib + ".rolled-back"
-	os.RemoveAll(old)
-	if err := os.Rename(d.Lib, old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(staged, d.Lib); err != nil {
-		return err
-	}
-	return os.RemoveAll(old)
+	return atomicdir.Replace(staged, d.Lib)
 }
 
 // copyOut copies one file out of image without pulling it again.
@@ -587,6 +570,20 @@ func (d *Deployer) copyOut(ctx context.Context, image, from, to string) error {
 		}
 		return os.Chmod(to, 0o700)
 	})
+}
+
+// fileOf is what the file at from in image holds.
+func (d *Deployer) fileOf(ctx context.Context, image, from string) ([]byte, error) {
+	dir, err := os.MkdirTemp(d.Runtime, "severino-hq-file.")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	to := filepath.Join(dir, "file")
+	if err := d.copyOut(ctx, image, from, to); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(to)
 }
 
 // registryConfig writes the registry credential, if one was given, to a
@@ -631,14 +628,11 @@ func removeIn(dir, name string) error {
 		return err
 	}
 	defer root.Close()
-	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return root.RemoveAll(name)
 }
 
-func withEnv(build func(context.Context, string, ...string) *exec.Cmd, env []string) func(context.Context, string, ...string) *exec.Cmd {
-	return func(ctx context.Context, name string, args ...string) *exec.Cmd {
+func withEnv(build func(context.Context, string, ...string) *hostcore.Cmd, env []string) func(context.Context, string, ...string) *hostcore.Cmd {
+	return func(ctx context.Context, name string, args ...string) *hostcore.Cmd {
 		command := build(ctx, name, args...)
 		command.Env = append(command.Env, env...)
 		return command
@@ -651,10 +645,4 @@ func copyFile(from, to string, mode os.FileMode) error {
 		return err
 	}
 	return atomicfile.WriteFile(to, data, mode)
-}
-
-// Free is the free bytes on the filesystem holding path.
-func Free(path string) (uint64, error) {
-	free, _, err := hostcore.Statfs(path)
-	return free, err
 }

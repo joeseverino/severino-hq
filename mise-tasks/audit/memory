@@ -9,8 +9,7 @@
 #USAGE flag "--after <paths>" help="Paths boot never takes, each measured as a stage of its own after the pass, comma-separated: oidc, mcp-call, outbound (tools/perf/memory_probe.py AFTER), in the order given, each charged what those before it left unloaded; their import times from python -X importtime"
 
 # The harness is tools/perf/memory.py, which composes the extensions from
-# HQ_LOCAL_PLUGINS and HQ_LOCAL_PYTHONPATH as dev:scratch does. Its probe is
-# one server process, so it runs outside the heavy turn.
+# HQ_LOCAL_PLUGINS and HQ_LOCAL_PYTHONPATH as dev:scratch does.
 set -eu
 
 exec uv run python -m tools.perf.memory

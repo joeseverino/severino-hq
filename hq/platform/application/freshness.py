@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 lazy from django.core.exceptions import ImproperlyConfigured
 
@@ -31,7 +31,12 @@ from .process_caches import kept
 from .tone import Phrase, Tone
 lazy from . import plugins
 lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
+lazy from .entity_links import provider_label
+lazy from .page_reads import here, readers
 lazy from .tables import Piece
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ManagedResource
 
 CURRENT = "current"
 DUE = "due"
@@ -368,9 +373,13 @@ def reader(kind: str) -> str:
 
 
 def never_read(kind: str) -> NotRead:
-    """Why ``kind`` holds no reading: none was taken yet, by what and how often."""
+    """Why ``kind`` holds no reading: none was taken yet, by what and how
+    often, naming only a connection the install has."""
 
-    return NotRead(reader(kind), cadence(kind))
+    through = readers((kind,))
+    if not through or here(through[:1]):
+        return NotRead(reader(kind), cadence(kind))
+    return NotRead(next((provider_label(each) for each in through if here((each,))), ""), cadence(kind))
 
 
 def unswept(due: datetime | None = None) -> NotRead:
@@ -405,6 +414,12 @@ def freshness(
     else:
         state = CURRENT
     return Freshness(state, observed_at, found, unanswered, reader(kind))
+
+
+def record_age(resource: ManagedResource) -> Freshness:
+    """How old what HQ last found of a declared record is."""
+
+    return freshness(resource.kind, resource.last_observed_at)
 
 
 # How far behind its own kind's newest reading a record may fall before the

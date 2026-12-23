@@ -19,9 +19,9 @@ from .security import (
     JOB_INTERFACE,
     MCP_INTERFACE,
     WEB_INTERFACE,
+    is_agent,
 )
 lazy from .tables import Cell
-lazy from .web_addresses import https_url
 
 # Each interface named on its own, as in a list of them: "MCP, API".
 LABELS = {
@@ -128,7 +128,7 @@ class Attribution:
         person, else whoever acted. Whose authority an agent acted under is
         ``named``'s to say, on the request's and the run's own pages."""
 
-        return self._agent(self.through) if self.through else self.actor
+        return self._agent(self.through) if self.through else self._actor
 
     @property
     def asker(self) -> str:
@@ -139,23 +139,24 @@ class Attribution:
             return self.named
         if own := _machinery().get((self.actor, self.interface)):
             return own
-        actor = self._agent(self.actor)
-        return f"{actor}, {self.door}" if self.door else actor
+        return f"{self._actor}, {self.door}" if self.door else self._actor
 
     def words_as_stored(self, client: str) -> bool:
-        """Whether ``client`` reads as the id it was verified as, never a
-        name it chose for itself."""
+        """Whether ``client`` reads as the id it was verified as, never by its name."""
 
         return self._agent(client) == client
 
-    def _agent(self, client: str) -> str:
-        """An agent's client as a person reads it: the name its metadata
-        document gives it (``client_names``), else its client id. Only a
-        client named by its document's https address has one to read."""
+    @property
+    def _actor(self) -> str:
+        """Whoever acted alone: an agent signed in as itself by its name, a person by theirs."""
 
-        if self.stored or not https_url(client):
-            return client
-        return client_names().get(client, client)
+        return self._agent(self.actor) if is_agent(self.interface) else self.actor
+
+    def _agent(self, client: str) -> str:
+        """An agent's client as every page names it: the name Pocket ID lists
+        it by (``client_names``), else its client id."""
+
+        return client if self.stored else client_names().get(client, client)
 
     @property
     def approval_url(self) -> str:

@@ -9,11 +9,12 @@ import re
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.test import SimpleTestCase, TestCase, tag
 from django.urls import URLPattern, get_resolver, reverse
 
 from hq.domains.control_plane.approval_views import ApprovalDecisionView
-from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.application.agent_access import AgentAccessCommand, set_agents_paused
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.derived_reads import list_action_items
@@ -108,12 +109,14 @@ class DecisionOfferTests(TestCase):
         self.assertEqual(self._offered(self.operator), {"reject"})
 
         self.client.force_login(self.operator)
-        self.client.post(_decide_urls(self.held)["approve"], form_keyed({}))
+        refused = self.client.post(_decide_urls(self.held)["approve"], form_keyed({}))
+        self.assertTrue(list(get_messages(refused.wsgi_request)), "a refused decision says why")
         self.held.refresh_from_db()
         self.assertEqual(self.held.state, ApprovalRequest.State.PENDING)
         self.client.post(_decide_urls(self.held)["reject"], form_keyed({}))
         self.held.refresh_from_db()
         self.assertEqual(self.held.state, ApprovalRequest.State.REJECTED)
+        self.assertFalse(OperationRequest.objects.exists(), "a rejected change was applied")
 
     def test_a_request_decided_on_its_page_leads_to_its_workflow_and_a_list_s_press_stays_there(self):
         self.client.force_login(self.operator)

@@ -6,8 +6,8 @@ account's workers.dev subdomain."""
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.cloudflare import (
-    ACCESS_APP_KIND,
     WORKER_KIND,
+    AccessAppRecord,
     WorkerRecord,
     workers_dev_address,
 )
@@ -18,7 +18,7 @@ from .references import Kind
 from .tone import Tone
 from .ui import ended
 lazy from . import exposure, workers
-lazy from .facts import inventory_records
+lazy from .facts import records_of
 
 ON_WORKERS_DEV = "worker-on-workers-dev"
 # Cloudflare's own ways to close a workers.dev address: turn it off, in the
@@ -60,7 +60,7 @@ def _hosted(worker: WorkerRecord) -> tuple[str, ...]:
 def _behind_access(address: str) -> bool:
     """Whether an Access application's scope covers all of ``address``."""
 
-    return any(exposure.gated_paths(record, address) == () for _read, record in inventory_records(ACCESS_APP_KIND))
+    return any(exposure.gated_paths(record, address) == () for record in records_of(AccessAppRecord))
 
 
 def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -104,5 +104,6 @@ RULES: tuple[FindingRule, ...] = (
         },
         clears="the Worker is reachable only at its custom domains",
         unserved_names=True,
+        tools=("cloudflare_api",),
     ),
 )

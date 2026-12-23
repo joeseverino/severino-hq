@@ -132,8 +132,7 @@ through the CSSOM (`style.setProperty`), which the policy does not govern. A
 browser test is answered under the same policy, and the gate lifts a style
 its own fixture writes into a sheet it serves (`gate.lifted`).
 *Gates:* `test_style_attributes_are_the_only_relaxation_in_the_policy`;
-`RenderedPageTests` over every page and fragment, an extension's included;
-the template contract, for an extension's template; every browser test,
+`RenderedPageTests` over every page and fragment, an extension's included; every browser test,
 which fails on a refusal or a report to `/csp-report/`, and
 `ExampleEstateBrowserTests`, which hears a refused page's report after
 every page of the estate it reads.
@@ -173,9 +172,8 @@ card or section it sits in: no text stops at a reading measure (`lint:css`
 refuses a measure token and a width cap in `ch`). Never make an element holding buttons a size container: Chrome
 restyles its contents once the container is measured and runs their
 transitions from nothing, so every button fades in on load.
-*Gates:* the overflow sweep at a phone's width (402), 820 and 1360
-(`WIDTHS` in `tools/browser/widths.py`);
-`test_viewport_breakpoints_only_go_down`, a ceiling that only falls.
+*Gate:* the overflow sweep at a phone's width (402), 820 and 1360
+(`WIDTHS` in `tools/browser/widths.py`).
 
 Text is cut in one sheet, `css/app/cuts.css`, in one of two ways that each
 show the reader there is more: on its line with an ellipsis, or at its last
@@ -285,7 +283,7 @@ heading the toggle.
 paths, ports) in `<code>` and leaves counts, words and phrases as text.
 
 Numbers are never chips: a figure stands in a band of facts, a numeric column or a
-sentence (the figure-in-chip shape, `hq/platform/core/hand_drawn.py`). One that carries a
+sentence. One that carries a
 state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
@@ -373,8 +371,7 @@ miles|measured:"mi,2" }}` for a unit or a word the count leaves alone
 (`measured:"more"`), never `floatformat` before it: the count after the comma
 rounds the figure as `floatformat` would, and `ui.measured` writes the same
 in Python. A measured zero is 0; the missing mark is for no value. The value tags that say a figure in words (`bytes`,
-`seconds`, `when`) join theirs. *Gate:* the `split-figure` shape (`hand_drawn.SHAPES`),
-refused as any template of the host or an extension loads.
+`seconds`, `when`) join theirs.
 
 A bare figure counting what a heading heads (`.count`) stands in that
 heading after its words (`{% section "Readings" counts=readings %}`), and the same
@@ -383,7 +380,6 @@ at the far end of a `.section-head`, cut off from the words it counts; what
 stands there is the section's aside, a line about it in the same quiet voice,
 a count with its unit ("3 events", "2 left") among them. The parts draw the
 class, so a page writes the words alone.
-*Gate:* the `count` and `cut-count` shapes (`hand_drawn.SHAPES`).
 
 **Color comes from tokens.** No color literal outside `@layer tokens`, so a
 theme is a set of token values and dark mode is not a second stylesheet.
@@ -435,7 +431,7 @@ and read from there, so a page and the button it describes cannot disagree.
   and in a sentence that says which one to press.
 
 A press answers "Refresh requested." (`integration_specs.requested`).
-Asked-for work waiting its turn says `{% waiting %}`. A saved change says when
+Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
 it goes live with `asks.APPLIES_SHORTLY`, beside the
 save button, so a field's note says only what the change does.
 *Gate:* `hq/platform/application/tests/test_action_words.py`, and the
@@ -448,7 +444,7 @@ focusable, never a link or a form, drawn by the ask part: wherever it stands
 (a head, its menu, a step's line, a cell) its word ("Blocked") stands after it
 and opens the reason as a panel, never a title alone. The reason is said
 there once: no page draws it again as a line, a paragraph or a control.
-*Gates:* `hq/platform/application/tests/test_refused_links.py`; the survey's
+*Gates:* `hq/platform/application/tests/test_outbound_work.py`; the survey's
 `refused presses saying why`.
 
 **A frame is filled.** A frame across the page is filled by what it holds,
@@ -629,17 +625,7 @@ held to the same size.
 `tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
-**Words share their line's baseline.** Every run of words on a line stands on
-that line's baseline: a chip, a pill, a change's two values, a band's facts,
-and a target among words. A link or words that open a tip, set in a line of
-words, are a target tall by their padding, which leaves the line its height
-and the target on its baseline; a box of a line's own a target tall set by its
-top drops its words below their neighbors'.
-*Gate:* the survey's `words off their line` (`WORDS_OFF_THEIR_LINE` in
-`tools/browser/probes/overlaps.py`), on every line of every page and width
-the layout checks read.
-
-A printed page's provenance belongs in its frame's `print_footer` block;
+A printed page's provenance is its view's `printed`;
 the page frame owns its visibility and typography.
 
 ## Held by eye
@@ -680,6 +666,10 @@ Headers and asides:
 
 Alignment:
 
+- Every run of words on a line stands on its baseline: a chip, a pill, a
+  change's two values, a band's facts, and a target among words, which is a
+  target tall by its padding, since a box of a line's own set by its top drops
+  its words below their neighbors'.
 - A link sits on the line of the words it continues, and an external link's
   arrow stays with its last word.
 - A route is one row or one column, its hops spaced evenly, its line running
@@ -726,9 +716,8 @@ Decoration:
    table or list. Its rules are on its `Part` declaration and its row in
    [Shared UI](Shared-UI.md#each-parts-rules).
 2. If one almost fits, extend it in its sheet and its partial, with a comment
-   saying what it covers and why, and its rules on its `Part`. A page writes only the public classes
-   (`template_contract.public_classes`: the layout classes and each part's
-   `public_classes`), as an extension does. Every other class is one part's
+   saying what it covers and why, and its rules on its `Part`. A template of no part writes only the
+   layout classes (`template_classes.CLASSES`). Every other class is one part's
    own, read from the partial that writes it, and reaches a page only through
    that part; a part drawn with no tag is a `Part` in
    `hq/platform/core/included_parts.py`, a widget drawn once included.
@@ -744,8 +733,7 @@ Decoration:
    in `hq/platform/core/part_examples/`, which the `Part` names. An entry that
    draws several parts together goes in the module of its family under
    `families/`, the prefix of its name (`table/`, `form/`); a new family is a
-   new module there, imported by the catalog's `__init__.py`, and the guards
-   over the browser modules find it themselves (`tools/tests/browser_modules.py`).
+   new module there, imported by the catalog's `__init__.py`.
    The entry is drawn through the part's own partial or tag, and held by the
    whole survey. An entry whose state is not on the page by itself says so as
    its premise, a finding of the survey wherever the entry is read. An

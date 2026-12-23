@@ -14,10 +14,14 @@ from .. import github
 
 class AdoptionTests(SimpleTestCase):
     def test_adoption_takes_only_a_current_record(self):
-        record = {"repository": "example/host", "workflow": github.COMPOSE_WORKFLOW, "branch": "main", "extensions": []}
         provider = PROVIDERS[github.KIND]
-        self.assertFalse(provider.adopts({**record, "production": "alpha bbbbbbb is admitted"}))
-        self.assertTrue(provider.adopts({**record, "production": github.CURRENT}))
+        behind, current = (
+            provider.record(repository="example/host", workflow=github.COMPOSE_WORKFLOW, branch="main", production=said)
+            for said in ("alpha bbbbbbb is admitted", github.CURRENT)
+        )
+
+        self.assertFalse(provider.adopts(behind))
+        self.assertTrue(provider.adopts(current))
 
 
 @tag("source")

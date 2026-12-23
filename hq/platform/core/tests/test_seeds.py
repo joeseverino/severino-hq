@@ -53,20 +53,14 @@ from hq.platform.core.tests.browser import estate_pages
 
 
 class RegistryTests(SimpleTestCase):
-    def test_an_unknown_name_is_refused_with_every_known_one(self):
-        with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
-            seeds.get("no-such-set")
-
-    def test_a_name_is_registered_once(self):
-        with self.assertRaisesMessage(ValueError, "showcase"):
-            seeds.register("showcase", seeds.SEEDS["empty"])
-
-        self.assertIsNot(seeds.get("showcase"), seeds.SEEDS["empty"])
-
-    def test_a_stress_estate_is_known_by_name_once_its_builder_is_loaded(self):
+    def test_a_name_is_registered_once_and_an_unknown_one_refused_with_every_known(self):
         # Read first: the module registers its estate as it loads, which a lazy import waits for.
         builder = crowding.build
         self.assertIs(seeds.get("crowded").plant, builder)
+        with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
+            seeds.get("no-such-set")
+        with self.assertRaisesMessage(ValueError, "showcase"):
+            seeds.register("showcase", seeds.SEEDS["empty"])
 
     def test_the_server_side_of_the_registry_loads_no_test_module(self):
         probe = (
@@ -389,18 +383,21 @@ def _project() -> Project:
 
 @tag("walk")
 class DemoTests(TestCase):
-    def test_the_showcase_and_standard_sets_write_each_extensions_demo_for_their_owner(self):
-        for name in ("showcase", "standard"):
-            with self.subTest(name), transaction.atomic():
-                written: list = []
-                with plugin_testing.installed(_with_demo(written)), throwaway_media(), seeds.built(name) as owner:
-                    self.assertEqual(written, [owner])
-                transaction.set_rollback(True)
+    def setUp(self):
+        # A demo is written beside the estate, whatever the estate holds, so none is built.
+        self.enterContext(mock.patch.object(seeds.example_estate, "build"))
+        beside = seeds.Seed(lambda _owner: None, on_estate=True)
+        self.enterContext(mock.patch.dict(seeds.SEEDS, {"example-set": beside}))
+        self.enterContext(throwaway_media())
 
-    def test_a_set_of_its_own_writes_no_extensions_demo(self):
+    def test_a_set_on_the_estate_writes_each_extensions_demo_for_its_owner_and_one_of_its_own_none(self):
         written: list = []
-        with plugin_testing.installed(_with_demo(written)), seeds.built("empty"):
-            self.assertEqual(written, [])
+        with plugin_testing.installed(_with_demo(written)):
+            with transaction.atomic(), seeds.built("empty"):
+                self.assertEqual(written, [])
+                transaction.set_rollback(True)
+            with seeds.built("example-set") as owner:
+                self.assertEqual(written, [owner])
 
     def test_the_estates_record_pages_hold_each_page_an_extensions_demo_names(self):
         with plugin_testing.installed(_with_demo([], pages=("/examples/demo/7/",))):
@@ -414,7 +411,7 @@ class DemoTests(TestCase):
             with seeds.seeded_by_hand(reverse("projects:create"), at=made):
                 _project()
 
-        with plugin_testing.installed(_with_demo([], seed=seed)), throwaway_media(), seeds.built("standard") as owner:
+        with plugin_testing.installed(_with_demo([], seed=seed)), seeds.built("example-set") as owner:
             (event,) = AuditLog.objects.filter(
                 object_type="Project", object_id=str(Project.objects.get(slug="example-demo").pk)
             )
@@ -424,16 +421,7 @@ class DemoTests(TestCase):
             (owner, WEB_INTERFACE, "projects:create", made),
         )
 
-    def test_a_record_a_demo_writes_without_saying_how_it_was_made_is_refused(self):
-        with (
-            plugin_testing.installed(_with_demo([], seed=lambda _owner: _project())),
-            throwaway_media(),
-            self.assertRaises(Unattributed),
-            seeds.built("standard"),
-        ):
-            pass
-
-    def test_nothing_but_a_demo_being_written_records_events_made_by_hand(self):
+    def test_a_record_a_demo_writes_says_how_it_was_made_and_only_a_demo_says_by_hand(self):
         with (
             self.assertRaisesMessage(seeds.SeedRefused, "Only an extension's demo"),
             seeds.seeded_by_hand(reverse("projects:create"), at=timezone.now()),
@@ -441,6 +429,13 @@ class DemoTests(TestCase):
             _project()
 
         self.assertFalse(Project.objects.exists())
+
+        with (
+            plugin_testing.installed(_with_demo([], seed=lambda _owner: _project())),
+            self.assertRaises(Unattributed),
+            seeds.built("example-set"),
+        ):
+            pass
 
     def test_a_deployments_process_writes_no_demo_even_into_a_new_database(self):
         written: list = []

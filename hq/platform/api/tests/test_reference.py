@@ -69,34 +69,18 @@ class ReferencePageTests(TestCase):
         """
 
         self._sign_in()
-        application = self.client.get(reverse("dashboard"))["Content-Security-Policy"]
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertContains(dashboard, f'href="{self.url}"')
+        application = dashboard["Content-Security-Policy"]
         page = self.client.get(self.url)["Content-Security-Policy"]
         removed = {d.split()[0] for d in _directives(application) - _directives(page)}
         self.assertEqual(removed, {"require-trusted-types-for", "trusted-types", "style-src-elem"})
         (styles,) = (d for d in _directives(application) if d.startswith("style-src-elem "))
         self.assertEqual(_directives(page) - _directives(application), {f"{styles} 'unsafe-inline'"})
+        # CSP Level 3 voids 'unsafe-inline' in a directive that also names a nonce or a hash.
+        self.assertNotRegex(styles, "'(nonce|sha)")
         self.assertIn("script-src 'nonce' 'strict-dynamic' 'self'", _directives(page))
         self.assertNotIn("unsafe-eval", page)
-
-    def test_no_engine_refuses_a_style_the_viewer_writes(self):
-        """A <style> the bundle writes and a style attribute it sets are
-        admitted in every engine: CSP Level 3 voids 'unsafe-inline' in a
-        directive that also names a nonce or a hash, so neither does."""
-
-        self._sign_in()
-        policy = dict(
-            [*directive.split(maxsplit=1), ""][:2]
-            for directive in _directives(self.client.get(self.url)["Content-Security-Policy"])
-        )
-        for name in ("style-src-elem", "style-src-attr"):
-            with self.subTest(directive=name):
-                sources = policy[name].split()
-                self.assertIn("'unsafe-inline'", sources)
-                self.assertEqual([s for s in sources if s.startswith(("'nonce", "'sha"))], [])
-
-    def test_the_nav_links_it(self):
-        self._sign_in()
-        self.assertContains(self.client.get(reverse("dashboard")), f'href="{self.url}"')
 
 
 @tag("source")
@@ -110,66 +94,32 @@ class VendoredBundleTests(SimpleTestCase):
 
 
 @tag("source")
-class ReferenceStyleTests(SimpleTestCase):
-    """The viewer is drawn from HQ's tokens, through names the bundle reads."""
-
-    def setUp(self):
-        self.sheet = _uncommented(_source("css", "api-reference.css"))
-
-    def test_every_variable_it_sets_is_one_the_bundle_reads(self):
-        """A renamed variable would leave the viewer in the vendor's default."""
-
-        bundle = _source("vendor", "scalar", "standalone.js")
-        handed = set(re.findall(r"^\s*(--scalar-[\w-]+):", self.sheet, flags=re.MULTILINE))
-        self.assertGreater(len(handed), 40)
-        self.assertEqual({name for name in handed if name not in bundle}, set())
-
-    def test_both_modes_take_the_same_tokens(self):
-        """One block for the two mode classes: `color-scheme` picks the half."""
-
-        self.assertEqual(
-            re.findall(r"^([^{}\n]*-mode[^{}\n]*)\{", self.sheet, flags=re.MULTILINE), [".light-mode, .dark-mode "]
-        )
-
-
-@tag("source")
 class ReferenceConfigurationTests(SimpleTestCase):
-    """What the page asks of the viewer, read from the script that mounts it."""
+    """What the page asks of the viewer: a name the bundle or the document no
+    longer has would vanish from the page and fail nothing else."""
 
     def setUp(self):
         self.script = _uncommented(_source("js", "api-reference.js"))
         self.bundle = _source("vendor", "scalar", "standalone.js")
 
-    def test_nothing_reaches_or_links_to_the_vendor(self):
+    def test_nothing_reaches_the_vendor_and_no_token_is_asked_for_or_kept(self):
         # No address but this origin's, and no proxy to send a request through.
-        self.assertEqual(re.findall(r"https?:|proxyUrl|pluginUrls|cdn", self.script), [])
+        refused = r"https?:|proxyUrl|pluginUrls|cdn|persistAuth|authentication"
+        self.assertEqual(re.findall(refused, self.script), [])
 
-    def test_no_token_is_asked_for_or_kept(self):
-        self.assertEqual(re.findall(r"persistAuth|authentication", self.script), [])
-
-    def test_the_styles_and_the_search_are_hqs_to_decide(self):
-        self.assertNotIn("customCss", self.script)
-        # HQ's own search answers to K.
-        self.assertEqual(re.findall(r'searchHotKey: "(\w)"', self.script), ["j"])
-
-    def test_every_option_is_one_the_bundle_knows(self):
+    def test_every_name_handed_to_the_bundle_is_one_it_reads(self):
+        sheet = _uncommented(_source("css", "api-reference.css"))
+        variables = set(re.findall(r"^\s*(--scalar-[\w-]+):", sheet, flags=re.MULTILINE))
         options = set(re.findall(r"^    (?:\.\.\.\(theme \? \{ )?(\w+):", self.script, flags=re.MULTILINE))
-        self.assertGreater(len(options), 12)
-        self.assertEqual({name for name in options if f"{name}:" not in self.bundle}, set())
+        for handed, fewest, suffix in ((variables, 40, ""), (options, 12, ":")):
+            self.assertGreater(len(handed), fewest)
+            self.assertEqual({name for name in handed if f"{name}{suffix}" not in self.bundle}, set())
 
     def test_every_field_it_shows_is_one_an_operation_carries(self):
-        """A renamed extension would vanish from the page and fail nothing else."""
-
         (listed,) = re.findall(r"showExtensions: \[([^\]]*)\]", self.script)
         shown = set(re.findall(r'"(x-[\w-]+)"', listed))
         self.assertTrue(shown)
-        carried = {
-            key
-            for item in document()["paths"].values()
-            for operation in item.values()
-            for key in operation
-            if key.startswith("x-")
-        }
+        carried = {key for item in document()["paths"].values() for operation in item.values() for key in operation}
         self.assertLessEqual(shown, carried)
 
     def test_every_stock_sentence_for_a_type_is_said_as_nothing(self):

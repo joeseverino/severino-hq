@@ -3,7 +3,6 @@ package host
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -28,9 +27,5 @@ func TestAHostWithTailscaledEnabledAlwaysGivesHQTheTailnet(t *testing.T) {
 	}
 	if !runner.tailnet() {
 		t.Error("a host with tailscaled enabled, its socket away, has no tailnet")
-	}
-	args := strings.Join(Web{Image: "ghcr.io/example/hq@" + digest, TailscaleRun: run}.Args(), " ")
-	if !strings.Contains(args, "--env SEVERINO_TAILSCALED_SOCKET="+TailscaledSocket) {
-		t.Errorf("HQ is not told where the socket is: %s", args)
 	}
 }

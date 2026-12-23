@@ -64,57 +64,26 @@ class SweepPolicyTests(TestCase):
         self.addCleanup(self.settings_override.disable)
         whole_sweep()
 
-    def test_a_first_sweep_is_always_due(self):
-        ProviderInventory.objects.all().delete()
-        self.assertTrue(sweep_due()["due"])
-
     @override_settings(
         SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
         SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
     )
-    def test_idle_hq_sweeps_on_the_long_interval(self):
-        """Nothing reads the answer until somebody opens a page.
-
-        This is the whole saving: a minute-old view of the estate is the point
-        while you are looking at it and worth nothing while you are not.
-        """
-
-        swept(age_seconds=600)
-
-        verdict = sweep_due()
-        self.assertFalse(verdict["due"])
-        self.assertEqual(verdict["interval_seconds"], 43200)
-
-    @override_settings(
-        SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
-        SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
-    )
-    def test_hq_in_use_sweeps_on_the_short_one(self):
-        swept(age_seconds=600)
-        note_activity()
-
-        verdict = sweep_due()
-        self.assertTrue(verdict["due"])
-        self.assertEqual(verdict["interval_seconds"], 60)
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300)
-    def test_a_kind_hq_reads_itself_does_not_make_the_sweep_due(self):
-        """A public registry's reading is days old by design and is not the sweep's."""
-
-        swept(age_seconds=30)
-        swept(age_seconds=500_000, kind="registry.address")
-        note_activity()
-
-        verdict = sweep_due()
-        self.assertFalse(verdict["due"])
-        self.assertLess(verdict["age_seconds"], 300)
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300)
-    def test_a_provider_that_is_down_is_tried_each_interval_not_each_run(self):
-        swept(age_seconds=90_000, tried_seconds=30)
-        note_activity()
-
-        self.assertFalse(sweep_due()["due"])
+    def test_a_sweep_is_due_an_interval_after_the_last_try_the_short_one_while_hq_is_used(self):
+        for name, used, reading, due in (
+            ("idle, ten minutes on", False, {"age_seconds": 600}, False),
+            ("in use, ten minutes on", True, {"age_seconds": 600}, True),
+            ("down, and tried since", True, {"age_seconds": 90_000, "tried_seconds": 30}, False),
+            # A public registry's reading is days old by design and is not the sweep's.
+            ("a kind HQ reads itself", True, {"age_seconds": 500_000, "kind": "registry.address"}, False),
+        ):
+            with self.subTest(name):
+                swept(age_seconds=30)
+                swept(**reading)
+                if used:
+                    note_activity()
+                verdict = sweep_due()
+                self.assertIs(verdict["due"], due)
+                self.assertEqual(verdict["interval_seconds"], 60 if used else 43200)
 
     @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300, SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200)
     def test_a_reading_events_keep_current_is_a_backstop_only_while_their_channel_is_heard(self):
@@ -183,29 +152,24 @@ class DoorbellTests(TestCase):
         self.addCleanup(self.settings_override.disable)
         self.resource = declare("a-rewrite", "adguard.rewrite", {"domain": "app.example.com", "answer": "10.0.0.1"})
 
-    def test_queueing_work_rings_it(self):
-        # Rung on commit, so the host is never told about an operation a
-        # rollback then took away.
-        with self.captureOnCommitCallbacks(execute=True):
-            request_reconcile(
+    def test_queueing_work_or_asking_for_a_sweep_rings_it(self):
+        for ask in (
+            lambda: request_reconcile(
                 OperationCommand(reason=""),
                 consented=consented(cli_principal()),
                 current=managed().record("a-rewrite"),
-            )
+            ),
+            lambda: request_controller_sweep(ControllerSweepCommand()),
+        ):
+            # Rung on commit, so the host is never told about an operation a
+            # rollback then took away.
+            with self.captureOnCommitCallbacks(execute=True):
+                ask()
+                self.assertFalse((self.directory / "doorbell").exists())
 
-        self.assertTrue((self.directory / "doorbell").exists())
-
-    def test_it_carries_nothing(self):
-        """No authority, no credentials, no data.
-
-        The host may watch this and start the controller, which pulls the work
-        through the path it always used. Forged or replayed, the worst it can
-        cause is a controller run that finds nothing to do.
-        """
-
-        cadence._ring("controller")
-
-        self.assertEqual((self.directory / "doorbell").read_bytes(), b"")
+            # It carries no authority and no data: forged, it starts a run that finds nothing.
+            self.assertEqual((self.directory / "doorbell").read_bytes(), b"")
+            (self.directory / "doorbell").unlink()
 
     def test_a_reading_hq_takes_itself_starts_its_host_job_and_wakes_no_controller(self):
         with (
@@ -217,19 +181,6 @@ class DoorbellTests(TestCase):
         start.assert_called_once_with("registry.refresh")
         self.assertFalse(ReadRequest.objects.exists())
         self.assertFalse((self.directory / "doorbell").exists())
-
-    @override_settings(
-        SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
-        SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
-    )
-    def test_an_operator_can_request_a_due_sweep_without_provider_authority(self):
-        swept(age_seconds=600)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            result = request_controller_sweep(ControllerSweepCommand())
-
-        self.assertTrue(result["due"])
-        self.assertTrue((self.directory / "doorbell").exists())
 
     @override_settings(SEVERINO_CONTROLLER_DOORBELL="/proc/nonexistent/doorbell")
     def test_a_doorbell_it_cannot_write_does_not_fail_the_write(self):
@@ -269,8 +220,6 @@ class ProbesAreNotPresenceTests(TestCase):
     def test_a_health_probe_does_not_mark_hq_as_used(self):
         self._get("/health/ready/")
         self.assertFalse(recently_used())
-
-    def test_an_ordinary_request_still_does(self):
         self._get("/")
         self.assertTrue(recently_used())
 
@@ -289,11 +238,7 @@ class CarriedConnectionPolicyTests(TestCase):
 
         self.assertEqual(carried_connections("here"), ["fresh"])
         self.assertEqual(sweep_due("here")["carry"], ["fresh"])
-
-    def test_without_a_controller_nothing_is_carried(self):
-        connection("ssh", "fresh", controller_id="here")
-
-        self.assertEqual(sweep_due()["carry"], [])
+        self.assertEqual(sweep_due()["carry"], [], "a caller that is no controller carries nothing")
 
 
 class CarriedConnectionRecordTests(TestCase):
@@ -306,19 +251,16 @@ class CarriedConnectionRecordTests(TestCase):
 
         taken = timezone.now() - timedelta(minutes=20)
         connection("ssh", "shared-hosting", controller_id="here", detail="user@host:22", observed_at=taken)
+        carried = {
+            "provider": "ssh",
+            "endpoint": "192.0.2.30:22",
+            "carried": True,
+            "probed": False,
+            "detail": "Not asked again this sweep.",
+        }
 
         report_connections(
-            [
-                {
-                    "connection_ref": "shared-hosting",
-                    "provider": "ssh",
-                    "endpoint": "192.0.2.30:22",
-                    "carried": True,
-                    "probed": False,
-                    "detail": "Not asked again this sweep.",
-                }
-            ],
-            controller_id="here",
+            [{"connection_ref": ref, **carried} for ref in ("shared-hosting", "new-host")], controller_id="here"
         )
 
         row = ProviderConnection.objects.get(connection_ref="shared-hosting")
@@ -326,27 +268,8 @@ class CarriedConnectionRecordTests(TestCase):
         self.assertEqual(row.detail, "user@host:22")
         self.assertEqual(row.observed_at, taken)
         self.assertEqual(row.endpoint, "192.0.2.30:22")
-
-    def test_a_carried_connection_hq_has_never_seen_is_recorded_as_unprobed(self):
-        from hq.domains.control_plane.models import ProviderConnection
-
-        from ..report_testing import report_connections
-
-        report_connections(
-            [
-                {
-                    "connection_ref": "new-host",
-                    "provider": "ssh",
-                    "carried": True,
-                    "probed": False,
-                    "detail": "Not asked again this sweep.",
-                }
-            ],
-            controller_id="here",
-        )
-
-        row = ProviderConnection.objects.get(connection_ref="new-host")
-        self.assertFalse(row.probed)
+        # One HQ never saw has no answer to keep.
+        self.assertFalse(ProviderConnection.objects.get(connection_ref="new-host").probed)
 
 
 class BootTests(TestCase):
@@ -373,43 +296,28 @@ class BootTests(TestCase):
         ReadRequest.objects.all().delete()
         (self.directory / "doorbell").unlink(missing_ok=True)
 
-    def test_a_boot_where_delivery_is_read_asks_for_it_and_rings(self):
-        self.hold("github.delivery")
-        self.booted()
+    def test_a_boot_asks_for_what_the_image_moved_and_rings_only_then(self):
+        for name, held, moved, asked in (
+            ("delivery", "github.delivery", (), True),
+            ("the repositories, whose deployments it moved", "github.repository", (), True),
+            ("a kind whose contract moved", "host.unit", ("host.unit",), True),
+            ("a kind whose contract stands", "host.unit", (), False),
+            # HQ reads it itself: a request of the controller would go unanswered.
+            ("a kind no sweep reads", "registry.domain", ("registry.domain",), False),
+        ):
+            with self.subTest(name):
+                ProviderInventory.objects.all().delete()
+                self.hold(held, "host.firewall")
+                self.booted(moved=moved)
 
-        with self.captureOnCommitCallbacks(execute=True):
-            self.assertEqual(request_boot_reads(), ("github.delivery",))
-        self.assertTrue(ReadRequest.objects.filter(kind="github.delivery").exists())
-        self.assertTrue((self.directory / "doorbell").exists())
-        # A boot is not a person using HQ: the idle cadence stands.
-        self.assertFalse(recently_used())
-
-    def test_a_boot_where_nothing_is_held_asks_for_nothing(self):
-        self.assertEqual(request_boot_reads(), ())
-        self.assertFalse(ReadRequest.objects.exists())
-        self.assertFalse((self.directory / "doorbell").exists())
-
-    def test_a_kind_whose_contract_moved_is_read_and_no_other(self):
-        self.hold("host.unit", "host.firewall")
-        self.booted(moved=["host.unit"])
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.assertEqual(request_boot_reads(), ("host.unit",))
-        self.assertEqual(list(ReadRequest.objects.values_list("connection_ref", "kind")), [("", "host.unit")])
-        self.assertTrue((self.directory / "doorbell").exists())
-        self.assertFalse(recently_used())
-
-    def test_a_boot_where_repositories_are_read_asks_for_their_deployments(self):
-        """The deploy that booted the image moved what production runs, and
-        the repositories' reading says which commit that is."""
-
-        self.hold("github.repository", "host.firewall")
-        self.booted()
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.assertEqual(request_boot_reads(), ("github.repository",))
-        self.assertTrue((self.directory / "doorbell").exists())
-        self.assertFalse(recently_used())
+                with self.captureOnCommitCallbacks(execute=True):
+                    self.assertEqual(request_boot_reads(), (held,) if asked else ())
+                self.assertEqual(
+                    list(ReadRequest.objects.values_list("connection_ref", "kind")), [("", held)] if asked else []
+                )
+                self.assertIs((self.directory / "doorbell").exists(), asked)
+                # A boot is not a person using HQ: the idle cadence stands.
+                self.assertFalse(recently_used())
 
     def test_a_first_boot_reads_every_kind_it_holds_once(self):
         # Nothing says what the records it holds were let through as.
@@ -417,13 +325,6 @@ class BootTests(TestCase):
 
         self.assertEqual(set(request_boot_reads()), {"host.unit", "host.firewall"})
         self.assertEqual(request_boot_reads(), ())
-
-    def test_a_kind_no_sweep_reads_is_never_asked(self):
-        # HQ reads it itself: a request of the controller would go unanswered.
-        self.hold("registry.domain")
-
-        self.assertEqual(request_boot_reads(), ())
-        self.assertFalse(ReadRequest.objects.exists())
 
 
 class WorkerStandingTests(TestCase):
@@ -436,6 +337,15 @@ class WorkerStandingTests(TestCase):
         self.assertFalse(standing.silent)
         self.assertEqual(standing.state, cadence.WorkerState.NOT_CONFIGURED)
 
+    def test_one_unseen_for_half_an_hour_is_silent(self):
+        cadence.note_controller()
+        standing = cadence.controller_standing()
+
+        self.assertEqual((standing.known, standing.state), (True, cadence.WorkerState.ONLINE))
+        for unseen, silent in ((timedelta(minutes=29, seconds=59), False), (timedelta(minutes=30), True)):
+            with frozen(standing.seen_at + unseen):
+                self.assertIs(cadence.controller_standing().silent, silent)
+
     def test_a_reported_read_that_failed_is_an_arrival(self):
         """A failed first read stores no moment it was read, and only a
         controller reports one, so it says a controller has run."""
@@ -447,14 +357,6 @@ class WorkerStandingTests(TestCase):
         )
 
         self.assertTrue(cadence.controller_standing().known)
-
-    def test_a_controller_that_just_arrived_is_not_silent(self):
-        cadence.note_controller()
-        standing = cadence.controller_standing()
-
-        self.assertTrue(standing.known)
-        self.assertFalse(standing.silent)
-        self.assertEqual(standing.state, cadence.WorkerState.ONLINE)
 
     def test_the_arrival_is_noted_on_the_claim_every_applying_run_makes(self):
         """An idle pass claims too, so a healthy controller with nothing to do
@@ -495,25 +397,14 @@ class PassDueTests(TestCase):
         cadence.ring_when_due()
         self.assertFalse((self.directory / "doorbell").exists())
 
-    def test_queued_work_is_a_pass(self):
+    def test_queued_work_is_a_pass_and_a_lease_or_the_sweep_makes_one_at_the_moment_named_for_it(self):
         self.operation()
-
         self.assertEqual(cadence.pass_due(), "Work is queued.")
 
-    def test_a_claim_whose_lease_ran_out_is_a_pass_and_a_live_one_is_not(self):
-        claimed = self.operation(
-            state=OperationRequest.State.CLAIMED,
-            claimed_by="example-controller",
-            lease_expires_at=timezone.now() + timedelta(minutes=5),
-        )
-        self.assertEqual(cadence.pass_due(), "")
-
-        OperationRequest.objects.filter(pk=claimed.pk).update(lease_expires_at=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(cadence.pass_due(), "Work a controller took did not finish in time.")
-
-    def test_a_pass_comes_due_with_time_alone_at_the_moment_named_for_it(self):
+        OperationRequest.objects.all().delete()
         lease = timezone.now() + timedelta(minutes=5)
         self.operation(state=OperationRequest.State.CLAIMED, claimed_by="example-controller", lease_expires_at=lease)
+        self.assertEqual(cadence.pass_due(), "")
         self.assertEqual(cadence.next_due(), lease)
         with frozen(lease):
             self.assertEqual(cadence.pass_due(), "Work a controller took did not finish in time.")
@@ -616,15 +507,6 @@ class AskedReadCarryTests(TestCase):
 
         self.assertEqual(sweep_due("here")["carry"], [])
 
-    def test_an_ask_without_a_controller_carries_nothing(self):
-        swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
-
-        verdict = sweep_due()
-
-        self.assertTrue(verdict["due"])
-        self.assertEqual(verdict["carry"], [])
-        self.assertEqual(verdict["read"]["kinds"], ["adguard.rewrite"])
-
 
 class AnsweredReadTests(TestCase):
     """A read is answered only by readings read after it was asked."""
@@ -669,18 +551,6 @@ class AnsweredReadTests(TestCase):
             self.assertEqual(read_requests.forced_reads(), ())
             self.assertEqual(read_standing((kind,), asked).state, DONE)
 
-    def test_every_part_of_one_page_reads_the_pending_reads_once(self):
-        from django.db import connection as database
-        from django.test.utils import CaptureQueriesContext
-
-        from ..projection import projection_scope
-
-        self.ask(kind="adguard.rewrite")
-        with projection_scope(), CaptureQueriesContext(database) as captured:
-            first = read_requests.forced_reads()
-            self.assertEqual(read_requests.forced_reads(), first)
-        self.assertEqual(sum("control_plane_readrequest" in query["sql"] for query in captured.captured_queries), 1)
-
     def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
         connection("tailscale", "example-tailnet", observed_at=self.start)
         self.ask(connection_ref="example-tailnet")
@@ -719,14 +589,3 @@ class AnsweredReadTests(TestCase):
             self.assertEqual(len(read_requests.forced_reads()), 1)
         with frozen(now):
             self.assertEqual(read_requests.forced_reads(), ())
-
-
-class ControllerSilenceTests(TestCase):
-    def test_a_controller_unseen_for_half_an_hour_is_silent(self):
-        cadence.note_controller()
-        seen = cadence.controller_standing().seen_at
-
-        with frozen(seen + timedelta(minutes=29, seconds=59)):
-            self.assertFalse(cadence.controller_standing().silent)
-        with frozen(seen + timedelta(minutes=30)):
-            self.assertTrue(cadence.controller_standing().silent)

@@ -7,16 +7,18 @@ compose's own, and registry credentials are never named, so the schema drops
 them.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.labels import dotted
+lazy from hq.platform.application.containers.state import HealthCheck, uptime_of
 lazy from hq.platform.application.moments import moment
 
 from ..permissions import Portainer
-from .contract import ObservationRecord, ObservationSpec, Stamp, container_key
+from .contract import ObservationRecord, ObservationSpec, Stamp
+from .join_keys import Address, ContainerName, MachineName, ThisContainer, container_key
 
 PROVIDER = "portainer"
 
@@ -38,16 +40,16 @@ class _OnMachine(ObservationRecord):
 
     connection_ref: str
     environment_id: int | None = None
-    host: str = ""
-    host_address: str = ""
+    host: MachineName = ""
+    host_address: Address = ""
 
 
 class EnvironmentRecord(ObservationRecord):
     connection_ref: str
     id: int
     name: str = ""
-    host: str = ""
-    address: str = ""
+    host: MachineName = ""
+    address: Address = ""
     local: bool = False
     # "docker", "agent", "edge agent", "kubernetes", or the number Portainer reported.
     type: str = ""
@@ -68,14 +70,22 @@ class NetworkRecord(_OnMachine):
     # Names of the containers attached, from the container list.
     containers: tuple[str, ...] = ()
 
+    @property
+    def joined(self) -> tuple[ContainerName, ...]:
+        """The containers on a network an operator made. One on a default
+        network says so in how it runs (its ports, the own-network check), so
+        only a chosen network is a relation."""
+
+        return () if self.name in DEFAULT_NETWORKS else self.containers
+
 
 class ContainerRecord(ObservationRecord):
     """One container, as Docker lists it."""
 
     connection_ref: str
-    host: str
-    host_address: str = ""
-    name: str
+    host: MachineName
+    host_address: Address = ""
+    name: ThisContainer
     id: str = ""
     # Its compose project, and whether Portainer deployed that.
     stack: str = ""
@@ -97,9 +107,48 @@ class ContainerRecord(ObservationRecord):
     # The systemd unit its label names, which starts it and would undo a stop.
     unit: str | None = None
 
+    @property
+    def uptime(self) -> str:
+        return uptime_of(self.status)
+
+    @property
+    def check(self) -> HealthCheck | None:
+        return HealthCheck.of(self.status)
+
+    @property
+    def published(self) -> str:
+        """The ports this publishes, or why that cannot be answered.
+
+        A host-network container binds the machine's ports directly and Docker
+        reports none for it, so an empty list means "not knowable from here"
+        rather than "publishes nothing".
+        """
+
+        if self.ports:
+            return ", ".join(str(port) for port in self.ports)
+        if self.network_mode == "host":
+            return "on the host network"
+        return ""
+
+    @property
+    def image_label(self) -> str:
+        """The image, short enough to read in a card.
+
+        A digest-pinned image is a seventy-character line whose last twelve
+        characters are the only part that distinguishes two of them, and printed
+        whole it pushed every other fact on the card out of view. The repository
+        and the head of the digest is what an operator compares.
+        """
+
+        repository, marker, digest = self.image.partition("@")
+        if not marker:
+            return self.image
+        _, _, hexadecimal = digest.partition(":")
+        return f"{repository}@{hexadecimal[:12]}"
+
 
 class MountUser(ObservationRecord):
-    container: str
+    container: ContainerName
     destination: str = ""
     read_only: bool = False
 
@@ -118,7 +167,7 @@ class VolumeRecord(_OnMachine):
 
 
 class ImageUser(ObservationRecord):
-    container: str
+    container: ContainerName
     # The reference the container was started from: a tag, or an id.
     reference: str = ""
     # Its compose service, where compose started it.
@@ -145,7 +194,7 @@ class StackRecord(_OnMachine):
     # A compose project's, from its labels, and a Portainer stack's own file.
     config_files: tuple[str, ...] | None = None
     entry_point: str | None = None
-    containers: tuple[str, ...] = ()
+    containers: tuple[ContainerName, ...] = ()
 
 
 class RuntimeMount(ObservationRecord):
@@ -171,7 +220,7 @@ class RuntimeRecord(_OnMachine):
     stored.
     """
 
-    container: str
+    container: ThisContainer
     stack: str = ""
     service: str = ""
     image_id: str = ""
@@ -261,41 +310,16 @@ def with_cpu_share(last: Iterable[Mapping[str, Any]], records: list[dict[str, An
     return records
 
 
-def _machine(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return tuple(value for value in (str(record.get("host_address", "") or ""),) if value)
-
-
-def _host(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return tuple(value for value in (str(record.get("host", "") or ""),) if value)
-
-
-def _users(field: str, of: Callable[[Any], Any] = lambda item: item) -> Callable[[Mapping[str, Any]], tuple[str, ...]]:
-    """The containers a record names, each keyed on the record's machine."""
-
-    def keys(record: Mapping[str, Any]) -> tuple[str, ...]:
-        named = record.get(field)
-        items = (named,) if isinstance(named, str) else (named or ())
-        return tuple(key for key in (container_key(record.get("host"), of(item)) for item in items) if key)
-
-    return keys
-
-
-def _chosen(record: Mapping[str, Any]) -> bool:
-    """Whether a network is one an operator made, never one every Docker host has."""
-
-    return str(record.get("name", "")) not in DEFAULT_NETWORKS
-
-
-def _network(record: Mapping[str, Any]) -> str:
-    parts = [str(record.get("driver", "") or ""), *(str(subnet) for subnet in record.get("subnets") or ())]
-    if record.get("internal"):
+def _network(docker_network: NetworkRecord) -> str:
+    parts = [docker_network.driver, *(str(subnet) for subnet in docker_network.subnets)]
+    if docker_network.internal:
         parts.append("internal, no route out")
     return str(dotted(*parts))
 
 
-def image_title(record: Mapping[str, Any]) -> str:
-    tags = record.get("tags") or ()
-    return str(tags[0]) if tags else short_id(str(record.get("id", "")))
+def image_title(record: ImageRecord) -> str:
+    tags = record.tags
+    return str(tags[0]) if tags else short_id(record.id)
 
 
 def short_id(value: str) -> str:
@@ -304,20 +328,18 @@ def short_id(value: str) -> str:
     return value.split(":", 1)[-1][:12]
 
 
-def _volume_title(record: Mapping[str, Any]) -> str:
-    return str(record.get("name") or record.get("source") or "")
+def _volume_title(record: VolumeRecord) -> str:
+    return str(record.name or record.source or "")
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         ENVIRONMENT_KIND,
         PROVIDER,
         "Docker environment",
         EnvironmentRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=lambda record: tuple(value for value in (str(record.get("address", "") or ""),) if value),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Docker",
     ),
     ObservationSpec(
@@ -326,16 +348,11 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Docker network",
         NetworkRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=_machine,
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Networks",
         describe=_network,
-        # A container on a default network says so in how it runs (its ports,
-        # the own-network check), so only a chosen network is a relation.
-        containers=lambda record: _users("containers")(record) if _chosen(record) else (),
-        container_relation="On network",
-        connects=_chosen,
+        relations=frozendict({"containers": "On network"}),
+        connects=True,
     ),
     ObservationSpec(
         VOLUME_KIND,
@@ -343,11 +360,8 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Volumes and mounts",
         VolumeRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=_machine,
         title=_volume_title,
         relation="Stores data in",
-        containers=_users("used_by", lambda user: user.get("container")),
     ),
     ObservationSpec(
         IMAGE_KIND,
@@ -355,12 +369,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Docker image",
         ImageRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=_machine,
         title=image_title,
         relation="Images",
-        containers=_users("containers", lambda user: user.get("container")),
-        container_relation="Runs image",
+        relations=frozendict({"containers": "Runs image"}),
     ),
     ObservationSpec(
         RUNTIME_KIND,
@@ -368,12 +379,8 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Container settings",
         RuntimeRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=_machine,
-        title=lambda record: str(record.get("container", "")),
+        title=lambda record: record.container,
         relation="Runs",
-        containers=_users("container"),
-        is_container=True,
         from_last=with_cpu_share,
     ),
     ObservationSpec(
@@ -382,11 +389,8 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Compose project",
         StackRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        machines=_host,
-        addresses=_machine,
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Started by compose project",
-        containers=_users("containers"),
-        container_relation="Started by",
+        relations=frozendict({"containers": "Started by"}),
     ),
 )

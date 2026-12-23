@@ -44,9 +44,7 @@ const (
 // it on each reconnect, a number in a header beside the token, and the
 // Worker's Hub sends the events after it from its log; only when the log no
 // longer holds every one does HQ read everything again. Nothing outlives the
-// process, so a listener that starts presents no id and HQ reads again. A
-// Worker of the release before the log, which deploys apart from HQ's, sends
-// each event as it is and no opening; HQ reads again, as it did then.
+// process, so a listener that starts presents no id and HQ reads again.
 type Listener struct {
 	// URL is the Worker's socket (wss://), Token its bearer.
 	URL   string
@@ -130,8 +128,7 @@ func (l *Listener) Run(ctx context.Context) {
 func (l *Listener) session(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	// presented is the id this connection asks to resume from until the Hub
-	// answers it, zero once answered.
+	// presented is the id this connection asks to resume from.
 	presented := l.held
 	header := http.Header{"Authorization": {"Bearer " + l.Token.Reveal()}, lastEventID: {strconv.FormatInt(presented, 10)}}
 	// The library closes the handshake's body itself (Dial's documentation).
@@ -155,7 +152,7 @@ func (l *Listener) session(ctx context.Context) error {
 		}
 		return nil
 	}
-	// Nothing to resume from: HQ reads everything again, whatever the Hub.
+	// Nothing to resume from: HQ reads everything again, whatever the Hub answers.
 	if presented == 0 {
 		if err := post(InboundBatch{Reconnected: true}); err != nil {
 			return err
@@ -199,18 +196,18 @@ func (l *Listener) session(ctx context.Context) error {
 		}
 	}()
 
-	burst := l.Burst
+	burst, answered := l.Burst, false
 	for {
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case data := <-heard:
-			var message logged
-			var opened opening
-			switch {
-			case jsonv2.Unmarshal(data, &message, jsonv2.RejectUnknownMembers(true)) == nil:
-				through, data = message.ID, message.Arrival
-			case jsonv2.Unmarshal(data, &opened, jsonv2.RejectUnknownMembers(true)) == nil:
+			if !answered {
+				var opened opening
+				if err := jsonv2.Unmarshal(data, &opened, jsonv2.RejectUnknownMembers(true)); err != nil {
+					return fmt.Errorf("the Hub's first message is no opening: %w", err)
+				}
+				answered = true
 				if !opened.Resumed {
 					if presented > 0 {
 						if err := post(InboundBatch{Reconnected: true}); err != nil {
@@ -220,17 +217,14 @@ func (l *Listener) session(ctx context.Context) error {
 					// HQ reads everything again, so what the log held is HQ's already.
 					l.held, through = opened.LastEventID, opened.LastEventID
 				}
-				presented = 0
 				continue
-			case presented > 0:
-				// An event as it is, with no opening before it: a Hub with no
-				// log, which resumes nothing, so HQ reads again.
-				if err := post(InboundBatch{Reconnected: true}); err != nil {
-					return err
-				}
-				presented, l.held, through = 0, 0, 0
 			}
-			event, err := ReadArrival(data)
+			var message logged
+			if err := jsonv2.Unmarshal(data, &message, jsonv2.RejectUnknownMembers(true)); err != nil {
+				return fmt.Errorf("the Hub's message is no logged event: %w", err)
+			}
+			through = message.ID
+			event, err := ReadArrival(message.Arrival)
 			if err != nil {
 				l.Log.Warn("event dropped", slog.String("event", "listener.unreadable"), slog.Any("error", err))
 				continue

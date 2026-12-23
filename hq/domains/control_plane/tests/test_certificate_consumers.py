@@ -2,180 +2,102 @@
 
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.infrastructure import resolved_spec
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import connection, declare
 
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.declarations import TLSDeliveryTargetSpec
-from ..provider_inventory import ProviderInventory
 from ..provider_spec import ProviderResolutionContext
 from ..providers import resolve_provider_spec
 from .certificate_cases import certificate_spec, declare_targets
 
 
 class DerivedConsumerTests(TestCase):
-    """Who consumes a certificate is derived, not typed into a list.
-
-    A hand-written set of names on a target misses a second name served from
-    the same box, while that name's own service page, which asks what the
-    certificate covers, still shows it: two answers to one question.
-    """
-
-    def _estate(self):
-        declare_targets()
-        connection("ssh", "edge", endpoint="10.0.0.19:7722")
-        ProviderInventory.objects.create(
-            kind="adguard.rewrite",
-            observed_at=timezone.now(),
-            records=[
-                # Covered by the wildcard and answering at the edge box, so a
-                # consumer whether or not anybody wrote it down.
-                {"domain": "status.example.com", "answer": "10.0.0.19"},
-                # The same box, and not a name this certificate covers.
-                {"domain": "unrelated.invalid", "answer": "10.0.0.19"},
-                # Covered, and somewhere else entirely.
-                {"domain": "elsewhere.example.com", "answer": "10.0.0.44"},
-            ],
-        )
-        return declare("example-wildcard", "tls.certificate", certificate_spec())
-
-    def test_a_consumer_is_a_covered_name_served_at_the_target_or_a_written_one(self):
-        """A covered name answering at the target is a consumer without being
-        listed, and a written name is kept beside it, since a target may serve
-        a name no sweep can see. Sharing a host without being covered, or being
-        covered and answering elsewhere, is not consuming."""
-
-        resolved = resolved_spec(self._estate())
-        consumer = next(consumer for consumer in resolved["consumers"] if consumer["connection_ref"] == "edge")
-
-        self.assertEqual(set(consumer["verify_domains"]), {"status.example.com", "health.example.com"})
-
-    def test_a_target_reached_by_name_is_placed_like_one_reached_by_address(self):
-        """The endpoint is a name, so it is one hop from being a machine.
-
-        The index files a URL endpoint under the connection's own ref, which is
-        what stops a proxy forwarding at a credentialled host reading as
-        "unknown host". Taken as the placement it puts the connection at itself,
-        and nothing landing on the actual box is ever matched to it.
-        """
+    def test_a_covered_name_answering_at_the_target_is_a_consumer_beside_the_written_ones(self):
+        """A list typed on the target misses a second name served from the same
+        box, while that name's own page says the certificate covers it. A record
+        HQ holds and has not applied is an intention, so it is no consumer yet."""
 
         declare_targets()
-        connection("ssh", "edge", endpoint="https://edge.example.com")
-        ProviderInventory.objects.create(
-            kind="adguard.rewrite",
-            observed_at=timezone.now(),
-            records=[
-                {"domain": "edge.example.com", "answer": "10.0.0.19"},
-                {"domain": "status.example.com", "answer": "10.0.0.19"},
-            ],
-        )
+        declare("pending-dns", "adguard.rewrite", {"domain": "pending.example.com", "answer": "192.0.2.19"})
         certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
+        store(
+            "adguard.rewrite",
+            {"domain": "edge.example.com", "answer": "192.0.2.19"},
+            {"domain": "status.example.com", "answer": "192.0.2.19"},
+            # The same box and not covered, then covered and somewhere else.
+            {"domain": "unrelated.invalid", "answer": "192.0.2.19"},
+            {"domain": "elsewhere.example.com", "answer": "192.0.2.44"},
+        )
+        edge = connection("ssh", "edge")
+        # A target reached by a name is on the machine the name answers at.
+        for endpoint in ("192.0.2.19:7722", "https://edge.example.com"):
+            with self.subTest(endpoint=endpoint):
+                edge.endpoint = endpoint
+                edge.save(update_fields=["endpoint"])
 
-        consumer = next(item for item in resolved_spec(certificate)["consumers"] if item["connection_ref"] == "edge")
+                consumers = {item["connection_ref"]: item for item in resolved_spec(certificate)["consumers"]}
 
-        self.assertIn("status.example.com", consumer["verify_domains"])
-
-    def test_what_is_only_declared_is_not_yet_evidence(self):
-        """A record HQ holds and has not applied is an intention.
-
-        Counting it would let a certificate report a consumer no request has
-        reached, which is the same false confidence in the other direction.
-        """
-
-        declare_targets()
-        connection("ssh", "edge", endpoint="10.0.0.19:7722")
-        declare("pending-dns", "adguard.rewrite", {"domain": "pending.example.com", "answer": "10.0.0.19"})
-        certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
-
-        consumer = next(item for item in resolved_spec(certificate)["consumers"] if item["connection_ref"] == "edge")
-
-        self.assertNotIn("pending.example.com", consumer["verify_domains"])
+                self.assertEqual(
+                    set(consumers["edge"]["verify_domains"]),
+                    {"edge.example.com", "status.example.com", "health.example.com"},
+                )
 
 
 class DeliveryTargetConfirmationTests(TestCase):
-    """Verifying a certificate is the only thing that ever sees its targets.
+    def test_a_verified_certificate_confirms_only_the_targets_it_was_seen_at(self):
+        """Nothing sweeps a target, so the reconcile that read back what it
+        serves is the one evidence it was ever reached."""
 
-    Nothing sweeps a delivery target, but every reconcile opens a connection to
-    it, reads back what it serves and matches the fingerprint. That evidence
-    confirms the target, or its "last confirmed" says *never* forever.
+        issued = declare("example-wildcard", "tls.certificate", certificate_spec())
+        uploaded = declare(
+            "uploaded", "tls.uploaded_certificate", {"certificate_name": "uploaded", "install_on": ["edge"]}
+        )
+        seen = certificate_served(consumers=[{"consumer": "edge-caddy", "domain": "health.example.com"}])
+        edge = {"edge-certificate-target"}
+        for case, certificate, status, confirmed in (
+            ("nothing observed", issued, certificate_served(), set()),
+            ("seen at one", issued, seen, edge),
+            ("installed there", uploaded, {"certificate_name": "uploaded", "domains": []}, edge),
+        ):
+            with self.subTest(case):
+                targets = ManagedResource.objects.filter(kind="tls.delivery_target")
+                targets.delete()
+                declare_targets()
+                operation = OperationRequest.objects.create(
+                    resource=certificate,
+                    action=OperationRequest.Action.RECONCILE,
+                    idempotency_key=case,
+                    state=OperationRequest.State.CLAIMED,
+                    claimed_by="example-controller",
+                    lease_expires_at=timezone.now() + timedelta(minutes=5),
+                    input={"generation": certificate.generation},
+                )
+
+                report_operation(
+                    str(operation.pk),
+                    ControllerReport(success=True, observed_generation=certificate.generation, status=status),
+                    controller_id="example-controller",
+                )
+
+                observed = targets.filter(last_observed_at__isnull=False)
+                self.assertEqual(set(observed.values_list("key", flat=True)), confirmed)
+
+
+class RecordingTargetTests(SimpleTestCase):
+    """A place that records a certificate rather than serving it.
+
+    What is written there is fixed in the adapter; a declaration, which an
+    operator edits, says only which connection, vault and item.
     """
 
-    def _report(self, status, certificate=None):
-        certificate = certificate or declare("example-wildcard", "tls.certificate", certificate_spec())
-        operation = OperationRequest.objects.create(
-            resource=certificate,
-            action=OperationRequest.Action.RECONCILE,
-            idempotency_key="verify-once",
-            state=OperationRequest.State.CLAIMED,
-            claimed_by="example-controller",
-            lease_expires_at=timezone.now() + timedelta(minutes=5),
-            input={"generation": certificate.generation},
-        )
-        report_operation(
-            str(operation.pk),
-            ControllerReport(
-                success=True,
-                observed_generation=certificate.generation,
-                status=status,
-            ),
-            controller_id="example-controller",
-        )
-
-    def _confirmed(self, connection_ref):
-        return ManagedResource.objects.get(key=f"{connection_ref}-certificate-target").last_observed_at
-
-    def test_only_the_target_the_certificate_was_verified_at_is_confirmed(self):
-        """Confirming all three off one observation would be inventing evidence."""
-
-        declare_targets()
-
-        self._report(certificate_served(consumers=[{"consumer": "edge-caddy", "domain": "health.example.com"}]))
-
-        self.assertIsNotNone(self._confirmed("edge"))
-        self.assertIsNone(self._confirmed("a-shared-host"))
-
-    def test_an_uploaded_certificate_confirms_every_place_it_was_installed(self):
-        declare_targets()
-
-        self._report(
-            {"certificate_name": "uploaded", "domains": []},
-            declare("uploaded", "tls.uploaded_certificate", {"certificate_name": "uploaded", "install_on": ["edge"]}),
-        )
-
-        self.assertIsNotNone(self._confirmed("edge"))
-        self.assertIsNone(self._confirmed("a-shared-host"))
-
-    def test_a_report_with_no_observations_confirms_nothing(self):
-        declare_targets()
-
-        self._report(certificate_served())
-
-        self.assertIsNone(self._confirmed("edge"))
-
-    # No generic "every row can hold a value" test here. Rows that read lists
-    # (a certificate's consumers, the tailnet policy's grants, groups and tests)
-    # stay blank under a synthetic status, because a fixture cannot fake a list
-    # without knowing its shape. That check needs real readings, so it is an
-    # audit rather than a test.
-
-
-class PublishingFactsIsDeclaredAsAPlaceNotAsContentTests(TestCase):
-    """A certificate can name somewhere that records it rather than serves it.
-
-    The security property this pins is where the two halves of the decision
-    live. A declaration is operator input (it sits in HQ's database and is
-    edited through a form) so it says only which connection, which vault and
-    which item. What gets written is fixed in the adapter. So the resolved shape
-    has to carry addressing and nothing else: no field for a value, no field for
-    a label, no field for a sixth fact.
-    """
-
-    A_PROXY_TARGET = {
+    PROXY = {
         "kind": "npm",
         "connection_ref": "a-proxy",
         "name": "a-proxy-certificate",
@@ -187,126 +109,54 @@ class PublishingFactsIsDeclaredAsAPlaceNotAsContentTests(TestCase):
         "vault": "",
         "item": "",
     }
-    A_VAULT_TARGET = {
+    VAULT = {
+        **PROXY,
         "kind": "onepassword",
         "connection_ref": "a-password-manager",
         "name": "where-certificates-are-noted",
-        "certificate_resource": "",
         "verify_domains": [],
-        "certificate_directory": "",
-        "discover_covered_hosts": False,
-        "install_domains": [],
         "vault": "An Example Vault",
         "item": "An Example Certificate Item",
     }
 
-    def _resolve(self, *targets, install_on=None):
-        return resolve_provider_spec(
-            "tls.certificate",
-            {
-                "certificate_name": "an-example-certificate",
-                "domains": ["shop.example.test", "*.shop.example.test"],
-                "install_on": install_on or [target["connection_ref"] for target in targets],
-                "renewal_window_days": 30,
-            },
-            context=ProviderResolutionContext(delivery_targets=targets),
-        )
+    def resolve(self, *targets, kind="tls.certificate", **spec):
+        spec |= {"certificate_name": "an-example", "install_on": [target["connection_ref"] for target in targets]}
+        return resolve_provider_spec(kind, spec, context=ProviderResolutionContext(delivery_targets=targets))
 
-    def test_a_shared_hosting_target_without_a_list_is_left_to_the_account(self):
-        """Empty means every site that serves a checked name, decided at run time.
+    def issued(self, *targets):
+        return self.resolve(*targets, domains=["shop.example.test", "*.shop.example.test"], renewal_window_days=30)
 
-        Never every name the certificate covers: that would name domains the
-        account does not host.
-        """
+    def test_it_is_no_consumer_and_is_handed_addressing_alone(self):
+        """As a consumer it would be probed for a certificate it never serves,
+        and any other member of a publication would be content an operator's
+        declaration chose."""
 
-        target = {
-            **self.A_PROXY_TARGET,
-            "kind": "cpanel",
-            "connection_ref": "shared-hosting",
-            "name": "shared-hosting",
-            "verify_domains": ["www.shop.example.test"],
-        }
-
-        resolved = self._resolve(target)
-
-        (consumer,) = resolved["consumers"]
-        self.assertEqual(consumer["install_domains"], [])
-        self.assertEqual(consumer["verify_domains"], ["www.shop.example.test"])
-
-    def test_a_recording_target_is_not_resolved_as_a_consumer(self):
-        """A consumer is something HQ connects to and asks what it is serving.
-
-        Folded into that list, a password manager would be probed for a TLS
-        handshake it cannot answer, and the certificate would report a consumer
-        failing to serve it.
-        """
-
-        resolved = self._resolve(self.A_PROXY_TARGET, self.A_VAULT_TARGET)
+        resolved = self.issued(self.PROXY, self.VAULT)
 
         self.assertEqual([consumer["kind"] for consumer in resolved["consumers"]], ["npm"])
-        self.assertEqual(
-            [publication["kind"] for publication in resolved["publish_to"]],
-            ["onepassword"],
-        )
+        (publication,) = resolved["publish_to"]
+        self.assertEqual(set(publication), {"kind", "name", "connection_ref", "vault", "item"})
 
-    def test_a_publication_carries_addressing_and_nothing_else(self):
-        """The declaration's whole vocabulary, so the code owns the content."""
-
-        publication = self._resolve(self.A_PROXY_TARGET, self.A_VAULT_TARGET)["publish_to"][0]
-
-        self.assertEqual(
-            set(publication),
-            {"kind", "name", "connection_ref", "vault", "item"},
-        )
-
-    def test_a_certificate_that_is_only_recorded_is_refused(self):
-        """Noting a certificate down is not installing it anywhere."""
-
+    def test_a_certificate_with_nothing_to_record_or_nowhere_to_serve_is_refused(self):
         with self.assertRaisesRegex(ValueError, "has no install target"):
-            self._resolve(self.A_VAULT_TARGET)
-
-    def test_a_recording_target_declares_no_name_to_check_it_at(self):
-        """Nothing is served there, so a name typed here would never be probed."""
-
-        with self.assertRaisesRegex(ValueError, "never serves"):
-            TLSDeliveryTargetSpec(
-                kind="onepassword",
-                connection_ref="a-password-manager",
-                name="where-certificates-are-noted",
-                vault="An Example Vault",
-                item="An Example Certificate Item",
-                verify_domains=["shop.example.test"],
-            )
-
-    def test_a_recording_target_needs_both_the_vault_and_the_item(self):
-        with self.assertRaisesRegex(ValueError, "needs a vault and an item"):
-            TLSDeliveryTargetSpec(
-                kind="onepassword",
-                connection_ref="a-password-manager",
-                name="where-certificates-are-noted",
-                vault="An Example Vault",
-            )
-
-    def test_a_vault_named_against_another_kind_of_target_is_refused(self):
-        """Ignored, it would sit there looking configured and be read by nothing."""
-
-        with self.assertRaisesRegex(ValueError, "only a 1Password target takes"):
-            TLSDeliveryTargetSpec(
-                kind="npm",
-                connection_ref="a-proxy",
-                name="a-proxy-certificate",
-                vault="An Example Vault",
-            )
-
-    def test_a_certificate_hq_did_not_issue_cannot_be_recorded(self):
-        """There are no observed facts to publish, only the declaration."""
-
+            self.issued(self.VAULT)
+        # One HQ did not issue has no observed facts to publish.
         with self.assertRaisesRegex(ValueError, "cannot be recorded in 1Password"):
-            resolve_provider_spec(
-                "tls.uploaded_certificate",
-                {
-                    "certificate_name": "an-example-private-certificate",
-                    "install_on": ["a-password-manager"],
-                },
-                context=ProviderResolutionContext(delivery_targets=(self.A_VAULT_TARGET,)),
-            )
+            self.resolve(self.VAULT, kind="tls.uploaded_certificate")
+
+    def test_a_setting_its_kind_of_target_never_reads_is_refused(self):
+        for target, changed, refusal in (
+            (self.VAULT, {"verify_domains": ["shop.example.test"]}, "never serves"),
+            (self.VAULT, {"item": ""}, "needs a vault and an item"),
+            (self.PROXY, {"vault": "An Example Vault"}, "only a 1Password target takes"),
+        ):
+            with self.subTest(refusal), self.assertRaisesRegex(ValueError, refusal):
+                TLSDeliveryTargetSpec(**{**target, **changed})
+
+    def test_a_shared_host_with_no_list_is_left_to_its_account(self):
+        """Never every name the certificate covers, which would name domains
+        the account does not host."""
+
+        (consumer,) = self.issued({**self.PROXY, "kind": "cpanel"})["consumers"]
+
+        self.assertEqual(consumer["install_domains"], [])

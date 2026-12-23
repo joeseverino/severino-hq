@@ -6,6 +6,7 @@ failing nothing."""
 import io
 import os
 import pickle
+import re
 import tempfile
 import threading
 from contextlib import redirect_stdout
@@ -15,7 +16,11 @@ from django.test import SimpleTestCase
 
 from hq.platform.core import verdicts
 from hq.platform.core.run_report import CompositionRemoteResult, CompositionTextResult
+from hq.platform.core.stylesheets import SHEETS
+from hq.platform.core.tests.browser.serving import static_file
 from tools.browser.gate import BrowserGate
+from tools.browser.probes import axe, settle
+from tools.browser.survey import palette_probes
 from tools.browser.watched import failure_name
 
 
@@ -85,3 +90,22 @@ class ParallelBrowserGateTests(SimpleTestCase):
                     share.stopTestRun()
                 self.assertEqual(verdicts.main([folder]), fails)
             self.assertEqual("rule unseen columns" in said.getvalue(), bool(fails))
+
+
+class SettledReadTests(SimpleTestCase):
+    """A page is read as a reader ends up seeing it, so one read twice says one thing."""
+
+    def test_every_palette_check_finishes_the_pages_transitions_first(self):
+        first = f"async (arg) => {{ ({settle.FINISH_TRANSITIONS})(); return "
+        axe.axe_probe.cache_clear()
+        self.addCleanup(axe.axe_probe.cache_clear)
+        with mock.patch.object(axe, "axe_core", return_value=""):
+            sources = {check: source for check, (source, _arg) in palette_probes().items()}
+            sources["axe"] = axe.rules_read()[0]
+        self.assertIn("contrast", sources)
+        self.assertEqual(sorted(check for check, source in sources.items() if not source.startswith(first)), [])
+
+    def test_every_face_the_gate_serves_waits_for_its_font(self):
+        served = b"\n".join(static_file(sheet)[1] for sheet in SHEETS)
+        self.assertIn(b"@font-face", served)
+        self.assertEqual(re.findall(rb"font-display:\s*optional", served), [])

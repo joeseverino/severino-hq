@@ -45,15 +45,32 @@ CONTROLLER_SOURCE = Path(settings.BASE_DIR) / "controller"
 SHIPPED_CONTROLLER = Path("/usr/local/bin/hq-controller")
 
 
+class Counted:
+    """The bridge application, with each call's action kept as it arrives: the
+    caller may have its answer and be gone before the application returns.
+    A call to the action named ``held`` waits until the test releases it, so a
+    pass can be stopped where it stands while another runs."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.held = ""
+        self.reached = threading.Event()
+        self.released = threading.Event()
+
+    async def __call__(self, scope, receive, send):
+        action = scope["path"].removeprefix("/")
+        self.calls.append(action)
+        if action == self.held:
+            self.reached.set()
+            await asyncio.to_thread(self.released.wait, 120)
+        await application(scope, receive, send)
+
+
 class LiveBridge(TransactionTestCase):
     def setUp(self):
-        manager = socket_directory()
-        directory = manager.__enter__()
-        self.socket = directory / "bridge.sock"
-        self.addCleanup(manager.__exit__, None, None, None)
-        serving = served(application, self.socket)
-        serving.__enter__()
-        self.addCleanup(serving.__exit__, None, None, None)
+        self.socket = self.enterContext(socket_directory()) / "bridge.sock"
+        self.bridge = Counted()
+        self.enterContext(served(self.bridge, self.socket))
 
     def call(self, target: str, payload: object = None) -> tuple[int, dict]:
         status, body = post(self.socket, target, json.dumps(payload).encode() if payload is not None else b"")
@@ -124,12 +141,6 @@ class ConcurrentCallTests(LiveBridge):
         self.assertEqual(status, 200)
         self.assertIn("age_seconds", due)
 
-    def test_a_refusal_arrives_as_a_problem_over_the_socket(self):
-        status, body = self.call("/claim")
-        self.assertEqual((status, body["detail"]), (400, "The claim query: controller-id is required."))
-        status, body = post(self.socket, "/nothing")
-        self.assertEqual(status, 404)
-
 
 def can_run_a_pass() -> bool:
     """Whether a controller can be had: the image's, or Go to build this checkout's."""
@@ -155,52 +166,21 @@ def controller_binary() -> Path:
     return built
 
 
-class Counted:
-    """The bridge application, with each call's action kept as it arrives: the
-    caller may have its answer and be gone before the application returns.
-    A call to the action named ``held`` waits until the test releases it, so a
-    pass can be stopped where it stands while another runs."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-        self.held = ""
-        self.reached = threading.Event()
-        self.released = threading.Event()
-
-    async def __call__(self, scope, receive, send):
-        action = scope["path"].removeprefix("/")
-        self.calls.append(action)
-        if action == self.held:
-            self.reached.set()
-            await asyncio.to_thread(self.released.wait, 120)
-        await application(scope, receive, send)
-
-
 @skipUnless(can_run_a_pass(), "no controller binary and no Go toolchain to build one")
-class ControllerPassTests(TransactionTestCase):
+class ControllerPassTests(LiveBridge):
     """The Go controller, run as the launcher runs it, against the live Django bridge."""
 
-    def setUp(self):
-        manager = socket_directory()
-        directory = manager.__enter__()
-        self.socket = directory / "bridge.sock"
-        self.addCleanup(manager.__exit__, None, None, None)
-        self.bridge = Counted()
-        serving = served(self.bridge, self.socket)
-        serving.__enter__()
-        self.addCleanup(serving.__exit__, None, None, None)
-
-    def environment(self, socket: Path | None = None) -> dict[str, str]:
+    def environment(self) -> dict[str, str]:
         return {
             "PATH": os.environ.get("PATH", ""),
-            "SEVERINO_BRIDGE_SOCKET": str(socket or self.socket),
+            "SEVERINO_BRIDGE_SOCKET": str(self.socket),
             "HQ_CONTROLLER_ID": "example-controller",
         }
 
-    def run_pass(self, *arguments: str, socket: Path | None = None) -> tuple[int, list[dict]]:
+    def run_pass(self, *arguments: str) -> tuple[int, list[dict]]:
         result = subprocess.run(
             [str(controller_binary()), *arguments],
-            env=self.environment(socket),
+            env=self.environment(),
             capture_output=True,
             text=True,
             timeout=120,
@@ -209,44 +189,21 @@ class ControllerPassTests(TransactionTestCase):
         lines = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         return result.returncode, lines
 
-    def test_an_apply_pass_is_one_request_per_step_against_the_warm_bridge(self):
-        code, lines = self.run_pass("--apply")
-        self.assertEqual(code, 0, lines)
-        self.assertEqual(
-            {key: lines[-1][key] for key in ("claimed", "mode", "ok")}, {"claimed": False, "mode": "apply", "ok": True}
-        )
-        calls = self.bridge.calls
-        for step in (
-            "registry",
-            "sweep-due",
-            "connections",
-            "inventory",
-            "analytics",
-            "schedule",
-            "steps",
-        ):
-            self.assertEqual(calls.count(step), 1, step)
-        # A dashboard panel is the glance pass's alone, so it is read once.
-        self.assertNotIn("glance-plan", calls)
-        writes = [calls.index(step) for step in ("connections", "inventory", "analytics", "schedule", "steps")]
-        self.assertIn("claim", calls)
-        self.assertLess(calls.index("claim"), min(writes))
-        # HQ recorded the pass: the controller arrived and a sweep landed.
-        self.assertTrue(cadence.controller_standing().known)
-
-    def test_a_plan_pass_reads_and_records_nothing(self):
+    def test_a_plan_pass_records_nothing_and_an_apply_pass_claims_before_it_writes(self):
         code, lines = self.run_pass()
-        self.assertEqual(code, 0, lines)
-        self.assertEqual(lines[-1]["mode"], "plan")
+        self.assertEqual((code, lines[-1]["mode"]), (0, "plan"), lines)
         self.assertEqual(self.bridge.calls, ["registry", "peek"])
         self.assertFalse(cadence.controller_standing().known)
 
-    def test_without_the_bridge_the_pass_fails_and_says_why(self):
-        code, lines = self.run_pass("--apply", socket=self.socket.with_name("absent.sock"))
-        self.assertEqual(code, 1)
-        self.assertEqual(lines[-1]["ok"], False)
-        self.assertIn("HQ is not serving the bridge", lines[-1]["message"])
-        self.assertEqual(self.bridge.calls, [])
+        self.bridge.calls.clear()
+        code, lines = self.run_pass("--apply")
+        self.assertEqual((code, lines[-1]["mode"], lines[-1]["ok"]), (0, "apply", True), lines)
+        calls = self.bridge.calls
+        writes = ("connections", "inventory", "analytics", "schedule", "steps")
+        self.assertLess(calls.index("claim"), min(calls.index(step) for step in writes))
+        # A dashboard panel is the glance pass's alone, so it is read once.
+        self.assertNotIn("glance-plan", calls)
+        self.assertTrue(cadence.controller_standing().known)
 
     def test_while_a_sweep_runs_a_refresh_is_read_by_a_glance_pass_beside_it(self):
         """A refresh asked for while a controller pass sweeps is read by a

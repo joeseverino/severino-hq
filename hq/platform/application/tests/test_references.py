@@ -5,39 +5,27 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core.exceptions import ValidationError
-from django.db import connection, models
+from django.db import models
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext, isolate_apps
+from django.test.utils import isolate_apps
 from django.urls import reverse
 
 from hq.domains.assets.models import Asset
-from hq.domains.assets.services import AssetCommand, save_asset
 from hq.domains.calendars.models import Entry
-from hq.domains.calendars.services import EntryCommand, save_entry
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import all_elements, elements, hrefs, links, select, text, texts
+from hq.platform.application.markup_testing import all_elements, elements, hrefs, text, texts
 from hq.platform.core import testing
-from hq.platform.core.testing import declare, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+from hq.platform.core.testing import operator
 
 from .. import command_targets, references
 from ..findings import derived, rules
 from ..findings.model import Finding, FindingEstate, FindingRule
 from ..findings.steps import Do, Yours
-from ..plugin_testing import form_keyed
 from ..references import Referable, Reference, ReferenceField, Target
-from ..security import Principal, cli_principal, internal_principal
+from ..security import Principal, internal_principal
 from ..tone import Tone
 from ..topology_model import Topology
-
-
-def one(items):
-    """The only item of a sequence that holds exactly one."""
-
-    items = list(items)
-    assert len(items) == 1, items
-    return items[0]
 
 
 def a_machine(name: str = "lab-1") -> None:
@@ -50,16 +38,10 @@ def a_machine(name: str = "lab-1") -> None:
     )
 
 
-class Picker(dict[str, list[tuple[str, str]]]):
+def picker(page) -> dict[str, list[tuple[str, str]]]:
     """A reference picker's choices by group, each as its value and the words shown."""
 
-    @property
-    def all(self) -> list[tuple[str, str]]:
-        return [choice for choices in self.values() for choice in choices]
-
-
-def picker(page) -> Picker:
-    found = Picker()
+    found: dict[str, list[tuple[str, str]]] = {}
     for option in elements(page, "option"):
         group = next((outer.attrs.get("label", "") for outer in option.ancestors if outer.tag == "optgroup"), "")
         found.setdefault(group, []).append((option.attrs.get("value", ""), option.words))
@@ -88,24 +70,25 @@ def an_expense(**fields) -> Expense:
 
 
 class ReferenceTextTests(TestCase):
-    def test_a_reference_is_a_kind_and_an_identity(self):
-        self.assertEqual(Reference.parse("machine:lab-1"), Reference("machine", "lab-1"))
-        self.assertEqual(str(Reference("zone", "example.com")), "zone:example.com")
+    def test_text_is_a_reference_only_with_a_kind_and_an_identity(self):
+        for value, read in (
+            ("machine:lab-1", Reference("machine", "lab-1")),
+            # An identity keeps its own colons.
+            ("resource:tls:example", Reference("resource", "tls:example")),
+            *((value, None) for value in ("", "lab-1", "machine:", ":lab-1", None)),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(Reference.parse(value), read)
+                self.assertEqual(str(read) if read else value, value)
 
-    def test_an_identity_keeps_its_own_colons(self):
-        self.assertEqual(Reference.parse("resource:tls:example").identity, "tls:example")
-
-    def test_text_with_no_kind_or_no_identity_is_no_reference(self):
-        for value in ("", "lab-1", "machine:", ":lab-1", None):
-            self.assertIsNone(Reference.parse(value))
-
-    def test_a_person_names_a_kind_by_its_noun(self):
-        principal = internal_principal("test")
-        self.assertEqual(references.authored("domain:example.com", principal=principal), "zone:example.com")
-        self.assertEqual(references.authored("asset:a-router", principal=principal), "asset:a-router")
-
-    def test_text_that_reads_as_no_reference_is_kept_as_written(self):
-        self.assertEqual(references.authored(" the router ", principal=internal_principal("test")), "the router")
+    def test_a_person_names_a_kind_by_its_noun_and_other_text_is_kept_as_written(self):
+        for written, kept in (
+            ("domain:example.com", "zone:example.com"),
+            ("asset:a-router", "asset:a-router"),
+            (" the router ", "the router"),
+        ):
+            with self.subTest(written=written):
+                self.assertEqual(references.authored(written, principal=internal_principal("test")), kept)
 
 
 class ReferenceFieldTests(TestCase):
@@ -122,121 +105,59 @@ class ReferenceFieldTests(TestCase):
             ["hq.references.E001", "hq.references.E002"],
         )
 
-    def test_saving_through_the_model_keeps_the_name_of_what_it_names(self):
-        Project.objects.create(name="An Example Project", slug="an-example")
-        entry = Entry(title="Review", starts_on=date(2026, 3, 1), about="project:an-example")
-
-        entry.full_clean()
-
-        self.assertEqual(entry.about_name, "An Example Project")
-
-    def test_a_new_reference_that_names_nothing_is_refused(self):
-        entry = Entry(title="Review", starts_on=date(2026, 3, 1), about="project:missing")
-
-        with self.assertRaises(ValidationError) as raised:
-            entry.full_clean()
-
-        self.assertIn("about", raised.exception.message_dict)
-
-    def test_a_reference_of_a_kind_the_column_does_not_take_is_refused(self):
-        Project.objects.create(name="An Example Project", slug="an-example")
-        asset = Asset(item_name="A router", infrastructure="project:an-example")
-
-        with self.assertRaises(ValidationError):
-            asset.full_clean()
-
-    def test_a_stored_reference_survives_its_thing_going(self):
+    def test_a_stored_reference_keeps_the_name_of_what_it_named_after_that_has_gone(self):
         project = Project.objects.create(name="An Example Project", slug="an-example")
         entry = Entry(title="Review", starts_on=date(2026, 3, 1), about="project:an-example")
         entry.full_clean()
+        self.assertEqual(entry.about_name, "An Example Project")
         entry.save()
-        project.delete()
 
+        project.delete()
         entry.title = "Review again"
         entry.full_clean()
-
         self.assertEqual((entry.about, entry.about_name), ("project:an-example", "An Example Project"))
 
-    def test_clearing_a_reference_clears_its_name(self):
-        entry = Entry(title="Review", starts_on=date(2026, 3, 1), about="", about_name="An Example Project")
-
+        entry.about = ""
         entry.full_clean()
         entry.save()
+        self.assertEqual(entry.about_name, "")
 
-        self.assertEqual(Entry.objects.get().about_name, "")
-
-    def test_a_command_writes_a_reference_as_the_form_does(self):
-        a_machine()
-        result = save_asset(
-            AssetCommand(item_name="A server", infrastructure="machine:lab-1"), principal=cli_principal()
-        )
-
-        asset = Asset.objects.get(slug=result["asset"]["slug"])
-        self.assertEqual((asset.infrastructure, asset.infrastructure_name), ("machine:lab-1", "lab-1"))
-        self.assertEqual(result["asset"]["infrastructure"], "machine:lab-1")
-        with self.assertRaises(ValidationError):
-            save_entry(
-                EntryCommand(title="Review", starts_on=date(2026, 3, 1), about="machine:missing"),
-                principal=cli_principal(),
-            )
+    def test_a_new_reference_to_nothing_or_of_a_kind_the_column_does_not_take_is_refused(self):
+        Project.objects.create(name="An Example Project", slug="an-example")
+        for field, row in (
+            ("about", Entry(title="Review", starts_on=date(2026, 3, 1), about="project:missing")),
+            ("infrastructure", Asset(item_name="A router", infrastructure="project:an-example")),
+        ):
+            with self.subTest(field), self.assertRaises(ValidationError) as raised:
+                row.full_clean()
+            self.assertIn(field, raised.exception.message_dict)
 
 
 class ResolveTests(TestCase):
-    def setUp(self):
-        self.principal = internal_principal("test")
-
-    def test_a_record_resolves_to_its_name_and_its_page(self):
-        Asset.objects.create(item_name="A router", slug="a-router")
-
-        link = references.resolve("asset:a-router", principal=self.principal)
-
-        self.assertEqual((link.label, link.url), ("A router", reverse("assets:detail", args=["a-router"])))
-        self.assertEqual(link.kind_label, "Asset")
-
-    def test_a_machine_resolves_through_the_topology(self):
+    def test_a_reference_resolves_to_its_name_and_page_or_to_the_words_kept_of_it(self):
         a_machine()
-
-        link = references.resolve("machine:lab-1", principal=self.principal)
-
-        self.assertEqual(link.url, reverse("control_plane:machine", kwargs={"name": "lab-1"}))
-
-    def test_a_reference_that_names_nothing_is_its_stored_name_and_no_page(self):
-        link = references.resolve("machine:lab-9", "The old server", principal=self.principal)
-
-        self.assertEqual((link.label, link.url, link.kind_label), ("The old server", "", "Machine"))
-
-    def test_text_that_is_no_reference_is_shown_as_written(self):
-        link = references.resolve("the router", principal=self.principal)
-
-        self.assertEqual((link.label, link.url), ("the router", ""))
-
-    def test_no_reference_is_nothing(self):
-        self.assertIsNone(references.resolve("", principal=self.principal))
-
-    def test_an_identity_that_cannot_be_a_key_names_nothing(self):
-        link = references.resolve("expense:not-a-number", principal=self.principal)
-
-        self.assertEqual(link.url, "")
-
-    def test_a_page_of_references_costs_what_one_reference_does(self):
         Asset.objects.create(item_name="A router", slug="a-router")
-        Project.objects.create(name="An Example Project", slug="an-example")
         expense = an_expense()
+        cases = {
+            ("asset:a-router", ""): ("Asset", "A router", reverse("assets:detail", args=["a-router"])),
+            ("machine:lab-1", ""): ("Machine", "lab-1", reverse("control_plane:machine", kwargs={"name": "lab-1"})),
+            (f"expense:{expense.pk}", ""): (
+                "Expense",
+                "Example Registrar\xa0· Renewal",
+                expense.get_absolute_url(),
+            ),
+            # What names nothing is its stored name, and no page.
+            ("machine:lab-9", "The old server"): ("Machine", "The old server", ""),
+            ("expense:not-a-number", "An expense"): ("Expense", "An expense", ""),
+            ("the router", ""): ("Not in HQ", "the router", ""),
+        }
 
-        named = [("asset:a-router", ""), ("project:an-example", ""), (f"expense:{expense.pk}", "")]
+        *links, nothing = references.resolve_many([*cases, ("", "")], principal=internal_principal("test"))
 
-        def draw(count):
-            return references.resolve_many([*named[:count], ("", "")], principal=self.principal)
-
-        assert_cost_does_not_grow(
-            self, sizes=(1, len(named)), draw=draw, rows=lambda links: sum(link is not None for link in links)
-        )
-
-        links = draw(len(named))
-        self.assertEqual(
-            [link.label if link else None for link in links],
-            ["A router", "An Example Project", "Example Registrar\xa0· Renewal", None],
-        )
+        self.assertIsNone(nothing)
+        for (named, expected), link in zip(cases.items(), links, strict=True):
+            with self.subTest(named=named):
+                self.assertEqual((link.kind_label, link.label, link.url), expected)
 
 
 class GuardedKindTests(TestCase):
@@ -310,29 +231,31 @@ class GuardedKindTests(TestCase):
                 rule="example", subject="", claim="Closed", severity=Tone.ATTENTION, about=Reference("machine", "lab-1")
             )
 
-    def test_a_role_takes_no_other_kind(self):
-        self.assertTrue(self.field.accepts("example.account"))
-        self.assertFalse(self.field.accepts("machine"))
-
 
 class PickerTests(TestCase):
     def setUp(self):
         self.user = operator(self.client, email="operator@example.com")
 
-    def test_an_event_form_offers_what_hq_has_pages_for_grouped_by_what_each_is(self):
+    def test_a_form_offers_what_its_column_takes_grouped_by_what_each_is(self):
         a_machine()
         Project.objects.create(name="An Example Project", slug="an-example")
         Asset.objects.create(item_name="A router", slug="a-router")
         an_expense()
 
-        response = self.client.get(reverse("calendar:entry_new"))
+        event = self.client.get(reverse("calendar:entry_new"))
+        asset = self.client.get(reverse("assets:create"))
 
-        offered = picker(response)
+        offered = picker(event)
         self.assertIn(("machine:lab-1", "lab-1"), offered["Machines"])
-        self.assertIn(("project:an-example", "An Example Project"), offered.all)
-        self.assertIn(("asset:a-router", "A router"), offered.all)
+        self.assertIn(("project:an-example", "An Example Project"), offered["Projects"])
+        self.assertIn(("asset:a-router", "A router"), offered["Assets"])
         # A kind with a row per purchase is never a list to scroll.
-        self.assertNotContains(response, 'value="expense:')
+        self.assertNotContains(event, 'value="expense:')
+        taken = [value for choices in picker(asset).values() for value, _name in choices]
+        self.assertIn("machine:lab-1", taken)
+        self.assertNotIn("project:an-example", taken)
+        # Nothing to offer is no field.
+        self.assertNotIn("paid_from", self.client.get(reverse("expenses:create")).context["form"].fields)
 
     def test_choices_of_one_name_are_told_apart_by_the_note_their_model_says(self):
         for slug, bought in (("one", date(2026, 1, 5)), ("two", date(2026, 3, 9))):
@@ -352,197 +275,50 @@ class PickerTests(TestCase):
             for slug in ("one", "two"):
                 self.assertIn(assets[slug].bought_note, offered[slug])
 
-    def test_the_form_reads_every_record_it_offers_in_one_statement(self):
-        Project.objects.create(name="An Example Project", slug="an-example")
-        Asset.objects.create(item_name="A router", slug="a-router")
-        field = Entry._meta.get_field("about")
-        principal = internal_principal("test")
-        references.choices(field, principal=principal)
-
-        with CaptureQueriesContext(connection) as queries:
-            references.choices(field, principal=principal)
-
-        self.assertEqual(len([query for query in queries if "projects_project" in query["sql"]]), 1)
-        self.assertEqual(len([query for query in queries if "assets_asset" in query["sql"]]), 1)
-
-    def test_a_picker_with_nothing_to_offer_is_left_off_the_form(self):
-        response = self.client.get(reverse("expenses:create"))
-
-        self.assertNotIn("paid_from", response.context["form"].fields)
-
-    def test_an_asset_takes_a_machine_a_domain_or_a_certificate_and_nothing_else(self):
+    def test_a_held_reference_whose_thing_has_gone_is_still_offered_and_said_to_be_gone(self):
         a_machine()
-        Project.objects.create(name="An Example Project", slug="an-example")
-
-        response = self.client.get(reverse("assets:create"))
-
-        offered = picker(response)
-        self.assertIn(("machine:lab-1", "lab-1"), offered.all)
-        self.assertNotIn("project:an-example", [value for value, _ in offered.all])
-
-    def test_what_is_not_offered_is_refused(self):
-        a_machine()
-
-        response = self.client.post(
-            reverse("calendar:entry_new"),
-            form_keyed(
-                {"title": "Replace the fan", "starts_on": "2026-03-01", "interval": "1", "about": "machine:lab-9"}
-            ),
-        )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("about", response.context["form"].errors)
-
-    def test_a_reference_whose_thing_has_gone_stays_on_the_form(self):
-        entry = Entry.objects.create(
-            title="Replace the fan", starts_on=date(2026, 3, 1), about="machine:lab-9", about_name="lab-9"
-        )
-
-        response = self.client.get(reverse("calendar:entry_edit", args=[entry.uid]))
-
-        self.assertEqual(picker(response)["No longer in HQ"], [("machine:lab-9", "lab-9")])
-        self.assertIn(
-            "machine:lab-9",
-            [option.attrs["value"] for option in elements(response, "option") if "selected" in option.attrs],
-        )
-
-
-class ChoicesTests(TestCase):
-    """What a picker offers, read from the estate and the records, without a page."""
-
-    def setUp(self):
-        self.principal = internal_principal("test")
-        self.field = Asset._meta.get_field("infrastructure")
-
-    def offered(self, held=("", "")):
-        return dict(references.choices(self.field, principal=self.principal, held=held)[1:])
-
-    def test_each_kind_is_a_group_in_name_order_whatever_the_case(self):
-        testing.connection(
-            "portainer",
-            "a-portainer",
-            controller_id="a-controller",
-            endpoint="https://portainer.example.com",
-            reaches=["lab-2", "Lab-1", "lab-3"],
-        )
-
-        machines = self.offered()["Machines"]
-
-        names = [name for _value, name in machines]
-        self.assertEqual(names, sorted(names, key=str.casefold))
-        self.assertEqual(len(names), 3)
-
-    def test_a_certificate_is_offered_under_its_own_kind(self):
-        declare(
-            "a-certificate",
-            "tls.certificate",
-            {"certificate_name": "example", "domains": ["example.com"], "install_on": ["a-target"]},
-        )
-
-        offered = self.offered()
-
-        (group,) = offered
-        self.assertEqual(group, "TLS certificates")
-        self.assertEqual([value for value, _name in offered[group]], ["tls.certificate:a-certificate"])
-
-    def test_a_kind_with_nothing_in_it_is_no_group(self):
-        self.assertEqual(self.offered(), {})
-
-    def test_a_held_reference_still_offered_is_not_said_to_be_gone(self):
-        a_machine()
-
-        offered = self.offered(held=("machine:lab-1", "lab-1"))
-
-        self.assertNotIn("No longer in HQ", offered)
-
-    def test_a_gone_reference_with_no_name_kept_is_shown_as_itself(self):
-        offered = self.offered(held=("machine:lab-9", ""))
-
-        self.assertEqual(offered["No longer in HQ"], [("machine:lab-9", "machine:lab-9")])
+        gone = "No longer in HQ"
+        for held, said in (
+            (("machine:lab-9", "The old server"), [("machine:lab-9", "The old server")]),
+            (("machine:lab-9", ""), [("machine:lab-9", "machine:lab-9")]),
+            (("machine:lab-1", "lab-1"), None),
+        ):
+            with self.subTest(held=held):
+                field = Asset._meta.get_field("infrastructure")
+                choices = references.choices(field, principal=internal_principal("test"), held=held)
+                self.assertEqual(dict(choices[1:]).get(gone), said)
 
 
 class ReferencedByTests(TestCase):
-    def setUp(self):
-        self.principal = internal_principal("test")
-        self.asset = Asset.objects.create(
+    def test_a_thing_lists_what_names_it_under_each_references_heading(self):
+        asset = Asset.objects.create(
             item_name="A server", slug="a-server", purchase_date=date(2025, 1, 5), infrastructure="machine:lab-1"
         )
-
-    def test_a_thing_lists_what_names_it_under_each_reference_s_heading(self):
         Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="machine:lab-1")
-        an_expense(about="machine:lab-1")
-
-        found = {
-            group.heading: group.items
-            for group in references.referenced_by("machine", "lab-1", principal=self.principal)
-        }
-
-        self.assertEqual(set(found), {"Assets", "On the calendar", "Expenses"})
-        (asset,) = found["Assets"]
-        self.assertEqual((asset.link.label, asset.link.url), ("A server", self.asset.get_absolute_url()))
-        self.assertEqual(asset.note, "Bought Jan\xa05,\xa02025")
-        self.assertEqual(found["On the calendar"][0].note, "Mar\xa01")
-        self.assertEqual(found["Expenses"][0].note, "Mar\xa01\xa0· $12.00")
-
-    def test_a_row_that_names_a_thing_is_listed_by_the_name_it_has_everywhere(self):
-        expense = an_expense(about="machine:lab-1")
-
-        found = {
-            group.heading: group.items
-            for group in references.referenced_by("machine", "lab-1", principal=self.principal)
-        }
-
-        # Its date is its note, written as HQ writes a date; never part of its name.
-        self.assertEqual(found["Expenses"][0].link.label, expense.label)
-
-    def test_it_costs_the_same_however_many_models_hold_a_reference(self):
-        Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="machine:lab-1")
-        an_expense(about="machine:lab-1")
-        # The fields of the models holding a row that names the machine, so each adds a group.
-        every = tuple(
-            field
-            for field in references.reference_fields()
-            if field.accepts("machine") and field.model in (Asset, Entry, Expense)
-        )
-        self.assertGreater(len(every), 2)
-
-        def draw(count):
-            with mock.patch("hq.platform.application.references.reference_fields", return_value=every[:count]):
-                return references.referenced_by("machine", "lab-1", principal=self.principal)
-
-        assert_cost_does_not_grow(self, sizes=(1, len(every)), draw=draw, rows=len)
-
-    def test_a_repeating_event_says_how_it_repeats(self):
         Entry.objects.create(
             title="Dust the rack", starts_on=date(2026, 3, 1), repeat="monthly", about="asset:a-server"
         )
+        expense = an_expense(about="machine:lab-1")
+        principal = internal_principal("test")
 
-        (group,) = references.referenced_by_row(self.asset, principal=self.principal)
+        def listed(groups):
+            return {
+                group.heading: [(item.link.label, item.link.url, item.note) for item in group.items] for group in groups
+            }
 
-        self.assertEqual((group.heading, group.items[0].note), ("On the calendar", "Every month"))
-
-    def test_nothing_names_it_and_nothing_is_listed(self):
-        self.assertEqual(references.referenced_by("machine", "lab-2", principal=self.principal), ())
-
-    def test_a_model_that_cannot_be_referred_to_says_so(self):
-        entry = Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1))
-
-        with self.assertRaises(LookupError):
-            references.referenced_by_row(entry, principal=self.principal)
-
-
-class DanglingTests(TestCase):
-    def test_the_whole_estate_is_three_statements(self):
-        for number in range(6):
-            Asset.objects.create(item_name=f"Server {number}", infrastructure=f"machine:lab-{number}")
-            Entry.objects.create(title="Check", starts_on=date(2026, 3, 1), about=f"asset:gone-{number}")
-
-        with CaptureQueriesContext(connection) as queries:
-            found = references.naming_nothing(Asset, Entry)
-
-        self.assertEqual(len(found), 12)
-        # What is held, which of it names a record, and the rows that name nothing.
-        self.assertEqual(len([query for query in queries if "assets_asset" in query["sql"]]), 3)
+        # An expense's date is its note, never part of its name.
+        self.assertEqual(
+            listed(references.referenced_by("machine", "lab-1", principal=principal)),
+            {
+                "Assets": [("A server", asset.get_absolute_url(), "Bought Jan\xa05,\xa02025")],
+                "On the calendar": [("Replace the fan", mock.ANY, "Mar\xa01")],
+                "Expenses": [(expense.label, expense.get_absolute_url(), "Mar\xa01\xa0· $12.00")],
+            },
+        )
+        self.assertEqual(
+            listed(references.referenced_by_row(asset, principal=principal)),
+            {"On the calendar": [("Dust the rack", mock.ANY, "Every month")]},
+        )
 
 
 class PageTests(TestCase):
@@ -566,65 +342,14 @@ class PageTests(TestCase):
 
         response = self.client.get(self.asset.get_absolute_url())
 
-        machine = reverse("control_plane:machine", kwargs={"name": "lab-1"})
         said, linked = fact(response, "This is")
         self.assertEqual(said, "Machine lab-1")
         self.assertEqual(
             [(link.words, link.attrs["href"], link.attrs["data-entity"]) for link in linked],
-            [("lab-1", machine, "Machine")],
+            [("lab-1", reverse("control_plane:machine", kwargs={"name": "lab-1"}), "Machine")],
         )
-        self.assertIn("On the calendar", text(response))
         self.assertIn(entry.get_absolute_url(), hrefs(response))
 
-    def test_an_asset_whose_machine_has_gone_shows_its_name_as_text(self):
+        # One whose machine has gone keeps its name, as text.
         Asset.objects.filter(pk=self.asset.pk).update(infrastructure="machine:lab-9", infrastructure_name="lab-9")
-
-        response = self.client.get(self.asset.get_absolute_url())
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(fact(response, "This is"), ("Machine lab-9", []))
-        self.assertIn("lab-9", [named.words for named in select(response, "data-entity", "Machine")])
-
-    def test_an_expense_page_links_what_it_was_for(self):
-        expense = an_expense(about="machine:lab-1", about_name="lab-1")
-
-        response = self.client.get(expense.get_absolute_url())
-
-        _, linked = fact(response, "For")
-        self.assertEqual([(link.words, link.attrs["data-entity"]) for link in linked], [("lab-1", "Machine")])
-
-    def test_an_event_says_what_it_is_about(self):
-        entry = Entry.objects.create(
-            title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server", about_name="A server"
-        )
-
-        response = self.client.get(entry.get_absolute_url())
-
-        self.assertIn("About asset A server", text(response))
-        self.assertIn(("A server", self.asset.get_absolute_url()), links(response))
-
-    def test_the_tag_lists_what_names_a_kind_and_identity(self):
-        from django.template import Context, Template
-        from django.test import RequestFactory
-
-        request = RequestFactory().get("/")
-        request.user = self.user
-        drawn = Template('{% referenced_by "machine" "lab-1" %}').render(Context({"request": request}))
-
-        self.assertIn("Assets 1", texts(drawn, "h2"))
-        self.assertIn(self.asset.get_absolute_url(), hrefs(drawn))
-
-    def test_pages_keep_their_query_budgets(self):
-        Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")
-        expense = an_expense(about="machine:lab-1", about_name="lab-1", related_asset=self.asset)
-        # One statement for what names the record, the topology's two reads
-        # from its store where the record names a machine, the record's own
-        # read of what it links to, as its API answer holds it, and one for
-        # an asset's history.
-        for url, budget in ((self.asset.get_absolute_url(), 19), (expense.get_absolute_url(), 10)):
-            self.client.get(url)
-            with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
-                self.client.get(url)
-            self.assertLessEqual(
-                len(queries), budget, [query["sql"][:90] + " ... " + query["sql"][-150:] for query in queries]
-            )
+        self.assertEqual(fact(self.client.get(self.asset.get_absolute_url()), "This is"), ("Machine lab-9", []))

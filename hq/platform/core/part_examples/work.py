@@ -32,6 +32,7 @@ def _event(
 
 
 _LONG_HOST = "example-machine-with-a-long-name-01.example.com"
+_READ = "2026-07-04T09:00:00Z"
 
 
 def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
@@ -109,8 +110,13 @@ def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
                         "host": "example-01",
                         "kind": "host.filesystem",
                         "records": [
-                            {"mount": "/", "free_bytes": 365226196992, "total_bytes": 494345830400},
-                            {"mount": "/srv/example-data-with-a-longer-name", "free_bytes": 0, "total_bytes": 1024},
+                            {"mount": "/", "free_bytes": 365226196992, "total_bytes": 494345830400, "read_at": _READ},
+                            {
+                                "mount": "/srv/example-data-with-a-longer-name",
+                                "free_bytes": 0,
+                                "total_bytes": 1024,
+                                "read_at": _READ,
+                            },
                         ],
                     },
                     {

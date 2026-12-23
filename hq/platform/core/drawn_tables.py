@@ -21,8 +21,19 @@ from hq.platform.application.table_layout import (
     lay_out,
 )
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, column_kind
-from hq.platform.core.drawn_values import SHOWN, Drawing, bare, block, in_code, joined, linked, safe, value_html
-from hq.platform.core.link_words import items_as_words
+from hq.platform.core.drawn_values import (
+    SHOWN,
+    Drawing,
+    bare,
+    block,
+    fitted,
+    in_code,
+    joined,
+    linked,
+    safe,
+    value_html,
+    values,
+)
 from hq.platform.core.templatetags.list_tags import KINDS, LINE_LEAD
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, table_heading
 from hq.platform.core.templatetags.value_tags import (
@@ -58,8 +69,6 @@ class DrawnCell:
     box: str = ""
     toggle: bool | None = None
     named: bool = False
-    # The row's editor as ``{% row_editor %}`` answers it.
-    editor: dict[str, Any] | None = None
     # Saying nothing, it draws nothing, not the empty value's mark: a blank
     # cell, one in the foot beside a total, or one in a column of controls.
     quiet: bool = False
@@ -73,6 +82,8 @@ class DrawnRow:
     facts: RowFacts
     cells: list[DrawnCell] = field(default_factory=list)
     attributes: SafeString = field(default_factory=SafeString)
+    # Its editor as ``{% row_editor %}`` answers it, and the press that opens it.
+    way_in: dict[str, Any] | None = None
     # Its open line: how many columns it spans, the editor it leads with, and
     # whether it lists the row's run evidence.
     detail: int = 0
@@ -85,6 +96,8 @@ class DrawnRow:
     select: DrawnCell | None = None
     actions: DrawnCell | None = None
     in_line: bool = False
+    # A row of a table with no headings that ends in no press, which may be one place to go.
+    short: bool = False
     presses: SafeString = field(default_factory=SafeString)
 
 
@@ -111,7 +124,8 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     facts = [RowFacts("thead", cells=[facts for _, facts in headings])] if table.headed else []
     facts += [row.facts for group in groups for row in group.rows]
     facts += [footer.facts] if footer else []
-    laid = lay_out(facts, sorts=table.sorted_by is None and not table.keeps_order and not table.region["chart"])
+    sorts = table.headed and table.sorted_by is None and not table.keeps_order and not table.region["chart"]
+    laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings])
     # A row across the table stands in the gutter its names keep, holding no toggle.
     gutter = any("row-gutter" in facts.added for _, facts in headings)
     held = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
@@ -140,12 +154,6 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     }
 
 
-# The rows past which a table outgrows a card of facts beside it, where a
-# row of cards stops sharing its height (`data-long`, layout.css): a page
-# cannot compare two cards' heights, so the count stands for it.
-LONG_ROWS = 9
-
-
 def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
     """The attributes of the box a table fits past its classes (``data_table``'s rules).
 
@@ -157,14 +165,14 @@ def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
     """
 
     region = table.region
-    edits = any(cell.editor for group in groups for row in group.rows for cell in row.row.cells)
+    edits = any(row.row.editor for group in groups for row in group.rows)
     return format_html(
         "{}{}{}{}",
         format_html(' role="group" aria-label="{}" tabindex="0"', table.label)
         if region["pane"] or region["chart"]
         else "",
         mark_safe(" data-chart") if region["chart"] else "",
-        mark_safe(" data-long") if sum(len(group.rows) for group in groups) >= LONG_ROWS else "",
+        mark_safe(" data-long") if table.long else "",
         format_html(' id="table-{}" data-fragment=""', slugify(table.label)) if edits else "",
     )
 
@@ -242,10 +250,11 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
     cells = [_cell(_name(cell) if at == 0 and not footer else cell, context) for at, cell in enumerate(row.cells)]
     for drawn_cell, column in zip(cells, table.columns, strict=False):
         drawn_cell.facts.classes = tuple(name for name in column.css.split() if name in _CELL_CLASSES)
-        drawn_cell.quiet |= footer or column_kind(column.kind, column.css) == "control"
+        drawn_cell.quiet |= footer or not table.headed or column_kind(column.kind, column.css) == "control"
     if row.across and cells:
         cells[0].facts.colspan, cells[0].facts.spans = width, True
     drawn_row = DrawnRow(row, RowFacts("tbody", cells=[cell.facts for cell in cells]), cells)
+    drawn_row.short = not (table.headed or table.controls_per_row or row.controls)
     # A row of one cell across the table spans its tick-box's column and its actions' too.
     if row.across:
         return drawn_row
@@ -257,6 +266,16 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         drawn_row.facts.cells.insert(0, drawn_row.select.facts)
     if table.has_actions or (table.controls_per_row and row.controls):
         actions = DrawnCell(Cell(), _actions(row))
+        if (asked := row.editor) is not None:
+            words = {"label": asked.label, "action": asked.action, "verb": asked.verb}
+            editor = row_editor(context, asked.form, asked.key, **words, **asked.initial)
+            drawn_row.way_in = {
+                **editor,
+                "look": "primary compact" if asked.primary and not editor["open"] else "compact",
+            }
+            if editor["open"]:
+                drawn_row.editor = editor
+                actions.facts.moved.append(Moved("editor", None, editor))
         # An ask shows its state's word alone in the row, so its open line
         # says its note whole, where ask.js keeps it (``_ask.html``): how its
         # work stands, or why its press is refused. Presses refused for one
@@ -293,8 +312,25 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
             drawn_row.facts.cells.append(actions.facts)
     if row.evidence and drawn_row.facts.cells:
         drawn_row.facts.cells[-1].moved.append(Moved("below", "evidence", row.evidence))
-    drawn_row.editor = next((cell.editor for cell in cells if cell.editor and cell.editor["open"]), None)
     return drawn_row
+
+
+def _is_one_place(cells: list[DrawnCell]) -> bool:
+    """Whether a short list's row holds nothing to press but its name's link."""
+
+    held = [value for cell in cells for value in values(cell.cell)]
+    links = [
+        each.name
+        for each in held
+        if each.url
+        or each.link
+        or each.fold
+        or each.field
+        or each.piece
+        or each.tip
+        or (each.status and each.status.options.get("href"))
+    ]
+    return links == [True]
 
 
 def _name(cell: Cell) -> Cell:
@@ -328,7 +364,7 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
         cell.attributes = _attributes(cell.facts, cell.role, own, cell.cell.sort_value if sorts else "")
         cell.box, cell.toggle, cell.named = cell.facts.box, cell.facts.toggle, cell.facts.named
     if row.in_line:
-        row.presses = _presses(row.row, drawing)
+        row.presses = _presses(row, drawing)
     for at, cell in enumerate(row.cells):
         cell.drawn = _whole(cell, drawing, row.presses if at == 0 else SafeString())
     attributes = [*row.facts.marks]
@@ -340,6 +376,8 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
         attributes.append(format_html(' id="{}" data-folds', row.row.folds))
     if row.row.folded:
         attributes.append(format_html(' data-folded="{}"', row.row.folded))
+    if row.short and not row.facts.detail and _is_one_place(row.cells):
+        attributes.append(" data-whole")
     if row.row.emphasized:
         attributes.append(" data-emphasized")
     if row.row.attention:
@@ -374,12 +412,6 @@ def _attributes(facts: CellFacts, role: str, own: str = "", sort: str = "") -> S
 def _cell(cell: Cell, context: Any) -> DrawnCell:
     """A cell's facts, read off its declaration."""
 
-    editor = None
-    if cell.editor is not None:
-        asked = cell.editor
-        editor = row_editor(
-            context, asked.form, asked.key, label=asked.label, action=asked.action, verb=asked.verb, **asked.initial
-        )
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``_line_run``).
     runs = cell.fit and len(cell.parts) > LINE_LEAD
@@ -397,12 +429,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     facts = CellFacts(
         says_nothing=cell.says_nothing,
         longest=max([line, *lines]),
-        controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields or editor),
+        controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
-        moved=[Moved("editor", None, editor)]
-        if editor and editor["open"]
         # A block with no lines would open a line that draws nothing.
-        else [] + [Moved("below", block.label or None, block) for block in cell.below if block.lines],
+        moved=[Moved("below", block.label or None, block) for block in cell.below if block.lines],
         holds={
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
@@ -421,7 +451,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     )
     # A role whose words are one link is that link's, which no rule for a link among words reaches.
     role = "" if linked(cell) else cell.role
-    return DrawnCell(cell, facts, role=role, editor=editor, quiet=cell.blank)
+    return DrawnCell(cell, facts, role=role, quiet=cell.blank)
 
 
 def _line_length(value: Cell) -> int:
@@ -447,26 +477,21 @@ def _length(cell: Cell) -> int:
     return 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
 
 
-def _presses(row: Row, drawing: Drawing) -> SafeString:
+def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:
     """A row's controls as its line ends with them (``_row_actions.html``)."""
 
-    said = {"actions": row.actions, "mark": row.mark, "order": row.order, "gap": row.gap}
+    row = drawn_row.row
+    said = {"editor": drawn_row.way_in, "actions": row.actions, "mark": row.mark, "order": row.order, "gap": row.gap}
     return drawing.included("partials/_row_actions.html#presses", **said, put_away=row.put_away, asks=row.asks)
 
 
 def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
-    """A cell whole: its fold's toggle, then its field, its row's way into
-    its editor beneath any lines it holds, or its value, held in its box, and
+    """A cell whole: its fold's toggle, then its field or its value, held in its box, and
     its row's toggle last. A row's ``presses`` end its line."""
 
-    value, editor = cell.cell, cell.editor
+    value = cell.cell
     if value.field:
         inside = drawing.included("partials/_row_field.html", field=value.field)
-    elif editor:
-        said = {name: editor[name] for name in ("open", "slug", "label", "open_url", "close_url")}
-        inside = drawing.included("partials/_row_editor.html#way_in", **said)
-        if value.lines:
-            inside = safe(block(value.lines, cell, drawing), inside)
     else:
         inside = _content(cell, drawing, presses)
     if cell.box:
@@ -489,21 +514,21 @@ def _line_run(drawn: list[SafeString]) -> SafeString:
         return safe()
     css, parts, tail = KINDS["dots"].css, drawn[:LINE_LEAD], drawn[LINE_LEAD:]
     rest = '<li class="line-rest"><ul class="{} line-run">{}</ul></li>'
-    more = format_html(rest, css, items_as_words(safe(*tail))) if tail else ""
-    return format_html('<ul class="{} line-list">{}{}</ul>', css, items_as_words(safe(*parts)), more)
+    more = format_html(rest, css, safe(*tail)) if tail else ""
+    return format_html('<ul class="{} line-list">{}{}</ul>', css, safe(*parts), more)
 
 
 def _content(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
     """A cell's value, then what follows it on its line, after a space or its
-    dot, and its lines beneath; or, a row's title, its line whole (`_line`)."""
+    dot; or, a row's title, its line whole (`_line`). Its lines stand beneath."""
 
     value = cell.cell
     if value.lead or presses or any(part.shows == "gist" for part in value.parts):
-        return _line(cell, drawing, presses)
+        line = _line(cell, drawing, presses)
+        return safe(line, block(value.lines, cell, drawing)) if value.lines else line
     drawn = [value_html(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
     if value.fit:
-        parts = [safe("<li>", value_html(part, cell, drawing, own=False), "</li>") for part in value.parts]
-        drawn.append(_line_run(parts))
+        drawn.append(_line_run(fitted(value, cell, drawing)))
     else:
         run = joined(value, drawn[0], value.parts, cell, drawing)
         # A run cut whole: its own words, where it has any, are cut alone.
@@ -523,7 +548,7 @@ def _line(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
     beside, rest = [value_html(value, cell, drawing, beside=tuple(value.parts))], list[SafeString]()
     for part in value.parts:
         unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
-        (beside if unseen else rest).append(value_html(part, cell, drawing, own=False))
+        (beside if unseen else rest).append(value_html(part, cell, drawing, own=False, later=True))
     if rest:
         rest = [safe('<div class="row-said">', " ".join(rest), "</div>")]
     if presses:
