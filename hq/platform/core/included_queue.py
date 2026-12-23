@@ -10,15 +10,13 @@ WORK_QUEUE = _part(
     "work_queue",
     "What waits on the operator, each row what wants doing and why, or that nothing does.",
     purpose=Purpose.RECORDS,
-    public=True,
     rules="""
     **A queue row says what is wrong and holds what fixes it.** The queue is named "Needs you"
     wherever it appears. Every list of problems is drawn by it, so every row's urgency, words and
     buttons share one edge. The queue page, the findings page, the dashboard's short queue, a thing's
     problems, the checks a subject does not meet, the steps a request contradicts and a domain's own
     attention list all use one projection (`hq/platform/application/decisions.py`). They draw it as
-    one declared table (its rows `queue_table`). A page never draws a list of its own (the
-    `list` shape of `hand_drawn.SHAPES`). A row is a table row as any other: its words in the cell that names
+    one declared table (its rows `queue_table`). A row is a table row as any other: its words in the cell that names
     it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
     as every table does. It reads, in order:
 

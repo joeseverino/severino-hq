@@ -1,7 +1,6 @@
 """The shared parts no tag draws, which a template includes by path, each
 declared once as a ``Part``. A tag's part is declared where its tag is
-registered; the template contract reads both (``template_contract.parts``).
-A ``public`` one is an extension's to include too."""
+registered; the template contract reads both (``template_contract.parts``)."""
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE, WRITE_GAP
@@ -29,7 +28,6 @@ CHART = _part(
     "`hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`.",
     purpose=Purpose.FIGURES,
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
-    public=True,
     rules="""
     Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
     (`legend_keys`, each a `drawings.LegendKey`): a chart's series, a path's ordered bands, a
@@ -54,7 +52,6 @@ CADENCE = _part(
     "cadence",
     "Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`.",
     purpose=Purpose.FIGURES,
-    public=True,
     example=charts.CADENCE,
 )
 CADENCE_MARK = Part(
@@ -78,7 +75,6 @@ WEEK_PLAN = _part(
     "Which days of the week a thing is scheduled for, from `hq_sdk.ui.WeekPlan`.",
     purpose=Purpose.FIGURES,
     draws=(CHART,),
-    public=True,
     example=charts.WEEK_PLAN,
 )
 PAGE_HEAD = _part(
@@ -141,7 +137,6 @@ READING_AGE = Part(
     name="",
     partial=Partial.READING_AGE,
     about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
-    public=True,
     rules="""
     **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
     its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
@@ -204,7 +199,6 @@ METER = Part(
     name="",
     partial=Partial.METER,
     about="A proportion as a bar, or as a segment for each of what it counts.",
-    public=True,
     rules="""
     **A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
     `value` against its `max`, which the browser draws from its value, so no template writes a width; a
@@ -356,7 +350,6 @@ PARTS = (
         "One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`.",
         purpose=Purpose.FIGURES,
         draws=(CHART, MONTH_GRID, WEEK_PLAN),
-        public=True,
         example=charts.ACTIVITY_CALENDAR,
         states=charts.ACTIVITY_CALENDAR_STATES,
     ),
@@ -364,9 +357,7 @@ PARTS = (
         "allocation",
         "Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`.",
         purpose=Purpose.FIGURES,
-        public_classes=("allocation",),
         draws=(CHART,),
-        public=True,
         example=records.ALLOCATION,
         states=records.ALLOCATION_STATES,
     ),
@@ -393,13 +384,6 @@ PARTS = (
         rules="A page of HQ's own opens in place, and any other says it leaves.",
         example=records.LINK_CHIPS,
     ),
-    _part(
-        "setup_steps",
-        "What a new HQ still needs, each its mark, the way to it and why.",
-        purpose=Purpose.PROBLEMS,
-        rules="A step already done keeps its place, marked, so the row shows how far a new HQ has come.",
-        example=records.SETUP_STEPS,
-    ),
     CHANGE,
     CONNECTION_ABILITY,
     CONNECTION_READ,
@@ -408,7 +392,6 @@ PARTS = (
         "chart_tabs",
         "Up to four charts of one thing in the space of one.",
         purpose=Purpose.FIGURES,
-        public=True,
         example=charts.CHART_TABS,
     ),
     _part(
@@ -454,9 +437,9 @@ PARTS = (
         "document_picture",
         "A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives.",
         purpose=Purpose.VALUES,
-        public=True,
         example=records.DOCUMENT_PICTURE,
         states=records.DOCUMENT_PICTURE_STATES,
+        drawing_of="hq/domains/receipts/views.py",
     ),
     _part(
         "figure_drawing",
@@ -470,7 +453,6 @@ PARTS = (
         "A file field that also accepts a drop.",
         purpose=Purpose.FORMS,
         draws=(FIELD,),
-        public=True,
         example=forms.DROPZONE,
         states=forms.DROPZONE_STATES,
     ),
@@ -478,7 +460,6 @@ PARTS = (
         "empty_state",
         "The one empty state: what is missing, then what would fill it.",
         purpose=Purpose.VALUES,
-        public=True,
         rules="""
         **Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
         than carrying a card that says "nothing here". An empty list says whether its own search or
@@ -529,8 +510,6 @@ PARTS = (
         "form",
         "A form that writes: its token, its errors, its fields or its table, and its closing row.",
         purpose=Purpose.FORMS,
-        public_classes=("form",),
-        public=True,
         rules="""
         **A form's fields take as many columns as fit.** Fields flow in reading order across as many
         columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
@@ -554,9 +533,9 @@ PARTS = (
         say the same; a form writes its own only for what it alone asks. The view supplies the verb and
         the way back, never a template (`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
         connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
-        needs beside it. A form a script or test finds names its `data-` attributes as `hooks`. *Catalog:*
-        `form/write-gap`. *Gate:* the `form` shape of `hand_drawn.SHAPES`, which holds every form that
-        writes to the form part.
+        needs beside it. One whose reader may run none of the commands its page `runs` draws its verb refused, as any
+        press they may not make is, with nothing for the view to say. A form a script or test finds names its `data-` attributes as `hooks`. *Catalog:*
+        `form/write-gap`.
 
         A form that asks one question is one visible field of a line (words, a number, a date, one
         choice) closed by its verb alone. It draws its button on the field's line where the field keeps
@@ -597,7 +576,6 @@ PARTS = (
         first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
         `part/form-actions-bar-changed`.
         """,
-        public=True,
         example=forms.FORM_ACTIONS,
         states={
             "in-place": forms.FORM_ACTIONS_IN_PLACE,
@@ -609,21 +587,18 @@ PARTS = (
         "form_errors",
         "What was wrong with a submitted form as a whole, above its fields.",
         purpose=Purpose.FORMS,
-        public=True,
         example=forms.FORM_ERRORS,
     ),
     _part(
         "icon",
         "One of the host's icons, by `name`, the height of the text beside it.",
         purpose=Purpose.VALUES,
-        public=True,
         example=records.ICON,
     ),
     _part(
         "identity",
         "An account's picture, name and handle.",
         purpose=Purpose.VALUES,
-        public=True,
         rules="""
         **An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
         another host's address) and its name, with a state beside it drawn by `{% status %}`. Its handle
@@ -640,14 +615,12 @@ PARTS = (
         "Readings that need interpreting, each with its next step.",
         purpose=Purpose.RECORDS,
         example=records.INSIGHT_GRID,
-        public=True,
         states=records.INSIGHT_GRID_STATES,
     ),
     _part(
         "job_progress",
         "A running job and what it is doing.",
         purpose=Purpose.CONTROLS,
-        public=True,
         example=pages.JOB_PROGRESS,
         states=pages.JOB_PROGRESS_STATES,
     ),
@@ -709,7 +682,6 @@ PARTS = (
         "One field of a form whose fields stand one to a row of a table, in its row.",
         purpose=Purpose.RECORDS,
         draws=(FIELD,),
-        public=True,
         example=forms.ROW_FIELD,
     ),
     _part(
@@ -773,13 +745,13 @@ PARTS = (
         "toggle_set",
         "A set of toggles that filter what a view shows.",
         purpose=Purpose.RECORDS,
-        public=True,
         rules="""
         No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
         under one hidden legend, named (`name=`) when Filter sends them and unnamed when the page's script
         narrows what it already holds.
         """,
         example=forms.TOGGLE_SET,
+        drawing_of="hq/domains/control_plane/topology_views.py",
     ),
     TOPOLOGY_MAP,
     _part(

@@ -94,7 +94,8 @@ class CalendarView(PageMixin, TemplateView):
             Section(
                 "",
                 Piece(Partial.MONTH_GRID, {"calendar": calendar, "selected": opened}, words=MONTH_GRID.about),
-                id="calendar-month",
+                id="calendar",
+                turns=True,
                 moment=calendar.month,
                 when="month",
                 aside=_turning(nav),

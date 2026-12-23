@@ -385,8 +385,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             "id": "mcp-told",
             "title": "Agent instructions",
             "lede": "Sent by the MCP server before an agent's first call.",
-            "body_template": "core/_mcp_told.html",
-            "endpoint": endpoint,
+            "bodies": tuple(Cell(quoted=paragraph) for paragraph in endpoint.told),
         }
         return (
             (
@@ -849,21 +848,24 @@ class DesignView(PageMixin, TemplateView):
     the page of one part's states, or of a family's entries: read-only, the
     same for every reader."""
 
-    template_name = "core/design.html"
     page_title = "Design"
+
+    @cached_property
+    def drawn(self):
+        return design_gallery.page(self.kwargs.get("shelf", design_gallery.INDEX))
+
+    @override
+    def body(self):
+        return () if self.drawn else (Empty("No gallery in this build."),)
 
     @override
     def get_context_data(self, **kwargs):
-        shelf = self.kwargs.get("shelf")
-        drawn = design_gallery.page(design_gallery.INDEX if shelf is None else shelf)
-        if shelf is not None:
-            if drawn is None:
+        if "shelf" in self.kwargs:
+            if self.drawn is None:
                 raise Http404
-            self.page_title, self.page_lede = drawn["title"], code_spans(drawn["about"])
+            self.page_title, self.page_lede = self.drawn["title"], code_spans(self.drawn["about"])
             self.page_trail = (("Design", reverse("design")),)
-        context = super().get_context_data(**kwargs)
-        context["gallery"] = drawn and drawn["body"]
-        return context
+        return super().get_context_data(**kwargs) | {"gallery": self.drawn["body"] if self.drawn else ""}
 
 
 # A refused GET is recorded, and the fragment is drawn on every connection page

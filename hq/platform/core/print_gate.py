@@ -1,10 +1,8 @@
-"""Every value a template of HQ or one of its extensions prints is held to
-``application.printable``.
+"""Every value a template of HQ prints is held to ``application.printable``.
 
-``install`` gates the names Django prints through. A template outside the
-template directories of HQ and its installed extensions is a third party's
-(Django's widgets, the debug toolbar, an error page built from a string) and
-prints as it always has (docs/Plugins.md, What a template prints).
+``install`` gates the names Django prints through. A template outside HQ's
+directories is a third party's (Django's widgets, the debug toolbar, an error
+page built from a string) and prints as it always has.
 """
 
 import functools

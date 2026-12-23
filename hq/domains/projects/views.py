@@ -67,9 +67,10 @@ lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD
 lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
-lazy from hq.platform.application.linked_accounts import GITHUB, linked_login
+lazy from hq.platform.application.linked_accounts import linked_login
 lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
+lazy from hq.platform.core.models import LinkedAccount
 
 from .models import PROJECT_CATEGORY_CHOICES, Project
 from .repository_facts import rule_facts, standing_facts, updates_fact
@@ -424,7 +425,7 @@ class WatchingView(PageMixin, TemplateView):
 
     @cached_property
     def login(self) -> str:
-        return linked_login(self.request.user, GITHUB)
+        return linked_login(self.request.user, LinkedAccount.Provider.GITHUB)
 
     @override
     def get_page_lede(self) -> str:

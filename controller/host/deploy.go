@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 )
 
@@ -71,17 +72,12 @@ type Deployer struct {
 	Source Source
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
-	// Exec replaces this process with another program: the release's own
-	// hq-host. A test records the call instead.
-	Exec func(argv0 string, argv, env []string) error
 	// Drain bounds the wait for a run that started before the deploy.
 	Drain, Poll time.Duration
 	// FreeBytes is the floor of free space a deploy needs on FreeOn, the
 	// filesystem docker keeps images on.
 	FreeBytes uint64
 	FreeOn    string
-	// Free reports the free bytes under a path.
-	Free func(path string) (uint64, error)
 	// Rehearsal is where a release rehearses itself before it is installed.
 	Rehearsal Rehearsal
 	// Lock is the deploy lock (DeployLock), held from the hold to the
@@ -171,7 +167,7 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 		return fmt.Errorf("refusing to deploy %s: %w", image, err)
 	}
 	d.prune(ctx, d.standing()...)
-	if free, err := d.Free(d.FreeOn); err == nil && free < d.FreeBytes {
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
 		return fmt.Errorf("a deploy needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
 	}
 	if err := d.private(ctx, "Image pull", "pull", "docker", "pull", image); err != nil {
@@ -185,7 +181,9 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 	if err := d.copyOut(ctx, image, "/app/deploy/bin/hq-host", next); err != nil {
 		return err
 	}
-	if err := d.Exec(next, []string{next, "release", "--stage", stage, image}, env); err != nil {
+	release := d.Command(ctx, next, "release", "--stage", stage, image)
+	release.Env = env
+	if err := release.Exec(); err != nil {
 		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
 	}
 	return nil
@@ -557,10 +555,11 @@ func (d *Deployer) restoreTree(backup string) error {
 	ctx := context.Background()
 	staged := d.Lib + ".restore"
 	os.RemoveAll(staged)
+	defer os.RemoveAll(staged)
 	if err := d.run(ctx, "cp", "-a", backup, staged); err != nil {
 		return err
 	}
-	return swap(staged, d.Lib)
+	return atomicdir.Replace(staged, d.Lib)
 }
 
 // copyOut copies one file out of image without pulling it again.
@@ -646,10 +645,4 @@ func copyFile(from, to string, mode os.FileMode) error {
 		return err
 	}
 	return atomicfile.WriteFile(to, data, mode)
-}
-
-// Free is the free bytes on the filesystem holding path.
-func Free(path string) (uint64, error) {
-	free, _, err := hostcore.Statfs(path)
-	return free, err
 }

@@ -16,8 +16,7 @@
 
   // A list whose server sorts it has links in its headings; any other table
   // whose rows are worth sorting has buttons that sort the rows on the page.
-  // Both are drawn by the server (`table_heading`), in an extension's table
-  // too (hand_drawn_tables). A press sorts ascending, the next descending,
+  // Both are drawn by the server (`table_heading`). A press sorts ascending, the next descending,
   // the third puts the rows back as they came.
   // Rows keep to their own section, a section's heading row stays on top of
   // it, and an open row takes the line beneath it along, as a row heading a

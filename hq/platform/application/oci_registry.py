@@ -13,8 +13,8 @@ from typing import Any
 
 import httpx2
 
-from .http_read import Answer, OutsideService
 from .images import DOCKER_HUB, ImageRef
+from .outside_service import Answer, OutsideService
 from .reach import public_host
 from .url_query import with_query
 lazy from .web_addresses import https_url

@@ -9,7 +9,6 @@ ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
     purpose=Purpose.CONTROLS,
-    public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
     from an `Ask` (`hq/platform/application/asks.py`). It stands where a `PageAction` does, in a page

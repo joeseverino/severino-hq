@@ -30,7 +30,6 @@ from hq.platform.application.contracts import route_url
 from hq.platform.application.labels import SAVE_CHANGES, Listed
 from hq.platform.application.page_body import Confirm, Form
 from hq.platform.application.pages import PageAction, PageMixin
-from hq.platform.application.quoted import Quoted
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell
@@ -255,7 +254,7 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
 def deletes(name: str, rest: str) -> tuple[Cell]:
     """What deleting one record does, in a sentence that stresses its name."""
 
-    return (Cell("Deletes", parts=Listed(Cell(Quoted(name), name=True), Cell(rest), join="spaced")),)
+    return (Cell("Deletes", parts=Listed(Cell(name, name=True), Cell(rest), join="spaced")),)
 
 
 class CapabilityDeleteMixin(RecordWrite, PageMixin):

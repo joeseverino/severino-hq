@@ -7,6 +7,7 @@ from django.db import models
 
 from hq.domains.assets.models import PAYMENT_METHOD_CHOICES
 from hq.platform.application import business_use
+from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
 from hq.platform.application.references import Kind, Referable, ReferenceField
 from hq.platform.core.timestamped import TimestampedModel
@@ -34,14 +35,14 @@ DEFAULT_CATEGORY = "miscellaneous"
 
 class Expense(TimestampedModel):
     date = models.DateField()
-    vendor = models.CharField(max_length=160)
-    item = models.CharField(max_length=200)
+    vendor = QuotedCharField(max_length=160)
+    item = QuotedCharField(max_length=200)
     category = models.CharField(max_length=32, choices=EXPENSE_CATEGORY_CHOICES, default=DEFAULT_CATEGORY)
     total_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     business_use_percentage = models.PositiveSmallIntegerField(default=100, validators=business_use.VALIDATORS)
     estimated_deductible_amount = business_use.deductible()
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, blank=True)
-    business_purpose = models.CharField(max_length=300, blank=True)
+    business_purpose = QuotedCharField(max_length=300, blank=True)
     notes = models.TextField(blank=True)
 
     related_project = models.ForeignKey(

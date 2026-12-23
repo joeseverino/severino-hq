@@ -10,7 +10,6 @@ form written inside another silently detaches every control after it.
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Any
 from urllib.parse import parse_qsl, urlsplit
-lazy from dataclasses import asdict
 
 from django import template
 from django.template import Context
@@ -40,7 +39,6 @@ lazy from hq.platform.application.pages import PageAction, offered_now
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.tables import DataTable
-lazy from hq.platform.application.tone import Phrase
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.workflow_contracts import ActionLink
@@ -72,12 +70,10 @@ def row_value(item: dict[str, Any]) -> str:
     return action_items.row_value(item)
 
 
-@answers(register)
 def triage(
     item: dict[str, Any] | None = None, *, sorts: object = True, family: str = "", url: str = ""
 ) -> PageAction | None:
-    """``{% triage item sorts=triage as away %}``: the reader's own way to sort
-    a queue row, Dismiss, or Restore once it is dismissed, posting the row's
+    """The reader's own way to sort a queue row, Dismiss, or Restore once it is dismissed, posting the row's
     key; none where the queue is not the reader's to sort (``sorts``) or the
     row is not (``action_items.sortable``). With
     ``family`` and the part's dismiss ``url``, Dismiss of a whole family."""
@@ -510,15 +506,6 @@ def head_actions(
     return shown, shown[1:], rest
 
 
-@register.filter
-def as_ask(action: ActionLink | Mapping[str, Any]) -> Ask:
-    """An emitted ActionLink that asks for a read now, as the control that
-    follows it: a row's Refresh, standing as the read it asks for does."""
-
-    values = asdict(action) if isinstance(action, ActionLink) else action
-    return asks.read_ask(values["label"], values["url"], title=values.get("reason", ""), compact=True)
-
-
 def words(
     capability: Annotated[Any, Describe("The command, by name.")],
     variant: Annotated[str, Describe("Which of its words, where it has more than one.")] = "",
@@ -527,13 +514,6 @@ def words(
     declaration, for prose that tells a person which one to press."""
 
     return capability_words(capability, variant)
-
-
-@answers(register)
-def waiting() -> Phrase:
-    """``{% waiting %}``: what asked-for work says while it waits its turn."""
-
-    return asks.WAITING
 
 
 @answers(register)
@@ -703,7 +683,6 @@ slotted(
         ),
         function=button,
         refuses=(_one_look, _one_way, _outside, _sent),
-        public=True,
         example=tags.BUTTON,
         states=tags.BUTTON_STATES,
     ),
@@ -715,7 +694,6 @@ slotted(
         name="words",
         about="What a button for a command says, from its declaration, for prose that names the one to press.",
         function=words,
-        public=True,
         example='Press {% words "agent.access.set" %}.',
     ),
     library=register,

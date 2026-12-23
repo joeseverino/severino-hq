@@ -10,6 +10,7 @@ from django.template.context import Context
 from django.utils.html import conditional_escape
 from django.utils.safestring import SafeString
 
+from hq.platform.application.command_routes import declared_runs
 from hq.platform.application.dashboard import QueueItem
 from hq.platform.application.describe import Describe
 from hq.platform.application.page_body import (
@@ -37,7 +38,7 @@ from hq.platform.application.page_body import (
     saying,
     shares,
 )
-from hq.platform.application.pages import PageAction, PageDialog
+from hq.platform.application.pages import DENIED, PageAction, PageDialog, runs_here
 from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, DataTable, Piece, Region, Said
 from hq.platform.application.url_query import with_query
@@ -189,7 +190,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
                 fields=body.fields,
                 action=body.action,
                 hooks=body.hook,
-                submit=body.submit,
+                submit=body.submit or _withheld(body, context),
                 choice_field=body.switch[0],
                 choices=body.switch[1],
                 holds=safe(*(_body(each, heading, context) for each in body.holds)),
@@ -211,6 +212,16 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
         case Section():
             return _section(body, context)
     assert_never(body)
+
+
+def _withheld(form: Form, context: Context) -> PageAction | None:
+    """The verb of a form its reader may not send, refused as any press is:
+    what is posted to a page runs what the page's view declares it ``runs``."""
+
+    here = "view" in context and form.method == "post" and not form.action
+    runs = declared_runs(context["view"]) if here else ()
+    barred = runs and not any(runs_here(name) for name, _variant in runs)
+    return PageAction(form.verb, "", refusal=DENIED["body"]) if barred else None
 
 
 def _asked(asked: Asked, heading: str, context: Context) -> SafeString:
@@ -360,13 +371,15 @@ def _part(part: PagePart, context: Context, problems: Iterable[QueueItem], heade
         case Split():
             beside = safe(*(_section(each, context) for each in part.beside if each.bodies))
             companion = placed(LAYOUT, context, content=beside, aside=True) if beside else ""
-            turned = {"id": part.turns} | {f"data_{name}": of for name, of in _turned(part.turns).items()}
+            # What turns takes the sections beside it along, so the row they stand in is what is asked for.
+            main, turned = part.main, {}
+            if isinstance(main, Section) and main.turns:
+                turned = {"id": unique_id(context, main.id)} | {
+                    f"data_{name}": of for name, of in _turned(main.id).items()
+                }
+                main = replace(main, turns=False)
             return placed(
-                LAYOUT,
-                context,
-                content=safe(_part(part.main, context, (), None), companion),
-                kind="split",
-                **(turned if part.turns else {}),
+                LAYOUT, context, content=safe(_part(main, context, (), None), companion), kind="split", **turned
             )
         case Problems():
             return Drawing(context).included("partials/_problems.html", problems=problems)
@@ -480,7 +493,7 @@ PAGE_SECTIONS = Part(
     name="page_sections",
     about="A page's whole body, from the sections its view returns.",
     rules="""
-    A page is what its view's `body()` returns, drawn by `page.html`, which no page replaces, or on
+    A page is what its view's `body()` returns, drawn by `page.html`, the one template of every page, or on
     a list between its toolbar and its table. The page says what its thing holds, in the order it is read, and never how that sits: short
     sections in a row share it, and a fold, a wide table, a band, steps, a readout or a
     drawing takes one of its own (`Section.spans_row`). A run is of short sections or of drawings
@@ -501,7 +514,6 @@ PAGE_SECTIONS = Part(
     until the fold is opened.
     """,
     function=page_sections,
-    public=True,
     example=pages.PAGE_SECTIONS,
     states=pages.PAGE_SECTIONS_STATES,
 )

@@ -390,7 +390,7 @@ run = "go tool govulncheck -test ./..."
 # marks what they write.
 
 ["lint:drift-shared-ui-reference"]
-description = "docs/Shared-UI.md is what the host's templates offer an extension"
+description = "docs/Shared-UI.md is each shared part's rules as its Part declares them"
 hide = true
 extends = "drift"
 vars = { command = "shared_ui_reference", writes = "docs/Shared-UI.md" }

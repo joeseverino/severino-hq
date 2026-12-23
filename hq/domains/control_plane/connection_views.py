@@ -14,6 +14,7 @@ from hq.platform.application.asks import Ask, AskMixin, read_ask
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.connections.contracts import ConnectionSpec
+from hq.platform.application.connections.setup import GUIDE, docs_url, documentation
 from hq.platform.application.entity_links import connection_anchor
 from hq.platform.application.findings.controller import pocket_id_reading
 from hq.platform.application.findings.steps import Step, on_unit
@@ -31,8 +32,8 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Piece
 from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import counted
+lazy from hq.platform.application.asks import WAITING
 lazy from hq.platform.application.findings.derived import offered
-lazy from hq.platform.core.templatetags.action_tags import waiting
 
 from .connection_tables import connections_table, setup_fields
 from .models import Applied, OperationRequest
@@ -96,7 +97,7 @@ class ConnectionListView(PageMixin, TemplateView):
             oldest,
             Listed(
                 say(t"{Phrase(capability_words(READ_NOW_CAPABILITY, 'all'))} asked {when(asked)}."),
-                waiting(),
+                WAITING,
                 join="spaced",
             )
             if asked
@@ -129,7 +130,7 @@ class ConnectionListView(PageMixin, TemplateView):
         # Reading the vault now is starting the refresh unit.
         fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
         read_vault = offered(fixes, web_principal(self.request.user))
-        guide = self._connections.guide
+        guide = docs_url(*GUIDE)
         return Section(
             heading,
             (
@@ -223,7 +224,7 @@ def _leads(spec: ConnectionSpec) -> Linked | None:
 
     if spec.setup_route:
         return Linked("Connect", reverse(spec.setup_route))
-    return Linked("Docs", spec.documentation_url) if spec.documentation_url else None
+    return Linked("Docs", url) if (url := documentation(spec)) else None
 
 
 class ReadNowView(AskMixin, View):

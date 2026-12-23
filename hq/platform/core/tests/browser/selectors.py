@@ -171,7 +171,7 @@ _DECLARED = {
     "question_button": _S(".form-actions > button", "button_row"),
     "section_frame": _S(".section", "section"),
     "choice": _S("select", optional=True),
-    "calendar_period": _S("#calendar-month > .section-head h2", "section"),
+    "calendar_period": _S("#calendar > .section > .section-head h2", "section"),
     "calendar_next": _S('#calendar a[rel="next"]'),
     "decisions": _S("[data-attention-item]", "partials/_work_queue.html"),
     # What a page says of the readings it asked for on opening.

@@ -37,7 +37,6 @@ type checkHost struct {
 	// groups are each signer account's groups; account fails its lookup.
 	groups  []string
 	account error
-	free    uint64
 	// tables and table are what root's nft lists; nftDenied makes sudo ask
 	// for a password instead.
 	tables, table string
@@ -53,7 +52,7 @@ type checkHost struct {
 func newCheckHost(t *testing.T) *checkHost {
 	t.Helper()
 	root := t.TempDir()
-	h := &checkHost{t: t, verify: "The host is its release.", free: 1 << 40, probe: ranAt(time.Now().Add(time.Minute), true),
+	h := &checkHost{t: t, verify: "The host is its release.", probe: ranAt(time.Now().Add(time.Minute), true),
 		groups: []string{"signer", TPMGroup},
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
@@ -66,7 +65,6 @@ func newCheckHost(t *testing.T) *checkHost {
 	h.Answer = h.answer
 	h.checker = &Checker{
 		Lib: lib, RootUID: uint32(os.Getuid()),
-		FreeBytes: DeployFreeBytes, Free: func(string) (uint64, error) { return h.free, nil },
 		Command: h.Command, Units: h, Out: &h.out,
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
@@ -88,28 +86,18 @@ func newCheckHost(t *testing.T) *checkHost {
 // writes beside it.
 func (h *checkHost) installWorkerd(program []byte) {
 	h.t.Helper()
-	h.file(h.checker.Workerd, 0o755)
-	if err := os.WriteFile(h.checker.Workerd, program, 0o755); err != nil {
-		h.t.Fatal(err)
-	}
+	put(h.t, h.checker.Workerd, string(program))
+	h.open(h.checker.Workerd, 0o755)
 	sum := sha256.Sum256(program)
 	record, _ := json.Marshal(WorkerdInstalled{Integrity: WorkerdIntegrity, SHA256: hex.EncodeToString(sum[:])})
-	if err := os.WriteFile(h.checker.Workerd+".release", record, 0o644); err != nil {
-		h.t.Fatal(err)
-	}
+	put(h.t, h.checker.Workerd+".release", string(record))
 }
 
+// file and dir make path with mode, whatever the umask.
 func (h *checkHost) file(path string, mode os.FileMode) {
 	h.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, nil, mode); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.Chmod(path, mode); err != nil {
-		h.t.Fatal(err)
-	}
+	put(h.t, path, "")
+	h.open(path, mode)
 }
 
 func (h *checkHost) dir(path string, mode os.FileMode) {
@@ -117,7 +105,19 @@ func (h *checkHost) dir(path string, mode os.FileMode) {
 	if err := os.MkdirAll(path, mode); err != nil {
 		h.t.Fatal(err)
 	}
+	h.open(path, mode)
+}
+
+func (h *checkHost) open(path string, mode os.FileMode) {
+	h.t.Helper()
 	if err := os.Chmod(path, mode); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *checkHost) link(to, path string) {
+	h.t.Helper()
+	if err := errors.Join(os.Remove(path), os.Symlink(to, path)); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -155,8 +155,6 @@ func (h *checkHost) answer(c hosttest.Call) error {
 
 func (h *checkHost) check(want int) string {
 	h.t.Helper()
-	h.out.Reset()
-	h.checker.failed, h.checker.unverified = false, false
 	if got := h.checker.Check(context.Background()); got != want {
 		h.t.Fatalf("exit %d, want %d:\n%s", got, want, h.out.String())
 	}
@@ -179,232 +177,140 @@ func ranAt(started time.Time, passed bool) Unit {
 	return Unit{ActiveState: "inactive", Result: result, ConditionResult: true, ExecMainStart: started, ExecMainExit: started.Add(time.Minute)}
 }
 
+func (h *checkHost) lib(path string) string { return filepath.Join(h.checker.Lib, path) }
+
+// signKeys and signSockets are the web signer's directories, which the check
+// holds as it does every caller's.
+func (h *checkHost) signKeys() string    { return filepath.Join(h.checker.SignKeys, SignWeb) }
+func (h *checkHost) signSockets() string { return filepath.Join(h.checker.SignSockets, SignWeb) }
+
+// A host as its release left it is ready, each thing checked said in a line.
 func TestACurrentHostIsReady(t *testing.T) {
 	h := newCheckHost(t)
 
 	out := h.check(CheckReady)
 
-	h.says(out, "ok      the host is the release it runs, the runner's sudo rules with it")
-	h.says(out, filepath.Join(h.checker.Lib, "deploy", "bin", "hq-host")+" is root's alone")
-	h.says(out, filepath.Join(h.checker.Lib, "deploy", "bin", "hq-edge")+" is root's alone")
-	h.says(out, "ok      "+h.checker.Workerd+" is workerd "+WorkerdVersion)
-}
-
-func TestEachHostFaultFailsAndSaysWhatItIs(t *testing.T) {
-	for name, c := range map[string]struct {
-		arrange func(*checkHost)
-		says    string
-	}{
-		"a full disk": {func(h *checkHost) { h.free = 1 << 20 }, "the deploy needs 512 MiB"},
-		"a host that is not its release": {func(h *checkHost) {
-			h.verify, h.verifyErr = "drift: deploy/bin/hq-host differs from the image's\n", true
-		}, "FAIL    deploy/bin/hq-host differs from the image's"},
-		"a runner sudo rule verify finds": {func(h *checkHost) {
-			h.verify, h.verifyErr = "drift: deployer may run any command through sudo\n", true
-		}, "FAIL    deployer may run any command through sudo"},
-		"a sudo target others can write": {func(h *checkHost) {
-			if err := os.Chmod(filepath.Join(h.checker.Lib, "deploy", "bin", "hq-host"), 0o775); err != nil {
-				h.t.Fatal(err)
-			}
-		}, "hq-host is writable by its group or others"},
-		"a directory above a sudo target others can write": {func(h *checkHost) {
-			if err := os.Chmod(filepath.Join(h.checker.Lib, "deploy", "bin"), 0o777); err != nil {
-				h.t.Fatal(err)
-			}
-		}, "bin is writable by its group or others; a sudo rule runs " + "<lib>/deploy/bin/hq-host"},
-		"a sudo target that is a link": {func(h *checkHost) {
-			path := filepath.Join(h.checker.Lib, "deploy", "bin", "hq-host")
-			os.Remove(path)
-			if err := os.Symlink("/bin/sh", path); err != nil {
-				h.t.Fatal(err)
-			}
-		}, "hq-host is a symlink"},
-		"a sudo target that is missing": {func(h *checkHost) {
-			os.Remove(filepath.Join(h.checker.Lib, "deploy", "bin", "hq-host"))
-		}, "hq-host cannot be read"},
-		"no edge receiver to install": {func(h *checkHost) {
-			os.Remove(filepath.Join(h.checker.Lib, "deploy", "bin", "hq-edge"))
-		}, "hq-edge cannot be read; an edge installs <lib>/deploy/bin/hq-edge as its root receiver"},
-		"an edge receiver others can write": {func(h *checkHost) {
-			if err := os.Chmod(filepath.Join(h.checker.Lib, "deploy", "bin", "hq-edge"), 0o757); err != nil {
-				h.t.Fatal(err)
-			}
-		}, "hq-edge is writable by its group or others"},
-		"a workerd the install did not verify": {func(h *checkHost) {
-			if err := os.WriteFile(h.checker.Workerd, []byte("another program"), 0o755); err != nil {
-				h.t.Fatal(err)
-			}
-		}, "workerd is not the program the install verified"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newCheckHost(t)
-			c.arrange(h)
-
-			h.says(h.check(CheckFailed), strings.ReplaceAll(c.says, "<lib>", h.checker.Lib))
-		})
-	}
-}
-
-// The egress table is checked where root's nft can be read: the rendered one
-// passes, another fails, an absent one waits for the next run, and an
-// unreadable one is said and leaves the verdict to the rest.
-func TestTheRenovateEgressTableIsTheRenderedOne(t *testing.T) {
-	h := newCheckHost(t)
-	h.says(h.check(CheckReady), "ok      the Renovate egress table is the one hq-host renders")
-
-	h.table = strings.Replace(EgressRules(), "\t\tiifname \"hq-renovate0\" drop\n", "", 1)
-	h.says(h.check(CheckFailed), "FAIL    the Renovate egress table "+EgressTable+" is not the one hq-host renders")
-
-	h.tables = "table inet host_filter\n"
-	h.says(h.check(CheckReady), "ok      the Renovate egress table is not loaded; each run loads it before it starts")
-
-	h.nftDenied = true
-	out := h.check(CheckReady)
-	h.says(out, "skip    the Renovate egress table cannot be read without root here")
-	if strings.Contains(out, "drop") {
-		t.Error("the check printed the table")
-	}
-}
-
-// Where sudo needs a password, the drift unit's run since the release was
-// installed is the evidence, for the runner's sudo rules as for the tree, and
-// the check lists no account's rules itself (the fake refuses any other
-// call); without such a run there is no verdict on the host.
-func TestWithoutSudoTheDriftUnitIsTheEvidence(t *testing.T) {
-	h := newCheckHost(t)
-	h.password = true
-	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
-	if err := os.Chtimes(filepath.Join(h.checker.Lib, ".source"), installed, installed); err != nil {
-		t.Fatal(err)
-	}
-
-	h.says(h.check(CheckUnverified), "UNKNOWN hq-host verify needs a password here")
-
-	h.drift = ranAt(installed.Add(time.Minute), true)
-	h.says(h.check(CheckReady), "ok      the host is the release it runs, the runner's sudo rules with it ("+DriftUnit)
-
-	h.drift = ranAt(installed.Add(-time.Minute), true)
-	h.check(CheckUnverified)
-
-	h.drift = ranAt(installed.Add(time.Minute), false)
-	h.says(h.check(CheckFailed), DriftUnit+" failed since this release was installed")
-
-	h.drift = ranAt(installed.Add(time.Minute), true)
-	h.drift.ActiveState = "activating"
-	h.check(CheckUnverified)
-
-	h.drift = ranAt(installed.Add(time.Minute), true)
-	os.Remove(filepath.Join(h.checker.Lib, ".source"))
-	h.says(h.check(CheckUnverified), "when this release was installed cannot be read")
-}
-
-// Each caller's signer is its account in the TPM's group, its key's
-// directory its alone and its socket's root's behind its group, each said in
-// a line; its probe since the install says what holds its key, or fails with
-// why and the command that fixes it. A probe with nothing to say says
-// nothing, and a release that predates the probe is told it comes with this
-// one.
-func TestEachSignerAndWhatItsProbeSaidAreTheCheck(t *testing.T) {
-	h := newCheckHost(t)
-	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
-	if err := os.Chtimes(filepath.Join(h.checker.Lib, ".source"), installed, installed); err != nil {
-		t.Fatal(err)
-	}
-	out := h.check(CheckReady)
-	for _, caller := range SignCallers {
-		h.says(out, "ok      "+SignerOf(caller)+" is in signer, "+TPMGroup)
-		h.says(out, "ok      "+filepath.Join(h.checker.SignKeys, caller)+" is "+SignerOf(caller)+"'s alone (0700)")
-		h.says(out, "ok      "+filepath.Join(h.checker.SignSockets, caller)+" is root's, entered by "+SignGroupOf(caller)+" alone (0750)")
+	for _, line := range []string{"the host is the release it runs, the runner's sudo rules with it",
+		h.lib("deploy/bin/hq-host") + " is root's alone", h.lib("deploy/bin/hq-edge") + " is root's alone",
+		h.checker.Workerd + " is workerd " + WorkerdVersion, "the Renovate egress table is the one hq-host renders",
+		SignerOf(SignWeb) + " is in signer, " + TPMGroup, SignerOf(SignController) + " is in signer, " + TPMGroup,
+		h.signKeys() + " is " + SignerOf(SignWeb) + "'s alone (0700)", h.signSockets() + " is root's, entered by " + SignGroupOf(SignWeb) + " alone (0750)"} {
+		h.says(out, "ok      "+line)
 	}
 	if strings.Contains(out, "severino-hq-sign-probe") {
 		t.Errorf("a probe with nothing to say is printed:\n%s", out)
 	}
+}
 
-	h.probe = ranAt(installed.Add(time.Minute), true)
-	h.probe.StatusText = "the TPM signs and loads HQ's web key"
-	h.says(h.check(CheckReady), "ok      "+SignProbeOf(SignWeb)+": the TPM signs and loads HQ's web key")
+// Each thing the check can find is one line in its own words, with the exit
+// it comes to: a fault fails, what cannot be read without root is said and
+// leaves the verdict to the rest, and a host nothing vouches for has none.
+func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
+	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
+	since, earlier := installed.Add(time.Minute), installed.Add(-time.Minute)
+	web := SignProbeOf(SignWeb)
+	verify := func(out string) func(*checkHost) {
+		return func(h *checkHost) { h.verify, h.verifyErr = out, true }
+	}
+	open := func(path string, mode os.FileMode) func(*checkHost) {
+		return func(h *checkHost) { h.open(h.lib(path), mode) }
+	}
+	// sudoless is a host whose sudo asks for a password, so its drift unit's
+	// last run is the evidence, the runner's sudo rules' among it.
+	sudoless := func(drift Unit) func(*checkHost) {
+		return func(h *checkHost) { h.password, h.drift = true, drift }
+	}
+	running := ranAt(since, true)
+	running.ActiveState = "activating"
+	probe := func(run Unit, said string) func(*checkHost) {
+		run.StatusText = said
+		return func(h *checkHost) { h.probe = run }
+	}
+	holds := func(shown string) func(*checkHost) { return func(h *checkHost) { h.web = shown } }
+	config := func(edit func(string) string) func(*checkHost) {
+		return func(h *checkHost) { put(h.t, h.checker.HostConfig, edit(hostJSON)) }
+	}
+	inFile := ClientKeyEnv + "=" + ClientKeyInFile
+	for name, c := range map[string]struct {
+		arrange func(*checkHost)
+		exit    int
+		// says is the line it adds, with <lib>, <keys>, <sockets>, <config> and
+		// <workerd> for the host's own paths.
+		says string
+	}{
+		"a full disk":                        {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; the deploy needs "},
+		"a host that is not its release":     {verify("drift: deploy/bin/hq-host differs from the image's\n"), CheckFailed, "FAIL    deploy/bin/hq-host differs from the image's"},
+		"a runner sudo rule verify finds":    {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
+		"a sudo target others can write":     {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},
+		"a way to it others can write":       {open("deploy/bin", 0o777), CheckFailed, "bin is writable by its group or others; a sudo rule runs <lib>/deploy/bin/hq-host"},
+		"an edge receiver others can write":  {open("deploy/bin/hq-edge", 0o757), CheckFailed, "hq-edge is writable by its group or others"},
+		"a sudo target that is missing":      {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host cannot be read"},
+		"no edge receiver to install":        {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-edge")) }, CheckFailed, "hq-edge cannot be read; an edge installs <lib>/deploy/bin/hq-edge as its root receiver"},
+		"a sudo target that is a link":       {func(h *checkHost) { h.link("/bin/sh", h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host is a symlink"},
+		"a sudo target that is not root's":   {func(h *checkHost) { h.checker.RootUID++ }, CheckFailed, "hq-host is not owned by root"},
+		"a workerd the install did not make": {func(h *checkHost) { put(h.t, h.checker.Workerd, "another program") }, CheckFailed, "workerd is not the program the install verified"},
 
-	h.probe = ranAt(installed.Add(time.Minute), false)
-	h.probe.StatusText = "load the key: not provisioned: run `x`"
-	h.says(h.check(CheckFailed), "FAIL    "+SignProbeOf(SignController)+": load the key: not provisioned: run `x`")
-	h.probe = ranAt(installed.Add(time.Minute), false)
-	h.says(h.check(CheckFailed), "FAIL    "+SignProbeOf(SignWeb)+" failed before it could say why; 'journalctl -u "+SignProbeOf(SignWeb)+"' there")
+		"no drift run":                      {sudoless(Unit{}), CheckUnverified, "UNKNOWN hq-host verify needs a password here"},
+		"a drift run since the install":     {sudoless(ranAt(since, true)), CheckReady, "ok      the host is the release it runs, the runner's sudo rules with it (" + DriftUnit},
+		"a drift run before the install":    {sudoless(ranAt(earlier, true)), CheckUnverified, "UNKNOWN"},
+		"a drift run still going":           {sudoless(running), CheckUnverified, "UNKNOWN"},
+		"a drift run that failed":           {sudoless(ranAt(since, false)), CheckFailed, DriftUnit + " failed since this release was installed"},
+		"a release with no install to date": {func(h *checkHost) { h.password = true; os.Remove(h.lib(".source")) }, CheckUnverified, "when this release was installed cannot be read"},
 
-	for name, run := range map[string]Unit{
-		"before this release": ranAt(installed.Add(-time.Minute), true),
-		"never since boot":    {ActiveState: "inactive", Result: "success"},
+		"another egress table": {func(h *checkHost) {
+			h.table = strings.Replace(EgressRules(), "\t\tiifname \"hq-renovate0\" drop\n", "", 1)
+		}, CheckFailed, "FAIL    the Renovate egress table " + EgressTable + " is not the one hq-host renders"},
+		"no egress table yet":                {func(h *checkHost) { h.tables = "table inet host_filter\n" }, CheckReady, "ok      the Renovate egress table is not loaded; each run loads it before it starts"},
+		"an egress table root alone can see": {func(h *checkHost) { h.nftDenied = true }, CheckReady, "skip    the Renovate egress table cannot be read without root here"},
+
+		"a probe that says what signs":    {probe(ranAt(since, true), "the TPM signs"), CheckReady, "ok      " + web + ": the TPM signs"},
+		"a probe that says what is wrong": {probe(ranAt(since, false), "load the key: run `x`"), CheckFailed, "FAIL    " + web + ": load the key: run `x`"},
+		"a probe that failed in silence":  {probe(ranAt(since, false), ""), CheckFailed, "FAIL    " + web + " failed before it could say why; 'journalctl -u " + web + "' there"},
+		"a probe from before the install": {probe(ranAt(earlier, true), ""), CheckFailed, web + " has not run since this release was installed; run 'sudo systemctl start " + web + "'"},
+		"a probe never run since boot":    {probe(Unit{ActiveState: "inactive", Result: "success"}, ""), CheckFailed, web + " has not run since this release was installed"},
+		"a release before the probe":      {func(h *checkHost) { h.probe, h.account = Unit{LoadState: "not-found"}, errors.New("not asked") }, CheckReady, "skip    " + web + " is not installed yet"},
+
+		"a signer outside the TPM's group": {func(h *checkHost) { h.groups = []string{"signer"} }, CheckFailed,
+			"FAIL    " + SignerOf(SignWeb) + " is in signer and not " + TPMGroup + ", so it cannot open " + TPMDevice + "; 'sudo " + HostProgram + " install' makes it"},
+		"no signer account":                {func(h *checkHost) { h.account = errors.New("unknown user") }, CheckFailed, "FAIL    web's signer account " + SignerOf(SignWeb) + " cannot be read (unknown user)"},
+		"a key's directory others enter":   {func(h *checkHost) { h.open(h.signKeys(), 0o750) }, CheckFailed, "FAIL    <keys> is drwxr-x---"},
+		"a socket's directory that is not": {func(h *checkHost) { os.Remove(h.signSockets()) }, CheckFailed, "FAIL    <sockets> cannot be read"},
+		// As the signer's account would meet it, whoever runs the check.
+		"a signer shut out above its key": {func(h *checkHost) {
+			h.open(h.checker.SignKeys, 0o070)
+			h.t.Cleanup(func() { _ = os.Chmod(h.checker.SignKeys, 0o755) })
+		}, CheckFailed, "FAIL    " + SignerOf(SignWeb) + " cannot enter "},
+
+		// run-web decides once, as the web starts, what holds its sign-in key,
+		// so one that differs from host.json is told its restart.
+		"a web on its key's file":           {holds(inFile), CheckFailed, "FAIL    the running web holds its sign-in key as file, and <config> names tpm:"},
+		"a web told where to restart":       {holds(inFile), CheckFailed, "'sudo systemctl restart " + hostcore.WebUnit + "' there starts it so"},
+		"a web without the signer's socket": {holds(ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)), CheckFailed, "without the signer's socket"},
+		"a signer no longer named": {config(func(live string) string {
+			before, _, _ := strings.Cut(live, ",\n  \"signer\"")
+			return before + "\n}\n"
+		}), CheckFailed, "names file; 'sudo systemctl restart " + hostcore.WebUnit},
+		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
+		// Every reader of host.json is this release's.
+		"a host.json of a later release": {config(func(live string) string {
+			return strings.Replace(live, "{", `{"a_later_release": {},`, 1)
+		}), CheckFailed, "a_later_release"},
 	} {
-		h.probe = run
-		if out := h.check(CheckFailed); !strings.Contains(out, SignProbeOf(SignWeb)+" has not run since this release was installed; run 'sudo systemctl start "+SignProbeOf(SignWeb)+"'") {
-			t.Errorf("a probe run %s is told:\n%s", name, out)
-		}
+		t.Run(name, func(t *testing.T) {
+			h := newCheckHost(t)
+			if err := os.Chtimes(h.lib(".source"), installed, installed); err != nil {
+				t.Fatal(err)
+			}
+			says := strings.NewReplacer("<lib>", h.checker.Lib, "<keys>", h.signKeys(), "<sockets>", h.signSockets(), "<config>", h.checker.HostConfig).Replace(c.says)
+			c.arrange(h)
+
+			out := h.check(c.exit)
+
+			h.says(out, says)
+			// The rules are said to differ, never printed.
+			if strings.Contains(out, "iifname") {
+				t.Errorf("the check printed the table:\n%s", out)
+			}
+		})
 	}
-	h.probe = ranAt(installed.Add(time.Minute), true)
-
-	h.groups = []string{"signer"}
-	h.says(h.check(CheckFailed), "FAIL    "+SignerOf(SignWeb)+" is in signer and not "+TPMGroup+", so it cannot open "+TPMDevice+"; 'sudo "+HostProgram+" install' makes it")
-	h.groups = []string{"signer", TPMGroup}
-	h.account = errors.New("unknown user")
-	h.says(h.check(CheckFailed), "FAIL    web's signer account "+SignerOf(SignWeb)+" cannot be read (unknown user)")
-	h.account = nil
-
-	h.dir(filepath.Join(h.checker.SignKeys, SignWeb), 0o750)
-	h.says(h.check(CheckFailed), "FAIL    "+filepath.Join(h.checker.SignKeys, SignWeb)+" is drwxr-x---")
-	h.dir(filepath.Join(h.checker.SignKeys, SignWeb), 0o700)
-	// A directory above the keys that shuts the signer's account out, as
-	// that account would meet it, whoever runs the check.
-	t.Cleanup(func() { _ = os.Chmod(h.checker.SignKeys, 0o755) })
-	h.dir(h.checker.SignKeys, 0o070)
-	h.says(h.check(CheckFailed), "FAIL    "+SignerOf(SignWeb)+" cannot enter "+h.checker.SignKeys+" (")
-	h.dir(h.checker.SignKeys, 0o755)
-	if err := os.Remove(filepath.Join(h.checker.SignSockets, SignController)); err != nil {
-		t.Fatal(err)
-	}
-	h.says(h.check(CheckFailed), "FAIL    "+filepath.Join(h.checker.SignSockets, SignController)+" cannot be read")
-	h.dir(filepath.Join(h.checker.SignSockets, SignController), 0o750)
-
-	h.probe = Unit{LoadState: "not-found"}
-	out = h.check(CheckReady)
-	h.says(out, "skip    "+SignProbeOf(SignWeb)+" is not installed yet")
-	if strings.Contains(out, SignerOf(SignWeb)) {
-		t.Errorf("a release before the signer's accounts checks them:\n%s", out)
-	}
-}
-
-// The running web holds its sign-in key as host.json names it now, or the
-// check fails with the restart that starts it so: run-web decides it once,
-// at the start, so a signer named after it is otherwise never taken up. A web
-// that cannot be inspected leaves the verdict to the rest.
-func TestTheRunningWebHoldsItsKeyAsHostJSONNamesNow(t *testing.T) {
-	h := newCheckHost(t)
-	restart := "'sudo systemctl restart " + hostcore.WebUnit + "' there starts it so"
-
-	h.check(CheckReady)
-
-	h.web = ClientKeyEnv + "=" + ClientKeyInFile
-	out := h.check(CheckFailed)
-	h.says(out, "FAIL    the running web holds its sign-in key as file, and "+h.checker.HostConfig+" names tpm:")
-	h.says(out, restart)
-
-	h.web = ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)
-	h.says(h.check(CheckFailed), "without the signer's socket")
-
-	withoutSigner, _, _ := strings.Cut(hostJSON, ",\n  \"signer\"")
-	put(t, h.checker.HostConfig, withoutSigner+"\n}\n")
-	h.says(h.check(CheckFailed), restart)
-	h.web = ClientKeyEnv + "=" + ClientKeyInFile
-	h.check(CheckReady)
-
-	h.webGone = true
-	h.says(h.check(CheckReady), "skip    the running web cannot be inspected here")
-}
-
-// A host.json this release does not read fails the check: each sign-in's
-// signer, a controller pass and the web's next start read it through this
-// release, and fail on it.
-func TestAHostJSONThisReleaseDoesNotReadFailsTheCheck(t *testing.T) {
-	h := newCheckHost(t)
-	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
-	put(t, h.checker.HostConfig, later)
-	h.says(h.check(CheckFailed), "a_later_release")
 }

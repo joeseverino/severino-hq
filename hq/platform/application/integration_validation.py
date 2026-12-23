@@ -336,7 +336,7 @@ def validate_connection_spec(spec: ConnectionSpec) -> None:
     for route in (spec.web_route, spec.management_route, spec.setup_route):
         if route and not DJANGO_ROUTE.fullmatch(route):
             raise ImproperlyConfigured(f"Connection {spec.name!r} has invalid route {route!r}.")
-    if spec.documentation_url and not link_url(spec.documentation_url):
+    if (docs := spec.documentation_url) and isinstance(docs, str) and not link_url(docs):
         raise ImproperlyConfigured(f"Connection {spec.name!r} has an invalid documentation URL.")
     for ability in spec.abilities:
         _validate_ability(spec, ability)

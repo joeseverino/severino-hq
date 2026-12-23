@@ -392,27 +392,25 @@ TEMPLATE_CACHE = env_bool("DJANGO_TEMPLATE_CACHE", default=not DEBUG)
 
 _TEMPLATE_LOADERS = [
     "hq.platform.core.template_engine.FilesystemLoader",
-    "hq.platform.core.template_engine.AppDirectoriesLoader",
+    "django.template.loaders.app_directories.Loader",
 ]
 
 TEMPLATES = [
     {
         # Django's, without the filters and tag that write a moment in a
-        # template's own words: a page shows one through ``when``. Its loaders
-        # refuse a shape a shared part draws, written by hand.
+        # template's own words: a page shows one through ``when``. Its loader
+        # refuses what no template may write.
         "BACKEND": "hq.platform.core.template_engine.Templates",
         # The alias Django's own backend would have, which code asks engines for.
         "NAME": "django",
         "DIRS": [BASE_DIR / "templates"],
         # Loaders are listed explicitly, so APP_DIRS must be off: Django refuses
-        # a configuration that sets both, since AppDirectoriesLoader above is
+        # a configuration that sets both, since the app directories loader above is
         # what APP_DIRS is shorthand for.
         "APP_DIRS": False,
         "OPTIONS": {
             "loaders": (
-                [("hq.platform.core.template_engine.CachedLoader", _TEMPLATE_LOADERS)]
-                if TEMPLATE_CACHE
-                else _TEMPLATE_LOADERS
+                [("django.template.loaders.cached.Loader", _TEMPLATE_LOADERS)] if TEMPLATE_CACHE else _TEMPLATE_LOADERS
             ),
             "context_processors": [
                 "django.template.context_processors.request",

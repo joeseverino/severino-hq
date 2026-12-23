@@ -28,6 +28,7 @@ from hq.platform.application.machines import Machine, MachineState, in_states, m
 from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
     CREATE_CAPABILITY,
@@ -39,7 +40,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, Said, codes, links, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, Said, codes, links, quiet
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
@@ -171,12 +172,6 @@ def _route_approval(device: ManagedResource | None) -> PageAction | None:
     return PageAction.of(Press(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key))
 
 
-# The policy test's dialog, which the tailnet page's head and a machine's page open.
-POLICY_TEST = PageDialog(
-    "whatif", "Policy test", "control_plane/_whatif_form.html", lede="Check whether the policy allows a connection."
-)
-
-
 # The rules that decided a policy test, each by its line, whom it admits and to what.
 MATCHING_RULES = (
     Field("Rule", kind="status", value=lambda rule: Cell(f"line {rule.line}" if rule.line else "")),
@@ -191,27 +186,22 @@ GRANT_NEEDED = (
 )
 
 
-def whatif_context(request, default: str = "", *, target_default: str | None = None) -> dict:
-    """Everything the reachability panel needs, wherever it is included.
+def policy_test(request, default: str = "", *, target_default: str | None = None) -> dict[str, Any]:
+    """The policy test's choices, and its answer once it is asked whole.
 
-    One function because the panel appears on more than one page and the two
-    must not drift into disagreeing about what they were asked. ``default``
-    is the device a page is already about, so opening the panel there starts
-    with the question most likely being asked.
+    ``default`` is the device a page is already about, so opening the dialog
+    there starts with the question most likely being asked.
     """
 
-    known = tailnet.devices()
     asked = {
         "source": request.GET.get("source", "") or default,
         "target": request.GET.get("target", "") or (default if target_default is None else target_default),
         "port": request.GET.get("port", ""),
     }
-    context = {
-        "device_names": sorted(known),
+    context: dict[str, Any] = {
+        "device_names": sorted(tailnet.devices()),
         "ports": ports(),
         "asked": asked,
-        "whatif_action": request.path,
-        "policy_test": POLICY_TEST,
         "policy_edit": policy_edit(declaration()),
     }
     # Answered only when all three were given. A half-filled form is a question
@@ -228,6 +218,13 @@ def whatif_context(request, default: str = "", *, target_default: str | None = N
             proposal = context["proposal"] = proposed_grant(asked["source"], asked["target"], int(asked["port"]))
             context["grant"] = DataTable.of("Grant needed", GRANT_NEEDED, (proposal,) if proposal else ())
     return context
+
+
+def policy_dialog(test: Mapping[str, Any]) -> PageDialog:
+    """The policy test's dialog, which the tailnet page's head and a machine's page open."""
+
+    title, lede = "Policy test", "Check whether the policy allows a connection."
+    return PageDialog("whatif", title, (Piece(Partial.POLICY_TEST, test, words=title),), lede)
 
 
 class TailnetView(PageMixin, TemplateView):
@@ -249,7 +246,7 @@ class TailnetView(PageMixin, TemplateView):
                 "Policy test",
                 reverse("control_plane:tailnet"),
                 primary=True,
-                modal=POLICY_TEST,
+                modal=policy_dialog(policy_test(self.request)),
             ),
             *((edit,) if edit else ()),
             PageAction("All machines", reverse("control_plane:machines")),
@@ -259,9 +256,12 @@ class TailnetView(PageMixin, TemplateView):
     def tailnet(self) -> TailnetContext:
         return tailnet_context(principal=web_principal(self.request.user))
 
-    @override
-    def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs), **whatif_context(self.request)}
+    def _answer(self) -> Piece:
+        """The policy test's answer, asked for by itself."""
+
+        return Piece(Partial.POLICY_ANSWER, policy_test(self.request), words="")
+
+    regions = frozendict({"whatif": _answer})
 
     @override
     def body(self):
@@ -461,7 +461,13 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
             only = PageAction.of(Press(here.capability, given={"hosts": hosts}, variant=HERE))
             return (only,) if only is not None else ()
-        dialog = PageDialog("run-playbook", RUN_HERE, "control_plane/_run_playbook.html")
+        # A playbook a run is in the way of stands refused, its reason in its own panel.
+        entries = tuple(
+            (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
+            for here in self.playbooks_here
+        )
+        held = Piece(Partial.RUN_PLAYBOOK, {"playbook_entries": entries}, words=RUN_HERE)
+        dialog = PageDialog("run-playbook", RUN_HERE, (held,))
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)
 
     @cached_property
@@ -574,7 +580,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         approve = _route_approval(self.declarations.get(self.record["tailnet_device"]))
         asked = self.policy["asked"]
         ends = {"source": asked["source"], "target": asked["target"]}
-        test = PageAction(POLICY_TEST.title, with_query(reverse("control_plane:tailnet"), ends), modal=POLICY_TEST)
+        dialog = policy_dialog(self.policy)
+        test = PageAction(dialog.title, with_query(reverse("control_plane:tailnet"), ends), modal=dialog)
         return Section(
             "Tailnet",
             tailnet_facts(self.record, approve),
@@ -591,17 +598,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         own = presence["tailnet_name"] if presence else ""
         hq = next((item for item in machine_catalog() if item.runs_hq), None)
         hq_device = hq.presence.name if hq and hq.presence else ""
-        return whatif_context(self.request, default=own, target_default="" if hq_device == own else hq_device)
-
-    @override
-    def get_context_data(self, **kwargs):
-        # What the dialogs its presses open are drawn from. A playbook a run is
-        # in the way of stands refused, its reason in its own panel.
-        entries = tuple(
-            (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
-            for here in self.playbooks_here
-        )
-        return super().get_context_data(**kwargs) | self.policy | {"playbook_entries": entries}
+        return policy_test(self.request, default=own, target_default="" if hq_device == own else hq_device)
 
 
 def _since(last: Any) -> Listed[Cell]:

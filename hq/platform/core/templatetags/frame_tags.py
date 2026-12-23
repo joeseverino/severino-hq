@@ -10,7 +10,6 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted
-from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.value_tags import OUTSIDE
 
 register = template.Library()
@@ -89,7 +88,6 @@ MUTED = Part(
         "role": Option(about="Its `role`, for a line a script shows and a reader hears."),
     },
     data=True,
-    public=True,
     example='{% muted element="p" %}A sentence under it.{% endmuted %}',
     shape=muted_frame,
     states=tags.MUTED_STATES,
@@ -109,11 +107,9 @@ STEPS = Part(
     purpose=Purpose.PROBLEMS,
     name="steps",
     rules="""
-    A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
-    no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
-    draws a finished step quiet. A check's result is a `{% check_rung %}`, never a step. Steps
-    done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
-    its steps take no icon. A step an operator takes, a press (a `Press`, its control's `place` beside it),
+    Steps done in order (`{% steps %}`, each a `{% step %}`) are laid out in rows of as many columns as fit, up to three,
+    so a short run fills a wide frame and no column stands empty beside a long step; each step's number stands on its
+    title's baseline. A check's result is a `{% check_rung %}`, never a step. A step an operator takes, a press (a `Press`, its control's `place` beside it),
     a command on their own machine (a `ByHand`) or words (a `Do`), each with its notes, is
     `partials/_operator_step.html` given `step`: HQ never runs what it hands out, and it carries no secret.
     A command stands without its label where a control beside it already says it, and never says why
@@ -121,7 +117,7 @@ STEPS = Part(
 
     A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
     which encloses nothing: one column read top to bottom at every width in the workflow's order,
-    never the numbered steps' columns, so nothing in it moves sideways as a step opens or gains a
+    never in columns, so nothing in it moves sideways as a step opens or gains a
     line, and the room a wide frame leaves beside it stays empty, each step led
     by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
     in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
@@ -143,12 +139,11 @@ STEPS = Part(
     part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
     told it, until the next read replaces it.
     """,
-    example='{% steps %}{% step icon="card" %}Register an example client.{% endstep %}{% endsteps %}',
+    example="{% steps %}{% step %}Register an example client.{% endstep %}{% endsteps %}",
     partial="partials/_steps.html",
     pieces=("partials/_operator_step.html",),
-    about="A list of short steps, each a `{% step %}`, in as many columns as fit.",
+    about="Steps done in order, each a `{% step %}` led by its number, in as many columns as fit.",
     options={
-        "numbered": Option(about="Steps done in order: one column, each its number in place of its icon."),
         "of": Option(about="A `sequence_steps.Sequence`, drawn whole, each step numbered with its parts."),
         "listed": Option(
             about="With `of`, whether the page's head offers its press: the person's step is its mark and title alone."
@@ -161,14 +156,10 @@ slotted(STEPS, library=register)
 STEP = Part(
     purpose=Purpose.PROBLEMS,
     name="step",
-    example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
+    example="{% steps %}{% step %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
     draws=(OUTSIDE,),
     partial="partials/_step.html",
-    about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
-    options={
-        "icon": Option(reads=drawn, about="The icon before what it says."),
-        "done": Option(about="A finished step, drawn quiet."),
-    },
+    about="One step of a `{% steps %}` list: its number, then what it says.",
 )
 slotted(STEP, library=register)
 BUTTON_ROW = Part(
@@ -180,11 +171,9 @@ BUTTON_ROW = Part(
     is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
     items while closed, opening onto a line of its own the row's whole width.
     """,
-    public_classes=("save-bar",),
     partial="partials/_button_row.html",
     about="A row of buttons that stands on its own: a form's closing row, a card's decisions, a page's way on.",
     options={"bar": Option(about="Pinned to the bottom of the screen once its form has changed.")},
-    public=True,
     example='{% button_row %}{% button "Save" submit=True look="primary" %}{% endbutton_row %}',
     states=tags.BUTTON_ROW_STATES,
 )
@@ -196,8 +185,7 @@ slotted(
         name="page_main",
         rules="""
         base.html draws every page's content in it, and the component catalog draws each of its entries
-        in the same part, so an entry stands where a page's content does. It is the host's frame; an
-        extension's page is drawn in it and never writes it.
+        in the same part, so an entry stands where a page's content does.
         """,
         example=tags.PAGE_MAIN,
         partial="partials/_page_main.html",
@@ -244,7 +232,6 @@ CARD = Part(
         "alone": Option(about="The whole of a page that stands outside the page frame (sign-in)."),
     },
     data=True,
-    public=True,
     example='{% card label="Hosts" %}<p>Body</p>{% endcard %}',
     shape=card_frame,
     states=tags.CARD_STATES,

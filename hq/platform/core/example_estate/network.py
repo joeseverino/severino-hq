@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Any
 
 from hq.domains.control_plane.credential_reads import credential_permissions
+from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations.adguard import RewriteRecord
 from hq.domains.control_plane.observations.cloudflare import (
@@ -453,11 +454,8 @@ def mail_saved():
     record_id = hexed("dns-record", key, length=32)
     amend("cloudflare.dns_record", change={"record_id": record_id}, name=name)
     declared = ManagedResource.objects.get(key=key)
-    ManagedResource.objects.filter(pk=declared.pk).update(
-        spec={**declared.spec, "content": f'"{DMARC_SAVED}"'},
-        generation=declared.generation + 1,
-        status={**declared.status, "record_id": record_id},
-    )
+    declared.status = {**declared.status, "record_id": record_id}
+    write_desired(declared, {**declared.spec, "content": f'"{DMARC_SAVED}"'})
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=ADOPT, principal=hq):
         adopt_discovered_records(principal=hq)

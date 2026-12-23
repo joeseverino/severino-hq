@@ -3,14 +3,11 @@
 from typing import Annotated, Any
 
 from django import template
-from django.utils.safestring import SafeString
 from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
-from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
-from hq.platform.application.tone import Phrase
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.application.approval_review import (
@@ -22,34 +19,6 @@ lazy from hq.platform.application.approval_review import (
 )
 
 register = template.Library()
-
-
-def change_status(
-    kind: Annotated[str, Describe("A row's kind of change (`ChangeRow.change`): added, changed or removed.")],
-    preview: Annotated[Any, Describe("The `ChangePreview` the row is of, which says whether it was made.")] = None,
-) -> SafeString:
-    """A row's kind of change as the status its Status column says (its Part's about)."""
-
-    return (
-        status_pill(Phrase(change_words(kind, preview), CHANGE_KINDS[kind].tone))
-        if kind in CHANGE_KINDS
-        else SafeString("")
-    )
-
-
-slotted(
-    Part(
-        purpose=Purpose.VALUES,
-        name="change_status",
-        about=(
-            "A row's kind of change as the status its Status column says, each kind in its own tone: what it "
-            "did once made, else what approving it would do."
-        ),
-        function=change_status,
-        example='{% change_status "added" %} {% change_status "changed" %} {% change_status "removed" %}',
-    ),
-    library=register,
-)
 
 
 def _head(group: ChangeGroup, preview: ChangePreview) -> ChangeRow:
@@ -155,8 +124,7 @@ CHANGE_TABLE = Part(
     said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
     not read is Not read under Before.
     Drawn with `section=False`, its rows stand in the section around them with no head of their own,
-    its more link in its foot. An approval card and an audit event draw it
-    (*Gate:* the `change-table` shape of `hand_drawn.SHAPES`).
+    its more link in its foot. An approval card and an audit event draw it.
     """,
     partial="partials/_change_table.html",
     function=change_table,

@@ -3,7 +3,7 @@ and on the pages the composed routes serve.
 
 A system check runs before every management command, so nothing here reads the
 source tree: a rule about source is an architecture test, which a gate runs
-once, and one about a template is a shape refused as it loads
+once, and one about a template is refused as it loads
 (``hq.platform.core.hand_drawn``).
 """
 

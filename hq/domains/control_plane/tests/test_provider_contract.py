@@ -13,7 +13,6 @@ from hq.platform.application.entity_links import record_name
 from hq.platform.application.infrastructure import (
     ManagedResourceCommand,
     controller_contract,
-    delivery_targets,
     managed,
     resolved_spec,
     save_managed_resource,
@@ -96,7 +95,7 @@ class ResolvedCertificateTests(TestCase):
         consent = consented(cli_principal())
 
         def settle():
-            advance_dependents(delivery_targets())
+            advance_dependents()
 
         def edit():
             target = managed().record("example-npm-certificate-target")

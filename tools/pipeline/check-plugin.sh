@@ -93,7 +93,7 @@ uv pip install --quiet --python "$python" --require-hashes -r "$host_requirement
 "$python" -m ruff check --no-cache --config "$hq_root/tools/pipeline/extension-imports.toml" src
 
 export DJANGO_DEBUG=true
-# Each template read once, as the host's gates and production read them.
+# Each host template read once, as the host's gates and production read them.
 export DJANGO_TEMPLATE_CACHE=1
 export DJANGO_SETTINGS_MODULE=hq.config.settings
 # A check never opens the host checkout's own database.
@@ -106,10 +106,9 @@ export DJANGO_SECRET_KEY
 # in nowhere, so it names the file holder, which makes a key only when asked.
 export SEVERINO_CLIENT_KEY=file
 export PYTHONPATH="$hq_root"
-# The package's templates are held to the host's declarations, and each of
-# its files to the host's file rules, read from this host's tree with no
-# extension installed: -P keeps the package root off
-# the path, so nothing the package ships can stand in for the host's.
+# Each of the package's files is held to the host's file rules, read from this
+# host's tree with no extension installed: -P keeps the package root off the
+# path, so nothing the package ships can stand in for the host's.
 SEVERINO_HQ_PLUGINS='' "$python" -P -m hq.platform.core.plugin_validation src
 export SEVERINO_HQ_PLUGINS="$plugin_reference"
 # The package's own mypy against the host's typed hq_sdk; its django-stubs
@@ -126,8 +125,7 @@ if [ -n "$own" ]; then
     "$python" "$hq_root/manage.py" test "$django_app"
     exit
 fi
-# The template checks read every template Django loads, so they hold the
-# plugin's wording and markup as they hold the host's; the view checks read
+# The words checks hold the plugin's as they hold the host's; the view checks read
 # every routed view's source, the plugin's included, and the POST walk holds
 # each routed view that takes a post to the shared write views, and the index
 # check every model's indexes. A package keeps no copy

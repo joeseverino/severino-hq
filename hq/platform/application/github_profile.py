@@ -18,7 +18,6 @@ from hq.platform.core.models import LinkedAccount
 
 from .answer_clock import reached
 from .freshness import RETRY_AFTER, freshness
-from .linked_accounts import GITHUB
 from .quoted import Quoted
 lazy from .facts import loaded, stored_snapshot
 lazy from .moments import moment
@@ -89,7 +88,13 @@ def accounts() -> tuple[str, ...]:
     """Every GitHub account a sign-in names, once each."""
 
     return tuple(
-        sorted(set(LinkedAccount.objects.filter(provider=GITHUB).exclude(login="").values_list("login", flat=True)))
+        sorted(
+            set(
+                LinkedAccount.objects.filter(provider=LinkedAccount.Provider.GITHUB)
+                .exclude(login="")
+                .values_list("login", flat=True)
+            )
+        )
     )
 
 

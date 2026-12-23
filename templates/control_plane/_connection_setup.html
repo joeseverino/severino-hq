@@ -5,7 +5,7 @@ what to create at the provider and where, the permissions it needs, the
 happens next, `read_vault` the press that reads the vault now. Every line is
 derived from the provider's own declaration.
 {% endcomment %}
-{% steps numbered=True %}
+{% steps %}
   {% step %}
     <strong>Create</strong>
     <p>{{ setup.create }}{% if setup.create_url|web_url %} {% entity setup.create_url|outside label="Setup page" %}{% endif %}</p>

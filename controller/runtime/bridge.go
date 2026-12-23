@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 )
 
@@ -111,12 +112,9 @@ func call(ctx context.Context, b *SocketBridge, payload, result any, request sen
 	if kind, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type")); kind != "application/json" {
 		return &BridgeError{"bridge answer does not match the contract: not JSON"}
 	}
-	answer, err := io.ReadAll(io.LimitReader(response.Body, int64(MaxBridgeOutput)+1))
+	answer, err := bounded.Read(response.Body, MaxBridgeOutput, &BridgeError{"bridge returned too much data"})
 	if err != nil {
 		return bridgeFailure(ctx, err)
-	}
-	if len(answer) > MaxBridgeOutput {
-		return &BridgeError{"bridge returned too much data"}
 	}
 	if result == nil {
 		result = new(any)

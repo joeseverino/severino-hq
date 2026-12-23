@@ -20,7 +20,6 @@ from hq.platform.application.moments import stamp_day, when_day
 from hq.platform.application.money import money
 from hq.platform.application.page_body import Band, Section, Words
 from hq.platform.application.pages import PageAction, PageMixin
-from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import referenced_by_row, resolve_many
 from hq.platform.application.routes import reverse
@@ -124,7 +123,7 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             *facts(record, *COSTS),
             Fact("Payment method", record["payment_method_label"]),
             Fact("Paid from", account),
-            Fact("Business purpose", Quoted(record["business_purpose"])),
+            Fact("Business purpose", record["business_purpose"]),
             Fact("Project", links["project"]),
             Fact("Asset", links["asset"]),
             Fact("Writeup or page", links["writeup"]),

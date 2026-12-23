@@ -22,7 +22,7 @@ func lockOf(ids ...string) string {
 
 // extensionDeploy deploys next over a running release carrying runs, with
 // next carrying carries and declaring retired (nil: ships no declaration).
-func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, *handover, error) {
+func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, error) {
 	t.Helper()
 	f := released(t)
 	nextFiles := map[string]string{ExtensionLock: lockOf(carries...)}
@@ -34,123 +34,76 @@ func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, 
 		running: {ExtensionLock: lockOf(runs...)},
 		next:    nextFiles,
 	}
-	d, exec := newDeployer(f)
-	return f, exec, d.Deploy(context.Background(), next, nil)
+	return f, newDeployer(f).Deploy(context.Background(), next, nil)
 }
 
-func TestAReleaseThatKeepsEveryExtensionDeploys(t *testing.T) {
-	for name, carries := range map[string][]string{
-		"the same set": {"example.alpha", "example.beta"},
-		"a superset":   {"example.alpha", "example.beta", "example.gamma"},
+// A release that drops an extension the running one carries deploys only where
+// its composition retired that extension. The public log says how many are
+// dropped, and the private one which.
+func TestNoExtensionIsDroppedUndeclared(t *testing.T) {
+	alpha, beta, both := []string{"example.alpha"}, []string{"example.beta"}, []string{"example.alpha", "example.beta"}
+	for name, c := range map[string]struct {
+		runs, carries, retired []string
+		drops                  int
+	}{
+		"the same set":                 {both, both, nil, 0},
+		"a superset":                   {both, append([]string{"example.gamma"}, both...), nil, 0},
+		"none for none":                {nil, nil, nil, 0},
+		"no declaration":               {both, alpha, nil, 1},
+		"an empty declaration":         {both, alpha, []string{}, 1},
+		"a declaration naming another": {both, alpha, []string{"example.gamma"}, 1},
+		"a declaration naming it":      {both, alpha, beta, 0},
+		"every one, undeclared":        {beta, nil, nil, 1},
+		"every one, declared":          {beta, nil, beta, 0},
+		"two, one of them declared":    {append([]string{"example.gamma"}, both...), alpha, []string{"example.gamma"}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, exec, err := extensionDeploy(t, []string{"example.alpha", "example.beta"}, carries, nil)
-			if err != nil || exec.argv0 == "" {
-				t.Fatalf("refused: %v\n%s", err, f.out.String())
-			}
-		})
-	}
-}
+			f, err := extensionDeploy(t, c.runs, c.carries, c.retired)
 
-func TestAReleaseThatDropsAnExtensionIsRefused(t *testing.T) {
-	for name, retired := range map[string][]string{
-		"no declaration":                  nil,
-		"an empty declaration":            {},
-		"a declaration naming another id": {"example.gamma"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, exec, err := extensionDeploy(t, []string{"example.alpha", "example.beta"}, []string{"example.alpha"}, retired)
-
-			if err == nil || !strings.Contains(err.Error(), "drops 1 extension(s)") {
-				t.Fatalf("got %v", err)
+			if c.drops == 0 {
+				if err != nil || f.handed == nil {
+					t.Fatalf("refused: %v\n%s", err, f.out.String())
+				}
+				return
 			}
-			if exec.argv0 != "" {
-				t.Error("handed over to a release that drops an extension")
+			if err == nil || !strings.Contains(err.Error(), "drops 1 extension(s)") || f.handed != nil {
+				t.Fatalf("handed over %v: %v", f.handed, err)
 			}
-			// Private: the public log and the error say how many, never which.
 			if strings.Contains(err.Error()+f.out.String(), "example.beta") {
 				t.Error("the dropped extension was named in the public log")
 			}
-			kept, _ := os.ReadFile(filepath.Join(f.machine.LogDir, "extensions.log"))
-			if !strings.Contains(string(kept), "example.beta") || strings.Contains(string(kept), "example.alpha") {
+			if kept := text(filepath.Join(f.machine.LogDir, "extensions.log")); !strings.Contains(kept, "example.beta") || strings.Contains(kept, "example.alpha") {
 				t.Errorf("the private log is %q", kept)
 			}
 		})
 	}
 }
 
-func TestAnExtensionTheCompositionRetiredMayBeDropped(t *testing.T) {
-	f, exec, err := extensionDeploy(t, []string{"example.alpha", "example.beta"}, []string{"example.alpha"}, []string{"example.beta"})
+// What the running release carries is known before a new image is pulled, or
+// the deploy is refused; a first release has nothing to keep.
+func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrange func(f *fakeHost)
+		deploys bool
+	}{
+		"the first release":        {func(f *fakeHost) { _ = os.Remove(f.machine.ReleasePath()) }, true},
+		"a lock it cannot read":    {func(f *fakeHost) { f.files[next] = map[string]string{ExtensionLock: `{"plugins": "not a list"}`} }, false},
+		"a running image not held": {func(f *fakeHost) { f.fail = []string{opensCall(running)} }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := released(t)
+			f.files = map[string]map[string]string{running: {ExtensionLock: lockOf("example.alpha")}, next: {ExtensionLock: lockOf("example.alpha")}}
+			c.arrange(f)
 
-	if err != nil || exec.argv0 == "" {
-		t.Fatalf("refused: %v\n%s", err, f.out.String())
-	}
-	if !strings.Contains(f.out.String(), "retired by the composition: 1") {
-		t.Errorf("the retirement was not said: %s", f.out.String())
-	}
-}
+			err := newDeployer(f).Deploy(context.Background(), next, nil)
 
-func TestDroppingEveryExtensionIsRefusedAndTheEmptySetIsAllowedWhenDeclared(t *testing.T) {
-	if _, _, err := extensionDeploy(t, []string{"example.alpha"}, nil, nil); err == nil {
-		t.Error("a release with no extensions replaced one with some")
-	}
-	if _, _, err := extensionDeploy(t, []string{"example.alpha"}, nil, []string{"example.alpha"}); err != nil {
-		t.Errorf("a declared empty composition was refused: %v", err)
-	}
-	if _, _, err := extensionDeploy(t, nil, nil, nil); err != nil {
-		t.Errorf("an empty composition replacing an empty one was refused: %v", err)
-	}
-}
-
-func TestTheFirstReleaseHasNothingToKeep(t *testing.T) {
-	f := newFakeHost(t)
-	f.files = map[string]map[string]string{next: {ExtensionLock: lockOf()}}
-	d, exec := newDeployer(f)
-
-	if err := d.Deploy(context.Background(), next, nil); err != nil || exec.argv0 == "" {
-		t.Fatalf("refused: %v\n%s", err, f.out.String())
-	}
-}
-
-func TestAnImageWhoseExtensionsCannotBeReadIsRefused(t *testing.T) {
-	f := released(t)
-	f.files = map[string]map[string]string{
-		running: {ExtensionLock: lockOf("example.alpha")},
-		next:    {ExtensionLock: `{"plugins": "not a list"}`},
-	}
-	d, exec := newDeployer(f)
-
-	if err := d.Deploy(context.Background(), next, nil); err == nil || exec.argv0 != "" {
-		t.Fatalf("deployed an image whose extensions are unknown: %v", err)
-	}
-}
-
-func TestTheRunningSetIsReadBeforeThePruneAndPulledWhenGone(t *testing.T) {
-	f, _, err := extensionDeploy(t, []string{"example.alpha"}, []string{"example.alpha"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.before(t, opensCall(running), "docker image prune")
-	if f.called("docker pull " + running) {
-		t.Error("pulled a running image the host still has")
-	}
-
-	// Gone from the host: pulled by its digest, then read.
-	f = newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	f.fail = []string{opensCall(running)}
-	f.files = map[string]map[string]string{next: {ExtensionLock: lockOf()}}
-	d, _ := newDeployer(f)
-	if err := d.Deploy(context.Background(), next, nil); err == nil {
-		t.Fatal("deployed without knowing what the running release carries")
-	}
-	if !f.called("docker pull " + running) {
-		t.Error("the running image was not pulled by its digest")
-	}
-	if f.called("docker pull " + next) {
-		t.Error("went on to pull the new image")
+			if c.deploys != (err == nil && f.handed != nil) {
+				t.Fatalf("handed over %v: %v", f.handed, err)
+			}
+			if f.fail != nil && (!f.called("docker pull "+running) || f.called("docker pull "+next)) {
+				t.Errorf("the running image alone was not pulled by its digest:\n%s", strings.Join(f.Lines(), "\n"))
+			}
+		})
 	}
 }
 

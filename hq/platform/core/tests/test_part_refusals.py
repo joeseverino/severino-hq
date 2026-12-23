@@ -27,7 +27,6 @@ SOURCES = (
     # Words between the items would join a run with no dot before them.
     '{% list kind="dots" %}Online<li>example-host</li>{% endlist %}',
     '{% list kind="dots" %}<li>Online</li> since today{% endlist %}',
-    "{% present a b %}x{% endpresent %}",
     '{% select "view" options every="view" %}',
     '{% select "rule" options tone="allow" %}',
     '{% select "" options %}',

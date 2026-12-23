@@ -191,9 +191,8 @@ PAGE_BODIES = Example("{% page_bodies body %}", lambda: {"body": _stacked()})
 
 MODAL = Example(
     '<a href="/example/" data-modal-open="example">Open</a>'
-    '{% include "partials/_modal.html" with id="example" title="Example dialog" '
-    'body_template="partials/_empty_state.html" %}',
-    context={"message": "No example yet."},
+    '{% include "partials/_modal.html" with id="example" title="Example dialog" bodies=body %}',
+    context=lambda: {"body": (Empty("No example yet."),)},
 )
 
 
@@ -202,8 +201,8 @@ MODAL_STATES = {
     "about": Example(
         '{% section "Example endpoint" %}<p>An example line of prose in the frame.</p>'
         '{% include "partials/_about.html" with id="example-about" title="Example notes"'
-        ' lede="An example lede, the line under the dialog\'s title." body_template="partials/_empty_state.html"'
-        ' message="An example paragraph of reference text." %}{% endsection %}'
+        ' lede="An example lede, the line under the dialog\'s title." bodies=body %}{% endsection %}',
+        context=lambda: {"body": (Cell("An example paragraph of reference text."),)},
     ),
     # A form its body holds, framed by the dialog alone.
     "form": Example(

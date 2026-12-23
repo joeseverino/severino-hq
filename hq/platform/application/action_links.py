@@ -23,6 +23,7 @@ lazy from . import automation_runs, capabilities, capability_policy
 lazy from .asks import ASK
 lazy from .command_routes import command_reach, command_url
 lazy from .connections.catalog import permissions_missing
+lazy from .connections.setup import documentation
 lazy from .integration_specs import TARGET
 
 if TYPE_CHECKING:
@@ -49,8 +50,8 @@ def connection_action_links(spec: ConnectionSpec) -> tuple[ActionLink, ...]:
             continue
         seen.add(url)
         actions.append(read_link(name, label, url))
-    if spec.documentation_url:
-        actions.append(read_link("documentation", "Documentation", spec.documentation_url))
+    if url := documentation(spec):
+        actions.append(read_link("documentation", "Documentation", url))
     return tuple(actions)
 
 

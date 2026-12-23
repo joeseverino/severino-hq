@@ -4,7 +4,7 @@ Django prints a value with ``str()``, so a value its builder never put in words
 reaches the page as Python spells it. Markup, text, a number that is not a flag,
 a UUID and a path print; anything else is refused, and its builder says it in
 words (``moments.when``, an ``absence.Absent``, a count, a name). How a refusal is
-answered in each setting: docs/Plugins.md#what-a-template-prints.
+answered in each setting is ``refused``'s.
 """
 
 import re

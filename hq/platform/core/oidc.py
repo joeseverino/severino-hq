@@ -19,7 +19,6 @@ lazy from django.utils import timezone
 lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY as PICTURE_SESSION_KEY, remember_avatar
 lazy from hq.platform.application.linked_accounts import (
-    SIGN_IN,
     bind_sign_in,
     record_claimed_accounts,
     sign_in_subject,
@@ -29,7 +28,7 @@ lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
 lazy from hq.platform.core import outbound_allowed, sign_in_key, speculation
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
-lazy from hq.platform.core.models import AuditLog, SessionGrant
+lazy from hq.platform.core.models import AuditLog, LinkedAccount, SessionGrant
 
 from .write_bounds import NOTHING, Bound, writes
 
@@ -295,13 +294,17 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         key = self._subject_key(claims)
         if not key:
             return self.UserModel.objects.none()
-        bound = self.UserModel.objects.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key)
+        bound = self.UserModel.objects.filter(
+            linked_accounts__provider=LinkedAccount.Provider.SIGN_IN, linked_accounts__login=key
+        )
         if bound.exists():
             return bound
         email = verified_email(claims)
         if not email:
             return self.UserModel.objects.none()
-        return self.UserModel.objects.exclude(linked_accounts__provider=SIGN_IN).filter(email__iexact=email)
+        return self.UserModel.objects.exclude(linked_accounts__provider=LinkedAccount.Provider.SIGN_IN).filter(
+            email__iexact=email
+        )
 
     @override
     def create_user(self, claims):

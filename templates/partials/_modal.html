@@ -8,7 +8,7 @@ still works when the dialog does not open:
 
   {% url 'app:import' as import_url %}{% button "Import" import_url look="primary" modal="import" %}
   {% include "partials/_modal.html" with id="import" title="Import records"
-     lede="Known files are skipped." body_template="app/_import_form.html" %}
+     lede="Known files are skipped." bodies=form %}
 
 The opener stays a link, so a middle click or a new tab opens the full page,
 and app.js turns a plain press into `showModal()`; a `command` invoker would
@@ -25,8 +25,8 @@ browser gates and dev:look find a dialog's opener by those four alone
 (SELECTORS["dialog_opener"]), so a dialog opened any other way counts as one
 nobody can open.
 
-`bodies` is what it holds, each a `page_body.Body`; `body_template` in its place
-is rendered with the surrounding context, a section in either heading itself under the dialog's title. Escape and the backdrop close the
+`bodies` is what it holds, each a `page_body.Body`; `body_template` in its place,
+a dialog of the site frame's, is rendered with the surrounding context, a section in either heading itself under the dialog's title. Escape and the backdrop close the
 dialog; both are handled by the host, not by the caller.
 
 `size="wide"` draws a page in a dialog: two panels side by side, the window

@@ -34,9 +34,13 @@ class FragmentPrimitiveTests(SimpleTestCase):
         sources = [path.read_text(encoding="utf-8") for _name, path in template_files()]
         named = {name for text in sources for name in re.findall(r'data-fragment-name="(\w+)"', text)}
         defined = {name for text in sources for name in re.findall(r"{% partialdef (\w+)", text)}
-        # A page whose whole body a dialog shows too names it (``PageMixin.panel``).
+        # A page answers a part by itself, or its whole body where a dialog shows it too (``PageMixin.regions``, ``panel``).
         for path in source_files(ROOT / "hq", "*views.py"):
-            defined.update(re.findall(r'^    panel = "(\w+)"', path.read_text(encoding="utf-8"), re.MULTILINE))
+            defined.update(
+                re.findall(
+                    r'^    (?:panel = |regions = frozendict\(\{)"(\w+)"', path.read_text(encoding="utf-8"), re.MULTILINE
+                )
+            )
 
         self.assertTrue(named)
         self.assertEqual(named - defined, set())

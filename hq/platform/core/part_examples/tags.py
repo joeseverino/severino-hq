@@ -325,10 +325,10 @@ CREDENTIAL_FIX = Example(
 )
 
 STEPS_STATES = {
-    # Steps done in order, each numbered: said in words, a command to run
-    # with its notes, as a credential's fix draws one, and a value to set.
-    "numbered": Example(
-        '{% section "Example upgrade" %}{% steps numbered=True %}'
+    # Said in words, a command to run with its notes, as a credential's fix
+    # draws one, and a value to set.
+    "taken": Example(
+        '{% section "Example upgrade" %}{% steps %}'
         '{% step %}<span>Pull the example image</span> <span class="muted">An example sentence that says what the step does.</span>{% endstep %}'
         '{% include "partials/_operator_step.html" %}{% include "partials/_operator_step.html" with step=pin %}'
         "{% step %}<span>Check the example</span>{% endstep %}"
@@ -346,13 +346,6 @@ STEPS_STATES = {
                 label="Pin digest",
             ),
         },
-    ),
-    # Steps side by side: done and plain.
-    "states": Example(
-        '{% section "Example steps" %}{% steps %}'
-        '{% step icon="check-circle" done=True %}<strong>Example done</strong> <span class="muted">Done.</span>{% endstep %}'
-        '{% step icon="card" %}<strong>Example step</strong> <span class="muted">An example sentence that says what the step is for.</span>{% endstep %}'
-        "{% endsteps %}{% endsection %}"
     ),
 }
 
@@ -1354,16 +1347,6 @@ ENTITY_STATES = {
         '<p style="inline-size: 9rem">Example runs: <a href="/example/">Run{% dot %}1.7 mi ({{ state }})</a></p>',
         context={"state": "done"},
     ),
-}
-
-
-PRESENT = Example(
-    "{% present repo.release %}<code>{{ repo.release }}</code>{% endpresent %}", context={"repo": {"release": "v1.4.2"}}
-)
-PRESENT_STATES = {
-    # A value that is not there is the one missing mark; a zero is a value.
-    "missing": Example(PRESENT.template, context={"repo": {"release": ""}}),
-    "zero": Example(PRESENT.template, context={"repo": {"release": 0}}),
 }
 
 

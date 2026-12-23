@@ -5,12 +5,12 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -143,12 +143,12 @@ func readDocument[T any](what, path string) ([]T, error) {
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		return refused("is not a file", err)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, heldMaxBytes+1))
+	data, err := bounded.Read(file, heldMaxBytes, &runtime.ProviderError{Message: what + " is larger than one can be"})
+	if larger, ok := errors.AsType[*runtime.ProviderError](err); ok {
+		return nil, larger
+	}
 	if err != nil {
 		return refused("could not be read", err)
-	}
-	if len(data) > heldMaxBytes {
-		return refused("is larger than one can be", nil)
 	}
 	var document held[T]
 	err = jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true))

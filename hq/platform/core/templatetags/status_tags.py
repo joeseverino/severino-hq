@@ -25,13 +25,6 @@ register = template.Library()
 register.filter("tone_class", tone_class)
 
 
-@register.filter
-def drift_tip(reading: Any) -> str:
-    """A drifted reading in a sentence: what HQ expects and what is live."""
-
-    return f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}"
-
-
 def status(
     *parts: Annotated[Any, Describe("Its words, several being one label, only the first sentence-cased.")],
     tone: Annotated[str, Describe("The tone of the quoted words it is written beside."), Reads(tone_of)] = "",
@@ -136,7 +129,6 @@ slotted(
                 "Words from data carry their own tone, a Phrase or a Toned member: {% status state %}."
             ),
         ),
-        public=True,
         example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
         states={
             "in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()}),

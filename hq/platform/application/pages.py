@@ -67,16 +67,14 @@ type Crumb = tuple[str, str | Promise]
 class PageDialog:
     """A dialog a head action opens, drawn once by ``page.html``.
 
-    It holds the parts its ``body`` says, or ``body_template`` drawn with the
-    page's own context. The action's link still reaches a page that does the
+    It holds the parts its ``body`` says. The action's link still reaches a page that does the
     same job, so the control works when the dialog does not open.
     """
 
     id: str
     title: str
-    body_template: str = ""
+    body: tuple[Body, ...]
     lede: str = ""
-    body: tuple[Body, ...] = ()
 
     def __post_init__(self) -> None:
         if not PAGE_DIALOG_ID.match(self.id):
@@ -442,7 +440,7 @@ def page_context(
     }
 
 
-# The one template of every page but a list's.
+# The one template of every page.
 PAGE = "page.html"
 
 
@@ -467,8 +465,6 @@ class PageMixin(FragmentMixin, ContextMixin):
     # The one capability the page reads under beside READ, where it needs one
     # (``page_capabilities``).
     required_capability: str
-    # The one template that draws every page of its shape.
-    page_template = PAGE
     # Whether the page opens on the map of its sections, one long enough to be read by part.
     navigates = False
     # What builds each part of the page that is read by itself, by the name it
@@ -481,10 +477,9 @@ class PageMixin(FragmentMixin, ContextMixin):
     @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        if cls.body is not PageMixin.body:
-            if getattr(cls, "template_name", None) not in (None, cls.page_template):
-                raise ImproperlyConfigured(f"{cls.__name__} returns its body, so it names no template.")
-            cls.template_name = cls.page_template
+        if getattr(cls, "template_name", None) not in (None, PAGE):
+            raise ImproperlyConfigured(f"{cls.__name__} returns its body, so it names no template.")
+        cls.template_name = PAGE
 
     def get_page_title(self) -> str:
         return self.page_title
@@ -545,9 +540,7 @@ class PageMixin(FragmentMixin, ContextMixin):
         built = self.regions[name](self) if name in self.regions else None
         if isinstance(built, page_body.Section):
             return replace(built, id=name)
-        if isinstance(built, page_body.Split):
-            return replace(built, turns=name)
-        return page_body.Asked(name, built) if built is not None else None
+        return built if built is None or isinstance(built, page_body.Split) else page_body.Asked(name, built)
 
     @cached_property
     def alone(self) -> Section | Split | Asked | None:
@@ -610,7 +603,7 @@ class PageMixin(FragmentMixin, ContextMixin):
             ),
         )
         here = self.problems()
-        parts = self.parts if type(self).body is not PageMixin.body else ()
+        parts = self.parts
         # The rows the head's Refresh reads again (action_tags.page_refresh), every part's.
         rows = (*here, *(row for each in parts for row in getattr(each, "problems", None) or ()))
         context.update(sections=parts, problems_here=here, problems=rows, page_status=self.status())
@@ -626,13 +619,13 @@ class PageMixin(FragmentMixin, ContextMixin):
 
     @override
     def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> HttpResponse:
-        # A dialog its head opens, asked for by its id, is answered alone: the part its body names so, else its body.
+        # A dialog its head opens, asked for by its id, is answered alone.
         asked = requested(self.request)
         if self.alone is None and (
             dialog := next((each for each in context["page"].dialogs if each.id == asked), None)
         ):
             context["dialog"] = dialog
-            self.template_name = dialog.body_template or "page.html#dialog"
+            self.template_name = f"{PAGE}#dialog"
         return super().render_to_response(context, **response_kwargs)
 
 

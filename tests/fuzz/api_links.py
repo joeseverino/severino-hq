@@ -12,7 +12,8 @@ from typing import Any
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
-from django.db import transaction
+from django.db import models, transaction
+from django.db.models.functions import Concat
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import CheckContext, not_a_server_error
 from schemathesis.config import SchemathesisConfig
@@ -27,7 +28,9 @@ from schemathesis.specs.openapi.checks import (
 )
 
 from hq.domains.projects.models import Project
+from hq.platform.application import host_sections
 from hq.platform.application.capabilities import capability_registry
+from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.domains import host_records
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.integration_specs import (
@@ -192,6 +195,10 @@ class APILinkTests(InProcessAPITestCase):
         Project.objects.bulk_create(
             Project(name=f"Example {n:03d}", slug=f"example-{n:03d}") for n in range(MAX_PAGE_SIZE + 1)
         )
+        # Every record's name holds markup, as a person may write one.
+        for model in (host_sections.load(records.model) for records in host_records()):
+            named = [field.name for field in model._meta.fields if isinstance(field, QuotedCharField)]
+            model.objects.update(**{name: Concat(name, models.Value(" <b> & `c`")) for name in named})
 
     def test_each_answer_leads_where_its_links_say(self):
         writes = _writes()
@@ -250,7 +257,7 @@ class APILinkTests(InProcessAPITestCase):
                     case.validate_response(
                         response, checks=CHECKS, transport_kwargs=kwargs or None, recorder=self.recorder
                     )
-                    if response.status_code == 200:
+                    if response.status_code in (200, 202):
                         answered.add(case.operation.definition.raw.get("x-hq-capability"))
 
             run_state_machine_as_test(
@@ -264,6 +271,6 @@ class APILinkTests(InProcessAPITestCase):
                     suppress_health_check=list(HealthCheck),
                 ),
             )
-        # Each domain's save answered its record, which the checks held to the document.
-        saves = {f"{records.noun}.update" for records in host_records()}
-        self.assertEqual(sorted(saves - answered), [])
+        # Each domain's save answered its record, and its delete a held request, which the checks held to the document.
+        asked = {f"{records.noun}.{verb}" for records in host_records() for verb in ("update", "delete")}
+        self.assertEqual(sorted(asked - answered), [])

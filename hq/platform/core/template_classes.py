@@ -5,9 +5,7 @@ from collections.abc import Iterator
 
 from hq.platform.application.interface_text import TEMPLATE_COMMENT
 
-# The layout classes no part owns, which any template may write; with each
-# part's ``public_classes``, the classes an extension may write. A class
-# missing from both is the host's to add, never the extension's to invent.
+# The layout classes no part owns, which any template may write.
 CLASSES = (
     "actions-col",
     "cell-whole",
@@ -27,6 +25,7 @@ CLASSES = (
     "page-lede",
     "primary",
     "prose",
+    "row-actions",
     "row-below",
     "row-gutter",
     "row-more",
@@ -90,11 +89,7 @@ def _words(value: str) -> Iterator[str]:
 def class_words(text: str) -> list[tuple[int, str]]:
     """``(line, name)`` for each class a template writes outside its comments:
     in a class attribute, or as a tag's ``css`` option. A class built at
-    render time is named by its prefix and ``*``.
-
-    The one reader of a template's classes, for the host's pages and an
-    extension's alike, so what one is refused the other is too.
-    """
+    render time is named by its prefix and ``*``."""
 
     text = _blanked(TEMPLATE_COMMENT, "", text)
     found = [

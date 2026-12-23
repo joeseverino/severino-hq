@@ -308,7 +308,7 @@ def lately(owner=None):
     if owner is not None:
         with _on(first_seen), doors.page(doors.SIGN_IN), signing_in(owner.get_username()):
             linked_accounts.bind_sign_in(owner, sign_in_subject(settings.OIDC_ISSUER, PERSON))
-        LinkedAccount.objects.filter(user=owner, provider=linked_accounts.SIGN_IN).update(updated_at=first_seen)
+        LinkedAccount.objects.filter(user=owner, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=first_seen)
     if owner is not None:
         # From the owner's laptop, approved at its first call: its tailnet owner
         # is them. From the server, a tagged device, it waits for them.
@@ -529,7 +529,7 @@ def _viewer(moment):
     with _on(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
         roles.assign(viewer, Role.VIEWER)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
-    LinkedAccount.objects.filter(user=viewer, provider=linked_accounts.SIGN_IN).update(updated_at=moment)
+    LinkedAccount.objects.filter(user=viewer, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=moment)
     PersonRole.objects.filter(user=viewer).update(resolved_at=moment)
 
 

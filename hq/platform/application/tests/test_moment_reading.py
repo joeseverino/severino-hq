@@ -116,21 +116,18 @@ class CorrectedCallSiteTests(SimpleTestCase):
     def test_a_stamp_no_reader_can_parse_is_left_as_its_provider_wrote_it(self):
         from hq.domains.content.content_sync import _parse_date
         from hq.domains.control_plane.provider_spec import expiry_phrase
-        from hq.platform.core.templatetags.value_tags import readable
 
         zero = "0001-01-01T00:00:00Z"
         for read, value, said in (
             (expiry_phrase, "soon", "soon"),
             (expiry_phrase, None, ""),
             (expiry_phrase, zero, zero),
-            (readable, "nope T", "nope T"),
             (_parse_date, zero, None),
             (_parse_date, None, None),
             (_parse_date, "2026-07-25T23:30:00Z", date(2026, 7, 25)),
         ):
             with self.subTest(read=read.__name__, value=value):
                 self.assertEqual(read(value), said)
-        self.assertNotEqual(readable("2026-07-25T10:00:00Z"), "2026-07-25T10:00:00Z")
 
     def test_a_non_text_pushed_at_is_a_metadata_error_not_a_crash(self):
         from hq.domains.projects import github

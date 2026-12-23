@@ -11,7 +11,7 @@ lazy from django.utils.text import slugify
 lazy from pydantic import BaseModel
 
 from hq.domains.control_plane.bridge_names import ResourceKind
-from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
+from hq.domains.control_plane.desired_state import advance_dependents, write_desired
 from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
@@ -609,25 +609,7 @@ def _save(
         for kind in {command.kind, resource.kind or command.kind}:
             consent(consented).require(kind)
     provider = PROVIDERS[command.kind]
-    changed = not declaration.already
-    resource.key = command.key
-    resource.kind = command.kind
-    resource.spec = command.spec
-    resource.enabled = command.enabled
-    # Desired state is the authored spec plus whatever it resolves to, so a
-    # certificate whose target moved is out of date without having been
-    # edited. One function decides that, and every writer calls it.
-    resource.desired_fingerprint = desired_fingerprint(
-        resource.kind,
-        resource.spec,
-        enabled=resource.enabled,
-        targets=delivery_targets(),
-        resource_key=resource.key,
-    )
-    if not created and changed:
-        resource.generation += 1
-    resource.full_clean()
-    resource.save()
+    changed = write_desired(resource, command.spec, key=command.key, kind=command.kind, enabled=command.enabled)
     # The sweeps before this write judged the declaration it replaced, or, new
     # or switched off, none at all.
     observe_last_read(resource)
@@ -637,7 +619,7 @@ def _save(
     # what every certificate installed there resolves to, so their desired
     # state is recomputed here rather than waiting for each to be saved.
     if changed and provider.resolution_input:
-        advance_dependents(delivery_targets())
+        advance_dependents()
     applying = _apply_saved(resource, replaced, consented=consented) if changed and consented is not None else None
 
     named = record_name(resource.kind, resource.spec, resource.key)

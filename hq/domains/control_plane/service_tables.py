@@ -25,7 +25,6 @@ from hq.platform.application.service_facets import (
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
-from hq.platform.core.templatetags.status_tags import drift_tip
 
 
 def services_table(
@@ -254,7 +253,11 @@ def _part_states(part: Any) -> list[Cell]:
     claim = part.claim
     if claim is not None and claim.drifted:
         found += [
-            Cell.toned("Changed outside HQ", "serious", tip=drift_tip(reading))
+            Cell.toned(
+                "Changed outside HQ",
+                "serious",
+                tip=f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}",
+            )
             for reading in claim.readings
             if reading.drifted
         ]

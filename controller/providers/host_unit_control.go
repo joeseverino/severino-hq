@@ -3,11 +3,13 @@ package providers
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"io"
 	"net"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/host/unit"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 )
 
 // unitAnswerLimit bounds the one line hq-host unit answers with.
@@ -56,8 +58,12 @@ func (s unitSocket) Act(ctx context.Context, _, verb, name string) error {
 	if _, err := io.WriteString(conn, unit.Request(verb, name)+"\n"); err != nil {
 		return &ProviderError{Message: "the unit socket did not take the request", Err: err}
 	}
-	answer, err := io.ReadAll(io.LimitReader(conn, unitAnswerLimit+1))
-	if err != nil || len(answer) > unitAnswerLimit {
+	unread := &ProviderError{Message: "the unit socket's answer did not read"}
+	answer, err := bounded.Read(conn, unitAnswerLimit, unread)
+	if errors.Is(err, unread) {
+		return unread
+	}
+	if err != nil {
 		return &ProviderError{Message: "the unit socket's answer did not read", Err: err}
 	}
 	var result unit.Result

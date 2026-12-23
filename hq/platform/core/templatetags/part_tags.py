@@ -155,7 +155,6 @@ def _section() -> Part:
         ordered={"heading": _option(named["heading"])},
         options={name: _option(field) for name, field in named.items() if name not in _FILLED | set(parts)},
         data=True,
-        public=True,
         refuses=(_counted,),
         example='{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}',
         states=section.SECTION_STATES,

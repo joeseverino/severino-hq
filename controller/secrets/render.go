@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/secrets/connect"
 	"github.com/joeseverino/severino-hq/controller/secrets/connectapi"
@@ -188,8 +188,8 @@ func (r *Runner) credential(name string) ([]byte, error) {
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		return nil, errConfig("a credential is not a regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 64<<10+1))
-	if err != nil || len(data) > 64<<10 {
+	data, err := bounded.Read(file, 64<<10, os.ErrInvalid)
+	if err != nil {
 		return nil, errConfig("a credential could not be read")
 	}
 	return data, nil

@@ -159,7 +159,7 @@ class Example:
 class Part:
     """A shared part, declared once: its contract, its docs/Shared-UI.md row and the check of a page's use read it.
 
-    ``public`` tags are an extension's to write too. ``example`` and each of
+    ``example`` and each of
     ``states`` are its catalog entries, so a new option or state is an example
     on its declaration. ``rules``, in Markdown, is what docs/Shared-UI.md
     states under its name. A Python ``function``'s tag takes the options its
@@ -178,7 +178,6 @@ class Part:
     data: bool = False
     # The option that, given, makes the tag stand alone, enclosing nothing.
     bare_with: str = ""
-    public: bool = False
     example: Example | str = ""
     states: Mapping[str, Example] = field(default_factory=dict)
     shape: Shape | None = None
@@ -186,10 +185,8 @@ class Part:
     # templates (a table's rows, marked by ``table_layout``).
     marked_in: ModuleType | None = None
     # The classes of its own that code writes on what it draws, its partial's
-    # read from the partial (``owned``), and those any template, an
-    # extension's too, may write beside it.
+    # read from the partial (``owned``).
     classes: tuple[str, ...] = ()
-    public_classes: tuple[str, ...] = ()
     # The parts whose look the partial draws too, writing their classes.
     draws: tuple[Part, ...] = ()
     # The templates the partial includes that draw a piece of it alone, which
@@ -223,24 +220,6 @@ class Part:
             ordered, options = _read_options(self.function)
             object.__setattr__(self, "ordered", ordered)
             object.__setattr__(self, "options", options)
-            object.__setattr__(self, "__signature__", inspect.signature(self.function))
-            return
-        keyword, positional = inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD
-
-        def parameter(name: str, option: Option, kind: inspect._ParameterKind) -> inspect.Parameter:
-            default = inspect.Parameter.empty if option.required else option.default
-            return inspect.Parameter(name, kind, default=default)
-
-        # What the template contract records as the tag's parameters.
-        signature = inspect.Signature(
-            [
-                inspect.Parameter("content", positional),
-                *(parameter(name, option, positional) for name, option in self.ordered.items()),
-                *(parameter(name, self.options[name], keyword) for name in sorted(self.options)),
-                *([inspect.Parameter("data", inspect.Parameter.VAR_KEYWORD)] if self.data else []),
-            ]
-        )
-        object.__setattr__(self, "__signature__", signature)
 
     def default(self) -> Example:
         """How a page writes it, with what it is given: its ``example``, a
@@ -264,13 +243,7 @@ class Part:
         files = () if "#" in self.partial else self.files()
         written = frozenset[str]().union(*map(_written_in, files))
         drawn = (part.owned() for part in self.draws)
-        return written.difference(CLASSES, *drawn).union(self.classes, self.public_classes)
-
-    def written(self) -> frozenset[str]:
-        """The classes its partial may write: its own, and those of each part
-        it draws."""
-
-        return self.owned().union(*(part.owned() for part in self.draws))
+        return written.difference(CLASSES, *drawn).union(self.classes)
 
     def __call__(self, *args: object, **kwargs: object) -> None:
         raise TypeError(f"{self.name} is a template tag, drawn by {self.partial}")

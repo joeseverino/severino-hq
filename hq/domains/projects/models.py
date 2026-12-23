@@ -4,6 +4,7 @@ from typing import override
 
 from django.db import models
 
+from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.lists import split_list
 from hq.platform.application.references import Kind, Referable
 from hq.platform.application.tone import Tone, TonedChoices
@@ -36,7 +37,7 @@ class Project(TimestampedModel):
         PUBLISHED = "published", Tone.GOOD, "Published"
         ARCHIVED = "archived", Tone.NEUTRAL, "Archived"
 
-    name = models.CharField(max_length=160)
+    name = QuotedCharField(max_length=160)
     slug = models.SlugField(max_length=180, unique=True, blank=True)
     category = models.CharField(
         max_length=40,

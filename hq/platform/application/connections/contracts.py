@@ -163,7 +163,8 @@ class ConnectionSpec(Requires):
     web_route: str = "control_plane:connections"
     management_route: str = ""
     setup_route: str = ""
-    documentation_url: str = ""
+    # A service's own address, or one of HQ's docs by page and anchor (``setup.documentation``).
+    documentation_url: str | tuple[str, str] = ""
     secret_store: str = ""
     # What this family's emptiness means, in its own words. The default suits a
     # family that emits from configuration; one fed by controller reports

@@ -3,8 +3,7 @@ The body of the reachability dialog: one question, three fields, one answer.
 
 Submits to the tailnet page rather than to itself, so the no-JavaScript path
 (following the trigger's real href) lands somewhere that can render the same
-answer. Defaults come from whoever included it; on a machine's page both ends
-start as that machine, which is the question most often being asked.
+answer (`machine_views.policy_test`).
 {% endcomment %}
 {% url 'control_plane:tailnet' as tailnet_url %}
 {% filter_bar verb="Check" action=tailnet_url data_fragment_target="whatif-result" %}
@@ -13,7 +12,7 @@ start as that machine, which is the question most often being asked.
   {% select "port" ports chosen=asked.port label="Port" id="whatif-port" %}
 {% endfilter_bar %}
 
-{% partialdef whatif inline %}{% include "control_plane/_whatif_result.html" %}{% endpartialdef %}
+{% include "control_plane/_whatif_result.html" %}
 {% muted element="p" %}
   Checks the policy only, not whether anything is listening.
 {% endmuted %}

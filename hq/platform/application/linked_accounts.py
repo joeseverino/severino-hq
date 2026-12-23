@@ -22,18 +22,11 @@ lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .projection import projected
 
-GITHUB = "github"
-# The tailnet login a person's provider signs as theirs, where their tailnet
-# and their sign-in name them differently (docs/Security.md).
-TAILNET = "tailscale"
+# The claim that carries the tailnet login a person's provider signs as theirs.
 TAILNET_CLAIM = "tailscale_principal"
 # How a tailnet login is a person, as each page says it.
 EXACT = "exact principal"
 SIGNED = "SSO-signed principal link"
-# The identity provider's own subject for the person: the one claim that names
-# them and never changes. Kept as a digest of issuer and subject, which fits the
-# column whatever length the provider's subjects are.
-SIGN_IN = "oidc"
 
 logger = logging.getLogger("severino.auth")
 
@@ -45,7 +38,7 @@ _GITHUB_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$
 def claimed_github_login(payload: Mapping[str, Any]) -> str:
     """The ``github`` claim, when it is a login GitHub could have issued; else ""."""
 
-    value = payload.get(GITHUB)
+    value = payload.get(LinkedAccount.Provider.GITHUB)
     if not isinstance(value, str):
         return ""
     value = value.strip()
@@ -100,24 +93,24 @@ def record_claimed_accounts(user, payload: Mapping[str, Any]) -> None:
 
     if user.pk is None:
         return
-    _record(user, GITHUB, claimed_github_login(payload))
-    _record(user, TAILNET, claimed_tailnet_login(payload))
+    _record(user, LinkedAccount.Provider.GITHUB, claimed_github_login(payload))
+    _record(user, LinkedAccount.Provider.TAILNET, claimed_tailnet_login(payload))
 
 
-def _record(user, provider: str, login: str) -> None:
+def _record(user, provider: LinkedAccount.Provider, login: str) -> None:
     with transaction.atomic():
         found = LinkedAccount.objects.select_for_update().filter(user=user, provider=provider).first()
         if found is not None and found.login == login:
             return
         if not login:
             if found is not None:
-                say_on_delete(found, f"Your sign-in is no longer linked to the {provider} account {found.login}")
+                say_on_delete(found, f"Your HQ account is no longer linked to {found.named}")
                 found.delete()
             return
         account = found or LinkedAccount(user=user, provider=provider)
         account.login = login
         account.updated_at = timezone.now()
-        say_on_save(account, f"Your sign-in is linked to the {provider} account {login}")
+        say_on_save(account, f"Your HQ account is linked to {account.named}")
         try:
             with transaction.atomic():
                 account.save()
@@ -130,7 +123,7 @@ def _record(user, provider: str, login: str) -> None:
             )
 
 
-def linked_login(user, provider: str) -> str:
+def linked_login(user, provider: LinkedAccount.Provider) -> str:
     """The login a user's sign-in last claimed for ``provider``, or ""."""
 
     found = LinkedAccount.objects.filter(user=user, provider=provider).values_list("login", flat=True).first()
@@ -153,11 +146,11 @@ def signed_in_as(key: str) -> User | None:
     if not key:
         return None
     people = get_user_model()._default_manager.select_related("person_role")
-    return people.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
+    return people.filter(linked_accounts__provider=LinkedAccount.Provider.SIGN_IN, linked_accounts__login=key).first()
 
 
 def bind_sign_in(user, key: str) -> None:
     """Hold ``user`` to the subject that signed in as them, from now on."""
 
     if user.pk is not None and key:
-        _record(user, SIGN_IN, key)
+        _record(user, LinkedAccount.Provider.SIGN_IN, key)

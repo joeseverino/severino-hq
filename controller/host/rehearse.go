@@ -155,7 +155,7 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
-	if free, err := d.Free(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
 		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}

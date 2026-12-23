@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -149,9 +150,18 @@ func arrivals(t *testing.T, told chan []byte, wanted int) []runtime.InboundArriv
 	return read
 }
 
-func TestTheWatcherAsksDockerForTheContainerChangesHQReads(t *testing.T) {
-	socket, asked := fakeEngine(t)
-	_, _ = watch(t, docker(socket))
+// Docker is asked for the container changes HQ reads and no replay of older
+// ones, and each is told as the event HQ reads. A controller pass is a
+// container too: its own start, end and removal are HQ's work, and told to HQ
+// they would ask for the next pass, without end.
+func TestEachContainerChangeButHQsOwnIsToldAsAnEventHQReads(t *testing.T) {
+	const at = int64(1461943101381709551)
+	socket, asked := fakeEngine(t, stream{
+		lines: passMessage("start", at) + passMessage("die", at+1) + passMessage("destroy", at+2) +
+			engineMessage("die", at) + engineMessage("health_status: unhealthy", at+1) + engineMessage("start", at+2),
+		hold: true,
+	})
+	told, _ := watch(t, docker(socket))
 
 	query := arrived(t, asked)
 	var filters map[string][]string
@@ -159,64 +169,22 @@ func TestTheWatcherAsksDockerForTheContainerChangesHQReads(t *testing.T) {
 		t.Fatalf("filters %q: %v", query.Get("filters"), err)
 	}
 	slices.Sort(filters["event"])
-	if want := []string{"container"}; !slices.Equal(filters["type"], want) {
-		t.Errorf("type filter %v, want %v", filters["type"], want)
+	want := map[string][]string{"type": {"container"}, "event": {"destroy", "die", "health_status", "oom", "start"}}
+	if !reflect.DeepEqual(filters, want) || query.Has("since") {
+		t.Errorf("asked Docker for %v, wanted %v and no replay", query, want)
 	}
-	if want := []string{"destroy", "die", "health_status", "oom", "start"}; !slices.Equal(filters["event"], want) {
-		t.Errorf("event filter %v, want %v", filters["event"], want)
-	}
-	if len(filters) != 2 {
-		t.Errorf("filters %v name more than the type and the events", filters)
-	}
-	if query.Has("since") {
-		t.Errorf("a read asks Docker to replay from %q", query.Get("since"))
-	}
-}
 
-func TestEachContainerChangeIsToldAsAnEventHQReads(t *testing.T) {
-	const at = int64(1461943101381709551)
-	socket, _ := fakeEngine(t, stream{
-		lines: engineMessage("die", at) + engineMessage("health_status: unhealthy", at+1) + engineMessage("start", at+2),
-		hold:  true,
-	})
-	told, _ := watch(t, docker(socket))
-
-	events := arrivals(t, told, 3)
-	if len(events) != 3 {
-		t.Fatalf("3 changes were told as %+v", events)
+	events, ids := arrivals(t, told, 3), map[string]bool{}
+	for index, action := range []string{"die", "health_status: unhealthy", "start"} {
+		got := events[index]
+		if got.Provider != runtime.InboundProviderHost || got.Event != string(runtime.HostEventDockerContainer)+"."+action || got.Subject != "my-container" ||
+			!got.ReceivedAt.Equal(time.Unix(0, at+int64(index)).Truncate(time.Microsecond)) {
+			t.Errorf("the container's %s was told as %+v", action, got)
+		}
+		ids[got.DeliveryID] = true
 	}
-	died := events[0]
-	if died.Provider != runtime.InboundProviderHost || died.Event != string(runtime.HostEventDockerContainer)+".die" || died.Subject != "my-container" {
-		t.Errorf("told %+v", died)
-	}
-	if !died.ReceivedAt.Equal(time.Unix(0, at).Truncate(time.Microsecond)) {
-		t.Errorf("received at %s, the event was at %s", died.ReceivedAt, time.Unix(0, at))
-	}
-	if events[1].Event != string(runtime.HostEventDockerContainer)+".health_status: unhealthy" {
-		t.Errorf("a health change is told as %q", events[1].Event)
-	}
-	ids := map[string]bool{}
-	for _, event := range events {
-		ids[event.DeliveryID] = true
-	}
-	if len(ids) != 3 {
-		t.Errorf("three events share delivery ids: %v", ids)
-	}
-}
-
-// A controller pass is a container: its own start, end and removal are HQ's
-// work, and told to HQ they would ask for the next pass, without end.
-func TestHQsOwnRunsAreNeverTold(t *testing.T) {
-	const at = int64(1461943101381709551)
-	socket, _ := fakeEngine(t, stream{
-		lines: passMessage("start", at) + passMessage("die", at+1) + passMessage("destroy", at+2) + engineMessage("die", at+3),
-		hold:  true,
-	})
-	told, _ := watch(t, docker(socket))
-
-	events := arrivals(t, told, 1)
-	if len(events) != 1 || events[0].Subject != "my-container" {
-		t.Fatalf("told %+v, want only my-container's die", events)
+	if len(events) != 3 || len(ids) != 3 {
+		t.Errorf("three changes were told under the ids %v, as %+v", ids, events)
 	}
 }
 

@@ -13,8 +13,9 @@ from django.utils.text import Truncator
 
 from hq.domains.content.models import TOPIC_LENGTH, ContentItem
 from hq.domains.projects.models import Project
-from hq.platform.application.http_read import OutsideService, redirect_target
+from hq.platform.application.http_read import redirect_target
 from hq.platform.application.moments import moment
+from hq.platform.application.outside_service import OutsideService
 
 
 class ContentSyncError(RuntimeError):

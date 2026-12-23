@@ -7,19 +7,9 @@ rules ``plugin:check`` names.
 
 import argparse
 import ast
-import re
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-
-lazy import django
-lazy from django.apps import apps
-lazy from django.template.base import Lexer, TokenType
 
 lazy from hq.platform.application import file_rules
-lazy from hq.platform.core import template_contract
-lazy from hq.platform.core.hand_drawn import hand_drawn
-lazy from hq.platform.core.template_classes import class_words
 
 # Sentence checks ------------------------------------------------------------
 
@@ -212,277 +202,6 @@ def sentence_closes(source_root: str | Path, *within: str | Path) -> list[str]:
     return found
 
 
-# Template checks -----------------------------------------------------------
-
-_REGISTERS = frozenset({"filter", "simple_tag", "inclusion_tag", "tag", "simple_block_tag"})
-# Tags that continue or close another rather than standing alone.
-_CONTINUATIONS = frozenset({"else", "elif", "empty", "plural"})
-_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
-_FILTER = re.compile(r"\|\s*(\w+)(\s*:)?")
-_TEMPLATE_TAG = re.compile(r"\{[{%#].*?[}%#]\}", re.DOTALL)
-_HOOK = re.compile(r"\s(data-[a-z][a-z0-9-]*)")
-_STYLE = re.compile(r"\sstyle\s*=", re.IGNORECASE)
-
-
-def _is_register(node: ast.AST) -> bool:
-    target = node.func if isinstance(node, ast.Call) else node
-    return isinstance(target, ast.Attribute) and target.attr in _REGISTERS
-
-
-def _named(call: ast.Call) -> str | None:
-    """The name a ``register.filter(...)`` call gives: ``name=``, a string, or the function's own."""
-
-    given = [keyword.value for keyword in call.keywords if keyword.arg == "name"] + call.args[:1]
-    for node in given:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        if isinstance(node, ast.Name):
-            return node.id
-        if isinstance(node, ast.Attribute):
-            return node.attr
-    return None
-
-
-def _registered(node: ast.AST) -> tuple[str, ...]:
-    """The tag or filter names one function definition or registering call adds."""
-
-    if isinstance(node, ast.FunctionDef):
-        return tuple(
-            (_named(decorator) if isinstance(decorator, ast.Call) else None) or node.name
-            for decorator in node.decorator_list
-            if _is_register(decorator)
-        )
-    if isinstance(node, ast.Call) and _is_register(node):
-        name = _named(node)
-        return (name,) if name else ()
-    return ()
-
-
-def _own_libraries(root: Path) -> dict[str, frozenset[str]]:
-    libraries = {}
-    for module in sorted(root.rglob("templatetags/*.py")):
-        if module.name == "__init__.py":
-            continue
-        tree = ast.parse(module.read_text(encoding="utf-8"))
-        libraries[module.stem] = frozenset(name for node in ast.walk(tree) for name in _registered(node))
-    return libraries
-
-
-def _own_templates(root: Path) -> dict[str, Path]:
-    """Every file under a ``templates`` directory: Django loads any of them by name."""
-
-    found = {}
-    for directory in sorted(root.rglob("templates")):
-        if directory.is_dir():
-            for template in sorted(directory.rglob("*")):
-                if template.is_file():
-                    found[template.relative_to(directory).as_posix()] = template
-    return found
-
-
-def _arguments(bits: list[str]) -> tuple[list[str], set[str]]:
-    """A tag's positional arguments and keyword names, without a trailing ``as name``."""
-
-    if len(bits) >= 2 and bits[-2] == "as":
-        bits = bits[:-2]
-    positional = [bit for bit in bits if not re.match(r"^\w+=", bit)]
-    keywords = {bit.partition("=")[0] for bit in bits if re.match(r"^\w+=", bit)}
-    return positional, keywords
-
-
-def _signature_problem(parameters: list[str], bits: list[str]) -> str:
-    """Why these arguments do not fit a tag's recorded parameters, or ``""``."""
-
-    positional, keywords = _arguments(bits)
-    keyword_only = parameters.index("*") if "*" in parameters else len(parameters)
-    ordered = [name for name in parameters[:keyword_only] if not name.startswith("*") and name != "/"]
-    names = {name.rstrip("=").lstrip("*") for name in parameters if name not in {"*", "/"}}
-    if len(positional) > len(ordered) and not any(name.startswith("*") and name != "*" for name in parameters):
-        return f"takes at most {len(ordered)} positional arguments"
-    unknown = sorted(keywords - names)
-    if unknown and not any(name.startswith("**") for name in parameters):
-        return f"takes no {', '.join(unknown)}"
-    given = set(ordered[: len(positional)]) | keywords
-    missing = [
-        name
-        for name in parameters
-        if name not in {"*", "/"} and not name.endswith("=") and not name.startswith("*") and name not in given
-    ]
-    return f"needs {', '.join(missing)}" if missing else ""
-
-
-@dataclass
-class _Template:
-    """One extension template, read token by token against the contract."""
-
-    name: str
-    contract: dict[str, Any]
-    own_templates: dict[str, Path]
-    own_libraries: dict[str, frozenset[str]]
-    problems: list[tuple[int, str]] = field(default_factory=list)
-    frame: str | None = None
-    depth: int = 0
-    loaded: set[str] = field(default_factory=set)
-    # The open host tags that have later parts, innermost last.
-    enclosing: list[str] = field(default_factory=list)
-
-    def problem(self, line: int, message: str) -> None:
-        self.problems.append((line, message))
-
-    def check(self, text: str) -> list[tuple[int, str]]:
-        skipping = ""
-        for token in Lexer(text).tokenize():
-            if token.token_type not in (TokenType.BLOCK, TokenType.VAR):
-                continue
-            bits = token.split_contents()
-            if skipping:
-                skipping = "" if token.token_type == TokenType.BLOCK and bits[0] == skipping else skipping
-                continue
-            if token.token_type == TokenType.BLOCK and bits[0] in {"comment", "verbatim"}:
-                skipping = f"end{bits[0]}"
-                continue
-            line = token.lineno or 0
-            self._filters(token.contents, line)
-            if token.token_type == TokenType.BLOCK:
-                self._tag(bits, line)
-        self._markup(text)
-        return self.problems
-
-    def _tag(self, bits: list[str], line: int) -> None:
-        tag = bits[0]
-        handler = {
-            "extends": self._extends,
-            "block": self._block,
-            "endblock": self._endblock,
-            "include": self._include,
-            "load": self._load,
-        }.get(tag)
-        if handler is not None:
-            handler(bits, line)
-            return
-        if tag.startswith("end") or tag in _CONTINUATIONS:
-            if self.enclosing and tag == f"end{self.enclosing[-1]}":
-                self.enclosing.pop()
-            return
-        host = self.contract["tags"].get(tag)
-        if host is not None:
-            self._host_tag(tag, host, bits[1:], line)
-        elif self.enclosing and tag in self.contract["tags"][self.enclosing[-1]]["parts"]:
-            return
-        elif tag not in self.contract["django"]["tags"] and tag not in self.loaded:
-            self.problem(line, f"{{% {tag} %}} is not a public tag")
-
-    def _host_tag(self, tag: str, host: dict[str, Any], bits: list[str], line: int) -> None:
-        problem = _signature_problem(host["parameters"], bits)
-        if problem:
-            self.problem(line, f"{{% {tag} %}} {problem}")
-        # A later part ({% aside %}) is written only inside its own tag, and a
-        # tag given the option that makes it stand alone encloses nothing.
-        bare = host.get("bare_with") and any(bit.partition("=")[0] == host["bare_with"] for bit in bits)
-        if host["parts"] and not bare:
-            self.enclosing.append(tag)
-
-    def _extends(self, bits: list[str], line: int) -> None:
-        parent = bits[1].strip("\"'") if len(bits) > 1 else ""
-        if parent in self.contract["frames"]:
-            self.frame = parent
-        elif parent not in self.own_templates:
-            self.problem(
-                line, f"extends {parent}, which is not a public frame ({', '.join(sorted(self.contract['frames']))})"
-            )
-
-    def _block(self, bits: list[str], line: int) -> None:
-        name = bits[1] if len(bits) > 1 else ""
-        if self.frame and self.depth == 0 and name not in self.contract["frames"][self.frame]["blocks"]:
-            public = ", ".join(sorted(self.contract["frames"][self.frame]["blocks"]))
-            self.problem(line, f"overrides {{% block {name} %}} of {self.frame}, whose public blocks are {public}")
-        self.depth += 1
-
-    def _endblock(self, _bits: list[str], _line: int) -> None:
-        self.depth -= 1
-
-    def _include(self, bits: list[str], line: int) -> None:
-        if len(bits) < 2 or bits[1][:1] not in {'"', "'"}:
-            self.problem(line, "includes a template named at render time, which no check can hold to the contract")
-            return
-        name = bits[1].strip("\"'")
-        partial = self.contract["partials"].get(name)
-        if partial is None:
-            if name not in self.own_templates:
-                self.problem(line, f"includes {name}, which is not a public partial")
-            return
-        rest = bits[2:]
-        given = {bit.partition("=")[0] for bit in rest[1:] if "=" in bit} if rest[:1] == ["with"] else set()
-        for key in sorted(given - set(partial["required"]) - set(partial["optional"])):
-            self.problem(line, f"passes {key} to {name}, which does not read it")
-        for key in partial["required"]:
-            if key not in given:
-                self.problem(line, f"leaves {key} of {name} to the page's context; pass it by name")
-
-    def _load(self, bits: list[str], line: int) -> None:
-        libraries = bits[-1:] if "from" in bits else bits[1:]
-        for library in libraries:
-            if library in self.own_libraries:
-                self.loaded |= self.own_libraries[library]
-            elif library in self.contract["django"]["libraries"]:
-                self.loaded |= set(self.contract["django"]["libraries"][library])
-            else:
-                self.problem(line, f"loads {library}, which is not a public library")
-
-    def _filters(self, contents: str, line: int) -> None:
-        for match in _FILTER.finditer(_QUOTED.sub('""', contents)):
-            name, argued = match.group(1), bool(match.group(2))
-            host = self.contract["filters"].get(name)
-            if host is not None:
-                argument = host["argument"]
-                if (argument == "none" and argued) or (argument == "required" and not argued):
-                    self.problem(line, f"|{name} takes {'no' if argument == 'none' else 'an'} argument")
-            elif name not in self.contract["django"]["filters"] and name not in self.loaded:
-                self.problem(line, f"|{name} is not a public filter")
-
-    def _markup(self, text: str) -> None:
-        # Each tag reads as one mark, keeping its line breaks so lines still count.
-        markup = _TEMPLATE_TAG.sub(lambda tag: "\0" + "\n" * tag.group().count("\n"), text)
-        classes = set(self.contract["classes"])
-        hooks = set(self.contract["hooks"]) | set(self.contract["styled"])
-        for line, word in class_words(text):
-            if word not in classes:
-                self.problem(line, f"class {word} is not public")
-        for match in _HOOK.finditer(markup):
-            if match.group(1) not in hooks:
-                line = markup.count("\n", 0, match.start()) + 1
-                self.problem(line, f"{match.group(1)} is not a public hook")
-        # HQ's policy refuses a style attribute, so the page would draw without
-        # it; a value drawn to scale goes through a host partial.
-        for match in _STYLE.finditer(markup):
-            line = markup.count("\n", 0, match.start()) + 1
-            self.problem(line, "writes a style attribute, which HQ's policy refuses; draw it through a public partial")
-
-
-def template_violations(source_root: str | Path) -> list[str]:
-    """Return stable ``path:line: problem`` lines for templates outside the public contract."""
-
-    root = Path(source_root).resolve()
-    templates = template_contract.describe()
-    own_templates = _own_templates(root)
-    own_libraries = _own_libraries(root)
-    found: list[tuple[str, int, str]] = []
-    # A file is checked once, though a nested templates directory names it twice.
-    checked: set[Path] = set()
-    for name, path in sorted(own_templates.items()):
-        if path in checked:
-            continue
-        checked.add(path)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:  # noqa: S112 - an image or font kept beside the templates is no template
-            continue
-        reader = _Template(name, templates, own_templates, own_libraries)
-        problems = [*reader.check(text), *hand_drawn(text, name)]
-        found.extend((path.relative_to(root).as_posix(), line, message) for line, message in problems)
-    return [f"{path}:{line}: {message}" for path, line, message in sorted(found)]
-
-
 def _report(heading: str, violations: list[str]) -> bool:
     """Print one check's violations under its heading; whether there were any."""
 
@@ -501,10 +220,7 @@ _SENTENCES = (
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description=(
-            "Reject templates outside the public template contract, page sentences closed on a value by hand"
-            " and files that break a rule of file_rules."
-        )
+        description=("Reject page sentences closed on a value by hand and files that break a rule of file_rules.")
     )
     parser.add_argument("source_root", type=Path)
     parser.add_argument(
@@ -512,7 +228,7 @@ def main() -> int:
         nargs="*",
         type=Path,
         help="Only these modules' page sentences (a directory: each module under it), as the host's quick gate"
-        " hands them: the host's own templates draw more than the public contract",
+        " hands them",
     )
     args = parser.parse_args()
     if args.modules:
@@ -521,21 +237,13 @@ def main() -> int:
         # A root that holds no package would pass every check by checking nothing.
         print(f"{args.source_root} holds no Python package to check.")
         return 2
-    # The host's declarations are read from its own engine, configured from
-    # DJANGO_SETTINGS_MODULE; a test that calls main has configured it already.
-    if not apps.ready:
-        django.setup()
     refused = [
-        _report(
-            "Templates outside HQ's public template contract (docs/Plugins.md, Shared UI contract):",
-            template_violations(args.source_root),
-        ),
         _report(_SENTENCES, sentence_closes(args.source_root)),
         file_rules.report(args.source_root),
     ]
     if any(refused):
         return 1
-    print("HQ SDK template, sentence and file rules passed.")
+    print("HQ SDK sentence and file rules passed.")
     return 0
 
 

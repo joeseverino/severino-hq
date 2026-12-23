@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from pydantic import Field
 
-from .http_read import OutsideService
+from .outside_service import OutsideService
 from .reasons import Checked, Reason
 lazy from .web_addresses import https_url
 

@@ -49,7 +49,7 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, connection_standing, last_seen, probed
-from .setup import guide_url
+from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
@@ -416,7 +416,7 @@ def _controller_connection_spec() -> ConnectionSpec:
         # The one family fed by sweeps rather than by its own configuration,
         # so the one whose emptiness means a report has not arrived.
         empty_message="The controller has not reported yet.",
-        documentation_url=guide_url(),
+        documentation_url=GUIDE,
     )
 
 
@@ -511,7 +511,7 @@ def _connection(spec: ConnectionSpec, principal: Principal | None, *, whole: boo
         "web_route": spec.web_route or None,
         "management_route": spec.management_route or None,
         "setup_route": spec.setup_route or None,
-        "documentation_url": spec.documentation_url or None,
+        "documentation_url": documentation(spec) or None,
         "secret_store": spec.secret_store or None,
         "abilities": [_ability(ability, whole=whole) for ability in spec.abilities],
     }

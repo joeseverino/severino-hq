@@ -152,7 +152,6 @@ def observe(declared):
     for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
-            generation=1,
             observed_generation=1,
             status=_certificate_until(now() + CERTIFICATE_EXPIRES)
             if record.key == CERTIFICATE

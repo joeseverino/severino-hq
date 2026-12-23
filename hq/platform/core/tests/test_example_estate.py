@@ -39,7 +39,7 @@ from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import findings
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.inventory_testing import store
-from hq.platform.application.linked_accounts import GITHUB, linked_login
+from hq.platform.application.linked_accounts import linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, within
 from hq.platform.application.page_reads import pages_reading, readers as connections_reading
 from hq.platform.application.projection import projection_scope
@@ -61,7 +61,7 @@ from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE, 
 from hq.platform.core.example_estate.names import EDGE, MACHINE, SERVICES
 from hq.platform.core.example_estate.rehearsals import RUNNING
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
-from hq.platform.core.models import AgentIdentity, AuditLog
+from hq.platform.core.models import AgentIdentity, AuditLog, LinkedAccount
 from hq.platform.core.test_runner import TEST_INTERFACE
 from hq.platform.core.testing import declare
 from hq.platform.core.tests.browser.estate_pages import (
@@ -133,7 +133,7 @@ class ExampleEstateTests(TestCase):
         self.assertEqual(sorted(set(OBSERVATIONS) - held), [])
         self.assertEqual(inbox.current().state, inbox.OK)
         self.assertTrue(inbox.current().rows)
-        self.assertTrue(github_profile.profile(linked_login(self.user, GITHUB))["watched"])
+        self.assertTrue(github_profile.profile(linked_login(self.user, LinkedAccount.Provider.GITHUB))["watched"])
         for kind, spec in OBSERVATIONS.items():
             if spec.read_by == "run":
                 with self.subTest(kind=kind):

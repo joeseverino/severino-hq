@@ -37,7 +37,7 @@ from .agent_access import (
 )
 from .agent_devices import DeviceStanding
 from .agent_registry import identities
-from .linked_accounts import TAILNET, tailnet_agreement_of
+from .linked_accounts import tailnet_agreement_of
 from .refusal_codes import LATER_CODES, Code
 from .security import (
     Capability,
@@ -333,7 +333,7 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
     )
     signed = dict(
         LinkedAccount.objects.filter(
-            provider=TAILNET, user_id__in={record.person_id for record in records}
+            provider=LinkedAccount.Provider.TAILNET, user_id__in={record.person_id for record in records}
         ).values_list("user_id", "login")
     )
     for record in records:

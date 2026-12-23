@@ -136,8 +136,7 @@ LIST = Part(
     purpose=Purpose.VALUES,
     name="list",
     rules="""
-    Each item is an `<li>` and nothing stands between them. A list with no class, or a kind's class
-    written by hand, is refused by the `list` shape. A list with no item draws nothing, so a page
+    Each item is an `<li>` and nothing stands between them. A list with no item draws nothing, so a page
     writes each `<li>` under its own test.
 
     A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
@@ -229,7 +228,6 @@ LIST = Part(
         "numbered": Option(default=False, choices=(False, True), about="`prose` items read in order, each numbered."),
     },
     data=True,
-    public=True,
     shape=list_frame,
 )
 slotted(LIST, library=register)
@@ -360,7 +358,6 @@ LISTED = Part(
     name="listed",
     about="A run of items given as values, each a thing's link or a name, drawn as its kind says.",
     function=listed,
-    public=True,
     refuses=(_own,),
     rules="""
     A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
@@ -369,8 +366,7 @@ LISTED = Part(
     "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
     name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
     its tone, as written. Items each drawn with markup of their
-    own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
-    `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+    own are a `{% list %}`'s `<li>`s. No template chooses a separator of its own.
 
     A sentence of names that grows with what HQ reads (connections it could not read, records left
     unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest

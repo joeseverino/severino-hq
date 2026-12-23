@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, unquote
 
 lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding
 
-from .http_read import OutsideService
+from .outside_service import OutsideService
 
 API = "https://api.osv.dev/v1"
 TIMEOUT_SECONDS = 20

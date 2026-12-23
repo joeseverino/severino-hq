@@ -14,7 +14,7 @@ import (
 // in for it.
 func (r Receiver) reboot(ctx context.Context, stdout, stderr io.Writer) error {
 	var scheduled bytes.Buffer
-	command := r.process(ctx, r.Busctl, hostcore.ScheduledShutdown[1:]...)
+	command := r.Command(ctx, hostcore.ScheduledShutdown[0], hostcore.ScheduledShutdown[1:]...)
 	command.Stdout, command.Stderr = &scheduled, stderr
 	if err := command.Run(); err != nil {
 		return err

@@ -17,7 +17,8 @@ from hq.platform.application.connections.contracts import (
     ConnectionInstance,
     ConnectionSpec,
 )
-from hq.platform.application.http_read import OutsideService, redirect_target
+from hq.platform.application.http_read import redirect_target
+from hq.platform.application.outside_service import OutsideService
 from hq.platform.application.reach import public_host
 from hq.platform.application.security import Capability
 from hq.platform.application.url_query import with_query

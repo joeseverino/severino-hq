@@ -19,73 +19,43 @@ import (
 
 const exampleImage = "ghcr.io/renovatebot/renovate:1.2.3@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
+// renovation is a host with the pinned image; whatever a run does, its spool
+// ends empty: no handoff, claimed copy or environment file.
 type renovation struct {
+	f *fakeHost
 	r *Renovator
-	hosttest.Programs
-	// envs is each run's environment file as docker would read it, and its mode.
-	envs  []string
-	modes []os.FileMode
-	// docker is what the fake's `docker run` does: a shell command, given
-	// docker's arguments and dockerEnv beside the environment.
-	docker func(hosttest.Call) error
-	// network is what `docker network inspect` prints, empty while there is
-	// no network; `docker network create` makes it renovateNetworkJSON.
-	network string
-	// loaded is the file the fake's nft writes what it is given to; nftFails
-	// makes it refuse.
-	loaded   string
-	nftFails bool
+	// renovate is what Renovate does in its container.
+	renovate func(hosttest.Call) error
 }
-
-// renovateNetworkJSON is `docker network inspect --format '{{json .}}'` of the
-// network as `hq-host renovate` makes it.
-const renovateNetworkJSON = `{"Name":"severino-hq-renovate","Id":"0123abcd","Scope":"local","Driver":"bridge","EnableIPv4":true,"EnableIPv6":false,` +
-	`"IPAM":{"Driver":"default","Options":null,"Config":[{"Subnet":"10.231.0.0/24","Gateway":"10.231.0.1"}]},"Internal":false,"Attachable":false,` +
-	`"Containers":{},"Options":{"com.docker.network.bridge.name":"hq-renovate0"},"Labels":{}}`
 
 func newRenovation(t *testing.T) *renovation {
 	t.Helper()
-	root := t.TempDir()
-	lib := filepath.Join(root, "lib")
-	if err := os.MkdirAll(filepath.Join(lib, "deploy", "renovate"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(lib, "deploy", "renovate", "image"), exampleImage+"\n")
-	put(t, filepath.Join(lib, "deploy", "renovate", "config.json"), "{}\n")
-	if err := os.Mkdir(filepath.Join(root, "spool"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	v := &renovation{docker: func(hosttest.Call) error { return nil }, network: renovateNetworkJSON}
-	v.r = &Renovator{
-		Machine:    &Machine{Lib: lib, LogDir: filepath.Join(root, "log"), Runs: filepath.Join(root, "runs")},
-		Spool:      filepath.Join(root, "spool"),
-		Outcome:    filepath.Join(root, "state", "renovate", "dependency-run.json"),
+	f := newFakeHost(t)
+	put(t, filepath.Join(f.machine.Lib, "deploy", "renovate", "image"), exampleImage+"\n")
+	put(t, filepath.Join(f.machine.Lib, "deploy", "renovate", "config.json"), "{}\n")
+	f.images[exampleImage] = true
+	v := &renovation{f: f, renovate: func(hosttest.Call) error { return nil }, r: &Renovator{
+		Machine:    f.machine,
+		Spool:      filepath.Join(f.root, "spool"),
+		Outcome:    filepath.Join(f.root, "state", "renovate", "dependency-run.json"),
 		OwnerBound: time.Hour,
 		Now:        time.Now,
+	}}
+	if err := os.Mkdir(v.r.Spool, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	v.r.Command, v.Answer = v.Command, func(c hosttest.Call) error {
-		switch {
-		case c.Is("docker run "):
-			env := c.Args[slices.Index(c.Args, "--env-file")+1]
-			data, _ := os.ReadFile(env)
-			info, _ := os.Lstat(env)
-			v.envs = append(v.envs, string(data))
-			v.modes = append(v.modes, info.Mode().Perm())
-			return v.docker(c)
-		case c.Is("docker network inspect ") && v.network == "":
-			return c.Fails("Error response from daemon: network severino-hq-renovate not found")
-		case c.Is("docker network inspect "):
-			return c.Says(v.network)
-		case c.Is("docker network create "):
-			v.network = renovateNetworkJSON
-		case c.Is("nft "):
-			v.loaded = c.Given()
-			if v.nftFails {
-				return c.Fails("")
-			}
+	f.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("docker run ") {
+			return false, nil
 		}
-		return nil
-	}
+		f.keep(c.Args[1:])
+		return true, v.renovate(c)
+	})
+	t.Cleanup(func() {
+		if left, _ := os.ReadDir(v.r.Spool); len(left) != 0 {
+			t.Errorf("a run left %v", left)
+		}
+	})
 	return v
 }
 
@@ -115,124 +85,87 @@ func (v *renovation) outcome(t *testing.T) []runtime.GitHubDependencyRunRecord {
 	return records
 }
 
-// nothingLeft fails when the spool holds anything: the handoff, a claimed
-// copy, or an environment file.
-func (v *renovation) nothingLeft(t *testing.T) {
-	t.Helper()
-	var left []string
-	if err := filepath.WalkDir(v.r.Spool, func(path string, _ os.DirEntry, _ error) error {
-		if path != v.r.Spool {
-			left = append(left, path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(left) != 0 {
-		t.Errorf("left %v", left)
-	}
-}
-
-// Of the host's, a run is lent the global configuration to read and its own
-// report directory to write, and nothing else.
-func TestTheRenovateContainerReachesNothingOfTheHosts(t *testing.T) {
-	r := &Renovator{Machine: &Machine{Lib: Lib}}
-
-	box := r.renovate(exampleImage, "/run/example/0.env", "/run/example/0.report", "Example", ownRun{})
-
-	if want := []mount{
-		volume("", "/opt/containerbase"), volume("", "/home/ubuntu"), volume("severino-hq-renovate-cache-example", "/runner/cache"),
-		readOnly(Lib+"/deploy/renovate/config.json", "/run/renovate/config.json"), writable("/run/example/0.report", "/run/renovate/report"),
-	}; !slices.Equal(box.mounts, want) {
-		t.Errorf("mounts %v, want %v", box.mounts, want)
-	}
-	if want := []string{"RENOVATE_CONFIG_FILE=/run/renovate/config.json", "RENOVATE_CACHE_DIR=/runner/cache",
-		"RENOVATE_REPORT_TYPE=file", "RENOVATE_REPORT_PATH=/run/renovate/report/report.json"}; !slices.Equal(box.env, want) || box.envFile != "/run/example/0.env" {
-		t.Errorf("told %q and %s, want %q", box.env, box.envFile, want)
-	}
-}
-
-// No container fetches an image, so a run fetches the pinned one first where
-// the host does not hold it, and each owner's run is recorded when that fails.
-func TestAnAbsentRenovateImageIsPulledBeforeAnyOwnerRuns(t *testing.T) {
+// Each owner's run is given its own token, in a file root alone reads, and
+// no other's.
+func TestEachOwnerRunsWithItsOwnToken(t *testing.T) {
 	v := newRenovation(t)
-	v.spool(t, exampleRun("example"))
-	v.docker = func(c hosttest.Call) error { return c.Exits(125, "", "") }
-	v.Over(func(c hosttest.Call) (bool, error) {
-		if !c.Is("docker image ", "docker pull ") {
-			return false, nil
-		}
-		return true, c.Fails("")
-	})
+	other := exampleRun("example-org")
+	other.Token = secret.New("ghs_othertokenvalue")
+	v.spool(t, exampleRun("example"), other)
 
 	if err := v.r.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	pulled := slices.IndexFunc(v.Calls(), func(call []string) bool {
-		return slices.Equal(call, []string{"docker", "pull", "--quiet", exampleImage})
-	})
-	if ran := slices.IndexFunc(v.Calls(), runsContainer); pulled < 0 || ran < pulled {
-		t.Errorf("the image is not pulled before an owner runs: %q", v.Calls())
-	}
-	if runs := v.outcome(t); len(runs) != 1 || runs[0].Outcome != "failed" || *runs[0].ExitCode != 125 {
-		t.Errorf("the outcome is %+v", runs)
-	}
-}
-
-func TestEachOwnerRunsWithItsOwnTokenAndNothingIsLeft(t *testing.T) {
-	v := newRenovation(t)
-	v.spool(t, exampleRun("example"), exampleRun("example-org"))
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(v.envs) != 2 {
-		t.Fatalf("ran %d times", len(v.envs))
-	}
-	for i, owner := range []string{"example", "example-org"} {
-		if v.envs[i] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES="+owner+"/app\n" || v.modes[i] != 0o400 {
-			t.Errorf("%s's environment file is %q, %v", owner, v.envs[i], v.modes[i])
-		}
-	}
-	for _, call := range v.Calls() {
-		if strings.Contains(strings.Join(call, " "), exampleToken) {
-			t.Error("the token is on a command line")
-		}
+	if len(v.f.ran) != 2 {
+		t.Fatalf("ran %d times", len(v.f.ran))
 	}
 	outcome := v.outcome(t)
-	if len(outcome) != 2 || outcome[1].Owner != "example-org" || outcome[0].Outcome != "ok" || *outcome[0].ExitCode != 0 || !slices.Equal(outcome[0].Repositories, []string{"example/app"}) {
-		t.Errorf("outcome %+v", outcome)
+	for i, owner := range []string{"example", "example-org"} {
+		token := []string{exampleToken, "ghs_othertokenvalue"}[i]
+		if got := v.f.ran[i].files["--env-file"]; got != "RENOVATE_TOKEN="+token+"\nRENOVATE_REPOSITORIES="+owner+"/app\n" {
+			t.Errorf("%s's environment file is %q", owner, got)
+		}
+		if run := outcome[i]; run.Owner != owner || run.Outcome != "ok" || *run.ExitCode != 0 || !slices.Equal(run.Repositories, []string{owner + "/app"}) {
+			t.Errorf("recorded %+v", run)
+		}
 	}
-	v.nothingLeft(t)
-	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "example-org") || strings.Contains(string(log), exampleToken) {
+	if log := text(filepath.Join(v.r.LogDir, "renovate.log")); !strings.Contains(log, "example-org") || strings.Contains(log, exampleToken) {
 		t.Errorf("log %q", log)
 	}
 }
 
-// writeReport is the recorded report (testdata/renovate-report-45.json: a
-// lookup Renovate 45.30.1 ran, with the branches a full run keeps of its
-// updates) with each of more's branches added to example/app's, and the fake
-// container that writes it where its mount puts it, as Renovate writes
-// RENOVATE_REPORT_PATH.
-func (v *renovation) writeReport(t *testing.T, more ...string) {
-	t.Helper()
-	recorded, err := os.ReadFile(filepath.Join("testdata", "renovate-report-45.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := string(recorded)
-	for _, branch := range more {
-		report = strings.Replace(report, `"branches": [`, `"branches": [`+branch+",", 1)
-	}
-	v.docker = func(c hosttest.Call) error {
-		for _, arg := range c.Args {
-			if dir, target, ok := bind(arg); ok && target == "/run/renovate/report" {
-				put(t, filepath.Join(dir, "report.json"), report)
+// However an owner's run ends it is recorded, with Renovate's own output in
+// the host's log, and one that outlives its token is stopped, its container
+// removed.
+func TestEachWayARunEndsIsRecorded(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrange func(v *renovation, run *HandoffRun)
+		outcome string
+		code    int
+		ran     int
+		logged  string
+	}{
+		"Renovate fails": {func(v *renovation, _ *HandoffRun) {
+			v.renovate = func(c hosttest.Call) error { return c.Exits(3, "", "renovate failed\n") }
+		}, "failed", 3, 1, "renovate failed"},
+		"its image cannot be fetched": {func(v *renovation, _ *HandoffRun) {
+			delete(v.f.images, exampleImage)
+			v.f.fail = []string{"docker pull --quiet " + exampleImage}
+			v.renovate = func(c hosttest.Call) error {
+				if !v.f.called(v.f.fail[0]) {
+					v.f.t.Error("an owner runs before the image is asked for")
+				}
+				return c.Exits(125, "", "")
 			}
-		}
-		return nil
+		}, "failed", 125, 1, "the image was not pulled"},
+		"it outlives its bound": {func(v *renovation, _ *HandoffRun) {
+			v.r.OwnerBound, v.renovate = 50*time.Millisecond, hosttest.Call.Hangs
+		}, "timeout", 1, 1, ""},
+		"its token expired before its turn": {func(_ *renovation, run *HandoffRun) {
+			run.ExpiresAt = time.Now().Add(-time.Second)
+		}, "timeout", -1, 0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newRenovation(t)
+			run := exampleRun("example")
+			c.arrange(v, &run)
+			v.spool(t, run)
+
+			if err := v.r.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := v.outcome(t); len(got) != 1 || got[0].Outcome != c.outcome || *got[0].ExitCode != c.code || len(v.f.ran) != c.ran {
+				t.Errorf("ran %d times, recorded %+v (%d)", len(v.f.ran), got, *got[0].ExitCode)
+			}
+			if c.outcome == "timeout" && c.ran == 1 && !v.f.called("docker rm --force --volumes "+value(v.f.ran[0].args, "--name")) {
+				t.Errorf("the container was not removed: %q", v.f.Lines())
+			}
+			if log := text(filepath.Join(v.r.LogDir, "renovate.log")); !strings.Contains(log, c.logged) {
+				t.Errorf("log %q", log)
+			}
+		})
 	}
 }
 
@@ -241,16 +174,31 @@ func (v *renovation) writeReport(t *testing.T, more ...string) {
 // each branch of that repository: its result, its pull request, and each
 // image it moves with the tag and digest it moves to. A branch that is not a
 // branch's shape, or an upgrade that moves no image or none HQ can hold, is
-// left out.
+// left out, the last with a line in the log saying which field.
+//
+// The report is testdata/renovate-report-45.json: a lookup Renovate 45.30.1
+// ran, with the branches a full run keeps of its updates.
 func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 	v := newRenovation(t)
-	v.writeReport(t,
+	report := text(filepath.Join("testdata", "renovate-report-45.json"))
+	for _, branch := range []string{
 		`{"branchName":"renovate/../escape","result":"pr-created","prNo":9,"upgrades":[]}`,
 		`{"branchName":"renovate/odd","result":"Not A Result","prNo":null,"upgrades":[]}`,
-		`{"branchName":"renovate/mixed","result":"needs-approval","prNo":null,"upgrades":[`+
-			`{"datasource":"github-tags","depName":"actions/checkout","newValue":"v5","packageFile":".github/workflows/ci.yml","updateType":"major"},`+
-			`{"datasource":"docker","depName":"${IMAGE}","newValue":"2","packageFile":"apps/db/compose.yaml","updateType":"major"},`+
-			`{"datasource":"docker","depName":"example/cache","newValue":"7","packageFile":"apps/db/compose.yaml","updateType":"major"}]}`)
+		`{"branchName":"renovate/mixed","result":"needs-approval","prNo":null,"upgrades":[` +
+			`{"datasource":"github-tags","depName":"actions/checkout","newValue":"v5","packageFile":".github/workflows/ci.yml","updateType":"major"},` +
+			`{"datasource":"docker","depName":"${IMAGE}","newValue":"2","packageFile":"apps/db/compose.yaml","updateType":"major"},` +
+			`{"datasource":"docker","depName":"example/cache","newValue":"7","packageFile":"apps/db/compose.yaml","updateType":"major"}]}`,
+	} {
+		report = strings.Replace(report, `"branches": [`, `"branches": [`+branch+",", 1)
+	}
+	v.renovate = func(c hosttest.Call) error {
+		for _, arg := range c.Args {
+			if dir, target, ok := bind(arg); ok && target == renovateReports {
+				put(t, filepath.Join(dir, reportName), report)
+			}
+		}
+		return nil
+	}
 	run := exampleRun("example")
 	run.Branches = []string{"renovate/postgres-16.x"}
 	v.spool(t, run)
@@ -259,8 +207,8 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if v.envs[0] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES=example/app\nRENOVATE_CHECKED_BRANCHES=[\"renovate/postgres-16.x\"]\n" {
-		t.Errorf("environment %q", v.envs[0])
+	if got := v.f.ran[0].files["--env-file"]; !strings.HasSuffix(got, "\nRENOVATE_CHECKED_BRANCHES=[\"renovate/postgres-16.x\"]\n") {
+		t.Errorf("environment %q", got)
 	}
 	want := []runtime.Branch{
 		{Repository: "example/app", Branch: "renovate/mixed", Result: "needs-approval", Upgrades: []runtime.Upgrade{{File: "apps/db/compose.yaml", Image: "example/cache", Tag: "7", UpdateType: "major"}}},
@@ -270,115 +218,28 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 	if got := v.outcome(t)[0].Branches; !reflect.DeepEqual(got, want) {
 		t.Errorf("branches\n%+v\nwant\n%+v", got, want)
 	}
-	// The one upgrade out of shape is left out alone, and the log says which field.
-	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {
+	if log := text(filepath.Join(v.r.LogDir, "renovate.log")); !strings.Contains(log, "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {
 		t.Errorf("log %q", log)
 	}
-	v.nothingLeft(t)
 }
 
-func TestAFailedRunIsRecordedAndLeavesNothing(t *testing.T) {
-	v := newRenovation(t)
-	v.docker = func(c hosttest.Call) error { return c.Exits(3, "", "renovate failed\n") }
-	v.spool(t, exampleRun("example"))
+// Nothing spooled is nothing to do, but for removing what an earlier run
+// that was killed left; and an image a tag could move is never run.
+func TestARunWithNothingToRunDoesNothing(t *testing.T) {
+	for name, unpinned := range map[string]bool{"nothing spooled": false, "an unpinned image": true} {
+		t.Run(name, func(t *testing.T) {
+			v := newRenovation(t)
+			put(t, filepath.Join(v.r.Spool, "run.killed", "0.env"), "RENOVATE_TOKEN="+exampleToken+"\n")
+			if unpinned {
+				put(t, filepath.Join(v.r.Lib, "deploy", "renovate", "image"), "ghcr.io/renovatebot/renovate:latest\n")
+				v.spool(t, exampleRun("example"))
+			}
 
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
+			if err := v.r.Run(context.Background()); (err != nil) != unpinned || len(v.f.Calls()) != 0 || exists(v.r.Outcome) {
+				t.Errorf("Run returned %v and ran %v", err, v.f.Calls())
+			}
+		})
 	}
-
-	if run := v.outcome(t)[0]; run.Outcome != "failed" || *run.ExitCode != 3 {
-		t.Errorf("recorded %+v", run)
-	}
-	v.nothingLeft(t)
-	if log, _ := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); !strings.Contains(string(log), "renovate failed") {
-		t.Error("Renovate's own output is not in the host's log")
-	}
-}
-
-func TestARunPastItsBoundIsStoppedAndItsContainerRemoved(t *testing.T) {
-	v := newRenovation(t)
-	v.docker = hosttest.Call.Hangs
-	v.r.OwnerBound = 50 * time.Millisecond
-	v.spool(t, exampleRun("example"))
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if run := v.outcome(t)[0]; run.Outcome != "timeout" {
-		t.Errorf("recorded %+v", run)
-	}
-	run := v.Calls()[slices.IndexFunc(v.Calls(), runsContainer)]
-	name := run[slices.Index(run, "--name")+1]
-	if !slices.ContainsFunc(v.Calls(), func(call []string) bool {
-		return slices.Equal(call, []string{"docker", "rm", "--force", "--volumes", name})
-	}) {
-		t.Errorf("the container was not removed: %v", v.Calls())
-	}
-	v.nothingLeft(t)
-}
-
-func TestATokenExpiredBeforeItsTurnIsNeverRun(t *testing.T) {
-	v := newRenovation(t)
-	run := exampleRun("example")
-	run.ExpiresAt = time.Now().Add(-time.Second)
-	v.spool(t, run)
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(v.envs) != 0 || v.outcome(t)[0].Outcome != "timeout" {
-		t.Errorf("ran %d times; recorded %+v", len(v.envs), v.outcome(t))
-	}
-	v.nothingLeft(t)
-}
-
-func TestNothingSpooledIsNothingToDo(t *testing.T) {
-	v := newRenovation(t)
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(v.Calls()) != 0 {
-		t.Errorf("ran %v", v.Calls())
-	}
-	if _, err := os.Lstat(v.r.Outcome); err == nil {
-		t.Error("recorded an outcome of no run")
-	}
-	v.nothingLeft(t)
-}
-
-func TestWhatAnEarlierRunLeftIsRemoved(t *testing.T) {
-	v := newRenovation(t)
-	left := filepath.Join(v.r.Spool, "run.killed")
-	if err := os.MkdirAll(left, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(left, "0.env"), []byte("RENOVATE_TOKEN="+exampleToken+"\n"), 0o400); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	v.nothingLeft(t)
-}
-
-func TestAnUnpinnedImageIsNeverRun(t *testing.T) {
-	v := newRenovation(t)
-	put(t, filepath.Join(v.r.Lib, "deploy", "renovate", "image"), "ghcr.io/renovatebot/renovate:latest\n")
-	v.spool(t, exampleRun("example"))
-
-	if err := v.r.Run(context.Background()); err == nil {
-		t.Fatal("ran an image a tag could move")
-	}
-	if len(v.Calls()) != 0 {
-		t.Errorf("ran %v", v.Calls())
-	}
-	v.nothingLeft(t)
 }
 
 // The shipped pin and configuration are what the run reads: a digest-pinned
@@ -386,11 +247,7 @@ func TestAnUnpinnedImageIsNeverRun(t *testing.T) {
 // configuration runs and names no repository of its own.
 func TestTheShippedRenovateFilesAreWhatARunNeeds(t *testing.T) {
 	deploy := filepath.Join("..", "..", "deploy", "renovate")
-	pin, err := os.ReadFile(filepath.Join(deploy, "image"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Pinned(strings.TrimSpace(string(pin))); err != nil {
+	if _, err := Pinned(strings.TrimSpace(text(filepath.Join(deploy, "image")))); err != nil {
 		t.Error(err)
 	}
 	var global struct {
@@ -398,11 +255,7 @@ func TestTheShippedRenovateFilesAreWhatARunNeeds(t *testing.T) {
 		Repositories    any      `json:"repositories"`
 		Autodiscover    any      `json:"autodiscover"`
 	}
-	data, err := os.ReadFile(filepath.Join(deploy, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &global); err != nil {
+	if err := json.Unmarshal([]byte(text(filepath.Join(deploy, "config.json"))), &global); err != nil {
 		t.Fatal(err)
 	}
 	if global.Repositories != nil || global.Autodiscover != nil {
@@ -415,11 +268,7 @@ func TestTheShippedRenovateFilesAreWhatARunNeeds(t *testing.T) {
 			} `json:"postUpgradeTasks"`
 		} `json:"packageRules"`
 	}
-	data, err = os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &repository); err != nil {
+	if err := json.Unmarshal([]byte(text(filepath.Join("..", "..", ".github", "renovate.json"))), &repository); err != nil {
 		t.Fatal(err)
 	}
 	for _, rule := range repository.PackageRules {

@@ -18,12 +18,12 @@ from django.utils import timezone
 
 from hq.platform.core import bindings
 from hq.platform.core.attribution import bound
-from hq.platform.core.models import AgentIdentity, AgentSignIn
+from hq.platform.core.models import AgentIdentity, AgentSignIn, LinkedAccount
 lazy from hq.platform.core.audit import say_on_save
 
 from . import agent_devices, denials
 from .doors import Attribution
-from .linked_accounts import SIGN_IN, signed_in_as
+from .linked_accounts import signed_in_as
 from .projection import projected
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, Principal, agent_subject, subject_of, subject_parts
@@ -62,7 +62,9 @@ def tools_changed(aimed: Aimed) -> None:
 def persons_tools_changed(user) -> None:
     """Say that the tools listed to every agent a person signed in changed: their role did."""
 
-    keys = frozenset(user.linked_accounts.filter(provider=SIGN_IN).values_list("login", flat=True))
+    keys = frozenset(
+        user.linked_accounts.filter(provider=LinkedAccount.Provider.SIGN_IN).values_list("login", flat=True)
+    )
     if keys:
         tools_changed(lambda principal: principal.person_key in keys)
 

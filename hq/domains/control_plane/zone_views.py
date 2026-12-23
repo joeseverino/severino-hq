@@ -439,12 +439,13 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
                         "id": f"zone-{slugify(insight['label'])}",
                         "title": insight["label"],
                         "lede": insight["detail"],
-                        "body_template": "control_plane/_insight_rows.html",
-                        "table": short_list(
-                            insight["label"],
-                            (
-                                (Cell(each["title"], each["url"]).beside(Phrase(each["badge"], each["status"])),)
-                                for each in insight["rows"]
+                        "bodies": (
+                            short_list(
+                                insight["label"],
+                                (
+                                    (Cell(each["title"], each["url"]).beside(Phrase(each["badge"], each["status"])),)
+                                    for each in insight["rows"]
+                                ),
                             ),
                         ),
                     },

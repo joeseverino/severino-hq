@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"net"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
@@ -115,11 +115,7 @@ func Tailnet(ctx context.Context, socket, path string) ([]byte, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("tailscaled answered %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, tailnetLimit+1))
-	if err == nil && len(data) > tailnetLimit {
-		return nil, errors.New("tailscaled's answer is larger than one can be")
-	}
-	return data, err
+	return bounded.Read(response.Body, tailnetLimit, errors.New("tailscaled's answer is larger than one can be"))
 }
 
 // tailnetLockStatus is the daemon's answer at /localapi/v0/tka/status, the

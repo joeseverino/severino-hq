@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,11 +29,16 @@ const running = "ghcr.io/joeseverino/severino-hq/composition@" + digest
 const signedBy = "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp " +
 	`^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$ `
 
+// handover is the release's own hq-host, run in the deploy's place.
+const handover = "/hq-host release --stage "
+
 // setupCall is the start of every run of the host's playbook.
 const setupCall = "docker run --pull never --rm --name severino-hq-setup-"
 
 // fakeHost is a deploy host: the files under root, and what its docker and
-// systemd hold, which the programs hq-host runs there read and change.
+// systemd hold, which the programs hq-host runs there read and change. A
+// secret on any command line, and a container docker would refuse or one that
+// runs before what confines it, fails the test whatever it is of.
 type fakeHost struct {
 	hosttest.Programs
 	t    *testing.T
@@ -69,10 +75,103 @@ type fakeHost struct {
 	containers            map[string]string
 	// runners, runnerUser and sudoRules are the Actions runner units, the
 	// account the one runs as, and what root's `sudo -l -U` lists for it.
-	runners    []string
+	runners []string
+	// handed is the release's own hq-host, as the deploy hands over to it.
+	handed     *exec.Cmd
 	runnerUser string
 	sudoRules  string
+	// ran is each container run, networks what docker says of each network, and
+	// tables what nft was last given for each table.
+	ran              []ran
+	networks, tables map[string]string
 }
+
+// ran is a container as docker is asked to run it, and each file it found
+// lent to it while it ran, by its path inside.
+type ran struct {
+	args  []string
+	files map[string]string
+}
+
+// under is the name of each file lent in the directory dir, in order.
+func (r ran) under(dir string) []string {
+	var names []string
+	for path := range r.files {
+		if name, ok := strings.CutPrefix(path, dir+"/"); ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// told is what the container is told, by each variable's name.
+func (r ran) told() map[string]string {
+	env := map[string]string{}
+	for i, arg := range r.args {
+		if arg == "--env" {
+			name, value, _ := strings.Cut(r.args[i+1], "=")
+			env[name] = value
+		}
+	}
+	return env
+}
+
+// value is what follows flag in args, "" where it is not there.
+func value(args []string, flag string) string {
+	if i := slices.Index(args, flag); i >= 0 {
+		return args[i+1]
+	}
+	return ""
+}
+
+// keep keeps a container as it runs, held to what docker and the kernel
+// hold one to: a mount's source is there, and a network an egress table
+// confines has its table loaded first. The file its environment is read from
+// is root's alone.
+func (f *fakeHost) keep(args []string) {
+	box := ran{args: args, files: map[string]string{}}
+	for i, arg := range args {
+		source, target, ok := bind(arg)
+		if i == 0 || args[i-1] != "--mount" || !ok || !strings.HasPrefix(source, f.root) {
+			continue
+		}
+		if err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+			if path == f.machine.Lib {
+				return filepath.SkipDir // The tree is the image's own.
+			}
+			if err == nil && entry.Type().IsRegular() {
+				inside, _ := filepath.Rel(source, path)
+				box.files[filepath.Join(target, inside)] = text(path)
+			}
+			return err
+		}); err != nil {
+			f.t.Errorf("a container is lent what is not there: %v", err)
+		}
+	}
+	for _, confined := range []confinement{renovateEgress, automationEgress, listenerEgress} {
+		if value(args, "--network") == confined.network && f.tables[confined.table] == "" {
+			f.t.Errorf("a container runs on %s, and its egress table is not loaded", confined.network)
+		}
+	}
+	if env := value(args, "--env-file"); env != "" {
+		if info, err := os.Lstat(env); err != nil || info.Mode().Perm() != 0o400 {
+			f.t.Errorf("the environment file is %v (%v)", info, err)
+		}
+		box.files["--env-file"] = text(env)
+	}
+	f.ran = append(f.ran, box)
+}
+
+// network is what docker says of a network made as args ask.
+func network(args []string) string {
+	bridge, _ := strings.CutPrefix(value(args, "--opt"), bridgeName+"=")
+	return fmt.Sprintf(`{"Name":%q,"Driver":%q,"EnableIPv6":%t,"IPAM":{"Config":[{"Subnet":%q}]},"Options":{%q:%q}}`,
+		args[len(args)-1], value(args, "--driver"), !slices.Contains(args, "--ipv6=false"), value(args, "--subnet"), bridgeName, bridge)
+}
+
+// secrets is the start of each secret the tests hold.
+var secrets = []string{"sentinel", exampleToken, "example-token-"}
 
 // sudoListing is sudo-rs's listing of an account's rules, as root sees it.
 const sudoListing = "Matching Defaults entries for %[1]s on example:\n    env_reset, secret-marker-example\n\nUser %[1]s may run the following commands on example:\n%[2]s"
@@ -93,6 +192,11 @@ func (f *fakeHost) Loaded(context.Context, string) ([]string, error) { return f.
 // the container is made, which is what makes it HQ's own to a pass that finds
 // it (RunsDir), and runs it without: the label differs each time.
 func (f *fakeHost) command(ctx context.Context, name string, args ...string) *hostcore.Cmd {
+	for _, held := range secrets {
+		if strings.Contains(strings.Join(args, " "), held) {
+			f.t.Errorf("a secret is on a command line: %s %q", name, args)
+		}
+	}
 	if name == "docker" && (args[0] == "run" || args[0] == "create") {
 		label := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--label="+RunLabel+"=") })
 		if label < 0 {
@@ -117,11 +221,16 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 	if c.Is(f.fail...) {
 		return c.Fails(f.failSays)
 	}
+	if c.Is("docker run ") {
+		f.keep(c.Args[1:])
+	}
 	if held, err := f.rehearsal.answer(c); held {
 		return err
 	}
 	last := c.Args[len(c.Args)-1]
 	switch {
+	case strings.Contains(c.Line, handover):
+		f.handed = c.Cmd
 	case c.Is(signedBy):
 		f.trusted[last] = true
 	case c.Args[0] == "systemctl":
@@ -130,8 +239,13 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 		return f.docker(c, last)
 	case c.Line == "sudo -n -l -U "+f.runnerUser:
 		return c.Says(f.sudoRules)
+	case c.Line == "nft -f -":
+		rules := c.Given()
+		f.tables[strings.Fields(rules)[2]] = rules
 	case c.Is("cp -a "):
 		return os.CopyFS(last, os.DirFS(c.Args[2]))
+	case c.Is("cp "):
+		return copied(c.Args[len(c.Args)-2], last)
 	case c.Is("sqlite3 "):
 		return c.Runs()
 	}
@@ -205,6 +319,13 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 			f.t.Errorf("%s is pulled, and its signature was never verified", last)
 		}
 		f.images[last] = true
+	case c.Is("docker network create "):
+		f.networks[last] = network(c.Args)
+	case c.Is("docker network inspect "):
+		if f.networks[last] == "" {
+			return c.Fails("network " + last + " not found")
+		}
+		return c.Says(f.networks[last])
 	case c.Is("docker volume create"):
 		f.made[last] = true
 	case c.Is("docker volume rm"):
@@ -308,6 +429,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 	lib := filepath.Join(root, "lib")
 	f := &fakeHost{t: t, root: root, image: filepath.Join(root, "image", "app"),
 		images: map[string]bool{running: true, keptRunner: true, next: true}, made: map[string]bool{}, trusted: map[string]bool{}, containers: map[string]string{}, enabled: map[string]bool{},
+		networks: map[string]string{}, tables: map[string]string{},
 		runners: []string{"actions.runner.example.service"}, runnerUser: "deployer",
 		sudoRules: fmt.Sprintf(sudoListing, "deployer", "    (root) NOPASSWD: "+filepath.Join(lib, "deploy", "bin", "hq-host")+" deploy *\n")}
 	f.Answer = f.answer
@@ -336,7 +458,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 			t.Errorf("runs outlived the work they registered for: %v", left)
 		}
 	})
-	for _, dir := range []string{"systemd", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "acme", "seal", "state/seal"} {
+	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "acme", "seal", "state/seal"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -359,6 +481,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(lib, AutomationImage), keptRunner+"\n")
+	put(t, filepath.Join(lib, SetupPlaybook), "- hosts: all\n")
 	for name, body := range map[string]string{
 		"deploy/bin/hq-host":        "#!/bin/sh\n",
 		SetupPlaybook:               "- hosts: all\n",

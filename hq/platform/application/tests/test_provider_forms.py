@@ -99,8 +99,6 @@ class ResourceFormViewTests(TestCase):
         self.assertRedirects(added, reverse("control_plane:detail", kwargs={"key": created.key}))
         self.assertIn("Added “app.example.com at 10.0.0.10”", text(added))
         self.assertEqual((created.key, created.spec, created.enabled), ("app-example-com-dns", REWRITE, True))
-        # Left blank, the next topology import would read it as a change.
-        self.assertTrue(created.desired_fingerprint)
 
         edit = reverse("control_plane:edit", kwargs={"key": created.key})
         self.assertContains(self.client.get(edit), "old name stops resolving")

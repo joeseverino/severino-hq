@@ -1,15 +1,15 @@
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from numbers import Number
-from typing import Annotated, Any, Literal, override
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from dataclasses import replace
 
 from django import template
 from django.http import HttpRequest
 from django.template import Context
-from django.template.base import FilterExpression, Parser, Token, token_kwargs
+from django.template.base import Parser, Token, token_kwargs
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
 from django.utils.html import conditional_escape, escape
@@ -19,14 +19,11 @@ lazy from django.conf import settings
 from hq.platform.application.absence import Absent, DoesNotApply
 from hq.platform.application.describe import Describe
 from hq.platform.application.display_words import Code
-from hq.platform.application.doors import interface_label as _interface_label
 from hq.platform.application.entity_links import (
     Addressed,
     EntityLink,
-    connection_anchor as anchor,
     declared_link as declared,
     entity_link,
-    kind_label as label,
     record_link,
 )
 from hq.platform.application.labels import (
@@ -60,7 +57,6 @@ from hq.platform.application.ui import (
     ended as _ended,
     measured as _measured,
     no_value,
-    urgencies,
 )
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url as _web_url
@@ -71,11 +67,9 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.request import identity as request_identity
-lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
 register = template.Library()
-register.filter("urgencies", urgencies)
 
 # The one form a link to a page outside HQ takes, whichever tag writes it.
 OUTSIDE_LINK = "partials/_outside_link.html"
@@ -238,10 +232,9 @@ def money_whole(value: Any) -> str:
 def or_empty(value: object) -> SafeString | Number:
     """The value, or the one muted mark for a value that is not there.
 
-    Built in, so every HQ and extension template has it without a load. What
+    Built in, so every template has it without a load. What
     is missing is ``ui.no_value``'s: zero is a value and is shown. A number
-    passes as it is; anything else is escaped text. Markup
-    around the value is ``{% present %}``'s.
+    passes as it is; anything else is escaped text.
     """
     if isinstance(value, Absent):
         return absence(value)
@@ -250,40 +243,6 @@ def or_empty(value: object) -> SafeString | Number:
     if not isinstance(value, bool) and isinstance(value, Number):
         return value
     return printed(value)
-
-
-def present(content: Callable[[], str], value: Annotated[Any, Describe("The value whose markup it holds.")]) -> str:
-    """``{% present repo.release %}{% entity repo.release.link %}{% endpresent %}``:
-    what the tag encloses, drawn only when ``value`` is there, and otherwise
-    the mark ``or_empty`` draws, for a value shown in markup (a ``<code>``, a
-    link, a status, an include) that the filter cannot hold. An absence is
-    drawn with its reason."""
-
-    if isinstance(value, Absent):
-        return absence(value)
-    return empty_value() if no_value(value) else content()
-
-
-class PresentNode(template.Node):
-    child_nodelists = ("nodelist",)
-
-    def __init__(self, value: FilterExpression, nodelist: template.NodeList) -> None:
-        self.value = value
-        self.nodelist = nodelist
-
-    @override
-    def render(self, context: Context) -> str:
-        return present(lambda: self.nodelist.render(context), self.value.resolve(context))
-
-
-@register.tag("present")
-def present_tag(parser: Parser, token: Token) -> PresentNode:
-    bits = token.split_contents()
-    if len(bits) != 2:
-        raise template.TemplateSyntaxError("present takes one value: {% present value %}...{% endpresent %}")
-    nodelist = parser.parse(("endpresent",))
-    parser.delete_first_token()
-    return PresentNode(parser.compile_filter(bits[1]), nodelist)
 
 
 def _instant(value: object) -> date | datetime | None:
@@ -408,15 +367,6 @@ def expiry(value: object) -> str:
     """``{{ not_after|expiry }}``: "Expires in 87 days · Dec 22", the one phrasing HQ uses for an end date."""
 
     return expiry_phrase(str(value or ""))
-
-
-@register.filter
-def readable(value: object) -> str:
-    """A value that may be an ISO 8601 timestamp: ``when`` if it is, as it came if not."""
-
-    if not isinstance(value, str) or "T" not in value:
-        return printed(value)
-    return when(value)
 
 
 def _request(context: Context) -> HttpRequest | None:
@@ -554,7 +504,7 @@ CELL_LINE = Part(
     cell_line %}`. Its words alone are `{% cell_line text=... url=... %}`. Markup is its block, its
     second line after `{% detail %}`: `{% cell_line %}{% entity link %}{% detail %}Docker host{%
     endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
-    of its own. No template writes a `<br>`: the `line-break` shape refuses one, in an extension too.
+    of its own. No template writes a `<br>`.
     """,
     partial="partials/_cell_line.html",
     parts=("content", "detail"),
@@ -574,7 +524,6 @@ CELL_LINE = Part(
     },
     bare_with="text",
     shape=_cell_line_frame,
-    public=True,
     example='{% cell_line %}{% entity "machine"|entity_of:"example-host-01" %}{% detail %}Docker host{% endcell_line %}',
 )
 
@@ -602,33 +551,10 @@ compile_cell_line.__wrapped__ = CELL_LINE  # type: ignore[attr-defined]  # a fun
 
 
 @register.filter
-def interface_label(value: str | Iterable[str] | None) -> str:
-    """An interface, or a list of them joined, as the audit log names it: ``mcp`` reads "MCP"."""
-
-    if isinstance(value, str):
-        return _interface_label(value)
-    return ", ".join(_interface_label(interface) for interface in value or ())
-
-
-@register.filter
-def kind_label(kind: object) -> str:
-    """What a registry kind is called in a sentence: ``tailscale.device`` reads "Tailnet device"."""
-
-    return label(str(kind or ""))
-
-
-@register.filter
 def entity_of(kind: object, identity: object) -> EntityLink:
     """``{% entity "machine"|entity_of:name %}``: the link builder's answer for one thing."""
 
     return entity_link(str(kind), str(identity or ""))
-
-
-@register.filter
-def declared_link(link: Any) -> EntityLink:
-    """A link an emitter declared (a label and a url), as an entity mention."""
-
-    return declared(link.label, link.url)
 
 
 @register.filter
@@ -651,13 +577,6 @@ def record(row: Addressed | None, section: object = "") -> EntityLink | None:
     return None if row is None else record_link(row, str(section or ""))
 
 
-@register.filter
-def connection_anchor(ref: object) -> str:
-    """The id of a connection's row, the target of its entity link."""
-
-    return anchor(str(ref or ""))
-
-
 # An identifier: a key, a hostname, an address, a path, a port spec. Anything
 # with a character plain prose does not use.
 _IDENTIFIER = re.compile(r"[-_./:@=#]")
@@ -676,7 +595,6 @@ def reads_as_code(text: str) -> bool:
 _CODE_SPAN = re.compile(r"`([^`]+)`")
 
 
-@register.filter(is_safe=True)
 def code_spans(value: object) -> SafeString:
     """Prose written as Markdown, each code span in it drawn as code; the
     rest of Markdown is shown as written, since one card is no reason for a
@@ -728,13 +646,6 @@ def web_url(value: object) -> str:
     return _web_url(value)
 
 
-@register.filter
-def named_links(text: str) -> tuple[EntityLink | str, ...]:
-    """Free text as plain stretches and the links of the names HQ knows in
-    it, for ``partials/_linked_text.html``."""
-    return _named_links(text)
-
-
 @answers(register)
 def demo_facts() -> tuple[Fact, ...]:
     """What a visitor to a saved copy may try, each leading to the page it names."""
@@ -776,7 +687,6 @@ OUTSIDE = Part(
         "modal": Option(about="The dialog it opens where script runs, the page being its fallback."),
         "entity": Option(about="The kind of thing it names, as `data-entity`."),
     },
-    public=True,
     example='{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}',
 )
 slotted(OUTSIDE, library=register)
@@ -787,7 +697,6 @@ slotted(
         name="empty_value",
         about="The mark for a value that is not there, where there is no value to test; `|or_empty` tests one.",
         function=empty_value,
-        public=True,
         example="{% empty_value %}",
     ),
 )
@@ -805,7 +714,6 @@ slotted(
         """,
         about="The middle dot between two parts of one line, written after the first.",
         function=dot,
-        public=True,
         example=tags.DOT,
         states=tags.DOT_STATES,
     ),
@@ -817,7 +725,6 @@ slotted(
         name="arrow",
         about="The arrow that ends a link onward, written after its last word.",
         function=arrow,
-        public=True,
         example='<a href="/example/">All of them{% arrow %}</a>',
         states=tags.ARROW_STATES,
     ),
@@ -829,18 +736,7 @@ slotted(
         name="entity",
         about="One thing named, as the link builder answered for it: a link to its page, or its name.",
         function=entity,
-        public=True,
         example=tags.ENTITY,
         states=tags.ENTITY_STATES,
     ),
-)
-# The template contract reads a tag's declaration from what it wraps.
-present_tag.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
-    purpose=Purpose.VALUES,
-    name="present",
-    about="What it encloses, drawn only when the value is there, else the mark for a missing value.",
-    function=present,
-    public=True,
-    example=tags.PRESENT,
-    states=tags.PRESENT_STATES,
 )

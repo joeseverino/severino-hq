@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -30,45 +29,65 @@ func (f *fakeHost) verify(t *testing.T) []string {
 	return drift
 }
 
-func TestAHostThatIsItsReleaseHasNoDrift(t *testing.T) {
-	f := synced(t)
-
-	if drift := f.verify(t); len(drift) != 0 {
-		t.Errorf("drift on a synced host: %v", drift)
-	}
-}
-
-func TestEveryKindOfDriftIsNamed(t *testing.T) {
-	f := synced(t)
-	if err := os.WriteFile(filepath.Join(f.machine.Lib, "deploy", "bin", "hq-host"), []byte("#!/bin/sh\necho edited\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.machine.Lib, "deploy", "bin", "planted"), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(filepath.Join(f.machine.Lib, "hq", "config", "controller.json"))
-
-	drift := strings.Join(f.verify(t), "\n")
-
-	for _, want := range []string{
-		"deploy/bin/hq-host differs from the image's",
-		"deploy/bin/planted is not the image's",
-		"hq/config/controller.json is missing from the tree",
-	} {
-		if !strings.Contains(drift, want) {
-			t.Errorf("not reported: %s\n%s", want, drift)
+// Each way a host differs from its release, in its tree or in what the
+// runner may run as root, is a drift that names it; a host as its release
+// left it, the runner's one rendered rule with it, has none. No drift prints
+// the rules.
+func TestEachDriftIsNamed(t *testing.T) {
+	rules := func(rules string) func(*fakeHost, string) {
+		return func(f *fakeHost, program string) {
+			f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    "+strings.ReplaceAll(rules, "<program>", program)+"\n")
 		}
 	}
-}
+	also := func(rule string) func(*fakeHost, string) {
+		return func(f *fakeHost, program string) {
+			f.sudoRules += "    (root) NOPASSWD: " + strings.ReplaceAll(rule, "<program>", program) + "\n"
+		}
+	}
+	writes := func(path, body string) func(*fakeHost, string) {
+		return func(f *fakeHost, _ string) { put(t, filepath.Join(f.machine.Lib, path), body) }
+	}
+	for name, c := range map[string]struct {
+		arrange func(f *fakeHost, program string)
+		says    string
+	}{
+		"none":                     {func(*fakeHost, string) {}, ""},
+		"none with the rule alone": {rules("(root) NOPASSWD: <program> deploy *"), ""},
 
-func TestATreeFromAnotherImageIsDrift(t *testing.T) {
-	f := synced(t)
-	put(t, filepath.Join(f.machine.Lib, ".source"), "image sha256:other\n")
+		"an edited program": {writes("deploy/bin/hq-host", "edited"), "deploy/bin/hq-host differs from the image's"},
+		"a planted program": {writes("deploy/bin/planted", ""), "deploy/bin/planted is not the image's"},
+		"a missing file": {func(f *fakeHost, _ string) {
+			os.Remove(filepath.Join(f.machine.Lib, "hq", "config", "controller.json"))
+		}, "hq/config/controller.json is missing from the tree"},
+		"a tree from another image": {writes(".source", "image sha256:other\n"), "sha256:other"},
 
-	drift := f.verify(t)
+		"unrestricted sudo":             {rules("(ALL : ALL) ALL"), "deployer may run any command through sudo"},
+		"no rule":                       {rules("(root) NOPASSWD: /usr/bin/true"), "deployer has no NOPASSWD sudo rule for <program> deploy *"},
+		"a rule that asks a password":   {rules("(root) <program> deploy *"), "deployer has no NOPASSWD sudo rule"},
+		"a rule for another subcommand": {rules("(root) NOPASSWD: <program> deployed"), "deployer has no NOPASSWD sudo rule"},
+		"a command HQ does not render":  {also("/usr/local/lib/example/retired *"), "deployer may run /usr/local/lib/example/retired * through sudo, which HQ does not render"},
+		"a runner granted the setup":    {also("<program> setup *"), "deployer may run <program> setup * through sudo, which HQ does not render"},
+		"a widened rule":                {also("<program> *"), "deployer may run <program> * through sudo, which HQ does not render"},
+		"a listing without commands":    {func(f *fakeHost, _ string) { f.sudoRules = "User deployer is not allowed to run sudo on example.\n" }, "has no list of commands"},
+		"rules that cannot be listed":   {func(f *fakeHost, _ string) { f.fail, f.failSays = []string{"sudo -n -l"}, "sudo-rs: the flag is set\n" }, "could not list deployer's sudo rules: sudo-rs: the flag is set"},
+		"a runner that runs as root":    {func(f *fakeHost, _ string) { f.runnerUser = "root" }, "the Actions runner runs as 'root'"},
+		"two runners":                   {func(f *fakeHost, _ string) { f.runners = append(f.runners, "actions.runner.other.service") }, "expected one Actions runner unit"},
+		"no runner":                     {func(f *fakeHost, _ string) { f.runners = nil }, "expected one Actions runner unit, found: none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := synced(t)
+			program := filepath.Join(f.machine.Lib, "deploy", "bin", "hq-host")
+			c.arrange(f, program)
 
-	if !slices.ContainsFunc(drift, func(line string) bool { return strings.Contains(line, "sha256:other") }) {
-		t.Errorf("a tree from another image was not reported: %v", drift)
+			drift := strings.Join(f.verify(t), "\n")
+
+			if want := strings.ReplaceAll(c.says, "<program>", program); !strings.Contains(drift, want) || (want == "") != (drift == "") {
+				t.Errorf("not reported: %q\n%s", want, drift)
+			}
+			if strings.Contains(drift, "secret-marker-example") {
+				t.Error("verify printed the sudo rules")
+			}
+		})
 	}
 }
 
@@ -78,71 +97,5 @@ func TestAHostWhereHQIsNotRunningCannotBeVerified(t *testing.T) {
 
 	if _, err := f.machine.Verify(context.Background()); err == nil {
 		t.Fatal("verified against no running image")
-	}
-}
-
-func TestTheRunnersRenderedRulesAreNoDrift(t *testing.T) {
-	f := synced(t)
-	program := filepath.Join(f.machine.Lib, "deploy", "bin", "hq-host")
-	f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    (root) NOPASSWD: "+program+" deploy *\n")
-
-	if drift := f.verify(t); len(drift) != 0 {
-		t.Errorf("drift on a runner with HQ's rules: %v", drift)
-	}
-}
-
-func TestEachRunnerSudoFaultIsDrift(t *testing.T) {
-	for name, c := range map[string]struct {
-		arrange func(f *fakeHost, program string)
-		says    string
-	}{
-		"a runner with unrestricted sudo": {func(f *fakeHost, _ string) {
-			f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    (ALL : ALL) ALL\n")
-		}, "deployer may run any command through sudo"},
-		"a runner without the rule": {func(f *fakeHost, _ string) {
-			f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    (root) NOPASSWD: /usr/bin/true\n")
-		}, "deployer has no NOPASSWD sudo rule for <program> deploy *"},
-		"a runner whose rule asks for a password": {func(f *fakeHost, program string) {
-			f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    (root) "+program+" deploy *\n")
-		}, "deployer has no NOPASSWD sudo rule"},
-		"a runner whose rule runs another subcommand": {func(f *fakeHost, program string) {
-			f.sudoRules = fmt.Sprintf(sudoListing, f.runnerUser, "    (root) NOPASSWD: "+program+" deployed\n")
-		}, "deployer has no NOPASSWD sudo rule"},
-		"a runner granted a command HQ does not render": {func(f *fakeHost, _ string) {
-			f.sudoRules += "    (root) NOPASSWD: /usr/local/lib/example/retired *\n"
-		}, "deployer may run /usr/local/lib/example/retired * through sudo, which HQ does not render"},
-		"a runner granted the setup": {func(f *fakeHost, program string) {
-			f.sudoRules += "    (root) NOPASSWD: " + program + " setup *\n"
-		}, "deployer may run <program> setup * through sudo, which HQ does not render"},
-		"a runner whose HQ rule is widened": {func(f *fakeHost, program string) {
-			f.sudoRules += "    (root) NOPASSWD: " + program + " *\n"
-		}, "deployer may run <program> * through sudo, which HQ does not render"},
-		"a listing without commands": {func(f *fakeHost, _ string) {
-			f.sudoRules = "User deployer is not allowed to run sudo on example.\n"
-		}, "has no list of commands"},
-		"a runner whose sudo rules cannot be listed": {func(f *fakeHost, _ string) {
-			f.fail = []string{"sudo -n -l"}
-			f.failSays = "sudo-rs: The \"no new privileges\" flag is set, which prevents sudo from running as root.\n"
-		}, "could not list deployer's sudo rules: sudo-rs: The \"no new privileges\" flag is set"},
-		"a runner that runs as root": {func(f *fakeHost, _ string) { f.runnerUser = "root" }, "the Actions runner runs as 'root'"},
-		"two runners": {func(f *fakeHost, _ string) {
-			f.runners = append(f.runners, "actions.runner.other.service")
-		}, "expected one Actions runner unit"},
-		"no runner": {func(f *fakeHost, _ string) { f.runners = nil }, "expected one Actions runner unit, found: none"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := synced(t)
-			program := filepath.Join(f.machine.Lib, "deploy", "bin", "hq-host")
-			c.arrange(f, program)
-
-			drift := strings.Join(f.verify(t), "\n")
-
-			if want := strings.ReplaceAll(c.says, "<program>", program); !strings.Contains(drift, want) {
-				t.Errorf("not reported: %s\n%s", want, drift)
-			}
-			if strings.Contains(drift, "secret-marker-example") {
-				t.Error("verify printed the sudo rules")
-			}
-		})
 	}
 }

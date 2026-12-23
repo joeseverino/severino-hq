@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -41,9 +42,9 @@ func unitValue(t *testing.T, file, key string) string {
 	return value
 }
 
-// unitRuleBreaks is every way the units shipped in dir break the rules that
-// keep a drop-in from silently replacing a unit's command and an account
-// from being one the host cannot resolve.
+// unitRuleBreaks is every way the units shipped in dir break the rules a unit
+// keeps: its drop-ins, its accounts, who reaches its socket, its failed
+// connections, its start limit and what lets the subcommand it runs reach sudo.
 func unitRuleBreaks(t *testing.T, dir string) []string {
 	t.Helper()
 	shipped, err := Shipped(dir)
@@ -54,7 +55,44 @@ func unitRuleBreaks(t *testing.T, dir string) []string {
 		return unitValue(t, filepath.Join(dir, name), key)
 	}
 	breaks := append(dropInCommandBreaks(read, shipped), numericAccountBreaks(read, shipped)...)
-	return append(breaks, uncollectedConnectionBreaks(t, dir, shipped)...)
+	breaks = append(breaks, openSocketBreaks(t, dir, shipped)...)
+	breaks = append(breaks, uncollectedConnectionBreaks(t, dir, shipped)...)
+	breaks = append(breaks, startLimitBreaks(t, dir, shipped)...)
+	return append(breaks, sudoUnitBreaks(t, dir, shipped)...)
+}
+
+// A Unix socket is every account's unless its SocketMode= says otherwise
+// (systemd.socket(5)), so each states it, and is shut to others there or by
+// its directory: as tmpfiles makes that, which is before systemd binds in it,
+// or as DirectoryMode= does where tmpfiles does not.
+func openSocketBreaks(t *testing.T, dir string, shipped []string) []string {
+	t.Helper()
+	made := map[string]string{}
+	for _, rule := range deployLines(t, "tmpfiles/severino-hq.conf") {
+		made[rule[1]] = rule[2]
+	}
+	shut := func(mode string) bool {
+		bits, err := strconv.ParseUint(mode, 8, 32)
+		return err == nil && bits&0o7 == 0
+	}
+	var breaks []string
+	for _, socket := range shipped {
+		if !strings.HasSuffix(socket, ".socket") || strings.Contains(socket, "/") {
+			continue
+		}
+		mode, _ := effective(t, dir, socket, "SocketMode")
+		directory, _ := effective(t, dir, socket, "DirectoryMode")
+		_, addresses := effective(t, dir, socket, "ListenStream")
+		for _, address := range addresses {
+			if !strings.HasPrefix(address, "/") {
+				continue
+			}
+			if around := cmp.Or(made[filepath.Dir(address)], directory); mode == "" || !shut(mode) && !shut(around) {
+				breaks = append(breaks, fmt.Sprintf("%s binds %s with SocketMode=%q in a directory of mode %q: it must state its mode, and one of the two must shut out others", socket, address, mode, around))
+			}
+		}
+	}
+	return breaks
 }
 
 // systemd keeps a failed unit loaded until it is reset, unless its
@@ -116,26 +154,23 @@ func TestTheShippedUnitsKeepTheirRules(t *testing.T) {
 	for _, broken := range unitRuleBreaks(t, shippedUnits) {
 		t.Error(broken)
 	}
-	for _, broken := range sudoUnitBreaks(t, shippedUnits) {
-		t.Error(broken)
-	}
 }
 
 // A service that hits systemd's start limit fails the path unit or timer that
 // started it, and a failed path unit watches nothing until started again, so
 // no service HQ ships may end with a start limit.
-func TestNoShippedServiceHasAStartLimit(t *testing.T) {
-	shipped, err := Shipped(shippedUnits)
-	if err != nil {
-		t.Fatal(err)
-	}
+func startLimitBreaks(t *testing.T, dir string, shipped []string) []string {
+	t.Helper()
+	var breaks []string
 	for _, unit := range shipped {
-		if strings.HasSuffix(unit, ".service") {
-			if limit, _ := effective(t, shippedUnits, unit, "StartLimitIntervalSec"); limit != "0" {
-				t.Errorf("%s ends with StartLimitIntervalSec=%q, not 0", unit, limit)
-			}
+		if !strings.HasSuffix(unit, ".service") {
+			continue
+		}
+		if limit, _ := effective(t, dir, unit, "StartLimitIntervalSec"); limit != "0" {
+			breaks = append(breaks, fmt.Sprintf("%s ends with StartLimitIntervalSec=%q, not 0", unit, limit))
 		}
 	}
+	return breaks
 }
 
 // execsSudo is each controller file that runs sudo, and the hq-host
@@ -151,12 +186,8 @@ var execsSudo = map[string]string{
 // with the no-new-privileges flag set, which NoNewPrivileges= sets and
 // DynamicUser= implies (systemd.exec(5)). The setting is the one systemd
 // ends with, across the unit's file and every drop-in that reaches it.
-func sudoUnitBreaks(t *testing.T, dir string) []string {
+func sudoUnitBreaks(t *testing.T, dir string, shipped []string) []string {
 	t.Helper()
-	shipped, err := Shipped(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var breaks []string
 	for _, unit := range shipped {
 		if strings.Contains(unit, "/") {
@@ -265,25 +296,6 @@ func TestOnlyTheseFilesRunSudo(t *testing.T) {
 	}
 }
 
-func TestAUnitThatKeepsSudoFromStartingIsNamed(t *testing.T) {
-	for _, c := range []struct{ write, body, named string }{
-		{"severino-hq-script-drift.service.d/40-harden.conf", "[Service]\nNoNewPrivileges=yes\n", ""},
-		{"severino-hq-.service.d/40-harden.conf", "[Service]\nNoNewPrivileges=true\n", ""},
-		{"severino-hq-script-drift.service.d/20-dynamic.conf", "[Service]\nDynamicUser=on\n", ""},
-		// Emptied, the unit's own widening leaves the shared sandbox's flag.
-		{"severino-hq-script-drift.service.d/30-sandbox.conf", "", "severino-hq-.service.d/20-sandbox.conf"},
-	} {
-		t.Run(c.write, func(t *testing.T) {
-			dir := copyUnits(t)
-			put(t, filepath.Join(dir, c.write), c.body)
-			named := cmp.Or(c.named, c.write)
-			if breaks := sudoUnitBreaks(t, dir); len(breaks) != 1 || !strings.HasPrefix(breaks[0], named+" ") {
-				t.Errorf("named %v, want %s alone", breaks, named)
-			}
-		})
-	}
-}
-
 // copyUnits is the shipped unit directory, copied where a case may break it.
 func copyUnits(t *testing.T) string {
 	t.Helper()
@@ -295,31 +307,34 @@ func copyUnits(t *testing.T) string {
 }
 
 func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
-	for _, c := range []struct {
-		name  string
+	const sudoRuns = "severino-hq-script-drift.service.d/"
+	for name, c := range map[string]struct {
 		write map[string]string
-		drop  string
+		named string
 	}{
-		{name: "a drop-in that replaces the command", write: map[string]string{"severino-hq-web.service.d/20-exec.conf": "[Service]\nExecStart=\nExecStart=/bin/true\n"}},
-		{name: "an account by number", write: map[string]string{"severino-hq-unit.socket.d/10-owner.conf": "[Socket]\nSocketUser=10001\n"}},
-		{name: "a connection's instance kept once failed", write: map[string]string{"severino-hq-sign-web@.service.d/10-keep.conf": "[Unit]\nCollectMode=inactive\n"}},
-		{name: "a socket that accepts, with no collect mode", write: map[string]string{
-			"example.socket":   "[Socket]\nListenStream=/run/example.sock\nAccept=yes\n",
-			"example@.service": "[Service]\nExecStart=/bin/true\n",
-		}},
+		"a drop-in that replaces the command":      {map[string]string{"severino-hq-web.service.d/20-exec.conf": "[Service]\nExecStart=\nExecStart=/bin/true\n"}, "severino-hq-web.service.d/20-exec.conf"},
+		"an account by number":                     {map[string]string{"severino-hq-unit.socket.d/10-owner.conf": "[Socket]\nSocketUser=10001\n"}, "severino-hq-unit.socket.d/10-owner.conf"},
+		"a connection's instance kept once failed": {map[string]string{"severino-hq-sign-web@.service.d/10-keep.conf": "[Unit]\nCollectMode=inactive\n"}, "severino-hq-sign-web.socket"},
+		"a socket that accepts, never collected": {map[string]string{
+			"example.socket":   "[Socket]\nListenStream=/run/example.sock\nSocketMode=0600\nAccept=yes\n",
+			"example@.service": "[Unit]\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/true\n",
+		}, "example.socket"},
+		"a socket of no stated mode":         {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nDirectoryMode=0700\n"}, "example.socket"},
+		"a socket open to every account":     {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nSocketMode=0666\n"}, "example.socket"},
+		"a service with a start limit":       {map[string]string{"example.service": "[Service]\nExecStart=/bin/true\n"}, "example.service"},
+		"sudo kept from starting":            {map[string]string{sudoRuns + "40-harden.conf": "[Service]\nNoNewPrivileges=yes\n"}, sudoRuns + "40-harden.conf"},
+		"sudo kept from starting everywhere": {map[string]string{"severino-hq-.service.d/40-harden.conf": "[Service]\nNoNewPrivileges=true\n"}, "severino-hq-.service.d/40-harden.conf"},
+		"sudo under an account of no host":   {map[string]string{sudoRuns + "20-dynamic.conf": "[Service]\nDynamicUser=on\n"}, sudoRuns + "20-dynamic.conf"},
+		// Emptied, the unit's own widening leaves the shared sandbox's flag.
+		"sudo under the shared sandbox": {map[string]string{sudoRuns + "30-sandbox.conf": ""}, "severino-hq-.service.d/20-sandbox.conf"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			dir := copyUnits(t)
 			for name, body := range c.write {
 				put(t, filepath.Join(dir, name), body)
 			}
-			if c.drop != "" {
-				if err := os.Remove(filepath.Join(dir, c.drop)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if breaks := unitRuleBreaks(t, dir); len(breaks) != 1 {
-				t.Errorf("named %v, want the one rule broken", breaks)
+			if breaks := unitRuleBreaks(t, dir); len(breaks) != 1 || !strings.HasPrefix(breaks[0], c.named+" ") {
+				t.Errorf("named %v, want %s alone", breaks, c.named)
 			}
 		})
 	}

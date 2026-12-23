@@ -3,7 +3,7 @@
 A part one page alone draws is a job a shared primitive should do: its rules
 are a page styled by hand, which the next page needing the same job copies.
 So every rule that names a part's class is that of a part drawn in more than
-one place, or one an extension may write too (``public``). A part that is one
+one place. A part that is one
 page's own drawing, a job no other page has, says so (``drawing_of``), and is
 held to it: that page is the one place it is drawn.
 
@@ -20,7 +20,7 @@ from django.test import SimpleTestCase, tag
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core import included_parts
-from hq.platform.core.template_contract import FRAMES, parts
+from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Part
 from hq.platform.core.template_source import Source
 from hq.platform.core.templatetags import section_tags
@@ -45,6 +45,7 @@ _DECLARING = (
 _SHARED = {
     "hq/domains/control_plane/cells.py": re.compile(r"\bcells import\b"),
     "hq/platform/core/templatetags/section_tags.py": re.compile(r"\bpage_body import\b"),
+    "hq/platform/application/page_drawings.py": re.compile(r"\bpage_drawings import\b"),
 }
 _EXTENDS = re.compile(r"\{%\s*extends\b.*?%\}", re.DOTALL)
 # What a frame draws, which every page extends, reaches every page, as does
@@ -87,8 +88,10 @@ def one_place_rules() -> list[str]:
     owner = {name: part for part in every for name in part.files()}
     # A module draws a part by its name too, as a cell's piece (`tables.Piece`).
     imported = {id(value): name for name, value in vars(included_parts).items() if isinstance(value, Part)}
-    # A page's body is made of the parts its sections draw, so each stands on any page.
-    bodies = {value.name for word in vars(section_tags) if isinstance(value := getattr(section_tags, word), Part)}
+    # A page's body is made of the parts its sections draw, and any table's cell may be a line, so each stands on any page.
+    bodies = {"cell_line"} | {
+        value.name for word in vars(section_tags) if isinstance(value := getattr(section_tags, word), Part)
+    }
     includes = _references(included, _QUOTED)
     tags = _references(included, r"\{%\s*([\w-]+)")
     views = {name: text for name, text in modules.items() if name in _SHARED or not name.startswith(_DECLARING)}
@@ -114,7 +117,7 @@ def one_place_rules() -> list[str]:
             return seen[name]
         seen[name] = set()
         part = owner.get(name)
-        if name in {"base.html", *FRAMES} or name.startswith(_RENDERED):
+        if name in {"base.html", "page.html"} or name.startswith(_RENDERED):
             seen[name] = {_EVERY}
         elif not part and not Path(name).name.startswith("_"):
             seen[name] = {name}
@@ -141,7 +144,7 @@ def one_place_rules() -> list[str]:
         reached = set().union(*(places(file) for file in part.files())) if part.partial else {_EVERY}
         if part.drawing_of and reached != {part.drawing_of}:
             faults.append(f"{name} is {part.drawing_of}'s own drawing, but is drawn by {', '.join(sorted(reached))}")
-        if part.public or part.name in bodies or len(reached) > 1 or _EVERY in reached or part.drawing_of:
+        if part.name in bodies or len(reached) > 1 or _EVERY in reached or part.drawing_of:
             shared |= part.owned()
             continue
         label = f"{name} (drawn by {', '.join(sorted(reached)) or 'nothing'})"
@@ -166,6 +169,6 @@ class PartSheetTests(SimpleTestCase):
         self.assertFalse(
             faults,
             "A part only one page draws has rules of its own. Draw it with the shared part that does its job, "
-            "grow that part an option, or share the part (drawn in a second place, or public for an extension "
-            "to write), its rules then the shared part's:\n" + "\n".join(faults),
+            "grow that part an option, or draw the part in a second place, its rules then the shared part's:\n"
+            + "\n".join(faults),
         )

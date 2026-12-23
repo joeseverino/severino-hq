@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from hq.platform.application import cadence, denials, first_seen, freshness, pins, problems, roles
-from hq.platform.application.linked_accounts import GITHUB, record_claimed_accounts
+from hq.platform.application.linked_accounts import record_claimed_accounts
 from hq.platform.application.references import Kind
 from hq.platform.application.worker_findings import ON_WORKERS_DEV
 from hq.platform.core.network import SOCKET_PEER
@@ -64,7 +64,7 @@ def build(owner):
     GitHub account as the identity provider says it, and their favorites."""
 
     with history.dated(owner):
-        record_claimed_accounts(owner, {GITHUB: "example"})
+        record_claimed_accounts(owner, {"github": "example"})
     seed(owner=owner)
     for hostname in FAVORITES:
         pins.toggle(owner, pins.SERVICE, hostname)

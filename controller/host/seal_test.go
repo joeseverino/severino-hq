@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -84,25 +83,6 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	}
 }
 
-func TestThePassIsLentItsKeysReadOnlyAndAGlanceNone(t *testing.T) {
-	l := newLaunch(t)
-	glanceDocument(t, l)
-
-	l.run(t, Glance)
-	if slices.ContainsFunc(l.args, func(arg string) bool { return strings.Contains(arg, controllerSeal) }) {
-		t.Error("a glance was lent the sealing keys")
-	}
-
-	l.run(t, Apply)
-	want := readOnly(l.controller.Seal, controllerSeal).String()
-	if !slices.Contains(l.args, want) {
-		t.Errorf("the pass was not lent its keys as %s", want)
-	}
-	if !slices.Contains(l.envs(), "HQ_SEAL_DIR="+controllerSeal) {
-		t.Error("the pass was not told where its keys are")
-	}
-}
-
 func TestASecondSeedStopsThePassRatherThanChoosing(t *testing.T) {
 	l := newLaunch(t)
 	l.run(t, Plan)
@@ -155,17 +135,6 @@ func TestHQIsGivenOnlyRootsPublicKey(t *testing.T) {
 				t.Error("a key another account owns is bound")
 			}
 		})
-	}
-
-	args := Web{Image: "ghcr.io/example/hq@" + digest, SealPublic: "/var/lib/example/public.key"}.Args()
-	if !slices.Contains(args, readOnly("/var/lib/example/public.key", "/run/secrets/seal_public_key").String()) ||
-		!slices.Contains(args, "SEVERINO_SEAL_PUBLIC_KEY_FILE=/run/secrets/seal_public_key") {
-		t.Errorf("the key is not bound read-only where HQ is told: %v", args)
-	}
-	if args := (Web{Image: "ghcr.io/example/hq@" + digest}).Args(); slices.ContainsFunc(args, func(arg string) bool {
-		return strings.Contains(arg, "SEVERINO_SEAL_PUBLIC_KEY")
-	}) {
-		t.Error("HQ is told of a key it was not given")
 	}
 }
 

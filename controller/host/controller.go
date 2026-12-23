@@ -18,6 +18,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/runtime"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // Where the controller's container finds what it is given: each path is the
@@ -470,10 +471,6 @@ func runnerTransport(connection connections.Connection) bool {
 	return connection.SSHTransport != nil && connection.SSHTransport.Role == connections.RunnerRole
 }
 
-// knownHosts is the renderer's file of pinned host keys in its ssh directory
-// (project.KnownHosts, held to it by a test).
-const knownHosts = "known_hosts"
-
 // lendConnections writes into run the rendered document's connections that
 // keep admits, as connections.json, and into run/ssh the identity files of
 // those alone, with the pinned host keys: a run never holds the key of a
@@ -523,7 +520,7 @@ func lendConnections(ctx context.Context, lock func(context.Context) (func(), er
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || name != knownHosts && !lent[identityOf(name)] {
+		if !entry.Type().IsRegular() || name != project.KnownHosts && !lent[identityOf(name)] {
 			continue
 		}
 		info, err := entry.Info()

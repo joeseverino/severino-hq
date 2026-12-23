@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from math import ceil
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from django.core.exceptions import BadRequest, ImproperlyConfigured
 from django.db.models import QuerySet
@@ -64,8 +64,6 @@ class ListPageMixin(DrawnPage):
     rows; its ``body`` stands between the toolbar and the table, and what is
     ``below`` under them."""
 
-    page_template = "list_page.html"
-    template_name: str | None = page_template
     # The ``ResourceSpec`` whose list read draws the page, by its name.
     resource = ""
     page_size = 25
@@ -89,6 +87,10 @@ class ListPageMixin(DrawnPage):
         super().__init_subclass__(**kwargs)
         if not cls.resource:
             raise ImproperlyConfigured(f"{cls.__name__} names the resource whose list it draws.")
+
+    @override
+    def body(self) -> tuple[Part | None, ...]:
+        return ()
 
     def below(self) -> tuple[Part | None, ...]:
         """What the page shows under its list."""

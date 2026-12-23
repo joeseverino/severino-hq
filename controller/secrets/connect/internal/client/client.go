@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -250,7 +251,7 @@ func (c *Client) get(ctx context.Context, op, path string, authenticated bool, o
 		return &Error{Op: op, Class: ErrUnavailable, Detail: "no answer"}
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, MaxResponseBytes+1))
+	body, err := bounded.Read(response.Body, MaxResponseBytes, &Error{Op: op, Class: ErrResponse, Detail: "larger than the response bound"})
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return &Error{Op: op, Status: response.StatusCode, Class: ErrDenied}
@@ -260,11 +261,11 @@ func (c *Client) get(ctx context.Context, op, path string, authenticated bool, o
 	case response.StatusCode != http.StatusOK:
 		return &Error{Op: op, Status: response.StatusCode, Class: ErrResponse}
 	}
+	if larger, ok := errors.AsType[*Error](err); ok {
+		return larger
+	}
 	if err != nil {
 		return &Error{Op: op, Class: ErrUnavailable, Detail: "the answer was cut short"}
-	}
-	if len(body) > MaxResponseBytes {
-		return &Error{Op: op, Class: ErrResponse, Detail: "larger than the response bound"}
 	}
 	if kind, _, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err != nil || kind != "application/json" {
 		return &Error{Op: op, Class: ErrResponse, Detail: "not JSON"}

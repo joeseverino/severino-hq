@@ -95,9 +95,8 @@ class HoldsBelongToTheirAskerTests(TestCase):
         from ..attention import rows as queued_rows
         from ..held_reads import list_held
         from ..instances import stands
-        from ..linked_accounts import SIGN_IN
 
-        LinkedAccount.objects.create(user=operator(), provider=SIGN_IN, login="example-key")
+        LinkedAccount.objects.create(user=operator(), provider=LinkedAccount.Provider.SIGN_IN, login="example-key")
         agent = Principal("example-agent", "mcp", GRANT, person_key="example-key")
         answered = ask_reconcile(agent)
         self.assertEqual(answered["status"], "awaiting_approval")

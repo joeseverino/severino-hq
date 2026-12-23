@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 )
 
 // TreeItems are what the root-owned tree holds, as paths under /app in the
@@ -51,7 +52,7 @@ func (m *Machine) Sync(ctx context.Context, image string) error {
 	if err := os.WriteFile(filepath.Join(stage, ".synced-at"), []byte(at+"\n"), 0o644); err != nil { //nolint:gosec // G306: the tree is public by design, 0644 as seal leaves every data file
 		return err
 	}
-	return swap(stage, m.Lib)
+	return atomicdir.Replace(stage, m.Lib)
 }
 
 // opened is a container of image to copy files out of, which runs nothing.
@@ -142,20 +143,4 @@ func unitsResolve(dir string) error {
 		}
 		return nil
 	})
-}
-
-// swap puts stage at lib on the same filesystem, then removes what was there.
-func swap(stage, lib string) error {
-	old := lib + ".old"
-	if err := os.RemoveAll(old); err != nil {
-		return err
-	}
-	if err := os.Rename(lib, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(stage, lib); err != nil {
-		_ = os.Rename(old, lib)
-		return err
-	}
-	return os.RemoveAll(old)
 }

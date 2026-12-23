@@ -8,7 +8,7 @@ Outbound work. JSON from another service is read by asking an ``OutsideService``
 """
 
 from hq.domains.jobs.runner import Failed
-from hq.platform.application.http_read import OutsideService
 from hq.platform.application.outbound_work import OutboundWork, ask, run_now
+from hq.platform.application.outside_service import OutsideService
 
 __all__ = ["Failed", "OutboundWork", "OutsideService", "ask", "run_now"]

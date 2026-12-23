@@ -122,7 +122,7 @@ def _list_words(items: list[Any], schema: Mapping[str, Any] | None) -> str:
     return counted(len(items), noun, plural(noun)) if noun and " " not in noun else counted(len(items), "entry")
 
 
-def _as_written(text: str) -> str:
+def as_written(text: str) -> str:
     """``text`` from a payload, its author's own where it does not read as words."""
 
     return text if reads_as_words(text) else Quoted(text)
@@ -174,12 +174,10 @@ def _plain_words(value: Any) -> str:
     (an audit row's message and changes) and read long after."""
 
     if isinstance(value, str):
-        value = _instant(value) or _as_written(value)
+        value = _instant(value) or as_written(value)
     if isinstance(value, date):
         return when_exact(value)
-    if isinstance(value, Quoted):
-        return value
-    return str(admitted(value, "value_words"))
+    return value if isinstance(value, str) else str(admitted(value, "value_words"))
 
 
 def _instant(text: str) -> date | None:
@@ -333,7 +331,7 @@ def path_words(path: Path, schema: Mapping[str, Any] | None = None) -> str:
     for step in path:
         schema = _inside(schema, step, root)
         named = isinstance(step, Entry) or not step.isidentifier()
-        said.append(_as_written(str(step)) if named else field_words(str(step), schema))
+        said.append(as_written(str(step)) if named else field_words(str(step), schema))
     return _strung(STEP, said)
 
 

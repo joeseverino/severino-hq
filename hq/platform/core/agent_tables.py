@@ -7,12 +7,12 @@ from typing import Any
 
 from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
+from hq.platform.application.doors import interface_label
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
 from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row, RowEditor
 from hq.platform.application.ui import counted, measured
-from hq.platform.core.templatetags.value_tags import interface_label
 
 
 def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
@@ -109,7 +109,7 @@ def _about(standing: AgentStanding) -> list[Cell]:
     elif identity.signs_in:
         said.append(Cell(f"Signs in {identity.get_signs_in_display().lower()}"))
     if identity.interfaces:
-        said.append(Cell(f"Over {interface_label(identity.interfaces)}"))
+        said.append(Cell(f"Over {', '.join(map(interface_label, identity.interfaces))}"))
     if standing.secret:
         said.append(Cell("Replace its secret with a key", f"{standing.page}#credentials", external=True))
     if standing.devices:

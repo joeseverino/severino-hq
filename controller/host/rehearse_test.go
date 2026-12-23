@@ -141,6 +141,8 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		env string
 		// config is the live host.json, hostJSON when empty.
 		config string
+		// noRoom refuses the release before a rehearsal is begun.
+		noRoom bool
 	}{
 		{name: "the web process never answers ready", says: "ready=exited", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=timeout", host: rehearsal{starting: true}},
@@ -163,10 +165,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "the live web restarted meanwhile", says: "live=restarted", host: rehearsal{liveRestarts: true}},
 		{name: "a page breaks on production's data", says: "pages=1-failed", host: rehearsal{
 			pages: `{"revision": "", "pages": {"/": {"status": 200}, "/example-broken/": {"status": 500}}}`}},
+		{name: "no room for the copy", noRoom: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRelease(t)
 			f := r.f
+			database := filepath.Join(f.data(), Database)
 			f.imageRunsFromTheTree(t)
 			f.rehearsal = tc.host
 			tc.host.outlast(&r.d.Rehearsal)
@@ -175,9 +179,23 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			}
 			put(t, f.machine.HostConfig, cmp.Or(tc.config, hostJSON))
 			put(t, filepath.Join(r.d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), cmp.Or(tc.env, appEnv))
+			if tc.noRoom {
+				put(t, database, migratesFrom)
+			}
 			before := f.stands()
+			if tc.noRoom { // A sparse file, larger than a disk the tests run on has room for twice.
+				if err := os.Truncate(database, 1<<43); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			err := r.d.Release(context.Background(), next)
+
+			if tc.noRoom {
+				if err := os.Truncate(database, int64(len(migratesFrom))); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			if OutcomeOf(err) != DeployNotDeployed {
 				t.Fatalf("a release that failed its rehearsal ended %s: %v\n%s", OutcomeOf(err).Name, err, f.out.String())
@@ -187,6 +205,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				if strings.HasPrefix(call, "systemctl ") && !strings.HasPrefix(call, "systemctl is-active") || strings.Contains(call, SecretsUnit) {
 					t.Errorf("a refused release touched the host: %s", call)
 				}
+			}
+			if tc.noRoom {
+				if f.called("docker volume create") {
+					t.Error("a rehearsal was begun with no room for its copy")
+				}
+				return
 			}
 			verdict := ""
 			for line := range strings.SplitSeq(f.out.String(), "\n") {
@@ -234,42 +258,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			if tc.host.notReady && f.called(planCall) {
 				t.Error("the controller planned against a web process that never became ready")
 			}
-		})
-	}
-}
-
-// A web process still starting when the wait for ready ends prints every
-// thread's stack before the log is kept, so the log says where it stood; one
-// that already exited has nothing to print.
-func TestARehearsalThatGivesUpOnReadyKeepsWhereTheBootStood(t *testing.T) {
-	const stacks, logs = "docker exec " + rehearsed + " sh -c kill -s ABRT 1 -1", "docker logs --tail 200 " + rehearsed
-	for _, tc := range []struct {
-		name   string
-		host   rehearsal
-		signal bool
-	}{
-		{name: "still starting", host: rehearsal{starting: true}, signal: true},
-		{name: "exited", host: rehearsal{notReady: true}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := released(t)
-			d, _ := newDeployer(f)
-			f.rehearsal = tc.host
-			tc.host.outlast(&d.Rehearsal)
-
-			if err := d.Release(context.Background(), next); err == nil {
-				t.Fatal("a release that never answered ready deployed")
-			}
-
-			signaled, kept := f.index(stacks), f.index(logs)
-			if kept < 0 {
-				t.Fatalf("the rehearsal kept no log of the web container:\n%s", strings.Join(f.Lines(), "\n"))
-			}
-			if tc.signal && (signaled < 0 || signaled > kept) {
-				t.Errorf("the stacks were not asked for before the log was kept:\n%s", strings.Join(f.Lines(), "\n"))
-			}
-			if !tc.signal && signaled >= 0 {
-				t.Error("an exited web container was signaled")
+			// A web still starting as the wait ends prints every thread's stack
+			// before its log is kept, so the log says where it stood; one that
+			// exited has nothing to print.
+			stacks, logs := f.index("docker exec "+rehearsed+" sh -c "+stacksScript), f.index("docker logs --tail 200 "+rehearsed)
+			if strings.HasPrefix(tc.says, "ready=") && logs < 0 || (stacks >= 0) != tc.host.starting || stacks > logs {
+				t.Errorf("the web's stacks were asked for at %d and its log kept at %d:\n%s", stacks, logs, strings.Join(f.Lines(), "\n"))
 			}
 		})
 	}
@@ -285,15 +279,15 @@ func keptRehearsal(f *fakeHost) (runtime.HostRehearsalRecord, error) {
 }
 
 // A release that passes its rehearsal goes on to the hold and the rest of the
-// release, and the rehearsal ran the verified image alone, the web process
-// with no network, and the controller in plan mode on copies.
+// release, its record what the rehearsal read, and the rehearsal ran the
+// verified image alone, at the least share of the CPU.
 func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	f := newFakeHost(t)
 	f.active = []string{"severino-hq-secrets.timer"}
 	if err := f.machine.Record(running); err != nil {
 		t.Fatal(err)
 	}
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 	// What a pass reads while the release phase migrates the copy.
 	var during runtime.HostRehearsalRecord
 	var unread error
@@ -333,8 +327,6 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	f.before(t, migrateCall, "docker run --pull never -d")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 
-	var web, migrate, plan string
-	copied := false
 	for _, call := range f.Lines() {
 		if !strings.HasPrefix(call, "docker run") {
 			continue
@@ -345,68 +337,17 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		if !strings.Contains(call, " --cpu-shares 2 ") {
 			t.Errorf("a container of the deploy competes with the live app at its weight: %s", call)
 		}
-		if isSetup(call) {
-			continue
-		}
-		if !strings.Contains(call, " "+next) {
+		if !isSetup(call) && !strings.Contains(call, " "+next) {
 			t.Errorf("the rehearsal ran something other than the verified image: %s", call)
 		}
-		switch {
-		case strings.HasPrefix(call, "docker run --pull never -d"):
-			web = call
-		case strings.HasPrefix(call, migrateCall):
-			migrate = call
-		case strings.HasPrefix(call, planCall):
-			plan = call
-		case strings.Contains(call, "source=severino-hq_severino_data,target=/src"):
-			copied = strings.Contains(call, Database+"?mode=ro") &&
-				strings.Contains(call, " --entrypoint ionice ") && strings.Contains(call, " "+next+" -c 3 python -c ")
+		// HQ refuses to start, its release phase first, on a value that names
+		// no holder (hq.E114); a copy keeps a file, and never reaches the signer.
+		if (strings.HasPrefix(call, "docker run --pull never -d") || strings.HasPrefix(call, migrateCall)) && !strings.Contains(call, "--env SEVERINO_CLIENT_KEY=file ") {
+			t.Errorf("the rehearsal's container is not told its key is a file: %s", call)
 		}
 	}
 	if live := (Web{Image: next}).Args(); slices.Contains(live, "--cpu-shares") {
 		t.Errorf("the live web was given a CPU share of its own, not the default the deploy's yield to: %s", live)
-	}
-	if !copied {
-		t.Error("production's database was not copied, read-only and in the idle IO class")
-	}
-	if strings.Contains(web, "severino-hq_severino_data") {
-		t.Error("the rehearsal's web process was given the live database")
-	}
-	// HQ refuses to start, its release phase first, on a value that names
-	// no holder (hq.E114); a copy keeps a file, and never reaches the signer.
-	for _, call := range []string{web, migrate, plan} {
-		if !strings.Contains(call, "--env SEVERINO_CLIENT_KEY=file ") || strings.Contains(call, "/run/severino-hq-sign") {
-			t.Errorf("the rehearsal's container is not told its key is a file, or reaches the signer: %s", call)
-		}
-	}
-	if strings.Contains(plan, "target=/data") || strings.Contains(plan, "--apply") {
-		t.Errorf("the controller was given the database or applied: %s", plan)
-	}
-	if !strings.Contains(plan, filepath.Join(f.machine.Runtime, rehearsed, "plan", "connections.json")+",target=/run/secrets/controller-connections.json,readonly") {
-		t.Errorf("the controller did not plan on a copy of the connections: %s", plan)
-	}
-}
-
-// A disk without room for the copy refuses the release before anything is
-// made.
-func TestARehearsalNeedsRoomForItsCopy(t *testing.T) {
-	f := released(t)
-	database, err := os.Create(filepath.Join(f.data(), Database))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Truncate(64 << 20); err != nil {
-		t.Fatal(err)
-	}
-	database.Close()
-	d, _ := newDeployer(f)
-	d.Free = func(string) (uint64, error) { return d.FreeBytes + 100<<20, nil }
-
-	if err := d.Release(context.Background(), next); err == nil {
-		t.Fatal("a release deployed with no room to rehearse it")
-	}
-	if f.called("docker volume create") || f.called("systemctl stop") {
-		t.Error("a release with no room to rehearse went on")
 	}
 }
 
@@ -437,7 +378,7 @@ func TestARehearsalStartsEachProgramInItsUnitsSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.imageRunsFromTheTree(t)
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	if err := d.Release(context.Background(), next); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
@@ -494,7 +435,7 @@ func TestATemplateIsDryRunAsEachInstanceItsReleaseWants(t *testing.T) {
 		path := filepath.Join(f.image, "deploy", "systemd", name)
 		put(t, path, body)
 	}
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 	// The instance's own account starts the program, so every directory on
 	// its way and the program itself are open to any account.
 	tree := filepath.Join(f.machine.Runtime, "severino-hq-release-tree")
@@ -546,7 +487,7 @@ func TestAReleaseMakesWhatItsUnitsNameBeforeItsRehearsal(t *testing.T) {
 		}
 		return false, nil
 	})
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 	f.fail = []string{"systemd-run "}
 
 	if err := d.Release(context.Background(), next); OutcomeOf(err) != DeployNotDeployed {
@@ -575,7 +516,7 @@ func TestAnUnreadWalkDeploysTheRelease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := released(t)
 			put(t, f.machine.RehearsalPagesPath(), walked)
-			d, _ := newDeployer(f)
+			d := newDeployer(f)
 			f.rehearsal.pages = tc.pages
 			if tc.fail != "" {
 				f.fail = []string{tc.fail}

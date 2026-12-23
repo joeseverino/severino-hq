@@ -5,10 +5,8 @@ hands it the files a change touched, and the extension check
 (``plugin_validation``) reads a package's whole tree. Each rule carries the
 cases it refuses and passes, which one test walks.
 
-A file is named as Django loads it when it sits under a ``templates``
-directory (``partials/_empty_state.html``), and by its path from the root
-otherwise (``static/css/app/page.css``), so a rule reads an extension's
-templates as it reads the host's.
+A host template is named as Django loads it (``partials/_empty_state.html``),
+and any other file by its path from the root (``static/css/app/page.css``).
 """
 
 import argparse
@@ -292,6 +290,12 @@ _HOST_MODULES = ("hq/**/*.py",)
 _HOST_LEFT_OUT = ("hq/**/tests/**", "hq/**/migrations/**", HERE)
 
 RULES: dict[str, Rule] = {
+    "extension-template": Rule(
+        "A page returns its body as parts (hq_sdk.pages): an extension ships no templates directory",
+        ("**/templates/**",),
+        matching(r"\A"),
+        refuses=("",),
+    ),
     "empty-block": Rule(
         "A list says what empty means with table_empty, never by overriding {% block empty %}",
         ("**/*.html",),
@@ -530,13 +534,9 @@ RULES: dict[str, Rule] = {
 
 
 def _name(relative: PurePosixPath) -> str:
-    """A file's name for the rules: under a ``templates`` directory, the name Django loads it by."""
+    """A file's name for the rules: a host template's is the one Django loads it by."""
 
-    parts = relative.parts
-    if "templates" in parts[:-1]:
-        at = len(parts) - 1 - parts[::-1].index("templates")
-        return PurePosixPath(*parts[at + 1 :]).as_posix()
-    return relative.as_posix()
+    return relative.as_posix().removeprefix("templates/")
 
 
 def _files(named: Path) -> Iterator[Path]:
@@ -562,7 +562,7 @@ def violations(source_root: str | Path, *within: str | Path) -> dict[str, list[s
         held = [(key, rule) for key, rule in RULES.items() if rule.holds(_name(relative))]
         try:
             text = path.read_text(encoding="utf-8") if held else ""
-        except UnicodeDecodeError:  # noqa: S112 - an image or font kept beside the templates is no source
+        except UnicodeDecodeError:  # noqa: S112 - an image or font is no source
             continue
         for key, rule in held:
             found.setdefault(key, []).extend(f"{relative}:{line}: {what}" for line, what in rule.finds(text))

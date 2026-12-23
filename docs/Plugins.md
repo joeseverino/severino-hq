@@ -137,11 +137,10 @@ by the host's source check (`hq.platform.core.plugin_validation`):
 
 The host's own code is held to the same rule.
 
-The same source check holds each of the package's templates, stylesheets and
-scripts to the rules the host's own keep one file at a time
-(`hq.platform.application.file_rules`, the host's `lint:file-rules`): a
-script's nonce, a form's retry key, a state drawn by `{% status %}`, an empty
-state drawn by its partial. Each rule's message names the one way to write it.
+The same source check holds each of the package's files to the rules the
+host's own keep one at a time (`hq.platform.application.file_rules`, the
+host's `lint:file-rules`), among them that a package ships no `templates`
+directory. Each rule's message names the one way to write it.
 
 The shape of that surface is what the modules declare: each one's `__all__`
 and the signatures, fields, enum members and public methods behind it. An
@@ -915,9 +914,8 @@ A command's words are declared on it once:
 
 Every button, link, remedy and toast for the command reads them
 (`spec.words(variant)`; a press answers with `spec.requested(subject)`). So a
-call site never writes them. A control built for a command takes no `label`,
-and a template says them with `{% words "notes.remove" %}`. A variant nothing
-declares fails the host's checks instead of the press.
+call site never writes them, and a control built for a command takes no
+`label`. A variant nothing declares fails the host's checks instead of the press.
 
 The commands one connection's abilities run share its row, so no two of them
 may say the same words. A composition where they do fails at startup
@@ -1067,29 +1065,16 @@ In the topology:
 
 Set `controller_id` only when the instance is an observation emitted by a
 distinct controller. It is observer identity, not credential identity, and
-never holds secret material. An extension needs no topology template, route,
-callback or host edit.
+never holds secret material. An extension needs no topology route, callback
+or host edit.
 
 ## Shared UI contract
 
-An extension renders HQ's design system and ships no stylesheet or script of
-its own. Its templates use only the public pieces below. `plugin:check`
-reads every file under a `templates` directory and refuses anything else:
-
-- a frame or block not listed;
-- a private partial;
-- an include named at render time;
-- a parameter a partial does not read, or a required one left to whatever the
-  page has in scope;
-- a host tag, filter, class or `data-` hook not listed;
-- a style attribute, which HQ's policy refuses: a value drawn to scale goes
-  through a public partial (`partials/_allocation.html`, the charts).
-
-The check derives what is public from the host it was handed, its own
-templates and tags, as it runs (`hq.platform.core.template_contract`), with
-no extension installed, so nothing the package ships stands in for the
-host's. The tables of what is public, [Shared UI](Shared-UI.md), are written
-from the same derivation.
+An extension renders HQ's design system and ships no template, stylesheet or
+script of its own. A page returns what it shows as the parts of its `body`
+(`hq_sdk.pages`): the host draws them, and the head the view declares. Their
+types say what a page may hold, which the package's mypy holds in
+`plugin:check`, and one file rule refuses a `templates` directory.
 
 Every view model `hq_sdk.ui` hands an extension says its values in words. It
 raises `ValueError` where it is built on a date-time
@@ -1098,10 +1083,8 @@ stamp, a dumped record or list, a bare `True` or `False`, markup, a flag or
 goes in its typed field (`Cell.moment`) or through
 `hq_sdk.ui.when`.
 
-A page returns what it shows as the parts of its `body` (`hq_sdk.pages`), and
-writes no template: the host draws them, and the head the view declares. A head action
-that opens a dialog declares that as well,
-`PageAction("Import", url, modal=PageDialog("import", "Import records", body=(Form(...),)))`,
+A head action that opens a dialog declares that as well,
+`PageAction("Import", url, modal=PageDialog("import", "Import records", (Form(...),)))`,
 which `page.html` draws once. A head action may also be
 the control `hq_sdk.outbound.ask` returns, so `get_page_actions` returns
 `PageAction`s and those controls. A command's button is a press the page
@@ -1121,14 +1104,9 @@ record's page adds its own crumb after them by naming it in
 One crumb written bare is refused where the view is
 declared. `page_trail` holds the trail's crumbs.
 
-A block a frame does not list is the host's. An override of it is refused,
-rather than silently ignored the day the frame stops rendering it.
-
 A data table is declared whole in the view, as an `hq_sdk.tables.DataTable`
-of `Field`s and `Row`s of `Cell`s, and drawn by `{% data_table table %}`,
-so its shape is in the HTML on first paint. No template writes a `<td>` or a
-`<th>`: HQ's template loaders refuse one, as they do each shape the table at
-the end of this section names.
+of `Field`s and `Row`s of `Cell`s, a part of the page's body as it is, so its
+shape is in the HTML on first paint.
 
 ```python
 def _row(note: Note) -> Row:
@@ -1165,40 +1143,17 @@ it was sent when it is bound, and its ids carry the row's key. With script
 the press, the form and its Cancel are answered in the table's region. The
 form posts `next`, the page with the editor closed, for the view to return to.
 
-A state is `{% status state %}`, a pill said in sentence case in the tone of
-the words it leads with: a `Phrase` or a `Toned` member carries its own. With
-`pill=False` it is the words in their tone alone, as a figure that says which
-way it went (`{% status change pill=False %}`). `tone=` is written only as one
-value with the words, a quoted tone beside quoted words (`{% status "Problem"
-tone="attention" %}`) or the tone of the value the words are read from
-(`{% status verdict.label tone=verdict.tone %}`); the tag refuses any other.
-Neither is written by hand: the pill and tone classes are not public.
-
-No template draws by hand what a shared part draws. The table at the end of
-this section names each such shape (a `<section>`, a heading, a fold, a form
-that writes, a notice and the rest) beside the part to write instead. HQ's
-template loaders refuse a template that draws one as it loads, with its line
-and what to write (`hq/platform/core/hand_drawn.py`), and `hq plugin check`
-reads every template of the extension the same way. A literal a host filter or
-tag refuses (a `counted` phrase without its plural, a `when` form, an icon the
-sheet lacks, a value outside an option's choices) fails the same way as its
-template loads, read by the function its parameter declares
-(`hq/platform/core/template_literals.py`).
-
-`partials/_icon.html` is public, and `partials/_chart.html` draws a line or a
-stacked bar chart. `{% button %}` draws every control that looks like a button,
-and `{% list kind=... %}` every list, the code and address lists as its `codes`
-and `labeled` kinds. The browser sizes every column. A row's control is a
-press or a link to another page. The host refuses a template with a comment
-left open as it loads.
+A state is `Cell.toned(words, tone)`, a pill said in sentence case, its tone
+the one the words lead with: a `Phrase` or a `Toned` member carries its own.
+The browser sizes every column. A row's control is a press or a link to
+another page.
 
 A field that must hold something says so through `hq_sdk.capabilities`'
 `NonEmpty` or `RequiredText`, never `min_length=1`, and its schema says
 `minLength` (`minItems`). One command is `command_spec(name)`, and
 `Principal.require` takes any number of capabilities, by position. An address
-gets a query only through `hq_sdk.web.with_query`, or its template form
-`{% with_query url name=value as named %}`: `hq plugin check` refuses a query
-added by hand.
+gets a query only through `hq_sdk.web.with_query`: `hq plugin check` refuses a
+query added by hand.
 
 A `Finding`'s `under_way` is the `Standing` of the work under way on it, or
 None: its row says where that work stands and links to its page. A finding
@@ -1214,11 +1169,6 @@ takes the one clock its derivation is made at, which a test holds with
 `hq_sdk` exports only what an extension imports: `mise run audit:sdk-unused`
 lists each export that no composed extension, nor the host's example, imports,
 and the trim that follows deletes them.
-
-A notice is `{% notice tone=... %}body{% title %}title{% endnotice %}`, its
-title the `{% title %}` part after the body
-(`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
-`hq plugin check` refuses one written by hand.
 
 A list page declares the same through `Field(kind=)`, its
 ranks derived from the columns unless one says `drop=`.
@@ -1241,27 +1191,14 @@ in one query, in the list's order; one that draws every row so sets
 `draws_records`, and its list read answers each item's identifier alone. It
 reads within some values of a filter through `scope()`.
 
-A standard form is
-`{% include "partials/_form.html" with form=form verb="Save" only %}`.
-The partial draws the write token, errors, fields and closing row. Pass
-`cancel_url` for a way back. Options forwarded to another partial stay
-optional, so omit unused ones. Use `only` to keep page variables from
-setting form options. Omit it when a custom fields template needs the
-page's context.
+A form is `hq_sdk.pages.Form(form, verb)`, drawn with its write token, its
+errors, its fields and its closing row; `cancel` is the way back. Each field is
+drawn with the help text and errors the control's `aria-describedby` names. A
+form whose fields stand one to a row of a table `holds` that table, each
+row's cell given its field (`Cell(field=form["name"])`). A reader who may run
+none of the commands the page `runs` finds its verb refused, and why.
 
-The fields render as `{{ form }}`, and one field as `{{ field.as_field_group }}`.
-HQ's form renderer draws every field in its own markup, with the help text and
-errors the control's `aria-describedby` names, and a checkbox inside its label.
-The page draws `form.non_field_errors` where it says them.
-
-A form whose fields stand one to a row of a table is
-`{% include "partials/_form.html" with form=form table_body="example/_rows.html" verb="Save" %}`:
-the form declares a field for each row, named by the row, and the template
-draws the table, each row's cell drawing its field with
-`{% include "partials/_row_field.html" with field=row.field only %}`.
-
-A form that posts carries `{% write_token %}` where Django's own form carries
-`{% csrf_token %}`: the CSRF field and a retry key drawn for that drawing of
+The write token is the CSRF field and a retry key drawn for that drawing of
 the form. A view runs its write one way, through `hq_sdk.writes`: a page that
 posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
 the command it `submits`, a record's create or edit page is
@@ -1317,11 +1254,10 @@ spaces, and `one_of(field, choices, name)` a column to the values its
 | `change_effect` | the sentence saying what changing it causes |
 | `confirms = True` | close the form as the callout a submission is confirmed in |
 
-Extension templates supply domain content; HQ owns layout, tokens, responsive
-rules, accessibility states and visual change. A class, partial or hook an
-extension needs and this contract lacks belongs in HQ first; copying host CSS
-or markup into an extension is a contract failure. The rules the classes follow are
-each part's, in [Shared UI](Shared-UI.md#each-parts-rules), and those across parts are in [Design](Design.md).
+An extension supplies domain content; HQ owns layout, tokens, responsive
+rules, accessibility states and visual change. A part an extension needs and
+`hq_sdk.pages` lacks belongs in HQ first. The rules each part follows are in
+[Shared UI](Shared-UI.md#each-parts-rules), and those across parts in [Design](Design.md).
 
 An extension's test asserts what it composed from them
 (`f"Due in {span(days)}"`), or reads a page through `hq_sdk.testing.plain`,
@@ -1331,21 +1267,19 @@ host's markup reader in `hq_sdk.testing` (`text`, `texts`, `links`, `hrefs`,
 `elements`, `select` and `within`), which
 reads a page as a browser does.
 
-An amount is written by `{{ amount|money }}` in a template and
-`hq_sdk.money.money` in Python:
+An amount is written by `hq_sdk.money.money`:
 
 | Form | Written |
 | --- | --- |
 | Default | "$1,234.50", a true minus sign before the dollar |
-| `money:"whole"` or `cents=False` | a figure that is scanned |
+| `cents=False` | a figure that is scanned |
 | `plus=True` | a change signed either way |
 
 A debt is a negative value. No extension writes a sign of its own, since the
 host holds the sign to its figure so a line never ends between them.
 
-A figure with its unit is written by `{{ miles|measured:"mi,2" }}` in a
-template and `hq_sdk.ui.measured(miles, "mi", 2)` in Python: "4.25 mi",
-"1,250 ft", "12%". The count after the comma is how many decimals, rounded
+A figure with its unit is written by `hq_sdk.ui.measured(miles, "mi", 2)`:
+"4.25 mi", "1,250 ft", "12%". The last count is how many decimals, rounded
 half away from zero; a negative count gives them only to a figure that is not
 whole. Left out, the figure is written as it came. Zero is a figure, and only
 None and the empty string are the missing mark. The sign is the host's, so
@@ -1356,8 +1290,7 @@ An overview says what it is built from by putting
 extension's repository, in its context as `built_from`; `page.html` draws the
 line after the page.
 
-A list extends `list_page.html` and declares its empty state on the view, never
-in its template:
+A list declares its empty state on the view:
 
 | On the view | Says |
 | --- | --- |
@@ -1368,29 +1301,8 @@ in its template:
 HQ draws the one empty state, and the "nothing matches" state of a filtered
 list, from those.
 
-The table `{% data_table %}` draws keeps its headings visible through long
-result sets with sticky cells, and the table stays the one semantic and
-interactive source.
-
-### What a template prints
-
-A `{{ value }}` in an extension's templates prints text, markup, a number
-(not a flag), a UUID or a path. Anything else is refused: a flag, None, a date
-or a length of time, a mapping, a list, bytes, a plain enum member, a model
-instance or any other object.
-
-The view or projection says it in words first: `when` or `when_day` for a
-moment, `hq_sdk.ui.days_away(days)` for how far a day lies from today ("in 12
-days", "yesterday"), the missing mark for nothing, a count, a name. The same holds for
-`{% firstof %}`, `{% cycle %}`, the translation tags and a `simple_tag`'s
-result. Text always prints as it is, even text that looks like a date.
-
-Under test and with DEBUG a refusal raises `Unprintable`, naming the template
-and line, so an extension's suite finds it. In production the page prints the
-missing mark and logs the value's type and place.
-
-The host holds only its own and its extensions' templates, so Django's widgets
-and other third-party templates print as they always have.
+A table keeps its headings visible through long result sets with sticky
+cells, and stays the one semantic and interactive source.
 
 ## Outbound work
 
@@ -1441,7 +1353,7 @@ the rest:
 | --- | --- |
 | The job | `run` is called on a job's own thread, where reaching out is allowed. One job of a name is live at a time, held by the database, so a second press or caller starts nothing. |
 | The capability | `notes.lookup`, with the subject as its target. The API, MCP, the command center and `hq_call` ask through it with the same authorization, approval policy and denial record as any command, and are answered at once with the job's id. `hq_call` then waits for the work and says how it ended, because nothing there outlives the command. |
-| The route | The control posts to `jobs:ask`, and while the job is live its page asks for it again as jobs change. The extension has no URL, view, template or script for either. |
+| The route | The control posts to `jobs:ask`, and while the job is live its page asks for it again as jobs change. The extension has no URL, view or script for either. |
 | The control | `ask("notes.lookup", note.slug)` is the shared Ask (`partials/_ask.html`), in the work's own words, standing as the stored job does: live work is followed, failed work says why until asked for again. It may stand among a page's actions. One query. |
 | The audit entries | Who asked, how it ended, how long it took, and the `seen`, `created`, `updated` and `skipped` counts the work returns. |
 

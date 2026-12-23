@@ -19,7 +19,7 @@ from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
 from .labels import dotted
-from .payload_words import UNREAD, ChangeRow, changed_words, document, path_words
+from .payload_words import UNREAD, ChangeRow, as_written, changed_words, document, path_words
 from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
@@ -230,7 +230,7 @@ def _group(name: Any, was: Any, now: Any) -> ChangeGroup:
     summary from the side it is on."""
 
     shown = _summary(now or was or {}, "added" if now is not None else "removed")
-    label = shown.label if shown is not None and shown.label else str(name)
+    label = shown.label if shown is not None and shown.label else as_written(str(name))
     return ChangeGroup(label=label, rows=changed_words(_fields(was), _fields(now)), summary=shown)
 
 

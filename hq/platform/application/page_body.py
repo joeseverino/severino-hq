@@ -401,9 +401,6 @@ class Split:
 
     main: Section | Piece
     beside: tuple[Section, ...]
-    # The id it is turned in place under: a link in it that opens its page
-    # again is answered there, in the address's own entry; "" for none.
-    turns: str = ""
 
 
 # What a page is made of, in the order it is read: its sections, what stands

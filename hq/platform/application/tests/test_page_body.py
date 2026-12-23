@@ -3,10 +3,16 @@
 import re
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, tag
+from django.test import SimpleTestCase, TestCase, tag
+from django.urls import reverse
 
+from hq.platform.core.testing import person
+
+from .. import roles
+from ..markup_testing import text
 from ..page_body import ROW_COLUMNS, Band, Readout, Section, arranged, listed
 from ..record_pages import RecordPageMixin
+from ..role_choices import Role
 from ..short_lists import short_list
 from ..tables import Cell, Fact
 
@@ -58,3 +64,10 @@ class PageTests(SimpleTestCase):
         ):
             with self.subTest(refused), self.assertRaisesRegex(ImproperlyConfigured, refused):
                 type("ExamplePage", (RecordPageMixin,), page | named)
+
+
+class FormTests(TestCase):
+    def test_a_form_its_reader_may_not_send_says_so_where_its_verb_stands(self):
+        roles.assign(person(self.client, "example-viewer"), Role.VIEWER)
+
+        self.assertIn("Blocked", text(self.client.get(reverse("projects:create"))))

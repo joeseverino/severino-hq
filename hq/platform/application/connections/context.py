@@ -64,7 +64,7 @@ from .credential_sight import (
 from .lifecycle import Lifecycle
 from .reach import ConnectionReach, connection_reach
 from .security import ConnectionSecurityPosture, connection_security_posture
-from .setup import ProviderSetup, guide_url, setups
+from .setup import ProviderSetup, setups
 lazy from .. import domains
 lazy from .answers import (
     AbilityPart,
@@ -318,12 +318,6 @@ class ConnectionsContext:
         """Everything not yet connected: each service, and each family set up on its own."""
 
         return (*self.setups, *self.unconfigured)
-
-    @property
-    def guide(self) -> str:
-        """Where adding a connection is written down."""
-
-        return guide_url()
 
     @property
     def connection_count(self) -> int:

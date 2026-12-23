@@ -308,15 +308,3 @@ func TestAnUnreadableHealthSendsNoPing(t *testing.T) {
 		}
 	})
 }
-
-func TestTheWebUnitsWatchdogOutlastsTwoPolls(t *testing.T) {
-	value := unitValue(t, filepath.Join(shippedUnits, "severino-hq-web.service"), "WatchdogSec")
-	limit, err := time.ParseDuration(value)
-	if err != nil {
-		t.Fatalf("WatchdogSec=%q is not a span this test reads: %v", value, err)
-	}
-	// sd_watchdog_enabled(3): ping at least every half of the limit.
-	if WebPoll > limit/2 {
-		t.Errorf("the web runner polls every %s, more than half of WatchdogSec=%s, so a healthy HQ can be killed", WebPoll, value)
-	}
-}

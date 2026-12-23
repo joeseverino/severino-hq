@@ -8,8 +8,9 @@ from typing import Any
 from django.template import Context
 
 from hq.domains.control_plane.names import normalized_hostname
+from hq.platform.application.asks import read_ask
 from hq.platform.application.connections.lifecycle import Lifecycle
-from hq.platform.application.connections.setup import ProviderSetup
+from hq.platform.application.connections.setup import ProviderSetup, documentation
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age
@@ -20,7 +21,6 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row
 from hq.platform.application.ui import counted
-from hq.platform.core.templatetags.action_tags import as_ask
 from hq.platform.core.templatetags.value_tags import is_this_page
 
 
@@ -114,7 +114,7 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
             _state(row),
         ),
         actions=actions,
-        asks=(as_ask(row.read_now),) if row.read_now else (),
+        asks=(read_ask(read.label, read.url, title=read.reason, compact=True),) if (read := row.read_now) else (),
         id=connection_anchor(str(connection.instance.label or "")),
     )
 
@@ -131,7 +131,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
         head, *rest = Listed(
             Cell(spec.label) if spec.label != instance.label else None,
             Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}"),
-            Cell("Docs", spec.documentation_url) if spec.documentation_url else None,
+            Cell("Docs", url) if (url := documentation(spec)) else None,
             Cell("Manage", reverse(spec.management_route)) if spec.management_route else None,
         )
         lines.append(replace(head, muted=True, role="prose", shows="narrow-more", parts=Listed(*rest)))

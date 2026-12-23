@@ -78,7 +78,6 @@ NOTICE = Part(
         ),
     },
     data=True,
-    public=True,
     example='{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}',
     states={
         "neutral": Example(

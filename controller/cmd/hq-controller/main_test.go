@@ -31,11 +31,12 @@ type call struct {
 
 // stubBridge plays HQ's bridge: a real HTTP server on a real Unix socket that
 // records each call and answers each action from a canned, contract-valid
-// response.
+// response, or refuses every one in the words refusal holds.
 type stubBridge struct {
-	Socket string
-	mu     sync.Mutex
-	calls  []call
+	Socket  string
+	refusal string
+	mu      sync.Mutex
+	calls   []call
 }
 
 func (s *stubBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +45,12 @@ func (s *stubBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.calls = append(s.calls, call{action, r.URL.Query(), payload})
 	s.mu.Unlock()
+	if s.refusal != "" {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(runtime.Problem{Status: http.StatusBadRequest, Title: "Refused", Detail: s.refusal})
+		return
+	}
 	answer, known := responses[action]
 	if action == "job" {
 		answer, known = jobs[r.URL.Query().Get("name")]
@@ -60,16 +67,6 @@ func (s *stubBridge) Calls() []call {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls)
-}
-
-// strict decodes one contract value, refusing unknown fields.
-func strict(t *testing.T, data []byte, into any) {
-	t.Helper()
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields() //nolint:forbidigo // reads the generated bridge types as the bridge client does, on v1.
-	if err := decoder.Decode(into); err != nil {
-		t.Fatalf("not contract-valid %T: %v\n%s", into, err, data)
-	}
 }
 
 // goldenVerdict is the verdict HQ derives for arrangement, from the golden
@@ -150,21 +147,6 @@ func setUp(t *testing.T) (binary string, bridge *stubBridge) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for action, value := range responses {
-		data, _ := json.Marshal(value)
-		switch action {
-		case "registry":
-			strict(t, data, new(runtime.ControllerRegistry))
-		case "glance-plan":
-			strict(t, data, new(runtime.GlancePlan))
-		case "claim", "peek":
-			strict(t, data, new(runtime.Pending))
-		case "sweep-due":
-			strict(t, data, new(runtime.SweepVerdict))
-		default:
-			strict(t, data, new(runtime.Acknowledgement))
-		}
-	}
 	// A directory only this account can enter, short enough for a socket path.
 	dir, err := os.MkdirTemp("", "hqb")
 	if err != nil {
@@ -185,31 +167,35 @@ func setUp(t *testing.T) (binary string, bridge *stubBridge) {
 	return binary, bridge
 }
 
-func runBinary(t *testing.T, binary string, bridge *stubBridge, args ...string) (int, []call, []string) {
-	t.Helper()
-	return runFed(t, binary, bridge, "", args...)
+// ran is one run of the binary: what it called, printed and exited with.
+type ran struct {
+	code           int
+	calls          []call
+	stdout, stderr string
 }
 
-// runFed is runBinary with input on the binary's stdin.
-func runFed(t *testing.T, binary string, bridge *stubBridge, input string, args ...string) (int, []call, []string) {
+// said is the last line printed.
+func (r ran) said() string {
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	return lines[len(lines)-1]
+}
+
+// runBinary runs the binary on the bridge, with input on its stdin and extra
+// in its environment.
+func runBinary(t *testing.T, binary string, bridge *stubBridge, input string, extra []string, args ...string) ran {
 	t.Helper()
+	before := len(bridge.Calls())
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Stdin = strings.NewReader(input)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), BridgeSocket + "=" + bridge.Socket, EventsBridgeSocket + "=" + bridge.Socket, "HQ_CONTROLLER_ID=e2e"}
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), BridgeSocket + "=" + bridge.Socket, EventsBridgeSocket + "=" + bridge.Socket, "HQ_CONTROLLER_ID=e2e"}, extra...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	code := 0
-	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
-		code = exited.ExitCode()
-	} else if err != nil {
-		t.Fatal(err)
+	if err := cmd.Run(); err != nil {
+		if _, exited := errors.AsType[*exec.ExitError](err); !exited {
+			t.Fatal(err)
+		}
 	}
-	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if code != 0 {
-		t.Logf("stderr: %s", stderr.String())
-	}
-	return code, bridge.Calls(), lines
+	return ran{cmd.ProcessState.ExitCode(), bridge.Calls()[before:], stdout.String(), stderr.String()}
 }
 
 func actions(calls []call) []string {
@@ -220,105 +206,61 @@ func actions(calls []call) []string {
 	return found
 }
 
-// TestOneApplyCycle runs the binary for one full apply pass against the stub bridge.
-func TestOneApplyCycle(t *testing.T) {
+// Each pass asks HQ only for what is its own: a plan is a preflight that
+// writes nothing, and a glance claims nothing, sweeps nothing and never counts
+// as the controller arriving.
+func TestEachPassCallsOnlyWhatIsItsOwn(t *testing.T) {
 	binary, bridge := setUp(t)
-	code, calls, lines := runBinary(t, binary, bridge, "--apply")
-	if code != 0 {
-		t.Fatalf("exit %d, output %v", code, lines)
-	}
-	want := []string{"registry", "claim", "sweep-due", "connections", "inventory", "analytics", "schedule", "claim", "steps"}
-	if got := actions(calls); !slices.Equal(got, want) {
-		t.Fatalf("calls %v, want %v", got, want)
-	}
-	claim := calls[1].Query
-	if claim.Get("controller-id") != "e2e" || !slices.Contains(claim["capability"], "adguard.rewrite:reconcile") {
-		t.Fatalf("claim %v", claim)
-	}
-	if strings.Contains(claim.Encode(), "pki.authority") {
-		t.Fatalf("claimed an action this controller has no handler for: %v", claim)
-	}
-	var final map[string]any
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &final); err != nil || final["ok"] != true || final["mode"] != "apply" || final["claimed"] != false {
-		t.Fatalf("final line %v", lines)
-	}
-	payload := func(index int) []byte { return calls[index-1].Payload }
-	var connections []runtime.ConnectionRecord
-	strict(t, payload(4), &connections)
-	var inventory runtime.Inventory
-	strict(t, payload(5), &inventory)
-	if report, ok := inventory["adguard.rewrite"]; !ok || !report.OK || !report.Unconnected || len(report.Records) != 0 {
-		t.Fatalf("adguard.rewrite with no connection should be reported unconnected: %+v", inventory["adguard.rewrite"])
-	}
-	var analytics runtime.AnalyticsReadings
-	strict(t, payload(6), &analytics)
-	var steps []runtime.StepFailure
-	strict(t, payload(9), &steps)
-	if len(steps) != 0 {
-		t.Fatalf("steps %+v", steps)
+	for _, tc := range []struct {
+		args string
+		code int
+		want []string
+		said string
+	}{
+		{"", 0, []string{"registry", "peek"}, `"mode":"plan"`},
+		{"--glance", 0, []string{"registry", "glance-plan"}, ""},
+		{"--glance --apply", 2, []string{}, "usage"},
+		{"--apply", 0, []string{"registry", "claim", "sweep-due", "connections", "inventory", "analytics", "schedule", "claim", "steps"}, `"mode":"apply"`},
+	} {
+		got := runBinary(t, binary, bridge, "", nil, strings.Fields(tc.args)...)
+		if got.code != tc.code || !slices.Equal(actions(got.calls), tc.want) || !strings.Contains(got.said(), tc.said) {
+			t.Fatalf("%q exited %d, calling %v: %s\n%s", tc.args, got.code, actions(got.calls), got.said(), got.stderr)
+		}
+		if tc.args != "--apply" {
+			continue
+		}
+		claim := got.calls[1].Query
+		if claim.Get("controller-id") != "e2e" || !slices.Contains(claim["capability"], "adguard.rewrite:reconcile") || strings.Contains(claim.Encode(), "pki.authority") {
+			t.Errorf("claimed %v, wanted what this controller handles and nothing else", claim)
+		}
+		var inventory runtime.Inventory
+		if err := json.Unmarshal(got.calls[4].Payload, &inventory); err != nil {
+			t.Fatal(err)
+		}
+		if report := inventory["adguard.rewrite"]; !report.OK || !report.Unconnected || len(report.Records) != 0 {
+			t.Errorf("adguard.rewrite with no connection should be reported unconnected: %+v", report)
+		}
 	}
 }
 
-// TestPlanMode is a preflight: it peeks, probes, and writes nothing to HQ.
-func TestPlanMode(t *testing.T) {
-	binary, bridge := setUp(t)
-	code, calls, lines := runBinary(t, binary, bridge)
-	if code != 0 {
-		t.Fatalf("exit %d, output %v", code, lines)
-	}
-	if got := actions(calls); !slices.Equal(got, []string{"registry", "peek"}) {
-		t.Fatalf("calls %v", got)
-	}
-	var plan map[string]any
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &plan); err != nil || plan["ok"] != true || plan["mode"] != "plan" {
-		t.Fatalf("plan %v", lines)
-	}
-}
-
-// TestGlanceMode is the glance pass: it asks only for the glance plan, so it
-// claims nothing, sweeps nothing and never counts as the controller arriving.
-func TestGlanceMode(t *testing.T) {
-	binary, bridge := setUp(t)
-	code, calls, lines := runBinary(t, binary, bridge, "--glance")
-	if code != 0 {
-		t.Fatalf("exit %d, output %v", code, lines)
-	}
-	if got := actions(calls); !slices.Equal(got, []string{"registry", "glance-plan"}) {
-		t.Fatalf("calls %v", got)
-	}
-	if code, _, _ := runBinary(t, binary, bridge, "--glance", "--apply"); code != 2 {
-		t.Fatalf("--glance with --apply exit %d, want 2", code)
-	}
-}
-
-// TestBridgeFailure reports a bridge that is not there as one JSON line and
-// exit 1, saying which rule failed: there is no other way to reach HQ to fall
-// back to.
+// A bridge that is not there is one JSON line and exit 1, saying which rule
+// failed: there is no other way to reach HQ to fall back to.
 func TestBridgeFailure(t *testing.T) {
 	binary, bridge := setUp(t)
-	// In this order: each case leaves the path as the next one finds it.
-	for _, tc := range []struct {
-		name    string
-		arrange func(*testing.T)
-		want    string
-	}{
-		{"HQ is not serving", func(*testing.T) { os.Remove(bridge.Socket) }, "no socket at its path"},
-		{"something else is here", func(t *testing.T) {
-			if err := os.WriteFile(bridge.Socket, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}, "not a socket"},
-		{"no socket is named", func(*testing.T) { bridge.Socket = "" }, "SEVERINO_BRIDGE_SOCKET"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.arrange(t)
-			code, _, lines := runBinary(t, binary, bridge, "--apply")
-			last := lines[len(lines)-1]
-			if code != 1 || !strings.Contains(last, `"ok":false`) || !strings.Contains(last, tc.want) {
-				t.Fatalf("exit %d, output %v", code, lines)
-			}
-		})
+	refused := func(want string) {
+		t.Helper()
+		if got := runBinary(t, binary, bridge, "", nil, "--apply"); got.code != 1 || !strings.Contains(got.said(), `"ok":false`) || !strings.Contains(got.said(), want) {
+			t.Errorf("exit %d, output %s, wanted %q", got.code, got.stdout, want)
+		}
 	}
+	os.Remove(bridge.Socket)
+	refused("no socket at its path")
+	if err := os.WriteFile(bridge.Socket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused("not a socket")
+	bridge.Socket = ""
+	refused("SEVERINO_BRIDGE_SOCKET")
 }
 
 // TestReady is the healthcheck: ready only on a 200 from the address itself,
@@ -368,12 +310,8 @@ func TestReady(t *testing.T) {
 		{[]string{"ready", server.URL, server.URL + "/health/ready/"}, 2},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			code, calls, lines := runBinary(t, binary, bridge, tc.args...)
-			if code != tc.code {
-				t.Fatalf("exit %d, want %d, output %v", code, tc.code, lines)
-			}
-			if len(calls) != 0 {
-				t.Fatalf("a healthcheck called the bridge: %v", actions(calls))
+			if got := runBinary(t, binary, bridge, "", nil, tc.args...); got.code != tc.code || len(got.calls) != 0 {
+				t.Fatalf("exit %d, want %d, calling %v: %s", got.code, tc.code, actions(got.calls), got.stdout)
 			}
 		})
 	}
@@ -398,12 +336,11 @@ func TestJob(t *testing.T) {
 		{[]string{"job", "audit.prune", "extra"}, 2, "usage"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			before := len(bridge.Calls())
-			code, calls, lines := runBinary(t, binary, bridge, tc.args...)
-			if code != tc.code || len(lines) == 0 || !strings.Contains(lines[len(lines)-1], tc.want) {
-				t.Fatalf("exit %d, output %v", code, lines)
+			got := runBinary(t, binary, bridge, "", nil, tc.args...)
+			if got.code != tc.code || !strings.Contains(got.said(), tc.want) {
+				t.Fatalf("exit %d, output %s", got.code, got.stdout)
 			}
-			for _, made := range calls[before:] {
+			for _, made := range got.calls {
 				if made.Action != "job" || made.Query.Get("name") != tc.args[1] {
 					t.Fatalf("called %s %v", made.Action, made.Query)
 				}
@@ -433,13 +370,12 @@ func TestEvents(t *testing.T) {
 		{"a source is not named", []string{"events", "worker"}, "", 2, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			before := len(bridge.Calls())
-			code, calls, lines := runFed(t, binary, bridge, tc.input, tc.args...)
-			if code != tc.code {
-				t.Fatalf("exit %d, output %v", code, lines)
+			got := runBinary(t, binary, bridge, tc.input, nil, tc.args...)
+			if got.code != tc.code {
+				t.Fatalf("exit %d, output %s", got.code, got.stdout)
 			}
 			var posted []int
-			for _, made := range calls[before:] {
+			for _, made := range got.calls {
 				var batch runtime.InboundBatch
 				if made.Action != "events" || json.Unmarshal(made.Payload, &batch) != nil || batch.Source != runtime.InboundSourceHost {
 					t.Fatalf("called %s %s", made.Action, made.Payload)

@@ -34,7 +34,6 @@ from .conditions import holding
 from .infrastructure import (
     CALLED_OFF,
     ManagedResourceCommand,
-    delivery_targets,
     save_adopted,
     save_managed_resource,
     suggest_key,
@@ -609,7 +608,7 @@ def _forget_declaration(
     # so dependents advance here too.
     provider = PROVIDERS.get(kind)
     if provider is not None and provider.resolution_input:
-        advance_dependents(delivery_targets())
+        advance_dependents()
     inside = f" and {counted(len(contained), 'record')} in it" if contained else ""
     return {
         "ok": True,

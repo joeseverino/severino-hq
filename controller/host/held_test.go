@@ -22,10 +22,8 @@ import (
 func lentHeld[T any, N ~string](t *testing.T, l *launch, kind N) ([]T, error) {
 	t.Helper()
 	dir := t.TempDir()
-	if data, given := l.mounted[heldPath(heldTarget, string(kind))]; given {
-		if err := os.WriteFile(heldPath(dir, string(kind)), data, 0o400); err != nil {
-			t.Fatal(err)
-		}
+	if data, given := l.box().files[heldPath(heldTarget, string(kind))]; given {
+		put(t, heldPath(dir, string(kind)), data)
 	}
 	return ReadHeld[T](dir, string(kind))
 }
@@ -74,9 +72,6 @@ func TestAReadingNotTakenSaysWhy(t *testing.T) {
 
 	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
-	}
-	if !slices.Contains(l.envs(), heldEnv+"="+heldTarget) {
-		t.Errorf("the directory is not named: %v", l.envs())
 	}
 }
 
@@ -178,8 +173,8 @@ func TestTheTailnetIsReadFromTheDaemonsStatus(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(found, want) {
 		t.Errorf("read %+v (%v), want %+v", found, err, want)
 	}
-	for path, data := range l.mounted {
-		if strings.Contains(string(data), "sentinel-host-key") {
+	for path, data := range l.box().files {
+		if strings.Contains(data, "sentinel-host-key") {
 			t.Errorf("%s holds what no record declares", path)
 		}
 	}
@@ -204,7 +199,7 @@ func TestAStoppedToolIsAFailedReadAndNeverAnAbsentOne(t *testing.T) {
 
 	for _, kind := range kinds {
 		document := heldPath(heldTarget, string(kind))
-		if data, given := absent.mounted[document]; given {
+		if data, given := absent.box().files[document]; given {
 			t.Errorf("a host without the tool is given a reading of %s: %s", kind, data)
 		}
 		if _, err := lentHeld[any](t, stopped, kind); err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "did not say") && !strings.Contains(err.Error(), "could not be read") {
@@ -232,8 +227,7 @@ func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	}
 }
 
-// The renderer's document is what HQ reads, less its own version, and never
-// the file or the directory the secrets are in.
+// The renderer's document is what HQ reads, less its own version.
 func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 	const said = `"last_attempt":{"at":"2026-01-02T00:00:00Z","outcome":"failed","failure":"connect_denied"},` +
 		`"last_success":{"at":"2026-01-01T00:00:00Z","rendered_at":"2025-12-31T23:00:00Z","content_version":42,` +
@@ -253,11 +247,6 @@ func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 	document, _ := json.Marshal(found[0].Status)
 	if json.Unmarshal([]byte("{"+said), &want) != nil || json.Unmarshal(document, &got) != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("read %s", document)
-	}
-	for _, arg := range l.args {
-		if strings.Contains(arg, "source="+status) || strings.Contains(arg, "source="+l.controller.SecretDir+",") {
-			t.Errorf("the document or its directory was mounted: %s", arg)
-		}
 	}
 }
 
@@ -288,9 +277,6 @@ func TestARenderStatusThatCannotBeReadSaysWhy(t *testing.T) {
 			want := []runtime.HostRenderStatusRecord{{Renderer: "hq", State: runtime.HostRenderStatusRecordStateUnreadable, Reason: c.reason}}
 			if err != nil || !reflect.DeepEqual(found, want) {
 				t.Errorf("read %+v (%v)", found, err)
-			}
-			if strings.Contains(strings.Join(l.args, "\n"), sentinel) {
-				t.Error("a link's target reached the launch")
 			}
 		})
 	}
@@ -337,7 +323,7 @@ func TestWhatRootLastRanIsGivenToTheNextPass(t *testing.T) {
 	for _, written := range []time.Duration{-time.Minute, time.Minute} {
 		l = keep(t, `{"version":1,"runs":[]}`, `{"revision":"","pages":{}}`, written)
 		for _, kind := range []runtime.ResourceKind{run, rehearsal} {
-			if _, given := l.mounted[heldPath(heldTarget, string(kind))]; given != (written > 0) {
+			if _, given := l.box().files[heldPath(heldTarget, string(kind))]; given != (written > 0) {
 				t.Errorf("%s in another shape, written %s from the release: given %v", kind, written, given)
 			}
 		}

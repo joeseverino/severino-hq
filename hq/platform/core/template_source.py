@@ -15,12 +15,8 @@ _COMMENT_TAG = re.compile(r"\{%-?\s*(end)?comment\b.*?%\}", re.DOTALL)
 _DJANGO = re.compile(r"\{%.*?%\}|\{\{.*?\}\}", re.DOTALL)
 # A `{#` its line never closes, which Django prints as text.
 OPEN_COMMENT = re.compile(r"\{#(?![^\n]*#\})")
-# An element's start tag, read where template tags are masked; an HTML
-# comment or an end tag, which bound a run of text too.
+# An element's start tag, read where template tags are masked.
 _START = re.compile(r"<([a-zA-Z][\w-]*)\b[^<>]*>")
-_BOUND = re.compile(r"<!--.*?-->|</?[a-zA-Z][^<>]*>", re.DOTALL)
-_RAW = re.compile(r"<(script|style)\b[^<>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
-_ENTITY = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|\w+);")
 
 
 def blank(text: str) -> str:
@@ -29,7 +25,7 @@ def blank(text: str) -> str:
 
 class Source:
     """A template's source as its shapes read it: its comments blanked, so a
-    position is still its line, and its start tags and runs of text found
+    position is still its line, and its start tags found
     with every template tag and value masked."""
 
     def __init__(self, source: str) -> None:
@@ -53,53 +49,18 @@ class Source:
 
         return [(match.group(1).lower(), *match.span()) for match in _START.finditer(self.masked)]
 
-    @cached_property
-    def runs(self) -> list[list[tuple[int, str]]]:
-        """Each run of text between two tags, outside a script or a style,
-        as its pieces split at each entity: a piece's position and its text,
-        stripped; an entity is a piece of its own."""
-
-        masked = _RAW.sub(lambda match: blank(match.group()), self.masked)
-        bounds = [match.span() for match in _BOUND.finditer(masked)]
-        found = []
-        for start, end in zip(
-            [0, *(end for _, end in bounds)], [*(start for start, _ in bounds), len(masked)], strict=True
-        ):
-            pieces, at = [], start
-            for part in re.split(f"({_ENTITY.pattern})", self.text[start:end]):
-                if stripped := part.strip():
-                    pieces.append((at + part.index(stripped[0]), stripped))
-                at += len(part)
-            if pieces:
-                found.append(pieces)
-        return found
-
     def at(self, line: int) -> int:
         """Where the line ``line`` starts."""
 
         return sum(len(each) + 1 for each in self.text.split("\n")[: line - 1])
-
-    @cached_property
-    def marked(self) -> tuple[str, list[str]]:
-        """The source with each template tag dropped, its lines kept, and each
-        value marked by its place among the values, with the values."""
-
-        values: list[str] = []
-
-        def mark(match: re.Match[str]) -> str:
-            if match.group().startswith("{%"):
-                return "\n" * match.group().count("\n")
-            values.append(match.group()[2:-2].strip())
-            return f"\0{len(values) - 1}\0"
-
-        return _DJANGO.sub(mark, self.text), values
 
     def walked(self, visit: Callable[[list[tuple[str, dict]], str], Iterator[int]]) -> Iterator[int]:
         """Each place ``visit`` finds in a run of text, given the elements
         open around it, both sides of each condition read."""
 
         walk = _Walk(visit)
-        walk.feed(self.marked[0])
+        # Each template tag and value dropped but its line breaks, so lines still count.
+        walk.feed(_DJANGO.sub(lambda match: "\n" * match.group().count("\n"), self.text))
         walk.close()
         return (self.at(line) for line in walk.seen)
 

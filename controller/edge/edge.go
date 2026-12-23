@@ -21,8 +21,8 @@
 //   - Besides what it installs it reads only whether the machine waits on a
 //     restart: the flag at RebootRequired and its package list, which are
 //     world-readable, through hostcore.ReadReboot.
-//   - It starts docker, systemctl and busctl only through hostcore.Process,
-//     handing in Env as the whole environment, with standard input closed.
+//   - It starts docker, systemctl and busctl only through Command, with root's
+//     own environment and standard input closed.
 package edge
 
 import (
@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 )
 
 // Version is bumped whenever an operation is added. A controller that finds
@@ -101,15 +102,13 @@ type Receiver struct {
 	RoutesFile string
 	// Owner and Group own what the receiver installs, by name or number.
 	Owner, Group string
-	// Docker, Systemctl and Busctl are the programs it starts.
-	Docker, Systemctl, Busctl string
+	// Command is a program with root's environment and no input.
+	Command func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// RebootRequired is the flag an update leaves when it waits on a restart
 	// (hostcore.RebootRequired), and Born when a file was created
 	// (born.At).
 	RebootRequired string
 	Born           func(path string) (time.Time, error)
-	// Env is every program's whole environment.
-	Env []string
 	// Now is the clock an expiry and a reading are judged by.
 	Now func() time.Time
 	// Addresses are this machine's interface addresses.
@@ -126,16 +125,15 @@ func Defaults(getenv func(string) string) Receiver {
 		return fallback
 	}
 	return Receiver{
-		CertDir:        value("SEVERINO_HQ_CADDY_CERT_DIR", "/opt/apps/caddy/certs"),
-		RoutesFile:     value("SEVERINO_HQ_CADDY_ROUTES", "/opt/apps/caddy/config/hq-routes.caddy"),
-		Owner:          value("SEVERINO_HQ_CERT_OWNER", "root"),
-		Group:          value("SEVERINO_HQ_CERT_GROUP", "root"),
-		Docker:         "docker",
-		Systemctl:      "systemctl",
-		Busctl:         hostcore.ScheduledShutdown[0],
+		CertDir:    value("SEVERINO_HQ_CADDY_CERT_DIR", "/opt/apps/caddy/certs"),
+		RoutesFile: value("SEVERINO_HQ_CADDY_ROUTES", "/opt/apps/caddy/config/hq-routes.caddy"),
+		Owner:      value("SEVERINO_HQ_CERT_OWNER", "root"),
+		Group:      value("SEVERINO_HQ_CERT_GROUP", "root"),
+		Command: func(ctx context.Context, name string, args ...string) *hostcore.Cmd {
+			return &hostcore.Cmd{Cmd: hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)}
+		},
 		RebootRequired: hostcore.RebootRequired,
 		Born:           born.At,
-		Env:            hostcore.RootEnvironment(),
 		Now:            time.Now,
 		Addresses:      net.InterfaceAddrs,
 	}
@@ -227,25 +225,12 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 }
 
 func readBody(stdin io.Reader) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(stdin, MaxBody+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > MaxBody {
-		return nil, refuse("Refusing: the body is larger than %d bytes.", MaxBody)
-	}
-	return body, nil
-}
-
-// process is a program started with Env as its whole environment and its
-// standard input closed.
-func (r Receiver) process(ctx context.Context, name string, args ...string) *exec.Cmd {
-	return hostcore.Process(ctx, r.Env, name, args...)
+	return bounded.Read(stdin, MaxBody, refuse("Refusing: the body is larger than %d bytes.", MaxBody))
 }
 
 // docker runs one docker command, its output passed through.
 func (r Receiver) docker(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
-	command := r.process(ctx, r.Docker, args...)
+	command := r.Command(ctx, "docker", args...)
 	command.Stdout, command.Stderr = stdout, stderr
 	return command.Run()
 }
@@ -361,8 +346,8 @@ func (r Receiver) writeRoutes(ctx context.Context, body []byte, stdout, stderr i
 	if len(body) == 0 {
 		return refuse("Refusing: the routes file is empty.")
 	}
-	copyIn := r.process(ctx, r.Docker, "cp", "-", caddyContainer+":"+candidateDir)
-	hostcore.Feed(copyIn, candidateArchive(body))
+	copyIn := r.Command(ctx, "docker", "cp", "-", caddyContainer+":"+candidateDir)
+	hostcore.Feed(copyIn.Cmd, candidateArchive(body))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
 	if err := copyIn.Run(); err != nil {
 		return err

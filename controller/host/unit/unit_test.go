@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -87,7 +87,7 @@ func (m *machine) answer(c hosttest.Call) error {
 			return c.Says(config)
 		}
 		return c.Fails("")
-	case c.Args[0] == "systemctl" && slices.Contains(Verbs, args[0]):
+	case c.Args[0] == "systemctl":
 		if m.fails {
 			return c.Fails("Job for hermes.service failed.")
 		}
@@ -95,19 +95,6 @@ func (m *machine) answer(c hosttest.Call) error {
 	}
 	m.t.Errorf("ran %s", c.Line)
 	return c.Exits(127, "", "")
-}
-
-// ask sends one request line as the euid given and reads the answer.
-func (m *machine) ask(euid int, line string) Result {
-	m.t.Helper()
-	runner := &Runner{EUID: euid, Units: m, Command: m.Command}
-	return runner.Serve(context.Background(), strings.NewReader(line))
-}
-
-func (m *machine) acted() bool {
-	return slices.ContainsFunc(m.Lines(), func(call string) bool {
-		return slices.ContainsFunc(Verbs, func(verb string) bool { return strings.HasPrefix(call, "systemctl "+verb+" ") })
-	})
 }
 
 // estate is a host like the one the label was made for: hermes started by
@@ -135,42 +122,65 @@ func estate(t *testing.T) *machine {
 			"example-apps.service": show("example-apps.service",
 				"ExecStart /usr/bin/docker compose --project-directory /opt/apps/pocket-id up -d",
 				"ExecStart /usr/bin/docker compose --project-directory=/opt/apps/oauth2-proxy up -d"),
-			"ssh.service": show("ssh.service", "ExecStart /usr/sbin/sshd -D"),
+			"ssh.service":         show("ssh.service", "ExecStart /usr/sbin/sshd -D"),
+			"example-job.service": show("example-job.service"),
+			"example-job.timer":   show("example-job.timer"),
 		},
 	}
 	m.Answer = m.answer
 	return m
 }
 
-func TestEachVerbActsOnALabeledUnitThatStartsItsContainers(t *testing.T) {
+// asked is one request to a machine and what must come of it: the systemctl
+// command it ran, or "" for one refused with nothing asked of systemd.
+type asked struct {
+	line, ran string
+	// says is in a refusal's reason.
+	says    string
+	arrange func(*machine, *Runner)
+}
+
+// labels gives the machine a container anyone with Docker could make.
+func labels(planted container) func(*machine, *Runner) {
+	return func(m *machine, _ *Runner) { m.containers = append(m.containers, planted) }
+}
+
+// Root acts on a unit the release ships, in that grammar's verbs, or on one
+// whose own commands start every container whose label names it, and on
+// nothing else, whatever the request or a label says.
+func TestRootActsOnlyOnAUnitTheMachineVouchesFor(t *testing.T) {
+	var cases []asked
 	for _, unit := range []string{"hermes.service", "example-apps.service"} {
 		for _, verb := range Verbs {
-			m := estate(t)
-			result := m.ask(0, Request(verb, unit)+"\n")
-			if result.Outcome != Done || result.Unit != unit || result.Verb != verb {
-				t.Fatalf("%s %s: %+v", verb, unit, result)
-			}
-			if !slices.Contains(m.Lines(), "systemctl "+verb+" -- "+unit) {
-				t.Errorf("%s %s ran %v", verb, unit, m.Lines())
-			}
+			cases = append(cases, asked{line: Request(verb, unit) + "\n", ran: "systemctl " + verb + " -- " + unit})
 		}
 	}
-}
+	// A shipped unit's start or restart is queued without waiting.
+	cases = append(cases,
+		asked{line: "start example-job.timer", ran: "systemctl start --no-block -- example-job.timer"},
+		asked{line: "restart example-job.service", ran: "systemctl restart --no-block -- example-job.service"},
+		asked{line: "reset-failed example-job.service", ran: "systemctl reset-failed -- example-job.service"},
+		asked{line: "enable example-job.timer", ran: "systemctl enable -- example-job.timer"},
 
-func TestAUnitNoContainerNamesIsRefused(t *testing.T) {
-	m := estate(t)
-	result := m.ask(0, "stop ssh.service\n")
-	if result.Outcome != Refused || m.acted() {
-		t.Fatalf("%+v, calls %v", result, m.Lines())
-	}
-}
+		// Not shipped, so the container grammar, which takes neither.
+		asked{line: "enable ssh.service", says: "not a unit the release ships"},
+		asked{line: "reset-failed hermes.service", says: "not a unit the release ships"},
+		asked{line: "start other.timer", says: "not a unit the release ships"},
+		// Shipped, but a verb the second grammar does not take.
+		asked{line: "stop example-job.timer", says: "not a unit the release ships"},
 
-func TestALabelNamingAUnitThatDoesNotStartTheContainerIsRefused(t *testing.T) {
-	// Containers anyone with Docker could make, each naming a unit that never
-	// runs it: by a name no command gives, by a name that is some other word
-	// of the unit's commands, by copying a project's directory label, or by
-	// a name in a project's pattern for a service that is not there or
-	// names its container itself.
+		asked{line: "stop ssh.service", says: "no container on this machine names ssh.service"},
+		asked{line: "stop hermes.service", says: "must run as root", arrange: func(_ *machine, r *Runner) { r.EUID = 1000 }},
+		// systemd shows an alias under the Id of the unit it names.
+		asked{line: "stop alias.service", says: "not a loaded unit", arrange: func(m *machine, r *Runner) {
+			labels(container{name: "hermes-twin", unit: "alias.service", workingDir: "/opt/apps/hermes"})(m, r)
+			m.units["alias.service"] = m.units["hermes.service"]
+		}},
+	)
+	// Labels naming a unit that never runs the container: by a name no command
+	// gives, by a name that is some other word of the unit's commands, by
+	// copying a project's directory label, or by a name in a project's pattern
+	// for a service that is not there or names its container itself.
 	for _, planted := range []container{
 		{name: "planted", unit: "ssh.service"},
 		{name: "stowaway", unit: "hermes.service", workingDir: "/srv/elsewhere"},
@@ -185,58 +195,40 @@ func TestALabelNamingAUnitThatDoesNotStartTheContainerIsRefused(t *testing.T) {
 		{name: "oauth2-proxy-stowaway-1", unit: "example-apps.service", workingDir: "/opt/apps/oauth2-proxy"},
 		{name: "pocket-id-pocket-id-1", unit: "example-apps.service", workingDir: "/opt/apps/pocket-id"},
 	} {
+		cases = append(cases, asked{line: "stop " + planted.unit, says: "does not start " + planted.name, arrange: labels(planted)})
+	}
+	for _, c := range cases {
 		m := estate(t)
-		m.containers = append(m.containers, planted)
-		result := m.ask(0, "stop "+planted.unit)
-		if result.Outcome != Refused || !strings.Contains(result.Reason, "does not start "+planted.name) {
-			t.Errorf("%+v: %+v", planted, result)
+		runner := &Runner{EUID: 0, Units: m, Command: m.Command, DeployLock: filepath.Join(t.TempDir(), "deploy.lock"),
+			Shipped: func() ([]string, error) {
+				return []string{"example-job.service", "example-job.service.d/limits.conf", "example-job.timer"}, nil
+			}}
+		if c.arrange != nil {
+			c.arrange(m, runner)
 		}
-		if m.acted() {
-			t.Errorf("%+v: systemd was asked to act: %v", planted, m.Lines())
+
+		result := runner.Serve(context.Background(), strings.NewReader(c.line))
+
+		ran := slices.DeleteFunc(m.Lines(), func(call string) bool { return !strings.HasPrefix(call, "systemctl ") })
+		if c.ran != "" && (result.Outcome != Done || !slices.Equal(ran, []string{c.ran})) ||
+			c.ran == "" && (result.Outcome != Refused || len(ran) != 0 || !strings.Contains(result.Reason, c.says)) {
+			t.Errorf("%q: %+v, ran %v", c.line, result, ran)
 		}
 	}
 }
 
-func TestAnAliasCannotStandInForItsUnit(t *testing.T) {
+// A deploy holds the release while it replaces it, so no shipped unit is
+// asked for under it.
+func TestAShippedUnitIsRefusedWhileADeployHoldsTheRelease(t *testing.T) {
 	m := estate(t)
-	// systemd shows an alias under the Id of the unit it names.
-	m.containers = append(m.containers, container{name: "hermes-twin", unit: "alias.service", workingDir: "/opt/apps/hermes"})
-	m.units["alias.service"] = m.units["hermes.service"]
-	result := m.ask(0, "stop alias.service")
-	if result.Outcome != Refused || !strings.Contains(result.Reason, "not a loaded unit") || m.acted() {
-		t.Fatalf("%+v, calls %v", result, m.Lines())
+	runner := &Runner{Units: m, Command: m.Command, DeployLock: filepath.Join(t.TempDir(), "deploy.lock"),
+		Shipped: func() ([]string, error) { return []string{"example-job.timer"}, nil }}
+	release, err := host.Lock{Path: runner.DeployLock}.Exclusive(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestOnlyTheClosedGrammarIsRead(t *testing.T) {
-	for _, line := range []string{
-		"",
-		"stop",
-		"stop hermes.service extra",
-		"stop  hermes.service",
-		"stop\thermes.service",
-		"kill hermes.service",
-		"stop hermes",
-		"stop hermes.socket",
-		"stop getty@tty1.service",
-		"stop ../hermes.service",
-		"stop --now",
-		"stop -hermes.service",
-		"stop hermes.service\r",
-		"stop " + strings.Repeat("a", RequestLimit) + ".service",
-	} {
-		m := estate(t)
-		result := m.ask(0, line)
-		if result.Outcome != Refused || len(m.Lines()) != 0 {
-			t.Errorf("%q: %+v, calls %v", line, result, m.Lines())
-		}
-	}
-}
-
-func TestOnlyRootActs(t *testing.T) {
-	m := estate(t)
-	result := m.ask(1000, "stop hermes.service")
-	if result.Outcome != Refused || len(m.Lines()) != 0 {
+	defer release()
+	if result := runner.Run(context.Background(), "start example-job.timer"); result.Outcome != Refused || !strings.Contains(result.Reason, "deploy") || len(m.Lines()) != 0 {
 		t.Fatalf("%+v, calls %v", result, m.Lines())
 	}
 }
@@ -244,8 +236,8 @@ func TestOnlyRootActs(t *testing.T) {
 func TestASystemdFailureIsReportedWithItsLine(t *testing.T) {
 	m := estate(t)
 	m.fails = true
-	result := m.ask(0, "start hermes.service")
-	if result.Outcome != Failed || result.Reason != "Job for hermes.service failed." {
+	runner := &Runner{Units: m, Command: m.Command}
+	if result := runner.Run(context.Background(), "start hermes.service"); result.Outcome != Failed || result.Reason != "Job for hermes.service failed." {
 		t.Fatalf("%+v", result)
 	}
 }
@@ -261,48 +253,6 @@ func TestServeAnswersOneLineOfJSON(t *testing.T) {
 	}
 }
 
-// accepted is a connection the way systemd's StandardInput=socket hands it
-// over: an accepted Unix socket in blocking mode, opened as stdin is, beside
-// the client's end.
-func accepted(t *testing.T) (client net.Conn, stdin *os.File) {
-	t.Helper()
-	// Short, since a socket path is bounded at about a hundred bytes.
-	dir, err := os.MkdirTemp("/tmp", "unit")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	listener, err := new(net.ListenConfig).Listen(t.Context(), "unix", filepath.Join(dir, "unit.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	client, err = new(net.Dialer).DialContext(t.Context(), "unix", listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { client.Close() })
-	conn, err := listener.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	file, err := conn.(*net.UnixConn).File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	// Fd leaves the descriptor blocking; a dup of it opened by NewFile is
-	// not pollable, as os.Stdin is not.
-	fd, err := unix.Dup(int(file.Fd()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdin = os.NewFile(uintptr(fd), "stdin")
-	t.Cleanup(func() { stdin.Close() })
-	return client, stdin
-}
-
 func nonblocking(t *testing.T, file *os.File) bool {
 	t.Helper()
 	flags, err := unix.FcntlInt(file.Fd(), unix.F_GETFL, 0)
@@ -315,7 +265,7 @@ func nonblocking(t *testing.T, file *os.File) bool {
 // Reading the peer leaves the connection as systemd handed it, so a request
 // that arrives after the check is still waited for and read.
 func TestAdmittingASocketLeavesItBlockingForTheRequest(t *testing.T) {
-	client, stdin := accepted(t)
+	client, stdin := hosttest.Connection(t)
 	if nonblocking(t, stdin) {
 		t.Fatal("the connection was not handed over blocking")
 	}
@@ -360,7 +310,7 @@ func TestASocketPeerOfAnotherAccountIsRefused(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("run as root, the peer is root")
 	}
-	_, file := accepted(t)
+	_, file := hosttest.Connection(t)
 	if err := admit(file); err == nil {
 		t.Fatal("a peer of another account was admitted")
 	}
@@ -369,18 +319,21 @@ func TestASocketPeerOfAnotherAccountIsRefused(t *testing.T) {
 	}
 }
 
+// grammar is every request either grammar takes, written apart from Parse.
+var grammar = regexp.MustCompile(`^(stop|start|restart|reset-failed|enable) [A-Za-z0-9][A-Za-z0-9_.-]{0,240}\.(service|timer|path|socket|mount)$`)
+
 // Whatever arrives on the socket, a request outside the closed grammar is
 // refused before anything runs, and one inside it is exactly `VERB NAME`.
 func FuzzRequest(f *testing.F) {
-	f.Add([]byte("stop hermes.service\n"))
-	f.Add([]byte("restart example-apps.service"))
-	f.Add([]byte("start hermes.service\nstop ssh.service\n"))
-	f.Add([]byte("stop  hermes.service"))
-	f.Add([]byte("stop getty@tty1.service"))
-	f.Add([]byte("stop ../hermes.service"))
-	f.Add([]byte("stop hermes.service\r\n"))
-	f.Add([]byte("stop " + strings.Repeat("a", RequestLimit) + ".service"))
-	f.Add([]byte("stop " + strings.Repeat("a", RequestLimit-14) + ".service\n"))
+	for _, line := range []string{
+		"stop hermes.service\n", "restart example-apps.service", "start hermes.service\nstop ssh.service\n",
+		"", "stop", "stop hermes.service extra", "stop  hermes.service", "stop\thermes.service", "kill hermes.service",
+		"stop hermes", "stop hermes.socket", "stop getty@tty1.service", "stop ../hermes.service", "stop --now", "stop -hermes.service",
+		"stop hermes.service\r\n", "start example-job@.service", "enable example-job.service.d/limits.conf",
+		"stop " + strings.Repeat("a", RequestLimit) + ".service", "stop " + strings.Repeat("a", RequestLimit-14) + ".service\n",
+	} {
+		f.Add([]byte(line))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		line, err := ReadRequest(bytes.NewReader(data))
 		if err != nil {
@@ -400,6 +353,9 @@ func FuzzRequest(f *testing.F) {
 		runner := &Runner{EUID: 0, Command: programs.Command}
 		verb, name, err := Parse(line)
 		result := runner.Run(t.Context(), line)
+		if (err == nil) != grammar.MatchString(line) {
+			t.Fatalf("%q read as %v", line, err)
+		}
 		if err != nil {
 			if _, typed := errors.AsType[refusal](err); !typed {
 				t.Fatalf("an untyped refusal: %v", err)
@@ -409,7 +365,7 @@ func FuzzRequest(f *testing.F) {
 			}
 			return
 		}
-		if !slices.Contains(Verbs, verb) || !Name.MatchString(name) || Request(verb, name) != line {
+		if Request(verb, name) != line {
 			t.Fatalf("%q parsed as %q %q", line, verb, name)
 		}
 		if result.Outcome == Done {

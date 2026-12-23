@@ -13,7 +13,6 @@ from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import agent_access, denials, pocket_id_manager, roles
 from hq.platform.application.capability_policy import Rule, field_name
-from hq.platform.application.linked_accounts import SIGN_IN
 from hq.platform.application.markup_testing import all_elements, press, select, within
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
@@ -152,7 +151,7 @@ class AgentDeviceTests(TestCase):
 
     def setUp(self):
         self.person = operator(self.client, "op")
-        LinkedAccount.objects.create(user=self.person, provider=SIGN_IN, login="example-key")
+        LinkedAccount.objects.create(user=self.person, provider=LinkedAccount.Provider.SIGN_IN, login="example-key")
         self.identity = AgentIdentity.objects.create(
             client_id=AGENT, person_key="example-key", interfaces=["mcp"], person=self.person
         )

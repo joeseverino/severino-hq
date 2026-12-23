@@ -202,8 +202,7 @@ ROW_ACTIONS = Part(
     A row reads from its first line: the toggle stands there, so every cell is set at the top, and no
     page sets its table's cells otherwise. What can be done to a row's record ends the row as
     `Row(actions=)`, under a heading of kind `control`. Each is a `PageAction` drawn as a
-    compact control with its middle on the first line's. A page never draws a button in a cell
-    (*Gate:* the `cell` shape). A row's controls stand side by side on one line,
+    compact control with its middle on the first line's. A row's controls stand side by side on one line,
     which their column asks for, and the words beside them wrap first; in a narrow box they take the
     row's last line. Every row's controls end on one edge, and each draws its edge of its own but the
     last, which is quiet only when it sets the row aside (`put_away`, a button). A cell of the row's
@@ -225,7 +224,6 @@ ROW_ACTIONS = Part(
     about="The cell that ends a row with what can be done to its record, each a compact control.",
     partial="partials/_row_actions.html",
     example=tags.ROW_ACTIONS,
-    public_classes=("row-actions",),
     states=tags.ROW_ACTIONS_STATES,
 )
 ROW_SELECT = Part(
@@ -400,10 +398,8 @@ DATA_TABLE = Part(
 
     **A table is laid out before any script runs.** Nothing is measured to lay a table out:
     `tables.js` only sorts, selects and opens rows, and loads deferred (*Gate:*
-    `test_the_table_script_lays_nothing_out`). No table is drawn by hand, an extension's included:
-    a table is a `DataTable` its view declares, and the `cell` shape of `hand_drawn.SHAPES` refuses
-    a `<td>` or a `<th>` in any template of the host or an extension but the table's own partials,
-    as it loads. *Gate:* the `cell` shape.
+    `test_the_table_script_lays_nothing_out`). A table is a `DataTable` its view declares, never one
+    a template writes.
 
     A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
     third line by a clamp with its mark (`.cell-clamp`, cuts.css), its whole value where its row
@@ -480,11 +476,10 @@ DATA_TABLE = Part(
     partial="partials/_data_table.html",
     function=data_table,
     marked_in=table_layout,
-    public=True,
     example=tags.DATA_TABLE,
     states=tags.DATA_TABLE_STATES,
     # Its box, and a row that is open.
-    classes=("is-expanded", "table-scroll"),
+    classes=("is-expanded",),
 )
 slotted(DATA_TABLE, library=register)
 ROW_TOGGLE = Part(

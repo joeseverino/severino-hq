@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -45,6 +46,11 @@ func TestARootProgramLinksOnlyTheModulesItUses(t *testing.T) {
 				}
 				if dir == "" {
 					continue
+				}
+				// The Connect client without the privileged-port rule is a test's,
+				// and the compiler keeps every other way to one internal.
+				if name := filepath.Base(dir); name == "testclient" || strings.HasSuffix(name, "test") {
+					t.Errorf("%s links %s, a package for tests", program, name)
 				}
 				// Go's test cache rechecks what this process opens, never what go list read for it.
 				if _, err := os.ReadDir(dir); err != nil {

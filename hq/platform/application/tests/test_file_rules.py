@@ -18,19 +18,27 @@ class FileRuleTests(SimpleTestCase):
                 with self.subTest(key, passes=case):
                     self.assertEqual(list(rule.finds(case)), [])
 
-    def test_a_template_is_named_as_django_loads_it_and_its_owner_is_left_alone(self):
+    def test_a_template_is_the_hosts_named_as_django_loads_it_and_its_owner_is_left_alone(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            partials = root / "example" / "templates" / "partials"
+            partials, shipped = root / "templates" / "partials", root / "example" / "templates" / "example"
             partials.mkdir(parents=True)
+            shipped.mkdir(parents=True)
             written = "{% for error in form.non_field_errors %}{{ error }}{% endfor %}\n"
             (partials / "_form_errors.html").write_text(written)
             (partials / "_example.html").write_text("\n" + written)
+            (shipped / "page.html").write_text("<p>Example</p>")
             vendored = root / "static" / "vendor" / "example.html"
             vendored.parent.mkdir(parents=True)
             vendored.write_text(written)
 
             found = {key: [line.partition(": ")[0] for line in lines] for key, lines in violations(root).items()}
 
-            self.assertEqual(found, {"form-errors": ["example/templates/partials/_example.html:2"]})
+            self.assertEqual(
+                found,
+                {
+                    "extension-template": ["example/templates/example/page.html:1"],
+                    "form-errors": ["templates/partials/_example.html:2"],
+                },
+            )
             self.assertEqual(violations(root, partials / "_form_errors.html"), {})

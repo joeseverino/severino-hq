@@ -12,12 +12,12 @@ from hq.domains.control_plane.models import DashboardConfiguration
 from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.application import roles
 from hq.platform.application.appearance import theme_for
-from hq.platform.application.linked_accounts import SIGN_IN as SIGN_IN_ACCOUNT, bind_sign_in, sign_in_subject
+from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.core.audit import audited_labels
-from hq.platform.core.models import AuditLog, PersonRole
+from hq.platform.core.models import AuditLog, LinkedAccount, PersonRole
 from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.test_runner import no_default_role
 from hq.platform.core.testing import operator, person
@@ -78,7 +78,7 @@ class AccountTests(TestCase):
                     self.assertNotIn(user, (joe, sam))
                 else:
                     self.assertEqual(user, reached)
-                account = user.linked_accounts.get(provider=SIGN_IN_ACCOUNT)
+                account = user.linked_accounts.get(provider=LinkedAccount.Provider.SIGN_IN)
                 self.assertEqual(account.login, sign_in_subject(ISSUER, subject))
 
     def test_an_address_is_kept_only_when_the_provider_verified_it(self):
@@ -99,9 +99,11 @@ class AccountTests(TestCase):
         with self.assertLogs("severino.auth", "WARNING"):
             second = _signed_in("subject-2", **{**sam, "preferred_username": "kim"})
 
-        links = dict(first.linked_accounts.exclude(provider=SIGN_IN_ACCOUNT).values_list("provider", "login"))
+        links = dict(
+            first.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).values_list("provider", "login")
+        )
         self.assertEqual(links, {"github": "example-user", "tailscale": "operator@passkey"})
-        self.assertFalse(second.linked_accounts.exclude(provider=SIGN_IN_ACCOUNT).exists())
+        self.assertFalse(second.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).exists())
 
         _signed_in("subject-1", **sam, tailscale_principal=["operator@passkey"])
         self.assertFalse(first.linked_accounts.filter(provider="tailscale").exists())

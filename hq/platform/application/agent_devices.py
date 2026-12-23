@@ -16,13 +16,13 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from hq.platform.core.models import AgentDevice, AgentIdentity
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 lazy from hq.platform.core.audit import say_on_save
 
 from . import tailnet, tailscaled
 from .command_fields import Describe
 from .command_target import Target, stored
-from .linked_accounts import TAILNET, linked_login, tailnet_agreement_of
+from .linked_accounts import linked_login, tailnet_agreement_of
 from .records.saves import held
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
@@ -120,7 +120,9 @@ def _judged(row: AgentDevice, now) -> str:
     awaiting approval, and what the audit log says of it."""
 
     person = row.person
-    if person is not None and tailnet_agreement_of(row.owner, person, linked_login(person, TAILNET)):
+    if person is not None and tailnet_agreement_of(
+        row.owner, person, linked_login(person, LinkedAccount.Provider.TAILNET)
+    ):
         row.approved_at, row.approved_by = now, person
         return f"approved: its tailnet owner {row.owner} is {person.get_username()}"
     row.approved_at, row.approved_by = None, None

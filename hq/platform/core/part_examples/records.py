@@ -8,7 +8,6 @@ lazy from datetime import UTC, date, datetime, timedelta
 lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
-from hq.platform.application.getting_started import SetupStep
 from hq.platform.application.linked import Linked
 from hq.platform.application.outward_links import HQ_OWN, OUTSIDE
 from hq.platform.application.tables import Fact
@@ -329,15 +328,6 @@ LINK_CHIPS = Example(
         "links": (
             {"label": "Example page", "sub": "an example of HQ's own", "href": "/example/", "where": HQ_OWN},
             {"label": "Example site", "sub": "", "href": "https://example.com/", "where": OUTSIDE},
-        )
-    },
-)
-SETUP_STEPS = Example(
-    '{% section "Example start" %}{% include "partials/_setup_steps.html" %}{% endsection %}',
-    lambda: {
-        "steps": (
-            SetupStep("one", "Start an example", "It reads each example.", "/example/", done=True, icon="activity"),
-            SetupStep("two", "Add an example", "Whatever HQ should read.", "/example/", done=False, icon="link"),
         )
     },
 )

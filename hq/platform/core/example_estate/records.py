@@ -94,7 +94,7 @@ PROJECTS = (
         "Every service reachable over the tailnet only, behind lock, with one grant per thing that needs it.",
     ),
     (
-        "Offsite backups",
+        "Offsite backups of `srv` & <tape>",
         "offsite-backups",
         "backups",
         "",
@@ -305,7 +305,7 @@ SPENDING = (
 # filed against it, so the receipt's match page offers the expense of its
 # amount and its own page draws the picture. The receipt follows every filed
 # one, numbered as an empty database numbers them.
-UNFILED = (3, "APC", "Replacement UPS battery", "hardware", "54.99", 80)
+UNFILED = (3, "APC <outlet>", "Replacement UPS battery", "hardware", "54.99", 80)
 UNFILED_RECEIPT = len(SPENDING) + 1
 # A switch handed down by a friend: no cost, no expense, nothing written about
 # it and no record beside it, so its page is its facts alone.

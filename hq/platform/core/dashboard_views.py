@@ -42,7 +42,8 @@ from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, Piece, Row, Said
+from hq.platform.application.tables import Cell, Piece, Row, Said, quiet
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted, measured
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
@@ -183,8 +184,17 @@ class DashboardView(PageMixin, TemplateView):
         guide = Cell("Install guide", docs_url("Install.md"), external=True)
         return Section(
             "Get started",
-            Piece(Partial.SETUP_STEPS, {"steps": getting_started.steps(self.principal)}, words=""),
+            short_list(
+                "Setup steps",
+                (
+                    (Cell(step.label, muted=True), Cell.toned("Done", Tone.GOOD))
+                    if step.done
+                    else (Cell(step.label, step.url, name=True, lines=quiet(step.why)),)
+                    for step in getting_started.steps(self.principal)
+                ),
+            ),
             aside=Cell(measured(len(left), "left"), parts=dotted(guide)),
+            counted=False,
         )
 
     # Paging the month reads what its card shows and nothing else (``regions``).

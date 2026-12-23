@@ -16,6 +16,7 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.provider_spec import ConnectionShape, Setting
 
+from .contracts import ConnectionSpec
 lazy from ..page_reads import need
 lazy from ..ui import ended
 lazy from ..web_addresses import web_url
@@ -71,10 +72,15 @@ def docs_url(page: str, anchor: str = "") -> str:
     return f"{source}/blob/main/docs/{page}" + (f"#{anchor}" if anchor else "") if source else ""
 
 
-def guide_url() -> str:
-    """Where connections are written down."""
+# Where connections are written down.
+GUIDE = ("Secrets.md", "connections")
 
-    return docs_url("Secrets.md", "connections")
+
+def documentation(spec: ConnectionSpec) -> str:
+    """Where a connection family is written down; blank for nowhere."""
+
+    declared = spec.documentation_url
+    return docs_url(*declared) if isinstance(declared, tuple) else declared
 
 
 def setups(exclude: frozenset[str] = frozenset()) -> tuple[ProviderSetup, ...]:

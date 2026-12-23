@@ -94,7 +94,7 @@ func TestASetupNeedsAValidHostConfiguration(t *testing.T) {
 // the host up in it.
 func TestAnInstallSetsUpInTheVerifiedRunner(t *testing.T) {
 	f := synced(t)
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	if err := d.Install(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
@@ -117,7 +117,7 @@ func TestAnInstallSetsUpInTheVerifiedRunner(t *testing.T) {
 // every reader of it, as they were.
 func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	f := synced(t)
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 	live, _ := os.ReadFile(f.machine.HostConfig)
 	candidate := filepath.Join(t.TempDir(), "host.json")
 	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
@@ -152,7 +152,7 @@ func TestAnInstallFailsWithWhatAFailedSignerProbeSaid(t *testing.T) {
 	f := synced(t)
 	f.fail = []string{"systemctl start severino-hq-sign-probe@web.service"}
 	f.failSays, f.failExit = "load the key: example-signer cannot enter /var/lib/example", 1
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	err := d.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "severino-hq-sign-probe@web.service") || !strings.Contains(err.Error(), f.failSays) {
@@ -171,7 +171,7 @@ func TestAFirstInstallBeforeAnyKeyPassesAndNamesTheProvision(t *testing.T) {
 	f.fail = []string{"systemctl start severino-hq-sign-probe@"}
 	// The probe's exit for a key not yet made (SignProbeUnprovisioned).
 	f.failSays, f.failExit = "load the key: not provisioned: run `sudo hq-host sign --provision example`", 4
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	if err := d.Install(context.Background()); err != nil {
 		t.Fatalf("a first install before any key fails: %v", err)
@@ -194,7 +194,7 @@ func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(f.machine.Systemd, "severino-hq-new.timer"), nil, 0o644)
 	}}
 	f.fail = []string{setup}
-	d, _ := newDeployer(f)
+	d := newDeployer(f)
 
 	if err := d.Install(context.Background()); err == nil {
 		t.Fatal("a failed setup installed")

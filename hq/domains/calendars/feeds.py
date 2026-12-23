@@ -22,7 +22,7 @@ from pydantic import Field
 
 from hq.domains.calendars.models import FeedEvent
 from hq.domains.calendars.services import own_sources
-from hq.domains.control_plane.desired_state import desired_fingerprint
+from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.calendar import FEED_KIND, FeedEventRecord
 from hq.domains.control_plane.provider_adapters.calendar import (
@@ -129,15 +129,12 @@ def feed_address(text: str) -> str:
     return urlunsplit(urlsplit(text)._replace(fragment=""))
 
 
-def _write(resource: ManagedResource, name: str, said: str) -> None:
-    resource.key = resource.key or free_slug(ManagedResource.objects, "key", f"feed-{key_from(name)}", "feed")
-    resource.spec = {"name": name}
-    resource.desired_fingerprint = desired_fingerprint(
-        resource.kind, resource.spec, enabled=True, resource_key=resource.key
-    )
-    resource.full_clean()
-    say_on_save(resource, said)
-    resource.save()
+def _subscribed(name: str) -> ManagedResource:
+    key = free_slug(ManagedResource.objects, "key", f"feed-{key_from(name)}", "feed")
+    resource = ManagedResource(key=key, kind=SUBSCRIPTION_KIND)
+    say_on_save(resource, f"Subscribed to the calendar {name}")
+    write_desired(resource, {"name": name})
+    return resource
 
 
 # What HQ must hold for one more calendar to be subscribed to.
@@ -155,8 +152,7 @@ def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> S
 
     address = feed_address(command.address)
     name = command.name.strip()
-    resource = ManagedResource(kind=SUBSCRIPTION_KIND)
-    _write(resource, name, f"Subscribed to the calendar {name}")
+    resource = _subscribed(name)
     set_secret(resource, ADDRESS_SLOT, address, principal)
     ask(reads=(FEED_KIND,), activity=True)
     return {"ok": True, "calendar": resource.key, "name": name, "message": f"Subscribed to “{name}”."}
@@ -169,7 +165,8 @@ def rename_subscription(
     del principal
     resource = held(current, expected_updated_at)
     name = command.name.strip()
-    _write(resource, name, f"Renamed the calendar {resource.spec.get('name', '')} to {name}")
+    say_on_save(resource, f"Renamed the calendar {resource.spec.get('name', '')} to {name}")
+    write_desired(resource, {"name": name})
     return {"ok": True, "calendar": resource.key, "name": name, "message": f"Renamed to “{name}”."}
 
 
@@ -355,8 +352,7 @@ def plant_calendar(name: str, events: Iterable[CalendarEvent]) -> str:
     record is audited, so a demo writes it inside ``seeded_by_hand``.
     """
 
-    resource = ManagedResource(kind=SUBSCRIPTION_KIND)
-    _write(resource, name, f"Subscribed to the calendar {name}")
+    resource = _subscribed(name)
     records = (
         FeedEventRecord(
             subscription=resource.key,

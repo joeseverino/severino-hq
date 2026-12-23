@@ -90,7 +90,6 @@ LAYOUT = Part(
         "id": Option(about="The layout's own id, for a region refreshed in place."),
     },
     data=True,
-    public=True,
     shape=layout_frame,
 )
 slotted(LAYOUT, library=register)

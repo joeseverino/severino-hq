@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -60,6 +61,15 @@ func (c *Cmd) Run() error {
 		return c.Stand(c.Cmd)
 	}
 	return c.Cmd.Run()
+}
+
+// Exec replaces this process with the program, and answers only when it could
+// not be started.
+func (c *Cmd) Exec() error {
+	if c.Stand != nil {
+		return c.Stand(c.Cmd)
+	}
+	return syscall.Exec(c.Path, c.Args, c.Env)
 }
 
 // Output is what the program writes to its standard output.

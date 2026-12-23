@@ -46,7 +46,7 @@ class CodeInASentenceTests(SimpleTestCase):
             ),
         ):
             with self.subTest(written):
-                line = drawn("{{ line|code_spans|ended }}", line=written)
+                line = drawn("{{ line|ended }}", line=code_spans(written))
                 self.assertEqual(unescape(strip_tags(line)), said)
                 self.assertEqual(
                     texts(line, "code"),

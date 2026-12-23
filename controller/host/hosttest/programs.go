@@ -133,6 +133,9 @@ func (p *Programs) Calls() [][]string {
 	return slices.Clone(p.calls)
 }
 
+// Forget drops the calls kept so far.
+func (p *Programs) Forget() { p.calls = nil }
+
 // Lines is every program run, as its command line.
 func (p *Programs) Lines() []string {
 	var lines []string

@@ -447,6 +447,16 @@ class LinkedAccount(models.Model):
     ownership. Something else HQ reads can confirm it.
     """
 
+    class Provider(models.TextChoices):
+        GITHUB = "github", "GitHub"
+        # The tailnet login a person's provider signs as theirs, where their tailnet
+        # and their sign-in name them differently (docs/Security.md).
+        TAILNET = "tailscale", "Tailscale"
+        # The identity provider's own subject for the person: the one claim that names
+        # them and never changes. Kept as a digest of issuer and subject, which fits the
+        # column whatever length the provider's subjects are.
+        SIGN_IN = "oidc", "single sign-on"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="linked_accounts")
     provider = models.CharField(max_length=40)
     login = models.CharField(max_length=100)
@@ -461,8 +471,16 @@ class LinkedAccount(models.Model):
 
     @override
     def __str__(self) -> str:
-        # A sign-in's login is a digest, so the person names every row.
-        return f"{self.user.get_username()} on {self.provider}"
+        return f"{self.user.get_username()}'s {self.Provider(self.provider).label} account"
+
+    @property
+    def named(self) -> str:
+        """The account as a sentence names it: by its login, but for a sign-in's, which is a digest."""
+
+        label = self.Provider(self.provider).label
+        return (
+            f"your {label} account" if self.provider == self.Provider.SIGN_IN else f"the {label} account {self.login}"
+        )
 
 
 class PersonRole(models.Model):

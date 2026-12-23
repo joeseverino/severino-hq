@@ -31,8 +31,6 @@ class SetupStep:
     why: str
     url: str
     done: bool
-    # The same icon its tile on the dashboard carries.
-    icon: str = ""
 
 
 @projected
@@ -50,7 +48,6 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "It reads your machines and services and applies the changes you make in HQ.",
             reverse("control_plane:controller"),
             cadence.controller_standing().known,
-            icon="activity",
         ),
         SetupStep(
             "connection",
@@ -58,7 +55,6 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "Cloudflare, Tailscale, Portainer or your proxy: whatever HQ should read.",
             reverse("control_plane:connections"),
             connection_added(principal=principal),
-            icon="link",
         ),
         SetupStep(
             "machine",
@@ -68,7 +64,6 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             else "Its load then shows at the top of this page.",
             reverse("control_plane:machines"),
             bool(dashboard_machines()),
-            icon="server",
         )
         if machines
         else None,
@@ -78,7 +73,6 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "HQ then writes its API there: a permission for each command and each agent's grant.",
             reverse("control_plane:connections") + "#pocket-id",
             manager.registered,
-            icon="lock",
         )
         if manager and manager.key_id
         else None,
@@ -108,7 +102,6 @@ def _pocket_id_steps() -> tuple[SetupStep, ...]:
             prose(*(ended(item.claim) for item in reading.left if item.owner == owner and not item.drifted)),
             url,
             done=not any(item.owner == owner and not item.drifted for item in reading.left),
-            icon="lock",
         )
         for owner in owners
     )

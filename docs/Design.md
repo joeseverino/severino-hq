@@ -132,8 +132,7 @@ through the CSSOM (`style.setProperty`), which the policy does not govern. A
 browser test is answered under the same policy, and the gate lifts a style
 its own fixture writes into a sheet it serves (`gate.lifted`).
 *Gates:* `test_style_attributes_are_the_only_relaxation_in_the_policy`;
-`RenderedPageTests` over every page and fragment, an extension's included;
-the template contract, for an extension's template; every browser test,
+`RenderedPageTests` over every page and fragment, an extension's included; every browser test,
 which fails on a refusal or a report to `/csp-report/`, and
 `ExampleEstateBrowserTests`, which hears a refused page's report after
 every page of the estate it reads.
@@ -284,7 +283,7 @@ heading the toggle.
 paths, ports) in `<code>` and leaves counts, words and phrases as text.
 
 Numbers are never chips: a figure stands in a band of facts, a numeric column or a
-sentence (the figure-in-chip shape, `hq/platform/core/hand_drawn.py`). One that carries a
+sentence. One that carries a
 state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
@@ -372,8 +371,7 @@ miles|measured:"mi,2" }}` for a unit or a word the count leaves alone
 (`measured:"more"`), never `floatformat` before it: the count after the comma
 rounds the figure as `floatformat` would, and `ui.measured` writes the same
 in Python. A measured zero is 0; the missing mark is for no value. The value tags that say a figure in words (`bytes`,
-`seconds`, `when`) join theirs. *Gate:* the `split-figure` shape (`hand_drawn.SHAPES`),
-refused as any template of the host or an extension loads.
+`seconds`, `when`) join theirs.
 
 A bare figure counting what a heading heads (`.count`) stands in that
 heading after its words (`{% section "Readings" counts=readings %}`), and the same
@@ -382,7 +380,6 @@ at the far end of a `.section-head`, cut off from the words it counts; what
 stands there is the section's aside, a line about it in the same quiet voice,
 a count with its unit ("3 events", "2 left") among them. The parts draw the
 class, so a page writes the words alone.
-*Gate:* the `count` and `cut-count` shapes (`hand_drawn.SHAPES`).
 
 **Color comes from tokens.** No color literal outside `@layer tokens`, so a
 theme is a set of token values and dark mode is not a second stylesheet.
@@ -434,7 +431,7 @@ and read from there, so a page and the button it describes cannot disagree.
   and in a sentence that says which one to press.
 
 A press answers "Refresh requested." (`integration_specs.requested`).
-Asked-for work waiting its turn says `{% waiting %}`. A saved change says when
+Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
 it goes live with `asks.APPLIES_SHORTLY`, beside the
 save button, so a field's note says only what the change does.
 *Gate:* `hq/platform/application/tests/test_action_words.py`, and the
@@ -628,7 +625,7 @@ held to the same size.
 `tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
-A printed page's provenance belongs in its frame's `print_footer` block;
+A printed page's provenance is its view's `printed`;
 the page frame owns its visibility and typography.
 
 ## Held by eye
@@ -719,9 +716,8 @@ Decoration:
    table or list. Its rules are on its `Part` declaration and its row in
    [Shared UI](Shared-UI.md#each-parts-rules).
 2. If one almost fits, extend it in its sheet and its partial, with a comment
-   saying what it covers and why, and its rules on its `Part`. A page writes only the public classes
-   (`template_contract.public_classes`: the layout classes and each part's
-   `public_classes`), as an extension does. Every other class is one part's
+   saying what it covers and why, and its rules on its `Part`. A template of no part writes only the
+   layout classes (`template_classes.CLASSES`). Every other class is one part's
    own, read from the partial that writes it, and reaches a page only through
    that part; a part drawn with no tag is a `Part` in
    `hq/platform/core/included_parts.py`, a widget drawn once included.
