@@ -14,6 +14,7 @@ from typing import Any, override
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from hq_runner import contract
 from hq_runner.bridge import Bridge, BridgeError
 
 
@@ -62,79 +63,54 @@ class BridgeTestCase(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.bridge = Bridge(str(self.socket))
 
+    def renew(self) -> None:
+        self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+
 
 class CallTests(BridgeTestCase):
-    def test_a_claim_names_its_controller_profile_capabilities_lease_and_attempt(self):
-        self.answer = (200, "application/json", b'{"ok": true, "operation": null}')
+    def test_each_call_is_an_action_of_the_contract_with_the_query_it_takes_and_its_body(self):
+        paths = json.loads(contract.PATH.read_text(encoding="utf-8"))["paths"]
+        report = {"success": True, "observed_generation": 2, "message": ""}
+        self.bridge.claim("example", profile="read", capabilities=("a:b", "c:d"), lease_seconds=120, attempt="a1")
+        self.bridge.renew("example", "op-1", lease_seconds=120, progress={"events": []})
+        self.bridge.report("example", "op-1", report)
 
-        answer = self.bridge.claim(
-            "example-worker",
-            profile="read",
-            capabilities=("automation.operation:run", "automation.source:scan"),
-            lease_seconds=120,
-            attempt="a1",
-        )
+        for sent in self.requests:
+            taken = {each["name"]: each["required"] for each in paths[sent["path"]]["post"]["parameters"]}
+            self.assertLessEqual(set(sent["query"]), set(taken))
+            self.assertLessEqual({name for name, required in taken.items() if required}, set(sent["query"]))
+        claim, renewal, reported = self.requests
+        self.assertEqual(claim["query"]["capability"], ["a:b", "c:d"])
+        self.assertEqual([json.loads(each["body"]) for each in (renewal, reported)], [{"events": []}, report])
 
-        self.assertEqual(answer, {"ok": True, "operation": None})
-        (sent,) = self.requests
-        self.assertEqual(sent["path"], "/claim")
-        self.assertEqual(
-            sent["query"],
-            {
-                "controller-id": ["example-worker"],
-                "profile": ["read"],
-                "lease-seconds": ["120"],
-                "capability": ["automation.operation:run", "automation.source:scan"],
-                "attempt": ["a1"],
-            },
-        )
-
-    def test_a_report_is_its_json_body(self):
-        self.answer = (200, "application/json", b'{"ok": true}')
-        report = {"success": True, "observed_generation": 2, "message": "", "events": []}
-
-        self.bridge.report("example-worker", "op-1", report)
-
-        (sent,) = self.requests
-        self.assertEqual((sent["path"], sent["query"]["operation"]), ("/report", ["op-1"]))
-        self.assertEqual(json.loads(sent["body"]), report)
-
-    def test_a_refusal_is_an_error_naming_hq_s_reason(self):
-        self.answer = (
-            400,
-            "application/problem+json",
-            b'{"title": "Bad", "status": 400, "detail": "Operation lease has expired."}',
-        )
-
-        with self.assertRaisesRegex(BridgeError, "Operation lease has expired"):
-            self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
-
-    def test_an_answer_that_is_not_a_json_object_is_an_error(self):
-        for answer in (
-            (200, "text/html", b"<p>hi</p>"),
-            (200, "application/json", b"[1]"),
-            (200, "application/json", b"{"),
+    def test_anything_but_a_json_object_is_an_error_and_a_refusal_says_hqs_reason(self):
+        refusal = b'{"title": "Bad", "status": 400, "detail": "Operation lease has expired."}'
+        for answer, said in (
+            ((400, "application/problem+json", refusal), "Operation lease has expired"),
+            ((200, "text/html", b"<p>hi</p>"), ""),
+            ((200, "application/json", b"[1]"), ""),
+            ((200, "application/json", b"{"), ""),
         ):
-            with self.subTest(answer=answer):
+            with self.subTest(answer=answer), self.assertRaisesRegex(BridgeError, said):
                 self.answer = answer
-                with self.assertRaises(BridgeError):
-                    self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+                self.renew()
 
 
 class TrustTests(BridgeTestCase):
-    def test_a_socket_another_account_may_open_is_refused(self):
-        self.socket.chmod(0o666)
-
-        with self.assertRaisesRegex(BridgeError, "mode is not 0600"):
-            self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+    def test_a_socket_or_a_directory_another_account_may_open_is_refused(self):
+        for path, mode, said in (
+            (self.socket, 0o666, "mode is not 0600"),
+            (self.socket.parent, 0o755, "open to another account"),
+        ):
+            kept = path.stat().st_mode
+            path.chmod(mode)
+            with self.subTest(said), self.assertRaisesRegex(BridgeError, said):
+                self.renew()
+            path.chmod(kept)
         self.assertEqual(self.requests, [])
-
-    def test_a_directory_open_to_another_account_is_refused(self):
-        self.socket.parent.chmod(0o755)
-
-        with self.assertRaisesRegex(BridgeError, "open to another account"):
-            self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
-        self.assertEqual(self.requests, [])
+        # As it was, the same socket is answered by this account.
+        self.renew()
+        self.assertEqual(len(self.requests), 1)
 
     def test_a_socket_answered_by_another_account_is_refused(self):
         # The kernel's answer for a peer of another account, as a socket
@@ -146,13 +122,8 @@ class TrustTests(BridgeTestCase):
                 patch("hq_runner.bridge.peer_uid", return_value=answered),
                 self.assertRaisesRegex(BridgeError, "answered by another account"),
             ):
-                self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+                self.renew()
         self.assertEqual(self.requests, [])
-
-    def test_the_peer_this_account_is_read_from_the_connection(self):
-        self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
-
-        self.assertEqual(len(self.requests), 1)
 
     def test_a_relative_or_unclean_path_is_refused(self):
         for path in ("bridge.sock", f"{self.socket.parent}/../{self.socket.parent.name}/bridge.sock"):

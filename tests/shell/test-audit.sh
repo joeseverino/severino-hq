@@ -60,7 +60,7 @@ audit
     || fail "with no project named, the host's own lock was not audited: $(cat "$work/audited")"
 git -C "$repo_dir" ls-files -z -- ':(glob)**/uv.lock' ':(glob)**/package-lock.json' ':(glob)**/go.mod' >"$work/tracked.z"
 tr '\0' '\n' <"$work/tracked.z" >"$work/tracked"
-for lock in uv.lock tools/lint/package-lock.json controller/go.mod; do
+for lock in uv.lock tools/lint/package-lock.json go.mod; do
     grep -qx "$lock" "$work/tracked" || fail "$lock is not a tracked lockfile, so this test no longer reaches it"
 done
 while IFS= read -r lock; do

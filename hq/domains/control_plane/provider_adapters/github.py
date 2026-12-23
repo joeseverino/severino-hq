@@ -38,12 +38,12 @@ REPOSITORY = r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
 COMMIT = r"^[0-9a-f]{40}$"
 
 
-def _from_record(record: dict[str, Any]) -> dict[str, Any]:
+def _from_record(record: readings.DeliveryRecord) -> dict[str, Any]:
     return {
-        "repository": record["repository"],
-        "workflow": record["workflow"],
-        "branch": record["branch"],
-        "production": record["production"],
+        "repository": record.repository,
+        "workflow": record.workflow,
+        "branch": record.branch,
+        "production": record.production,
     }
 
 
@@ -119,7 +119,7 @@ DEFINITION = ProviderSpec(
     _from_record=_from_record,
     identity=lambda spec: (spec["repository"],),
     key_hint=lambda _record: "delivery",
-    adopts=lambda record: record.get("production") == CURRENT,
+    adopts=lambda record: record.production == CURRENT,
     record=readings.DeliveryRecord,
     readout=_readout,
     advanced_fields=("workflow", "branch", "production"),
@@ -371,12 +371,11 @@ def granting(permissions: Iterable[Permission]) -> dict[str, str]:
     return found
 
 
-def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...]:
-    granted = record.get("permissions") or {}
-    return tuple(permission for permission in asked if not _gives(granted, permission))
+def _short(record: readings.InstallationRecord, asked: tuple[Permission, ...]) -> tuple[Permission, ...]:
+    return tuple(permission for permission in asked if not _gives(record.permissions, permission))
 
 
-def _surplus(_record: Mapping[str, Any], _asked: tuple[Permission, ...]) -> tuple[str, ...]:
+def _surplus(_record: readings.InstallationRecord, _asked: tuple[Permission, ...]) -> tuple[str, ...]:
     """None: an installation grants no more than the App's registration,
     which ``deploy/github-apps.json`` holds to what HQ's controller and its
     pipeline ask of the one App, so its writes beyond this connection's are
@@ -386,8 +385,8 @@ def _surplus(_record: Mapping[str, Any], _asked: tuple[Permission, ...]) -> tupl
 
 
 def _grant(
-    records: tuple[Mapping[str, Any], ...],
-    apps: tuple[Mapping[str, Any], ...],
+    records: tuple[readings.InstallationRecord, ...],
+    apps: tuple[readings.WebhookRecord, ...],
     missing: tuple[Permission, ...],
     _unused: tuple[str, ...],
 ) -> Granted:
@@ -399,9 +398,9 @@ def _grant(
     permissions in its settings ("Modifying a GitHub App registration")."""
 
     short = [record for record in records if _short(record, missing)]
-    accounts = get_text_list(sorted(str(record.get("account", "")) for record in short), "and")
+    accounts = get_text_list(sorted(record.account for record in short), "and")
     accept = f"accept the App's new permissions in its installation's settings on {accounts}"
-    behind = [name for name in missing if not any(_gives(record.get("permissions") or {}, name) for record in records)]
+    behind = [name for name in missing if not any(_gives(record.permissions, name) for record in records)]
     settings = (
         tuple(("Open the App's settings", url) for app in apps if (url := readings.app_settings(app))) if behind else ()
     )
@@ -409,13 +408,11 @@ def _grant(
         accept = f"Give the App {get_text_list([str(name) for name in behind], 'and')} under Permissions and events in its settings, then {accept}"
     installations = tuple(
         (
-            f"Open the installation on {record.get('account', '')}"
-            if len(short) > 1
-            else "Open the installation's settings",
-            url,
+            f"Open the installation on {record.account}" if len(short) > 1 else "Open the installation's settings",
+            record.url,
         )
         for record in short
-        if (url := str(record.get("url", "")))
+        if record.url
     )
     return Granted(ended(capfirst(accept)), (*settings, *installations))
 
@@ -439,7 +436,7 @@ CONNECTIONS = {
         # comment on a pull request, and a merge (its contents and the pull request).
         writes=(GitHub.CHECKS_WRITE, GitHub.CONTENTS_WRITE, GitHub.DEPLOYMENTS_WRITE, GitHub.PULL_REQUESTS_WRITE),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
-        grants=Grants(readings.INSTALLATION_KIND, _short, _surplus, _grant, registration=readings.WEBHOOK_KIND),
+        grants=Grants(readings.InstallationRecord, _short, _surplus, _grant, registration=readings.WebhookRecord),
     ),
 }
 

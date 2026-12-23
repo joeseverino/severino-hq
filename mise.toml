@@ -75,17 +75,12 @@ UV_LOCKED = "1"
 # Go builds with the release mise installs and never downloads one, here and
 # in the image.
 GOTOOLCHAIN = "local"
-# Every go test runs its tests. Go's test cache rechecks only the files a test
-# opens inside its module (`go help test`), and the controller's tests read
-# hq/config, deploy and the bridge's messages outside it, so a cached pass
-# would stand for a tree whose inputs changed.
-GOFLAGS = "-count=1"
 
 [tools]
 node = "26.15.1"
 # The controller's Go is the release go.mod's toolchain line names, its one
 # pin, which Renovate moves; the images install it and uv from mise.lock.
-go = '{{ read_file(path="controller/go.mod") | regex_replace(pattern="(?ms).*^toolchain go([0-9.]+)$.*", rep="$1") }}'
+go = '{{ read_file(path="go.mod") | regex_replace(pattern="(?ms).*^toolchain go([0-9.]+)$.*", rep="$1") }}'
 shellcheck = "0.12.0"
 # The Go linter, its linters chosen in controller/.golangci.yml (lint:controller).
 "aqua:golangci/golangci-lint" = "2.16.0"
@@ -225,32 +220,15 @@ outputs = []
 usage = 'arg "[files]..." var=#true help="Only these, as fast hands it the files a change touched; none reads the whole tree"'
 run = 'eval "set -- ${usage_files:-}"; mode=$([ "${usage_fix:-}" = true ] && echo --fix || echo --check); if [ "$#" -gt 0 ]; then exec hk check "$mode" --no-stage -S {{ vars.step }} -S {{ vars.step }}-whole -- "$@"; else exec hk check "$mode" --no-stage -S {{ vars.step }}-whole --all; fi'
 
-# ------------------------------------------------------------------ heavy
-# A task that loads the machine takes the heavy turn: mise's task lock
-# `heavy`, one name every checkout and worktree on the machine shares, so two
-# such tasks never share its memory (docs/Development.md, Heavy gates take
-# turns). It first passes `gate`, which a landing holds while its gate runs
-# (mise run landing), so no new heavy run starts ahead of the landing; mise
-# takes locks in sorted order, so a task waiting there holds no turn. Its
-# timeout starts once it holds the lock and stops a hung holder:
-# well above the slowest gate (the suite, a browser gate). Its shell is mise's
-# own default run under tools/lib/measured, so the run ends with the line on
-# what it spent.
-[task_templates.heavy]
-lock = ["gate", "heavy"]
-timeout = "30m"
-shell = "tools/lib/measured sh -o errexit -c"
-
-# A browser gate: django's env inside a heavy turn, WebKit and the lint tools
+# A browser gate: django's env, WebKit and the lint tools
 # (axe-core, which the survey runs) installed first, and the test labels its
 # task names in `vars.labels`, which mise renders from the extending task's own vars.
 # The run is a verdict under the task's own name, so CI's share of it ends on
-# the line naming each failed test.
+# the line naming each failed test. The timeout, well above the slowest leg,
+# stops a hung one.
 [task_templates.django-browser]
 env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
-lock = ["gate", "heavy"]
 timeout = "30m"
-shell = "tools/lib/measured sh -o errexit -c"
 depends = [{ task = "setup:browser", args = ["webkit"] }, "setup:lint-tools"]
 usage = 'flag "--fallback-face" help="Draw every page in the system face, as a reader sees it before Inter loads"'
 run = "HQ_BROWSER_FACE=${usage_fallback_face:+fallback} uv run --group browser python -m tools.gate.verdict \"$MISE_TASK_NAME\" python manage.py test {{ vars.labels }} --noinput --parallel auto"
@@ -371,27 +349,28 @@ run = ". ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 # line are files under mise-tasks/: check, test, browser and build.
 
 [tasks.fast]
-description = "While editing: the tests the change reaches, and the quick gates that read the paths it touched"
-# Its tests and heavy gates share one heavy turn (tools/gate/fast.py), so the
-# quick gates of one worktree never wait on another's suite.
+description = "While editing, in under a minute: the quick gates that read the paths a change touched, the test modules it edits and the one named for each module it changes. GitHub's run on the pushed branch proves a change; a pass here does not"
 extends = "django"
-env = { SEVERINO_WAITS_FOR_HEAVY_TURN = "1" }
 # The lint tools the quick gates and the stylesheet tests run.
 depends = ["setup:lint-tools"]
-usage = '''
-arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the nearest commit whose tree passed, then the branch HEAD lands on"
-flag "--list" help="Preview on this machine the fixes, quick and heavy gates and test modules a run selects, running none; the checkout is left alone, though CI's record may be fetched into the shared cache"
-flag "--whole" help="Run the whole suite and every quick gate, whatever changed: a pass records the tree"
-flag "--parallel <workers>" env="CHECK_PARALLEL" default="auto" help="Test workers per suite; 1 rules out an order or isolation failure"
-example "HQ_GATE_HERE=1 mise run fast" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
-example "HQ_GATE_THERE=1 mise run fast" header="Only on the second machine, waiting for its turn there"
-'''
-run = 'if [ "${usage_list:-}" = true ]; then turn_share=0; fi; . ./tools/lib/remote.sh; uv run python -m tools.gate.fast'
+usage = 'arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch HEAD lands on"'
+run = "uv run python -m tools.gate.fast"
+
+# fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py). Its
+# own output setting outranks the summary of that run's config (mise.fast.toml), so
+# the tests print as they run, where the verdict reads which failed. The walks (over
+# every page, seed, rule or kind) are CI's.
+[tasks."fast:tests"]
+description = "fast's test run: mise run fast"
+hide = true
+extends = "django"
+output = "prefix"
+usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
+# The tests' own mise runs read the checkout's config alone.
+run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk "$@"'
 
 [tasks.lint]
 description = "After editing, or when fast is not enough: CI's lint job, every lint:* gate: lint, types, structure, dependencies, security, derived files"
-# No turn of its own: the gates whose memory needs one take it.
-env = { SEVERINO_WAITS_FOR_HEAVY_TURN = "1" }
 run = "uv run python -m tools.gate.verdict lint mise run -c 'lint:*'"
 # What a pull request's Lint job reads, which tools/pipeline/legs.py matches
 # its change against (docs/Development.md, What a pull request runs).

@@ -20,7 +20,6 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Dep
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
     REHEARSAL_FAILED,
-    REHEARSAL_KIND,
     REHEARSAL_RUNNING,
     HostRehearsalRecord,
 )
@@ -31,6 +30,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
 from .deploy_outcomes import REVIEWED
 from .findings.steps import Yours
+from .freshness import record_age
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .labels import say, short_commit
 from .moments import Span, moment
@@ -131,7 +131,7 @@ class Deploy:
         """The host's record of the rehearsal of the image ``release`` deploys."""
 
         image = self.release.image if self.release else ""
-        return kept_by(REHEARSAL_KIND, "image", HostRehearsalRecord).get(image) if image else None
+        return kept_by(HostRehearsalRecord, "image").get(image) if image else None
 
     @property
     def reviewed(self) -> bool:
@@ -310,6 +310,10 @@ DEPLOYS = SequenceSpec(
     record=KIND,
     subject=lambda filed: Deploy(
         filed.record, repositories().get(str((filed.record.spec or {}).get("repository", "")))
+    ),
+    stands_on=lambda deploy: (
+        record_age(deploy.record),
+        deploy.repository.reading if deploy.repository is not None else None,
     ),
     finds=ON_ITS_WAY,
     # Production behind what was approved, as its reconcile and its reading each say it.

@@ -8,6 +8,8 @@
 !composition/
 !controller/
 !deploy/
+!go.mod
+!go.sum
 !hq/
 !hq_runner/
 !hq_bridge/

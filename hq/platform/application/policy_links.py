@@ -13,10 +13,9 @@ from typing import Annotated, Any
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link
-from .labels import Listed
 lazy from . import machines as known_machines
 lazy from .locate import machines_index
-lazy from .tables import Cell
+lazy from .tables import Cell, codes
 lazy from .tailnet import policy
 
 
@@ -89,8 +88,7 @@ class PolicyNames:
 def names_said(names: Iterable[PolicyName]) -> Cell:
     """Names on one line, each a machine it stands for, else as written."""
 
-    said = (replace(Cell.of(each.link), readout=True) if each.link else Cell(each.text, readout=True) for each in names)
-    return Cell(parts=Listed(*said, join="spaced"))
+    return codes(each.link or each.text for each in names)
 
 
 def tagged(devices: dict, names: PolicyNames) -> dict[str, tuple[EntityLink, ...]]:
@@ -103,7 +101,7 @@ def tagged(devices: dict, names: PolicyNames) -> dict[str, tuple[EntityLink, ...
             "",
         )
         link = entity_link("machine", owner) if owner else None
-        for tag in device.tags:
+        for tag in device.tags or ():
             if link is not None and link not in found.setdefault(tag, []):
                 found[tag].append(link)
     return {tag: tuple(links) for tag, links in found.items()}

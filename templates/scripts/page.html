@@ -6,5 +6,6 @@ loads with them, through its part.
 {% endcomment %}{% include "scripts/fragment.html" %}
 <script src="{% static 'js/tables.js' %}" {% csp_nonce_attr %} defer></script>
 <script src="{% static 'js/app.js' %}" {% csp_nonce_attr %} defer></script>
+<script src="{% static 'js/topology.js' %}" {% csp_nonce_attr %} defer></script>
 {% include "scripts/ask.html" %}
 {% include "scripts/connection.html" %}

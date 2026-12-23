@@ -100,6 +100,9 @@ def _listed(row: WorkflowInstance) -> Instance | None:
     sequence = way_of(spec, row) if spec is not None else None
     if spec is None or sequence is None or not sequence.steps:
         return None
+    if sequence.unread and not under_way(row):
+        # It waits on HQ's next read, never on a person.
+        return None
     # A step read stalled while its work waits or runs says what it waits on, and stays.
     if (row.ended_at is None and not over(sequence)) or under_way(row):
         return Instance(spec, row, sequence)

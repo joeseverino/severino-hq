@@ -530,10 +530,31 @@ NOT_GATES = {"build-cache", "caches", "upgrade-estate", "browser-changes", "read
 MERGE_ONLY = {"scan"}
 
 
-def pull_request_only(job: Node) -> bool:
-    """Whether a job's ``if:`` requires a pull request event, so a push skips it."""
-    expression = condition(job)
-    return "github.event_name == 'pull_request'" in expression and "||" not in expression
+# A run of ci.yml, as its event and ref.
+PULL_REQUEST = {"event_name": "pull_request", "ref": "refs/pull/1/merge"}
+MAIN = {"event_name": "push", "ref": "refs/heads/main"}
+TRIAL = {"event_name": "push", "ref": "refs/heads/trial/example"}
+
+
+def runs_on(job: Node, run: dict[str, str]) -> bool:
+    """Whether a job's ``if:`` admits a run, whatever the jobs before it did:
+    one of its alternatives holds no term on the event or the ref the run fails."""
+    return any(
+        all(
+            (run[name] == value) == (operator == "==")
+            for name, operator, value in re.findall(r"github\.(event_name|ref) ([!=]=) '([^']*)'", alternative)
+        )
+        for alternative in condition(job).split("||")
+    )
+
+
+def only_reads(job: Node) -> bool:
+    """Whether a job holds no more than ci.yml's own read of the code: no secret, no other permission, no cache it may save."""
+    return (
+        job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+        and "cache-mode" not in job
+        and not re.search(r"\bsecrets\b|github\.token", text(job))
+    )
 
 
 @tag("source")
@@ -541,10 +562,22 @@ class VerdictNeedsTests(SimpleTestCase):
     """A gate added to CI is one the verdicts wait for, so neither reports a pass the gate did not give."""
 
     def setUp(self):
-        self.jobs = jobs(workflow("ci.yml"))
+        self.workflow = workflow("ci.yml")
+        self.jobs = jobs(self.workflow)
+
+    def admitted(self, run: dict[str, str]) -> set[str]:
+        return {name for name, job in self.jobs.items() if runs_on(job, run)}
 
     def test_ready_waits_for_every_gate(self):
         self.assertEqual(needed(self.jobs["ready"]), set(self.jobs) - NOT_GATES)
+        self.assertIn("ready", self.admitted(PULL_REQUEST))
+
+    def test_a_trial_runs_every_gate_that_only_reads_and_nothing_else(self):
+        self.assertIn("trial/**", triggers(self.workflow)["push"]["branches"])
+        self.assertEqual((self.workflow["permissions"], self.workflow["cache-mode"]), ({"contents": "read"}, "read"))
+        reads = {name for name, job in self.jobs.items() if only_reads(job)}
+        self.assertEqual(self.admitted(TRIAL), needed(self.jobs["ready"]) & reads | {"browser-changes"})
+        self.assertIn("browser-changes", reads)
 
     def test_every_job_that_runs_a_gate_says_which_one_failed(self):
         gated = {
@@ -564,10 +597,10 @@ class VerdictNeedsTests(SimpleTestCase):
         self.assertEqual(gated - said, set())
 
     def test_release_waits_for_every_gate_a_push_runs(self):
-        skipped_on_push = {name for name, job in self.jobs.items() if pull_request_only(job)}
-        self.assertTrue(pull_request_only(self.jobs["ready"]))
-        self.assertFalse(pull_request_only(self.jobs["release"]))
-        self.assertEqual(needed(self.jobs["release"]), set(self.jobs) - NOT_GATES - MERGE_ONLY - skipped_on_push)
+        pushed = self.admitted(MAIN)
+        self.assertIn("release", pushed)
+        self.assertNotIn("ready", pushed)
+        self.assertEqual(needed(self.jobs["release"]), pushed - NOT_GATES - MERGE_ONLY)
 
 
 @tag("source")
@@ -851,12 +884,18 @@ class GateReferenceTests(SimpleTestCase):
         self.assertEqual(parsing, [], f"{name} parses its own flags; read mise's parse through task.Usage")
 
     def test_a_script_reads_its_arguments_unless_it_built_the_list_itself(self):
-        reads = '#!/bin/sh\nexec tool "$@"\n'
-        built = '#!/bin/sh\nset --\nfor word in a b; do\n    set -- "$@" "$word"\ndone\nexec tool "$@"\n'
-        read_before_clearing = '#!/bin/sh\necho "$1"\nset --\nexec tool "$@"\n'
-        self.assertTrue(reads_own_arguments(reads))
-        self.assertFalse(reads_own_arguments(built))
-        self.assertTrue(reads_own_arguments(read_before_clearing))
+        for source, reads in (
+            ('exec tool "$@"\n', True),
+            ('set --\nfor word in a b; do\n    set -- "$@" "$word"\ndone\nexec tool "$@"\n', False),
+            ('echo "$1"\nset --\nexec tool "$@"\n', True),
+            # Single-quoted text is literal in sh, so an awk program's $1 is its field.
+            ("awk '{print $1}' list\n", False),
+            ("awk '{print $1}' \"$@\"\n", True),
+            # An apostrophe in a comment hides no read.
+            ('# the tool\'s first word\nexec tool "$1"\n', True),
+        ):
+            with self.subTest(source):
+                self.assertIs(reads_own_arguments(f"#!/bin/sh\n{source}"), reads)
 
     def test_a_task_declared_outside_mise_toml_names_no_file_in_its_env(self):
         """mise reads an env file, and renders ``config_root`` inside env, from the

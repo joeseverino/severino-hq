@@ -2,7 +2,7 @@
 
 import inspect
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,7 +21,7 @@ from .describe import Describe
 from .display_words import QUOTED, Code, display, quoted_when
 from .drawings import AllocationBar, Dots, Trend
 from .figured import Figure
-from .labels import Commit, Listed, as_later, prose, short_commit
+from .labels import Commit, Listed, as_later, prose, restates, short_commit
 from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
@@ -29,6 +29,7 @@ from .status_pill import Ink, pilled, status_pill
 from .tone import Phrase, Toned, words_and_tone
 from .web_addresses import web_url
 lazy from .freshness import reading_age
+lazy from .page_reads import here
 
 if TYPE_CHECKING:
     from django.forms import BaseForm, BoundField
@@ -135,6 +136,12 @@ class StatusMark:
         return prose(*(getattr(part, "label", part) for part in self.parts))
 
     @property
+    def boxed(self) -> bool:
+        """Whether it is a box of its own on its line: a state's pill, or a chip."""
+
+        return self.pill or bool(self.options.get("chip"))
+
+    @property
     def pill(self) -> bool:
         """Whether it is drawn as a state's pill, which a column's drop order
         keeps as a state: never words in a tone, a dot's or a chip's name."""
@@ -230,8 +237,7 @@ class Cell:
     after: str = ""
     shows: Shows = ""
     # Its line is its row's title, bold, each mark after it a box of its own
-    # (`row-line`), as a line holding a gist always is. It has no lines
-    # beneath: all it says is on the line, before its row's presses.
+    # (`row-line`) that wraps whole, as a line holding a gist always is.
     lead: bool = False
     # A moment, drawn as ``when`` draws it in ``form``, or an amount of money.
     moment: datetime | date | None = None
@@ -250,8 +256,6 @@ class Cell:
     lines: tuple[Cell, ...] = ()
     # A field of the page's form the reader fills in, standing in for a value.
     field: BoundField | None = None
-    # The row's editor: the way in on the row's line, its form on its open line.
-    editor: RowEditor | None = None
     # The value it sorts by on the page, where its words are not it.
     sort: str = ""
     # A state drawn as ``status_pill`` draws it, standing in for its words.
@@ -278,15 +282,13 @@ class Cell:
             self.amount is not None,
         ]
         values += [self.status is not None, self.piece is not None]
-        if sum(values) + (self.field is not None) + (self.editor is not None) > 1:
-            raise ValueError(
-                "A cell's value is one of words, a moment, an amount, a state, a piece, a field or an editor."
-            )
+        if sum(values) + (self.field is not None) > 1:
+            raise ValueError("A cell's value is one of words, a moment, an amount, a state, a piece or a field.")
         within = (*self.parts, *self.lines, *(line for block in self.below for line in block.lines))
         nested = [part.parts for part in self.parts if part.shows != "gist"] + [
             part.lines or part.below for part in within
         ]
-        held = [part.fold or part.field is not None or part.editor is not None for part in within]
+        held = [part.fold or part.field is not None for part in within]
         if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
             raise ValueError(
                 "A cell's parts are each one value or its gist's run, a fitted run's dotted, and each of its lines one value and its parts."
@@ -295,9 +297,6 @@ class Cell:
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))
         if any(part.shows == "gist" for part in apart):
             raise ValueError("A gist follows the words of its cell's own line, never in a run or a line beneath.")
-
-        if self.lines and (self.lead or any(part.shows == "gist" for part in self.parts)):
-            raise ValueError("A row's title says the rest of its row on its own line, never on lines beneath it.")
 
     @classmethod
     def saying(cls, said: Said) -> Cell:
@@ -350,6 +349,20 @@ class Cell:
             return replace(self, status=None, text=self.status.parts[0], url=url, external=True)
         options = {**self.status.options, "href": url}
         return replace(self, status=StatusMark(*self.status.parts, **options))
+
+    def beside(self, *said: Said) -> Cell:
+        """It leading its row's line (``lead``), and what the row says after it
+        there: words in the quiet voice, a state or a link as itself, and none
+        that says nothing or only says its own words again."""
+
+        own = self.link.label if self.link else str(self.text)
+        after = (
+            Cell(each, muted=True) if isinstance(each, str) and not getattr(each, "tone", "") else Cell.saying(each)
+            for each in said
+            if not (isinstance(each, str) and restates(each, own))
+        )
+        follow = (each for each in after if not each.says_nothing)
+        return replace(self, lead=True, parts=Listed(*self.parts, *follow, join="spaced"))
 
     @property
     def tone(self) -> str:
@@ -440,7 +453,7 @@ class Cell:
             and self.count is None
             and not (self.status and self.status.parts)
             and not (self.piece and not SAYS_NOTHING.fullmatch(self.piece.words))
-            and not (self.fold or self.field is not None or self.editor is not None)
+            and not (self.fold or self.field is not None)
             and all(part.says_nothing for part in (*self.parts, *self.lines))
         )
 
@@ -516,6 +529,22 @@ def labeled(pairs: Iterable[tuple[str, Said]]) -> Cell:
     return Cell(lines=tuple(Cell(label, header=True, parts=_run(Listed(said))) for label, said in pairs))
 
 
+def links(things: Iterable[EntityLink]) -> Cell:
+    """Each thing's link on one line, a dot between each."""
+
+    return Cell(parts=Listed(*map(Cell.of, things)))
+
+
+def codes(names: Iterable[str | EntityLink]) -> Cell:
+    """Identifiers on one line, each in the box code is drawn in, which says
+    where it ends; one that is an entity's links to it."""
+
+    said = (
+        Cell.saying(Code(each)) if isinstance(each, str) else replace(Cell.of(each), readout=True) for each in names
+    )
+    return Cell(parts=Listed(*said, join="spaced"))
+
+
 def quiet(text: str) -> tuple[Cell, ...]:
     """A muted note beneath a value, or after it in a run, or none where it says nothing."""
 
@@ -525,8 +554,9 @@ def quiet(text: str) -> tuple[Cell, ...]:
 @display
 class RowEditor:
     """A row's editor (``{% row_editor %}``): the form the view declares for the
-    table's editors, the row's key, the words of the way in, where it posts,
-    its button's words, and the row's values by field name."""
+    table's editors, the row's key, the words of the press that opens it, where
+    it posts, its button's words, the row's values by field name, and whether
+    that press is what the row asks for."""
 
     form: BaseForm
     key: int | UUID | str = field(metadata=QUOTED)
@@ -534,6 +564,7 @@ class RowEditor:
     action: str
     verb: str
     initial: Mapping[str, Any] = field(default_factory=dict)
+    primary: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -575,6 +606,9 @@ class Field[R = Any]:
     sorts: bool = True
     # What a hover over its heading says of it (an agent's client).
     title: str = ""
+    # The tools that fill it, by connection provider or by a kind one reads: a
+    # table draws the column where the install has one (``page_reads.here``).
+    tools: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", column_kind(self.kind, self.css, otherwise=""))
@@ -673,6 +707,8 @@ class Row:
 
     cells: tuple[Cell, ...]
     actions: tuple[PageAction | Ask, ...] = ()
+    # Its editor: the press that opens it first of its actions, its form on its open line.
+    editor: RowEditor | None = None
     evidence: RunEvidence | None = None
     key: int | UUID | str | None = None
     folds: str = ""
@@ -708,7 +744,7 @@ class Row:
     def controls(self) -> bool:
         """Whether it ends with a cell of controls."""
 
-        return bool(self.actions or self.mark or self.order or self.gap or self.put_away or self.asks)
+        return bool(self.actions or self.editor or self.mark or self.order or self.gap or self.put_away or self.asks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -818,7 +854,8 @@ class DataTable:
     # Its rows stand in an order of their own, which no heading changes.
     keeps_order: bool = False
     # False for a table whose rows are the rest of what a part says (the
-    # queue): no heading names its columns, which its rows declare.
+    # queue, a short list of records): no heading names its columns, so a
+    # value a row does not have is left out rather than marked missing.
     headed: bool = True
     # The row of its totals, drawn last, in its ``tfoot``.
     footer: Row | None = None
@@ -855,6 +892,7 @@ class DataTable:
             raise ValueError("Only a table of one column with no headings draws its rows' controls in their line.")
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
+        self._leave_out({at for at, column in enumerate(self.columns) if column.tools and not here(column.tools)})
         self._share()
         held = not self.controls_per_row and any(row.controls for group in self.bodies for row in group.rows)
         object.__setattr__(self, "has_actions", held)
@@ -909,16 +947,24 @@ class DataTable:
         }
         if not alike:
             return
+        every = "Both" if len(things) == 2 else f"All {len(things):,}"
+        found = tuple((every, cell) for cell in alike.values())
+        object.__setattr__(self, "shared", (*self.shared, *found))
+        self._leave_out(alike)
+
+    def _leave_out(self, places: Collection[int]) -> None:
+        """Drop the columns at ``places``, with each row's cell of them."""
+
+        if not places:
+            return
+        width = len(self.columns)
 
         def kept(row: Row) -> Row:
             if row.across or len(row.cells) != width:
                 return row
-            return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
+            return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in places))
 
-        every = "Both" if len(things) == 2 else f"All {len(things):,}"
-        found = tuple((every, cell) for cell in alike.values())
-        object.__setattr__(self, "shared", (*self.shared, *found))
-        object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
+        object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in places))
         object.__setattr__(self, "rows", tuple(map(kept, self.rows)))
         object.__setattr__(self, "groups", tuple(replace(g, rows=tuple(map(kept, g.rows))) for g in self.groups))
         if self.footer is not None:

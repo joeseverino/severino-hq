@@ -12,13 +12,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace as Row
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations.host import FIREWALL_KIND
+from hq.domains.control_plane.observations.host import FIREWALL_KIND, HostFirewallRecord
 from hq.domains.control_plane.provider_adapters.contracts import IngressPolicy
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
@@ -30,7 +30,7 @@ from ..checks import Check, Examples, Reading, Standing
 from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..labels import say
-from ..posture import SCOPE, STANDARD, Inputs, advanced
+from ..posture import SCOPE, Inputs
 from ..reach import TAILNET
 from ..request.standard import ADMISSION
 from ..standards import CheckResult, Measurement, measure
@@ -38,10 +38,13 @@ from ..tone import Tally, Tone
 from ..ui import counted, ended
 from .lifecycle import Lifecycle
 lazy from .. import tailnet
-lazy from ..facts import stored_snapshots
+lazy from ..facts import loaded, stored_snapshots
 lazy from ..moments import when
 lazy from .catalog import ConnectionAbilityState, ConnectionView, connection_authority
 lazy from .contracts import ConnectionAbility, ConnectionInstance
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 # ----- The readings ------------------------------------------------------------------
 
@@ -56,7 +59,7 @@ def _tailnet_only(policy: IngressPolicy) -> bool:
     return deny_all and not policy.satisfy_any and not policy.passes_auth and policy.authorizations == 0
 
 
-def ingress_kinds() -> dict[str, Callable[[dict[str, Any]], Any]]:
+def ingress_kinds() -> dict[str, Callable[[Any], IngressPolicy]]:
     """How each kind whose observed records carry an ingress policy reads it."""
 
     return {kind: spec.ingress_policy for kind, spec in PROVIDERS.items() if spec.ingress_policy is not None}
@@ -71,11 +74,7 @@ def _edge_reading(hostname: str, snapshots: Mapping[str, Any]) -> Reading:
         if snapshot is None or not host:
             continue
         policy = next(
-            (
-                found
-                for found in (read(item) for item in snapshot.records if isinstance(item, dict))
-                if host in found.hostnames
-            ),
+            (found for found in (read(item) for item in snapshot.loaded) if host in found.hostnames),
             None,
         )
         if policy is not None:
@@ -109,12 +108,8 @@ def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
     )
 
 
-def _allows_everyone(policy) -> bool:
-    grants = any(
-        "*" in (grant.get("src") or ()) and "*" in (grant.get("dst") or ()) and "*" in (grant.get("ip") or ())
-        for grant in policy.grants
-        if isinstance(grant, dict)
-    )
+def _allows_everyone(policy: tailnet.Policy) -> bool:
+    grants = any("*" in grant.src and "*" in grant.dst and "*" in grant.ip for grant in policy.grants)
     acls = any(
         rule.get("action", "accept") == "accept" and "*" in (rule.get("src") or ()) and "*:*" in (rule.get("dst") or ())
         for rule in policy.acls
@@ -142,7 +137,7 @@ def tailnet_policy_reading() -> Reading:
     )
 
 
-def _firewall_reading(snapshot) -> Reading:
+def _firewall_reading(snapshot: ProviderInventory | None) -> Reading:
     """Whether the firewall required the interface, not just the address.
 
     An address is a field the sender writes. This says whether the kernel also
@@ -150,24 +145,18 @@ def _firewall_reading(snapshot) -> Reading:
     cannot fake from somewhere else.
     """
 
-    record = (
-        next(
-            (item for item in snapshot.records if isinstance(item, dict) and item.get("record") == "interface-binding"),
-            None,
-        )
-        if snapshot is not None and snapshot.reachable
-        else None
-    )
+    held = snapshot if snapshot is not None and snapshot.reachable else None
+    record = next((item for item in loaded(held, HostFirewallRecord) if item.record == "interface-binding"), None)
     if record is None:
         return Reading.unavailable(note=never_read(FIREWALL_KIND).words)
-    interface = str(record.get("interface") or "the tailnet interface")
-    if not record.get("accept_requires_interface"):
+    interface = record.interface or "the tailnet interface"
+    if not record.accept_requires_interface:
         return Reading.unmet(
             "Address only",
             detail="The firewall accepts this port by source address alone, so a tailnet address is accepted on any "
             "interface.",
         )
-    if record.get("foreign_interface_dropped"):
+    if record.foreign_interface_dropped:
         detail = (
             f"The firewall accepts this port only on {interface}, and drops a tailnet address that arrives on any "
             "other interface."
@@ -377,7 +366,7 @@ def connection_security_posture(
 
     connections = _connections(inputs)
     return ConnectionSecurityPosture(
-        checks=measure(inputs, CONNECTIONS_STANDARD, quiet=() if advanced() else STANDARD),
+        checks=measure(inputs, CONNECTIONS_STANDARD),
         standard=standard,
         admission=tuple(
             result

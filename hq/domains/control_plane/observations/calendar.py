@@ -49,14 +49,14 @@ class FeedEventRecord(ObservationRecord):
     url: str = Field(default="", max_length=URL_LENGTH, description="The event's own link, http(s) or empty.")
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         FEED_KIND,
         PROVIDER,
         "Calendar feed",
         FeedEventRecord,
-        title=lambda record: str(record.get("title", "")),
-        describe=lambda record: str(record.get("starts", "")),
+        title=lambda record: record.title,
+        describe=lambda record: record.starts,
         relation="Event in",
         every=EVERY,
     ),

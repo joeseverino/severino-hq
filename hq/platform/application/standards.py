@@ -19,6 +19,7 @@ lazy from .cadence import ControllerSweepCommand
 lazy from .findings.derived import resolved
 lazy from .findings.model import Finding
 lazy from .findings.standard import worded
+lazy from .posture import asked, faulted
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -207,23 +208,23 @@ def measure(
     intended: Mapping[str, str] | None = None,
     *,
     enforced: bool = True,
-    quiet: tuple[Check, ...] = (),
     helps: Callable[[Check], Any] | None = None,
     reads: str = "",
 ) -> Measurement:
-    """``subject`` against every check in ``standard`` that applies to it.
+    """``subject`` against every check in ``standard`` that applies to it,
+    but one about a tool the install does not have (``asked``).
     ``intended`` maps a check it fails on purpose to why; with ``enforced``
     false an unmet check is an open item rather than a fault, as it is for
-    each check in ``quiet``; ``helps`` words each finding's fix; ``reads``
+    each check ``faulted`` says is one; ``helps`` words each finding's fix; ``reads``
     is the kind of reading the checks are measured on."""
 
     results = []
     for check in standard:
-        if check.applies is not None and not check.applies(subject):
+        if not asked(check.tools) or (check.applies is not None and not check.applies(subject)):
             continue
         reading = check.test(subject)
         reason = (intended or {}).get(check.id, "") if reading.standing is Standing.UNMET else ""
-        results.append(CheckResult(check, reading, reason, enforced and not any(check is held for held in quiet)))
+        results.append(CheckResult(check, reading, reason, enforced and faulted(check)))
     return Measurement(subject, tuple(results), enforced, helps, reads)
 
 

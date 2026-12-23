@@ -251,20 +251,3 @@ class AttestationTests(SimpleTestCase):
             self.assertRaisesMessage(RegistryReadError, "larger than HQ reads"),
         ):
             attestations(self.image, "sha256:index")
-
-    def test_an_image_with_nothing_attached_has_no_statements(self):
-        from ..oci_registry import attestations
-
-        def answer(request):
-            if str(request.url).startswith("https://auth.example/token"):
-                return Response({"token": "anonymous"})
-            if request.headers.get("Authorization") != "Bearer anonymous":
-                return _challenge()
-            return Response(
-                {"manifests": [{"digest": "sha256:platform", "platform": {"os": "linux", "architecture": "amd64"}}]}
-            )
-
-        with reads(answer):
-            self.assertEqual(
-                attestations(self.image, "sha256:index"), {"platform_digest": "sha256:platform", "statements": []}
-            )

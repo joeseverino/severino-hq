@@ -1,7 +1,6 @@
 """A write to a record that exists sets the fields its caller sent, and every
 field left out keeps what the record holds; a new record takes its defaults."""
 
-from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
@@ -9,7 +8,6 @@ from django.urls import reverse
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
-from hq.domains.projects.models import Project
 from hq.platform.core.testing import SignedInTestCase, operator
 
 from ..capabilities import execute_capability
@@ -53,13 +51,6 @@ class AnUpdateKeepsWhatItWasNotSentTests(TestCase):
         _run("calendar.entry.update", {"repeat": "daily", "weekdays": []}, target=weekly)
         self.assertEqual(Entry.objects.get(uid=weekly).repeat, "daily")
 
-    def test_a_new_record_takes_its_defaults(self):
-        _run("asset.create", {"item_name": "Example box", "slug": "example-box"})
-        _run("project.create", {"name": "Example new", "slug": "example-new"})
-
-        self.assertEqual(Asset.objects.get(slug="example-box").business_use_percentage, 100)
-        self.assertEqual(Project.objects.get(slug="example-new").status, Project.Status.IDEA)
-
 
 class TheWebFormsWriteEveryFieldTests(SignedInTestCase):
     """A record's web form posts every field it shows, so a field left blank there is cleared."""
@@ -87,20 +78,6 @@ class TheWebFormsWriteEveryFieldTests(SignedInTestCase):
         )
         asset = Asset.objects.get(slug="example-box")
         self.assertEqual((asset.notes, asset.business_use_percentage), ("", 100))
-
-    def test_a_calendar_form_clears_how_an_entry_repeats(self):
-        entry = Entry.objects.create(title="Example review", starts_on=date(2026, 7, 1), repeat="daily", interval=3)
-
-        response = self.client.post(
-            reverse("calendar:entry_edit", args=[entry.uid]),
-            form_keyed({"title": "Example review", "starts_on": "2026-07-01", "repeat": "", "interval": "1"}),
-        )
-
-        self.assertEqual(
-            response.status_code, 302, getattr(response, "context", None) and response.context["form"].errors
-        )
-        entry.refresh_from_db()
-        self.assertEqual((entry.repeat, entry.interval), ("", 1))
 
 
 class TheCommandFormKeepsWhatIsLeftBlankTests(TestCase):

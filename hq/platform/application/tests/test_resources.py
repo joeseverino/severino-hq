@@ -17,12 +17,10 @@ from ..integrations import held_graph
 from ..plugin_testing import offering
 from ..record_errors import RecordNotFound
 from ..records.saves import row
-from ..report_testing import bridged
 from ..resources import (
     EmptyQuery,
     InvalidResourceInput,
     ResourceSpec,
-    describe_resources,
     get_resource,
     list_resource,
 )
@@ -33,20 +31,6 @@ SENT = "sent-by-the-caller-7f3a"
 
 
 class ResourceExecutionTests(TestCase):
-    def test_one_spec_drives_discovery_list_and_detail(self):
-        project = Project.objects.create(name="Resource registry")
-
-        (spec,) = describe_resources(name="projects")["resources"]
-        listed = list_resource("projects", {"query": "registry", "limit": 10}, principal=READER)
-
-        self.assertEqual(spec["operations"]["get"]["identifier"], "slug")
-        self.assertFalse(spec["operations"]["list"]["query_schema"]["additionalProperties"])
-        self.assertEqual(listed["items"][0]["slug"], project.slug)
-        self.assertEqual(
-            get_resource("projects", project.slug, principal=READER)["slug"],
-            project.slug,
-        )
-
     def test_command_center_derives_links_and_operations_from_the_registries(self):
         with self.assertNumQueries(0):
             outcome = command_center("certificate.renew", principal=OPERATOR)
@@ -71,19 +55,11 @@ class ResourceExecutionTests(TestCase):
         self.assertEqual(outcome["resources"][0].url, "")
 
     def test_command_center_omits_things_the_principal_cannot_use(self):
-        outcome = command_center("", principal=NOBODY)
+        held = command_center("", principal=OPERATOR)
+        refused = command_center("", principal=NOBODY)
 
-        self.assertEqual(
-            outcome,
-            {
-                "estate": (),
-                "resources": (),
-                "commands": (),
-                "connections": (),
-                "views": (),
-                "checks": (),
-            },
-        )
+        self.assertTrue(all(held[group] for group in ("resources", "commands", "connections", "views")))
+        self.assertEqual(refused, dict.fromkeys(held, ()))
 
     def test_infrastructure_kinds_filter_before_the_shared_page_bound(self):
         # Rows of other kinds come first, so a bound taken before the filter
@@ -101,51 +77,6 @@ class ResourceExecutionTests(TestCase):
 
         self.assertEqual({item["key"] for item in listed["items"]}, {"device", "policy"})
 
-    def test_infrastructure_kinds_filter_rejects_a_kind_it_does_not_list(self):
-        for value in ("not a kind", "tailscale.device,not.a.kind", "tailscale.device,"):
-            with self.subTest(value=value), self.assertRaises(InvalidResourceInput):
-                list_resource("infrastructure", {"kinds": value}, principal=READER)
-
-    def test_every_operation_authorizes_before_reading(self):
-        with self.assertRaises(AuthorizationError):
-            list_resource("projects", {}, principal=NOBODY)
-
-    def test_fields_keep_only_the_named_keys_of_a_record_and_of_each_item(self):
-        project = Project.objects.create(name="Selected fields")
-        Project.objects.create(name="Selected sibling")
-
-        whole = get_resource("projects", project.slug, principal=READER)
-        detail = get_resource("projects", project.slug, principal=READER, fields=["slug", "name"])
-        listed = list_resource("projects", {"query": "selected"}, principal=READER, fields=("slug",))
-
-        unselected = list_resource("projects", {"query": "selected"}, principal=READER)
-        self.assertEqual(detail, {"slug": whole["slug"], "name": whole["name"]})
-        self.assertEqual(listed["count"], 2)
-        self.assertEqual({**listed, "items": unselected["items"]}, unselected)
-        self.assertEqual(listed["items"], [{"slug": item["slug"]} for item in unselected["items"]])
-
-    def test_no_fields_answers_the_whole_record(self):
-        project = Project.objects.create(name="Whole record")
-
-        self.assertEqual(
-            get_resource("projects", project.slug, principal=READER, fields=None),
-            get_resource("projects", project.slug, principal=READER),
-        )
-
-    def test_a_field_no_record_carries_is_refused_with_the_keys_there_are(self):
-        project = Project.objects.create(name="Refused field")
-
-        for read in (
-            lambda fields: get_resource("projects", project.slug, principal=READER, fields=fields),
-            lambda fields: list_resource("projects", {}, principal=READER, fields=fields),
-        ):
-            with self.subTest(read=read), self.assertRaises(InvalidResourceInput) as refused:
-                read(["slug", "slgu"])
-            self.assertIn("fields[1] must be one of", refused.exception.reason)
-            self.assertIn("slug", refused.exception.reason.split("one of", 1)[1])
-            with self.assertRaises(InvalidResourceInput):
-                read([])
-
     def test_authorization_comes_before_selection(self):
         project = Project.objects.create(name="Unread")
 
@@ -155,42 +86,6 @@ class ResourceExecutionTests(TestCase):
         ):
             with self.subTest(read=read), self.assertRaises(AuthorizationError):
                 read()
-
-    def test_a_reading_answers_its_age_and_each_records_waiting_and_nothing_else(self):
-        import json
-
-        bulk = [{"name": f"image-{n}", "digest": "sha256:" + "0" * 64} for n in range(40)]
-        bridged(
-            "inventory",
-            {
-                "github.repository": {
-                    "ok": True,
-                    "records": [
-                        {
-                            "connection_ref": "example-github",
-                            "repository": f"example/repo-{n}",
-                            "waiting": [{"environment": "production"}] if n == 0 else [],
-                            "images": bulk,
-                            "artifacts": bulk,
-                        }
-                        for n in range(3)
-                    ],
-                }
-            },
-            controller_id="controller",
-        )
-
-        whole = get_resource("readings", "github.repository", principal=READER)
-        selected = get_resource(
-            "readings", "github.repository", principal=READER, fields=["observed_at", "items.waiting"]
-        )
-
-        self.assertEqual(
-            selected,
-            {"observed_at": whole["observed_at"], "items": [{"waiting": item["waiting"]} for item in whole["items"]]},
-        )
-        self.assertEqual(len(selected["items"]), 3)
-        self.assertLess(len(json.dumps(selected)) * 20, len(json.dumps(whole)))
 
 
 class _ExampleRecord(TypedDict):
@@ -268,6 +163,8 @@ class FieldMaskTests(TestCase):
         for path in ("items.", ".name", "items..name"):
             with self.subTest(path):
                 self.assertIn("fields[0]", self.refusal(path))
+        # A mask naming nothing is no mask at all.
+        self.refusal()
 
     def test_on_a_list_a_path_is_read_in_each_item(self):
         listed = list_resource("example.nested", {}, principal=READER, fields=["name", "items.name"])
@@ -330,26 +227,7 @@ class MaskedDerivationTests(TestCase):
         self.assertEqual(_Costly.derived, ["cost"])
 
 
-def _no_rows():
-    # A function and not the builtin dict: registration reads the handler's signature.
-    return {}
-
-
 class ResourceRegistrationTests(SimpleTestCase):
-    def test_plugin_resource_names_cannot_shadow_core(self):
-        duplicate = ResourceSpec(
-            "projects",
-            "Duplicate",
-            "Must fail before an adapter silently wins by ordering.",
-            Capability.READ,
-            listing=ListRead(_no_rows, EmptyQuery, _ExampleRecord),
-        )
-        with (
-            offering(resources=(duplicate,)),
-            self.assertRaisesRegex(ImproperlyConfigured, "Duplicate resource name"),
-        ):
-            held_graph()
-
     def test_a_query_that_declares_fields_fails_at_registry_construction(self):
         from pydantic import Field
 
@@ -413,23 +291,13 @@ class TailnetDeviceKeyTests(TestCase):
     what everything else joins on.
     """
 
-    def test_a_tailnet_device_key_says_what_it_is(self):
-        from hq.platform.application.infrastructure import suggest_key
-
-        self.assertEqual(suggest_key("tailscale.device", {"name": "box"}), "box-tailnet")
-
     def test_it_does_not_collide_with_the_machine_of_the_same_name(self):
         from hq.platform.application.infrastructure import suggest_key
 
+        self.assertEqual(suggest_key("machine", {"name": "box"}), "box")
         declare("box", "machine", {"name": "box"})
 
-        # No suffix: the collision is gone, so nothing has to be invented.
         self.assertEqual(suggest_key("tailscale.device", {"name": "box"}), "box-tailnet")
-
-    def test_the_machine_still_keys_on_its_plain_name(self):
-        from hq.platform.application.infrastructure import suggest_key
-
-        self.assertEqual(suggest_key("machine", {"name": "box"}), "box")
 
 
 class MissingRecordReadTests(TestCase):

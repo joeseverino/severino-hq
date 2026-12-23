@@ -12,9 +12,7 @@ import (
 func listed(t *testing.T, names ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "keys")
-	if err := os.WriteFile(path, []byte(strings.Join(names, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, path, strings.Join(names, "\n")+"\n")
 	return path
 }
 

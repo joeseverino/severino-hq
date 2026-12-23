@@ -15,6 +15,7 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.projects.models import Project
+from hq.platform.api.tests.doors import at_the_door
 from hq.platform.application import agent_admission, agent_limits, agent_registry
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.freshness import Age, last_read
@@ -36,7 +37,8 @@ class ListenWorkTests(TransactionTestCase):
     """TransactionTestCase because a stream's reads run on a pooled thread, as in production."""
 
     def setUp(self):
-        agent_registry.observe(AGENT)
+        at_the_door(self)
+        agent_registry.observe(AGENT.principal())
         Project.objects.create(name="Example", slug="example")
         self.keeper = ahead.Keeper()
         self.keeper.turn()
@@ -210,7 +212,7 @@ class ListenWorkTests(TransactionTestCase):
             updated = _run(steps)
 
         self.assertEqual(updated["params"]["uri"], NAMED, "read once its rate let it spend again")
-        refused = AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__actor=AGENT.actor)
+        refused = AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__actor=AGENT.client)
         self.assertEqual(
             [row.metadata["reason"] for row in refused], ["rate_limited"], "counted as a call past its rate"
         )

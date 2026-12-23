@@ -13,7 +13,7 @@ start as that machine, which is the question most often being asked.
   {% select "port" ports chosen=asked.port label="Port" id="whatif-port" %}
 {% endfilter_bar %}
 
-{% include "control_plane/_whatif_result.html" %}
+{% partialdef whatif inline %}{% include "control_plane/_whatif_result.html" %}{% endpartialdef %}
 {% muted element="p" %}
   Checks the policy only, not whether anything is listening.
 {% endmuted %}

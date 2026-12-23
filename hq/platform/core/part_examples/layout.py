@@ -2,7 +2,7 @@
 
 from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import NAMED, NARROW, NUMBERED, Framed, table
-from hq.platform.core.part_examples.charts import readings, weeks
+from hq.platform.core.part_examples.charts import readings
 lazy from hq.platform.application.tables import DataTable, Field
 
 
@@ -85,16 +85,6 @@ LAYOUT_STATES = {
     "flow-wide": Framed(
         _flow(("Example hosts", _WIDE), ("Example identity 4", NARROW), ("Example link 4", NARROW)), _hosts
     ),
-    # A wide one ahead of four narrow ones: the narrow ones are counted into
-    # rows as four, the wide one apart.
-    "flow-wide-four": Framed(
-        _flow(
-            ("Example hosts 4", _WIDE),
-            *((f"Example short {n}", NAMED.format(n)) for n in range(1, 5)),
-        ),
-        lambda: {"hosts": table("Example hosts", ("Name", "State", "Zone", "Seen"), ("x1", "Up", "A", "Now"))},
-        premise=(_NONE_ALONE, ".section-flow"),
-    ),
     # Four counted into rows, one a route that asks for more room before it
     # shares a row: it keeps that room.
     "flow-route": Framed(
@@ -111,48 +101,18 @@ LAYOUT_STATES = {
     "flow-foot": Framed(
         _flow(("Example identity 5", NARROW + "{% foot %}Example of how to read it."), ("Example link 5", _LONG))
     ),
-    # A domain's charts, a row of their own, each at the width it keeps its scale.
-    "charts": Framed(
-        '{% layout kind="charts" %}{% include "partials/_chart.html" with chart=pace %}'
-        '{% include "partials/_chart.html" with chart=weeks %}{% endlayout %}',
-        lambda: {
-            "pace": readings("Example pace", "Example readings over a week.", "Easy", "Hard"),
-            "weeks": weeks("Example weeks", "Example minutes each week."),
-        },
-    ),
     "row": Framed(
         '{% layout kind="row" %}{% button "Example save" submit=True %}<span>An example word</span>{% endlayout %}'
     ),
-    # A pair, like beside like: a table beside a list of facts as long.
-    "pair": Framed(
-        '{% layout kind="pair" %}'
-        + _sections(("Example hosts 2", _WIDE), ("Example facts", _LONG))
-        + "{% endlayout %}",
-        _hosts,
-    ),
     # A page's totals beside its trend as a reader opened its data: the chart
     # grows by its table, and the totals keep the height they had.
-    "pair-opened": Framed(
-        '{% layout kind="pair" %}{% section "Example totals" %}{% facts layout="band" size="lead" items=totals %}'
+    "flow-opened": Framed(
+        '{% layout %}{% section "Example totals" %}{% facts layout="band" size="lead" items=totals %}'
         "{% foot %}Example of how to read it.{% endsection %}"
         '{% include "partials/_chart.html" with chart=trend data_open=True %}{% endlayout %}',
         lambda: {
             "totals": [Fact("Example net worth", "$15,500.00", "+$1,240.00 in the last 30 days")],
             "trend": readings("Example trend", "Example readings over a month.", "Example", unit="$", days=30),
-        },
-    ),
-    # Facts beside a table long enough to run past them: the facts keep the
-    # height they have.
-    "pair-long": Framed(
-        '{% layout kind="pair" %}'
-        + _sections(("Example identity 7", NARROW + "{% foot %}Example of how to read it."), ("Example hosts 3", _WIDE))
-        + "{% endlayout %}",
-        lambda: {
-            "hosts": table(
-                "Example hosts",
-                ("Name", Field("State", drop=3), Field("Address", drop=1), Field("Seen", drop=2)),
-                *((f"example-{n:02}", "Online", f"192.0.2.{n}", "Today") for n in range(1, 13)),
-            )
         },
     ),
     # A main with its companion, a flow of sections drawn as its aside: the

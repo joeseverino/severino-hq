@@ -1,6 +1,6 @@
 """A view makes a domain write only through the capability chokepoint.
 
-Read from the source by ``writers.view_writes``, over the module of every view
+Read from the source by ``write_graph.view_writes``, over the module of every view
 the URL configuration routes, the host's and the example plugin's, so a view
 is held wherever it is defined and whatever its module is called.
 """
@@ -18,7 +18,7 @@ from hq.platform.core.test_runner import plugin_test_modules
 
 from ..routes import routed
 from .source import source_files
-from .writers import DECLARED_SERVICE, DIRECT, UNFOLLOWED, view_writes
+from .write_graph import DECLARED_SERVICE, DIRECT, UNFOLLOWED, view_writes
 
 ROOT = Path(settings.BASE_DIR).resolve()
 EXAMPLE_URLS = "tests.fixtures.example_hq_plugin.urls"
@@ -271,36 +271,30 @@ class ViewWriteTests(SimpleTestCase):
             "through writes.CapabilityFormMixin, or move a GET's effect to a POST or a sweep.",
         )
 
-    def test_a_planted_write_is_caught_and_an_audit_row_or_one_through_the_chokepoint_is_not(self):
+    def test_a_planted_write_outside_the_runner_is_caught_and_one_through_it_or_an_audit_row_is_not(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _planted(root, PLANTED)
+            root = Path(directory, "host")
+            package = Path(directory, "site", "example_extension")
+            _planted(root, {**PLANTED, **PLANTED_FORMS, **PLANTED_SDK})
+            _planted(package.parent, PLANTED_EXTENSION)
+            routed = ("hq/example/views.py", "hq/platform/core/writes.py", "hq/example/forms.py", "hq/example/guard.py")
 
-            found = view_writes(root, [root / "hq/example/views.py"])
+            found = view_writes(root, [package / "views.py", *(root / name for name in routed)], [package])
 
-        self.assertEqual(
-            [(write.function, write.service) for write in found],
-            [
-                ("ThingView.delete", DIRECT),
-                # Its patch reaches its write only through the chokepoint, as execute_capability does.
-                ("ThingView.post", "hq.example.services.save_thing"),
-            ],
-        )
-
-    def test_a_host_form_writing_outside_the_runner_is_caught_and_one_through_it_is_not(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _planted(root, {**PLANTED, **PLANTED_FORMS})
-
-            found = view_writes(root, [root / "hq/platform/core/writes.py", root / "hq/example/forms.py"])
-
+        saved, once = "hq.example.services.save_thing", "hq.platform.application.web_writes.write_once"
         self.assertEqual(
             sorted((write.path, write.function, write.service) for write in found),
             [
-                ("hq.example.forms", "ThingCommand.run", "hq.example.services.save_thing"),
+                # A published mixin's hook is the extension's own write, held as the host's is.
+                ("example_extension.views", "OtherForm._saved", "example_extension.services.save_other"),
+                ("example_extension.views", "OtherView.put", "example_extension.services.save_other"),
+                ("hq.example.forms", "ThingCommand.run", saved),
                 ("hq.example.forms", "ThingDelete.form_valid", UNFOLLOWED),
-                ("hq.example.forms", "ThingForm.form_valid", "hq.example.services.save_thing"),
-                ("hq.example.forms", "ThingForm.form_valid", "hq.platform.application.web_writes.write_once"),
+                ("hq.example.forms", "ThingForm.form_valid", saved),
+                ("hq.example.forms", "ThingForm.form_valid", once),
+                ("hq.example.views", "ThingView.delete", DIRECT),
+                # Its patch reaches its write only through the chokepoint, as execute_capability does.
+                ("hq.example.views", "ThingView.post", saved),
                 ("hq.platform.core.writes", "BareCreate.form_valid", DECLARED_SERVICE),
                 (
                     "hq.platform.core.writes",
@@ -309,28 +303,6 @@ class ViewWriteTests(SimpleTestCase):
                 ),
                 ("hq.platform.core.writes", "KeyedCommand.run", DECLARED_SERVICE),
                 # The way around the runner is a write of its own.
-                (
-                    "hq.platform.core.writes",
-                    "outside_the_runner",
-                    "hq.platform.application.web_writes.write_once",
-                ),
-            ],
-        )
-
-    def test_an_installed_extensions_view_writing_outside_the_runner_is_caught_as_the_hosts_is(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory, "host")
-            package = Path(directory, "site", "example_extension")
-            _planted(root, {**PLANTED, **PLANTED_FORMS, **PLANTED_SDK})
-            _planted(package.parent, PLANTED_EXTENSION)
-
-            found = view_writes(root, [package / "views.py", root / "hq/example/guard.py"], [package])
-
-        self.assertEqual(
-            [(write.path, write.function, write.service) for write in found],
-            [
-                # A published mixin's hook is the extension's own write, held as the host's is.
-                ("example_extension.views", "OtherForm._saved", "example_extension.services.save_other"),
-                ("example_extension.views", "OtherView.put", "example_extension.services.save_other"),
+                ("hq.platform.core.writes", "outside_the_runner", once),
             ],
         )

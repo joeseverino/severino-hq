@@ -5,7 +5,7 @@ from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import hrefs
+from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AuditLog
@@ -34,7 +34,7 @@ class AuditDetailPageTests(SignedInTestCase):
 
         page = self.client.get(reverse("core:audit_detail", args=[event.pk]))
 
-        self.assertFalse(page.context["other_entries"])
+        self.assertEqual(select(page, "id", "other-entries"), [])
 
     def test_a_row_whose_record_is_gone_or_unreadable_names_none(self):
         label = audited_labels()[ManagedResource]
@@ -56,6 +56,12 @@ class AuditDetailPageTests(SignedInTestCase):
             (own, listed, ""),
             # What its save said it meant is no list of changes.
             (own, "Certificate uploaded", "Certificate uploaded"),
+            # An image by its whole digest is said by its short one.
+            (
+                {"spec": {"Image": [f"app@sha256:{each * 64}" for each in "cd"]}},
+                "",
+                "Spec › Image: app@sha256:ccccccc to app@sha256:ddddddd",
+            ),
         ):
             row = AuditLog.objects.create(
                 action=AuditLog.Action.UPDATED,
@@ -85,7 +91,7 @@ class AuditDetailPageTests(SignedInTestCase):
             metadata={"reason": Code.DENIED_BY_POLICY.value, "capability": command},
         )
 
-        extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
+        extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["sections"][1].body
 
         said = {str(fact.label): (str(fact.said.text), fact.said.url) for fact in extra}
         self.assertEqual(said["Reason"], (capfirst(Code.DENIED_BY_POLICY.said), ""))
@@ -106,6 +112,6 @@ class AuditDetailPageTests(SignedInTestCase):
                     metadata={"actor": actor, "interface": "mcp"},
                 )
                 with mock.patch("hq.platform.application.doors.client_names", return_value={document: "Example Agent"}):
-                    extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
+                    extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["sections"][1].body
 
                 self.assertEqual(any(actor in str(fact.said.text) for fact in extra), shown)

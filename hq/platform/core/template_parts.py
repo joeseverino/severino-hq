@@ -8,11 +8,12 @@ from enum import StrEnum
 from functools import cache, wraps
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints, override
+from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type_hints, override
 
 from django import template
 from django.template.base import FilterExpression, Parser, Token, token_kwargs
 from django.template.context import Context
+from django.utils.html import conditional_escape
 from django.utils.safestring import SafeData, SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
@@ -391,7 +392,7 @@ def slotted(part: Part, *, library: template.Library) -> None:
     encloses nothing and has no end."""
 
     if part.function is not None:
-        takes_context = next(iter(inspect.signature(part.function).parameters), "") == "context"
+        takes_context = _takes_context(part.function)
         drawn = reading(part.function)
         if part.partial:
             library.inclusion_tag(part.partial, takes_context=takes_context, name=part.name)(drawn)
@@ -433,6 +434,28 @@ def enclosed(part: Part, content: str, **given: Any) -> SafeString:
 
     values = part.values(given) | {"content": mark_safe(content.strip())}  # noqa: S308 - escaped by what drew it
     drawn = template.Engine.get_default().get_template(part.partial).render(template.Context(values))
+    return mark_safe(drawn.strip())  # noqa: S308 - the part's own escaped output
+
+
+def _takes_context(function: Callable[..., object]) -> bool:
+    return next(iter(inspect.signature(function).parameters), "") == "context"
+
+
+def placed(part: Part, context: Context, *args: Any, content: str = "", **given: Any) -> SafeString:
+    """``part`` drawn from Python where ``context`` stands, as its tag draws it there."""
+
+    if part.function is not None:
+        first = (context,) if _takes_context(part.function) else ()
+        values = cast(dict[str, Any], part.function(*first, *args, **given))
+    else:
+        options = {name: value for name, value in given.items() if name not in part.parts}
+        held = {name: conditional_escape(given[name]) for name in part.parts if name in given}
+        values = part.values(options) | held | {"content": mark_safe(content.strip())}  # noqa: S308 - escaped by what drew it
+    inside = context.new(values)
+    if (token := context.get("csrf_token")) is not None:
+        inside["csrf_token"] = token
+    assert context.template is not None  # noqa: S101 - a part draws only inside its page's template
+    drawn = context.template.engine.get_template(part.partial).render(inside)
     return mark_safe(drawn.strip())  # noqa: S308 - the part's own escaped output
 
 

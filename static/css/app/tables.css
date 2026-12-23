@@ -61,10 +61,9 @@
 .data-table:not(:has(> thead)):has(> tbody > tr > th[scope=row]:first-child) { --lead: fit-content(100%); }
 /* Every cell stands at the top of its row, where the row's toggle stands, as tall as the row, and draws the row's rule beneath it. */
 .data-table th, .data-table td { padding: var(--row-pad) var(--cell-pad); text-align: left; border-bottom: 1px solid var(--line-2); font-size: var(--text-sm); }
-.data-table thead th { background: var(--surface-2); font-size: var(--text-xs); line-height: var(--heading-line); color: var(--muted); font-weight: 600; }
-/* The heading sticks under the page's chrome while its rows scroll by; a pane's sticks to the pane's own top. Its fill is opaque, so the rows pass under it. The row sticks, since a cell's own row is all it could stick within. */
-.data-table > thead > tr { position: sticky; z-index: 2; inset-block-start: calc(var(--site-header-height) + var(--page-nav-height)); }
-.data-table > thead > tr > th { border-bottom: 0; --rules: inset 0 -1px 0 var(--line); }
+.data-table thead th { border-bottom: 0; font-size: var(--text-xs); line-height: var(--heading-line); color: var(--muted); font-weight: 600; }
+/* The heading sticks under the page's chrome while its rows scroll by; a pane's sticks to the pane's own top. Its fill is opaque, so the rows pass under it. The row sticks, since a cell's own row is all it could stick within, and draws the fill and the rule, which reach past its last heading. */
+.data-table > thead > tr { background: var(--surface-2); --rules: inset 0 -1px 0 var(--line); position: sticky; z-index: 2; inset-block-start: calc(var(--site-header-height) + var(--page-nav-height)); }
 /* A row a link lands on, or a control the keyboard reaches, is scrolled to below the heading that sticks over the rows. */
 .data-table:has(> thead) > tbody :is(tr, a, button, input, select, textarea, summary, [tabindex]) {
   scroll-margin-block-start: calc(var(--page-nav-height) + var(--heading-height));
@@ -123,6 +122,34 @@
 .data-table:not(:has(> tbody > tr > [data-kind="control"])) > tbody > tr > [data-chip] { --shares: 1.5; }
 /* Figures right-aligned on fixed digit widths compare by eye; the heading too, so the label sits over them. A cell is a figure by its heading's kind, which the region writes on it (table_tags). */
 .data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A short list of records is a table with no headings: a row's name is ink however it links, and with no heading to stand under, its day and what it measures end the row, every one on one edge. */
+.data-table:not(:has(> thead)) :is(a > strong[data-cell="name"], strong[data-cell="name"] > a) { color: var(--ink); }
+.data-table:not(:has(> thead)) :is(a:hover > strong[data-cell="name"], strong[data-cell="name"] > a:hover) { color: var(--accent); }
+.data-table:not(:has(> thead)) > tbody > tr > td[data-kind="status"] { text-align: end; }
+/* One whose rows never open keeps no gutter for a toggle: its words start and end where its frame's do. */
+.data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
+.data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
+/* A row there that holds nothing else to press is one place to go (`data-whole`, drawn_tables): its name's link is stretched over it, so the row is one target and its markup stays a link around a name. */
+.data-table > tbody > tr[data-whole] { position: relative; }
+.data-table > tbody > tr[data-whole] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset: 0; }
+/* Each row of a short list (`short_lists.short_list`) lays out its own line: its name takes the room its end leaves, and an end that leaves it too little drops beneath it, so one long end squeezes no other row's name. The row keeps the gutter a last cell keeps elsewhere, so one with nothing to press ends where the others do. */
+.data-table[data-records] > tbody > tr { display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
+.data-table[data-records] > tbody > tr > :nth-child(n) { min-inline-size: 0; padding-inline-end: 0; border-bottom: 0; }
+.data-table[data-records] > tbody > tr > :first-child { flex: 1 1 9rem; max-inline-size: max-content; margin-inline-end: auto; }
+.data-table[data-records] > tbody > tr:has(> .row-actions > *) { align-items: center; }
+.data-table[data-records] > tbody > tr + tr { --rules: inset 0 1px 0 var(--line-2); }
+/* A horizon (`short_lists.horizon`), each row headed by its day: the day over its month, the year only when it is another. Its rows stand in as many columns as the region holds, soonest first across, so sixteen dates are no page of one rail. Each draws the rule above it and the table clips the first line's, so the rules are right in any count of columns. */
+.data-table[data-horizon] {
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the rows of one list, in reading order across and down */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the table clips its first line's rule, not text */
+  overflow: clip;
+}
+.data-table[data-horizon] > tbody > tr { grid-column: auto; grid-template-columns: calc(44px + var(--row-gutter) + var(--cell-pad)) minmax(0, 1fr) auto; --rules: 0 -1px 0 var(--line-2); }
+.data-table[data-horizon] > tbody > tr > * { min-inline-size: 0; border-bottom: 0; }
+.data-table time:has(> .day-mark) { display: flex; flex-direction: column; align-items: center; font-feature-settings: "tnum"; }
+.day-mark { color: var(--ink); font-size: var(--text-2xl); font-weight: 650; line-height: 1.1; }
+.day-year { color: var(--muted-2); font-size: var(--text-3xs); font-weight: 600; letter-spacing: .04em; }
 /* A row that asks to be read first (`Row(emphasized=True)`) is tinted, and its links weigh more, as an unread message does in a mail client. */
 .data-table > tbody > tr[data-emphasized] > * { background: var(--accent-tint); }
 .data-table > tbody > tr[data-emphasized] > * a:not(.btn) { font-weight: 650; }
@@ -167,7 +194,7 @@
 .table-selection { position: sticky; top: 8px; z-index: 15; display: flex; align-items: center; gap: var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-4) var(--space-5); background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .table-selection[hidden] { display: none; }
 .table-selection strong { margin-right: auto; font-size: var(--text-sm); }
-:is([data-table-results], [data-search-results])[aria-busy="true"] { opacity: .55; transition: opacity 100ms ease; }
+:is([data-table-results], [data-search-results], [data-attention-title])[aria-busy="true"] { opacity: .55; transition: opacity 100ms ease; }
 
 .scope-chip { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); text-decoration: none; }
 a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-decoration: none; }
@@ -259,6 +286,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A table of marks (`data-marks`): one row a thing, one column a period, a mark in each cell, read down a column against the rows around it (the cadence matrix). Every heading but the names stands centered over its column. Its cells stand closer where it shares a row with a chart (`data-marks="compact"`), and in a narrow box, where the marks are what is read. */
 .data-table[data-marks] > thead > tr > :not(:first-child) { text-align: center; }
 .data-table[data-marks="compact"] > * > tr > * { padding: var(--space-3) var(--space-2); }
+.data-table[data-marks] > * > tr > :last-child { padding-inline-end: var(--cell-pad); }
 
 /* ── How a table gives way ──────────────────────────────────────── */
 
@@ -375,6 +403,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding-block-start: 0; padding-inline-start: var(--row-gutter); }
   /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined] { display: flow-root; contain: inline-size; text-align: start; }
+  /* A link's target stands past its line, so the line that opens on one keeps that room above it, clear of the name's. */
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined]:has(a[href]:not(.btn)) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
   .data-table > tbody > tr:has(> :is([data-field], [data-lined])) > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
@@ -401,6 +431,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) {
     --control-rise: 0px; grid-template-rows: repeat(4, auto);
   }
+  /* A short list's presses keep their place on the row's line, off its edges. */
+  .data-table[data-records] > tbody > tr > .row-actions { margin-block-start: var(--row-pad); }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > * { grid-row: 1 / -2; border-bottom-width: 0; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
   .data-table:has(> tbody > tr > [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > tbody > tr:has(> [data-kind="control"] :is(a, button, [role="button"]):not([hidden])) > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; gap: var(--space-3) var(--space-4); }
@@ -468,6 +500,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 @container row-columns (width < 18rem) {
   .row-columns dd, .row-columns dt { grid-column: 1 / -1; }
 }
+/* A panel holding a value to copy (a command, forms.css): its labels are one width, so a value too long for the room beside its label goes under it, across the whole line, and a short one, never more than a line there, stays beside. */
+.row-columns:has([data-copy]) dt { inline-size: 6rem; }
+.row-columns > :has([data-copy]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: inherit; }
+.row-columns > :has([data-copy]) > dd { flex: 1 1 auto; max-inline-size: 100%; }
 /* A flat line (`data-line="flat"` on the table): what a row keeps beneath it, in one column on no panel. */
 .data-table[data-line="flat"] .row-detail .row-columns { padding: var(--panel-rise) 0 0; background: none; }
 .data-table[data-line="flat"] .row-detail .row-columns :is(dt, dd) { grid-column: 1 / -1; }

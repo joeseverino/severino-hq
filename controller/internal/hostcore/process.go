@@ -46,26 +46,61 @@ func Feed(command *exec.Cmd, input []byte) *exec.Cmd {
 	return command
 }
 
+// Cmd is a program to run, or what Stand does in this process in its place:
+// how a test answers a command without starting one, as k8s.io/utils/exec's
+// fake does.
+type Cmd struct {
+	*exec.Cmd
+	Stand func(*exec.Cmd) error
+}
+
+// Run runs the program to its end.
+func (c *Cmd) Run() error {
+	if c.Stand != nil {
+		return c.Stand(c.Cmd)
+	}
+	return c.Cmd.Run()
+}
+
+// Output is what the program writes to its standard output.
+func (c *Cmd) Output() ([]byte, error) {
+	if c.Stand == nil {
+		return c.Cmd.Output()
+	}
+	var out bytes.Buffer
+	c.Stdout = &out
+	err := c.Run()
+	return out.Bytes(), err
+}
+
+// CombinedOutput is what the program writes to either output.
+func (c *Cmd) CombinedOutput() ([]byte, error) {
+	var out bytes.Buffer
+	c.Stdout, c.Stderr = &out, &out
+	err := c.Run()
+	return out.Bytes(), err
+}
+
 // Command runs a program with fixed arguments and an environment that holds
 // nothing of this process's but where to find programs and docker.
-func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
+func Command(ctx context.Context, name string, args ...string) *Cmd {
 	env := []string{}
 	for _, variable := range []string{"PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG"} {
 		if value, ok := os.LookupEnv(variable); ok {
 			env = append(env, variable+"="+value)
 		}
 	}
-	return Process(ctx, env, name, args...)
+	return &Cmd{Cmd: Process(ctx, env, name, args...)}
 }
 
 // Docker is a docker command, as Command runs one.
-func Docker(ctx context.Context, args ...string) *exec.Cmd {
+func Docker(ctx context.Context, args ...string) *Cmd {
 	return Command(ctx, "docker", args...)
 }
 
 // Health is a container's health status as docker inspects it, or empty when
 // docker does not answer. docker builds the command, which a test replaces.
-func Health(ctx context.Context, docker func(context.Context, ...string) *exec.Cmd, container string) string {
+func Health(ctx context.Context, docker func(context.Context, ...string) *Cmd, container string) string {
 	out, err := docker(ctx, "inspect", "--format", "{{.State.Health.Status}}", container).Output()
 	if err != nil {
 		return ""

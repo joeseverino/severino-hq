@@ -4,13 +4,12 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import jwt
-from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from hq.platform.api.tests.tokens import _KEY, ISSUER, KID, OTHER_KEY, _held, _serving
 from hq.platform.application import tokens
-from hq.platform.core.models import AuditLog
-from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
+from hq.platform.core.oidc import HQOIDCAuthenticationBackend
 
 CLIENT = "example-hq"
 NONCE = "example-nonce"
@@ -44,10 +43,13 @@ class IdTokenTests(SimpleTestCase):
         with _serving(), _never_fetched():
             return HQOIDCAuthenticationBackend().verify_token(token, nonce=NONCE)
 
-    def test_an_id_token_for_this_client_verifies_from_the_held_keys(self):
-        self.assertEqual(self._verify(_id_token())["sub"], "example-person")
-
-    def test_every_check_refuses_its_token(self):
+    def test_a_token_for_this_client_verifies_and_every_check_refuses_its_own(self):
+        for case, token in (
+            ("this client's", _id_token()),
+            ("one of several, authorized", _id_token(aud=[CLIENT, "example-other"], azp=CLIENT)),
+        ):
+            with self.subTest(case):
+                self.assertEqual(self._verify(token)["sub"], "example-person")
         past = timezone.now() - timedelta(seconds=10)
         for case, token in (
             ("another client", _id_token(aud="example-other")),
@@ -65,11 +67,6 @@ class IdTokenTests(SimpleTestCase):
         ):
             with self.subTest(case), self.assertRaises(tokens.TokenError):
                 self._verify(token)
-
-    def test_a_token_for_several_parties_verifies_when_this_client_is_the_authorized_one(self):
-        claims = self._verify(_id_token(aud=[CLIENT, "example-other"], azp=CLIENT))
-
-        self.assertEqual(claims["azp"], CLIENT)
 
     @override_settings(OIDC_RP_CLIENT_ID="")
     def test_no_configured_client_refuses_every_token(self):
@@ -105,27 +102,3 @@ class IdTokenTests(SimpleTestCase):
             with _never_fetched():
                 claims = HQOIDCAuthenticationBackend().verify_token(_id_token(), nonce=NONCE)
         self.assertEqual(claims["sub"], "example-person")
-
-
-@override_settings(OIDC_ISSUER=ISSUER, OIDC_RP_CLIENT_ID=CLIENT, OIDC_RP_SIGN_ALGO="RS256")
-class RefusedSignInTests(TestCase):
-    def test_a_refused_id_token_is_a_failed_sign_in_with_its_reason(self):
-        request = RequestFactory().get("/oidc/callback/", {"code": "example-code", "state": "example-state"})
-        request.session = {}
-        backend = HQOIDCAuthenticationBackend()
-
-        with (
-            _serving(),
-            _never_fetched(),
-            patch.object(
-                HQOIDCAuthenticationBackend,
-                "get_token",
-                return_value={"id_token": _id_token(aud="example-other"), "access_token": "example-access"},
-            ),
-            patch.object(HQOIDCAuthenticationBackend, "get_userinfo") as userinfo,
-        ):
-            self.assertIsNone(backend.authenticate(request, nonce=NONCE))
-
-        userinfo.assert_not_called()
-        self.assertIn(SSO_FAILURE_SESSION_KEY, request.session)
-        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED).exists())

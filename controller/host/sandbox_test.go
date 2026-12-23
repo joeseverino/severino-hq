@@ -90,6 +90,15 @@ func loadProgramReads(programs []string) (map[string][]hostRead, error) {
 	module := loaded[0].Module.Path
 	byPath := map[string]*packages.Package{}
 	packages.Visit(loaded, nil, func(p *packages.Package) { byPath[p.PkgPath] = p })
+	// Go's test cache rechecks what this process opens, never what go list read
+	// for it: each directory of the module, so a file added to one runs this again.
+	for _, p := range byPath {
+		if p.Module != nil && p.Module.Main {
+			if _, err := os.ReadDir(p.Dir); err != nil {
+				return nil, err
+			}
+		}
+	}
 	prog, mains := ssautil.AllPackages(loaded, ssa.InstantiateGenerics)
 	prog.Build()
 
@@ -332,9 +341,7 @@ func TestASandboxThatHidesAHostReadIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(conf, []byte(strings.ReplaceAll(string(data), "ProcSubset=all", "ProcSubset=pid")), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, conf, strings.ReplaceAll(string(data), "ProcSubset=all", "ProcSubset=pid"))
 	breaks := hiddenReadBreaks(t, dir)
 	if len(breaks) != 1 || !strings.HasPrefix(breaks[0], "severino-hq-secrets.service runs hq-secrets, which reads /proc/sys/net/ipv4/ip_unprivileged_port_start") {
 		t.Errorf("named %v, want the renderer's port floor alone", breaks)
@@ -361,9 +368,7 @@ func TestEachSettingThatHidesAPathIsRead(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "severino-hq-example.service"), []byte("[Service]\n"+c.body), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			put(t, filepath.Join(dir, "severino-hq-example.service"), "[Service]\n"+c.body)
 			if got := resolvedSandbox(t, dir, "severino-hq-example.service").hides(c.path); got != c.hiddenBy {
 				t.Errorf("%s is hidden by %q, want %q", c.path, got, c.hiddenBy)
 			}

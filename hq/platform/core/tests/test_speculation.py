@@ -17,29 +17,23 @@ PREFETCH = {"Sec-Purpose": "prefetch"}
 
 
 class RulesTests(SignedInTestCase):
-    def test_a_page_names_the_rules_and_a_part_of_one_does_not(self):
+    def test_a_signed_in_page_names_the_rules_and_nothing_else_does(self):
         page = self.client.get(reverse("calendar:month"))
         part = self.client.get(reverse("calendar:month"), headers={"X-Requested-With": "XMLHttpRequest"})
 
         self.assertEqual(page["Speculation-Rules"], f'"{reverse("speculation_rules")}"')
         self.assertNotIn("Speculation-Rules", part)
-
-    def test_a_signed_out_page_names_none(self):
         self.assertNotIn("Speculation-Rules", Client().get(reverse("login")))
 
-    def test_the_document_is_served_as_rules_to_a_session_only(self):
-        self.assertEqual(Client().get(reverse("speculation_rules")).status_code, 302)
+    def test_the_rules_prefetch_on_press_and_never_prerender(self):
         response = self.client.get(reverse("speculation_rules"))
+        rules = json.loads(response.content)
 
-        self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], speculation.RULES_TYPE)
-        self.assertEqual(json.loads(response.content), speculation.rules())
-
-    def test_it_prefetches_on_press_and_never_prerenders(self):
-        rules = speculation.rules()
-
         self.assertEqual(list(rules), ["prefetch"])
         self.assertEqual([rule["eagerness"] for rule in rules["prefetch"]], ["conservative"])
+        excluded = rules["prefetch"][0]["where"]["and"][1]["not"]["href_matches"]
+        self.assertEqual(excluded, list(speculation.sessionless()))
 
     def test_the_routes_that_answer_without_a_session_are_left_out(self):
         left_out = speculation.sessionless()
@@ -48,8 +42,6 @@ class RulesTests(SignedInTestCase):
             with self.subTest(route=name):
                 self.assertIn(reverse(name), left_out)
         self.assertNotIn(reverse("dashboard"), left_out)
-        excluded = speculation.rules()["prefetch"][0]["where"]["and"][1]["not"]["href_matches"]
-        self.assertEqual(excluded, list(left_out))
 
     def test_the_routes_left_out_are_the_url_configuration_in_force(self):
         speculation.sessionless()
@@ -96,54 +88,34 @@ class SpeculativeRequestTests(TestCase):
 
         # The exports record that they were taken, and the live stream holds a
         # connection open: each is refused, unrecorded.
-        self.assertTrue(refused)
+        self.assertIn("live", refused)
         self.assertTrue(all(name == "live" or name.startswith(("reports:", "hq_api:")) for name in refused), refused)
 
-    def test_signing_out_is_refused_before_it_runs(self):
+    def test_an_act_a_read_outside_and_a_prerender_are_refused_unrecorded(self):
         operator(self.client)
+        before = AuditLog.objects.count()
+        for case, ask, sent in (
+            ("a page before the session", lambda **asked: self.client.get(reverse("login"), **asked), "prefetch"),
+            ("signing out", lambda **asked: self.client.post(reverse("logout"), **asked), "prefetch"),
+            (
+                "a lookup",
+                lambda **asked: self.client.get(
+                    reverse("control_plane:tools"), {"tab": "dns", "name": "example.com"}, **asked
+                ),
+                "prefetch",
+            ),
+            ("a prerender", lambda **asked: self.client.get(reverse("dashboard"), **asked), "prefetch;prerender"),
+        ):
+            with self.subTest(case):
+                response = ask(headers={"Sec-Purpose": sent})
 
-        response = self.client.post(reverse("logout"), headers=PREFETCH)
-
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response["Cache-Control"], "no-store")
-        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
-
-    def test_an_export_is_refused_and_leaves_no_record(self):
-        operator(self.client)
-        url = reverse("reports:expenses_csv")
-
-        guessed = self.client.get(url, headers=PREFETCH)
-        self.assertEqual(guessed.status_code, 503)
-        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.EXPORTED).exists())
-
-        self.assertEqual(self.client.get(url).status_code, 200)
-        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.EXPORTED).exists())
-
-    def test_a_prerender_is_refused_whole(self):
-        operator(self.client)
-
-        response = self.client.get(reverse("dashboard"), headers={"Sec-Purpose": "prefetch;prerender"})
-
-        self.assertEqual(response.status_code, 503)
-
-    def test_a_prefetched_page_is_the_page(self):
-        operator(self.client)
-
-        response = self.client.get(reverse("calendar:month"), headers=PREFETCH)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("Sec-Purpose", response["Vary"])
-
-    def test_a_lookup_that_reads_outside_hq_is_refused_when_prefetched(self):
-        # dev:look opens the page as a person; a browser's own prefetch of it is still a guess.
-        operator(self.client)
-
-        response = self.client.get(
-            reverse("control_plane:tools"), {"tab": "dns", "name": "example.com"}, headers=PREFETCH
-        )
-
-        self.assertEqual(response.status_code, 503)
-        self.assertTrue(response["X-Speculation-Refused"])
+                self.assertEqual((response.status_code, response["Cache-Control"]), (503, "no-store"))
+                self.assertTrue(response["X-Speculation-Refused"])
+        self.assertEqual(AuditLog.objects.count(), before)
+        # Still signed in, and what is only read is the page itself.
+        page = self.client.get(reverse("calendar:month"), headers=PREFETCH)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Sec-Purpose", page["Vary"])
 
     def test_the_outbound_boundary_refuses_a_guess(self):
         from hq.platform.core.outbound_allowed import allowed

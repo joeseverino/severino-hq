@@ -1,7 +1,10 @@
 import json
+from types import SimpleNamespace
+from unittest import mock
 
 from hq.platform.core.testing import connection, declare
 
+from ...findings.steps import Do
 from . import Example, Examples, Raised, on
 
 POLICY = "tailscale.policy"
@@ -93,6 +96,14 @@ def a_declared_policy() -> None:
     """The tailnet policy, declared for HQ to amend."""
 
     declare("example-policy", POLICY, {"document": "{}"})
+
+
+def beside_hqs_own():
+    """The machine, and HQ knowing which of its containers it runs in."""
+
+    a_machine()
+    own = SimpleNamespace(address="example-host:example-hq")
+    return mock.patch("hq.platform.application.tailnet_ports.own_container", return_value=own)
 
 
 def read_on_loopback() -> None:
@@ -253,6 +264,19 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # HQ's own container, on the host network, is what binds it there and serves it nowhere else.
+            loopback(
+                PROXY,
+                ("example-hq", {"network_mode": "host", "exposed_ports": [8000]}),
+                given=beside_hqs_own,
+                hq_at=("100.64.0.5",),
+                raises=(
+                    on(
+                        "Tailscale",
+                        "A grant opens tcp:8000 on example-host, where Severino HQ is bound only to 127.0.0.1",
+                    ),
+                ),
+            ),
             # A port every container binds to loopback.
             loopback(
                 PROXY,
@@ -322,14 +346,27 @@ EXAMPLES = (
                     on("Tailscale", "HQ trusts all of fd7a:115c:a1e0::/48, and the tailnet uses 1 device address"),
                 ),
             ),
+            # The value to set in its place is written out whole.
             trusting(
                 TAILNET_V4,
                 TAILNET_V6,
                 addresses=("100.64.0.1",),
+                routes=("192.0.2.0/24",),
                 raises=(
-                    on(
-                        "Tailscale",
-                        "HQ trusts all of 100.64.0.0/10, fd7a:115c:a1e0::/48, and the tailnet uses 1 device address",
+                    Raised(
+                        on(
+                            "Tailscale",
+                            "HQ trusts all of 100.64.0.0/10, fd7a:115c:a1e0::/48, and the tailnet uses "
+                            "1 device address and 1 subnet route",
+                        ),
+                        steps=(
+                            Do(
+                                "Set this where HQ is deployed, then restart HQ",
+                                label="Narrow trusted networks",
+                                value="SEVERINO_TRUSTED_NETWORKS=fd7a:115c:a1e0::/48,100.64.0.1/32,192.0.2.0/24",
+                                notes=("A device that joins later is refused until it is added.",),
+                            ),
+                        ),
                     ),
                 ),
             ),

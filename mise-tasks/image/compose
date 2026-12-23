@@ -1,6 +1,5 @@
 #!/bin/sh
 #MISE description="Compose a built host image with this checkout's extension set, as Compose builds a pull request's candidate"
-#MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends_post=["image:docker stop"]
@@ -17,8 +16,6 @@
 # own holding only what composition/Dockerfile copies, so no checkout gains
 # a build/ it does not ignore.
 set -eu
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 tree="${usage_context:-$PWD}"
 tree="$(cd "$tree" && pwd)"
 # The set the context tree can load, as its own scratch server would compose it.
@@ -36,7 +33,7 @@ unset PYTHONPATH
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/hq-compose.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
-mkdir -p "${work}/wheels" "${work}/context/controller"
+mkdir -p "${work}/wheels" "${work}/context"
 
 # A source on HQ_LOCAL_PYTHONPATH is a package's src/ directory, or the
 # package itself in a flat layout.
@@ -61,8 +58,7 @@ for wheel in "${work}"/wheels/*.whl; do
     set -- "$@" --wheel "${wheel}"
 done
 
-cp "${tree}/mise.toml" "${tree}/mise.lock" "${work}/context/"
-cp "${tree}/controller/go.mod" "${work}/context/controller/"
+cp "${tree}/mise.toml" "${tree}/mise.lock" "${tree}/go.mod" "${work}/context/"
 (cd "${tree}" && uv run --no-project python -m tools.pipeline.compose_plugins --candidate "$@" --out "${work}/context/build/candidate")
 references="$(cat "${work}/context/build/candidate/references")"
 

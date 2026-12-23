@@ -108,15 +108,11 @@ def _month(*kinds: str, ahead: int = 0) -> ActivityCalendar:
 
 
 # Shares of the largest, ranked: a whole row, a sliver, and a label long
-# enough to be cut on a phone.
+# enough to wrap on a phone.
 SHARES = (
-    {"label": "/", "figure": "1,204", "share": 100},
-    {
-        "label": "/example/articles/an-example-article-with-a-path-long-enough-to-cut/",
-        "figure": "312",
-        "share": 25.9,
-    },
-    {"label": "/example/about/", "figure": "4", "share": 0.3},
+    ("/", 1204),
+    ("/example/articles/an-example-article-with-a-path-long-enough-to-wrap/", 312),
+    ("/example/about/", 4),
 )
 
 # Each chart partial, its head a section's: the heading, the line under it,
@@ -224,8 +220,6 @@ CADENCE = Example(
         )
     }
 )
-# Several things over the same weeks, one a link with a line about it.
-CADENCE_MATRIX = Example(context=lambda: {"matrix": matrix()})
 # The days of a week a thing is planned for: two on one day, a day with its
 # note, the notes under the week and the link that changes it.
 WEEK_PLAN = Example(
@@ -246,7 +240,6 @@ WEEK_PLAN = Example(
         )
     }
 )
-SHARE_LIST = Example(context={"rows": SHARES})
 CHART_TABS = Example(
     context=lambda: {
         "charts": (readings("Example pace", "A week of pace.", "Pace"), weeks("Example load", "Load by week.")),

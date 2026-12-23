@@ -31,7 +31,7 @@ func TestReadersAreTheContractsSweptKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	swept := slices.Sorted(slices.Values(contract.Components.Schemas.SweptKind.Enum))
-	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), &fakeHTTP{}).readers))
+	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), nil).readers))
 	if !slices.Equal(readers, swept) {
 		t.Errorf("readers %v\nSweptKind %v", readers, swept)
 	}
@@ -48,7 +48,7 @@ func (r *Registry) runAction(ctx context.Context, kind runtime.ResourceKind, act
 }
 
 func TestActionsDecodeOnceAtTheBoundary(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
+	r := New(runtime.Environment{}, supplied(), nil)
 	ctx := t.Context()
 	bad := Object{"consumers": "not a list"}
 	if res, err := r.runAction(ctx, runtime.ResourceKindTLSCertificate, "renew", bad, nil, false); err != nil || !res.Changed {

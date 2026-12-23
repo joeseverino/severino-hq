@@ -30,14 +30,16 @@ def build_check(work: Path, platform: tuple[str, str]) -> Path:
 
     source = work / "source"
     source.mkdir()
-    archive = subprocess.run(["git", "archive", "HEAD", "controller"], cwd=ROOT, check=True, capture_output=True)
+    archive = subprocess.run(
+        ["git", "archive", "HEAD", "go.mod", "go.sum", "controller"], cwd=ROOT, check=True, capture_output=True
+    )
     subprocess.run(["tar", "-x", "-C", str(source)], input=archive.stdout, check=True)
     program = work / "payload" / "hq-host"
     program.parent.mkdir()
     goos, goarch = platform
     subprocess.run(
-        ["go", "build", "-trimpath", "-o", str(program), "./cmd/hq-host"],
-        cwd=source / "controller",
+        ["go", "build", "-trimpath", "-o", str(program), "./controller/cmd/hq-host"],
+        cwd=source,
         env={**os.environ, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"},
         check=True,
     )

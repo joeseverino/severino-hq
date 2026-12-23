@@ -14,9 +14,11 @@ from typing import Any, TypedDict
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMETRY_KIND, MachineReading
+from hq.domains.control_plane.observations.glance import MachineReading
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.platform.core.network import host_of
 
 from .automation_adoption import generation
 from .containers.running import Running, container_watchers
@@ -25,21 +27,19 @@ from .derivations import derivation
 from .derived_inputs import CATALOG_READS, estate_variant
 from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
-from .locate import host_of, machines_index, observed_answers, points_at_host
+from .locate import machines_index, observed_answers, points_at_host
 from .machine_aliases import same_machine
 from .projection import projected
 from .resources import BoundedQuery
 from .security import Capability
-from .services import CONTAINER_KIND
-from .tailnet import TAILNET_KIND
-from .tailnet_presence import Presence, tailnet_presence
+from .tailnet import TAILNET_KIND, Device, devices
 from .tone import Tone, Toned
 lazy from . import derived_reads
 lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, emptied_through, kept_by, snapshots_of
+lazy from .facts import Subject, emptied_through, kept_by, last_held
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
 lazy from .reach import network_of
@@ -128,17 +128,19 @@ class Machine:
         return self.presence.public_addresses if self.presence is not None else ()
 
     # What the tailnet says about it, where the tailnet knows it at all.
-    presence: Presence | None = None
+    presence: Device | None = None
 
     @property
     def subject(self) -> Subject:
         """What a reading about this machine names it by: its machine names,
-        its addresses and the tailnet lock key its device holds."""
+        its addresses, and its tailnet device with the lock key it holds."""
 
+        device = self.presence
         return Subject.of(
             machines=(self.name, *self.aliases),
             addresses=self.addresses,
-            keys=(self.presence.lock_key or "",) if self.presence is not None else (),
+            keys=(device.lock_key or "",) if device is not None else (),
+            devices=(device.node_id,) if device is not None else (),
         )
 
     @property
@@ -215,7 +217,7 @@ def machine_catalog() -> tuple[Machine, ...]:
     containers = _containers()
     opened = _reached(connections)
     declared = _declarations()
-    present = tailnet_presence()
+    present = devices()
     reached = _with_tailnet(opened, present, connections)
     # The same index every other surface places an address through.
     addresses = _host_addresses(containers)
@@ -339,11 +341,9 @@ def _containers() -> dict[str, list[Running]]:
 
     watchers = container_watchers()
     found: dict[str, list[Running]] = {}
-    for snapshot in snapshots_of(CONTAINER_KIND):
-        for record in snapshot.records:
-            host = str(record.get("host", ""))
-            if host:
-                found.setdefault(host, []).append(Running.of(record, snapshot.observed_at, watchers))
+    for snapshot, record in last_held(ContainerRecord, connected=True):
+        if record.host:
+            found.setdefault(record.host, []).append(Running.of(record, snapshot.observed_at, watchers))
     for part in emptied_through(CONTAINER_KIND, ""):
         found.setdefault(part.part, []).extend(
             Running.unlisted(resource.spec, resource.last_observed_at, watchers) for resource in part.resources
@@ -377,14 +377,13 @@ def _reached(connections: tuple[ProviderConnection, ...]) -> dict[str, set[str]]
 
 def _with_tailnet(
     opened: dict[str, set[str]],
-    present: dict[str, Presence],
+    present: dict[str, Device],
     connections: tuple[ProviderConnection, ...],
 ) -> dict[str, set[str]]:
     """``opened``, plus each tailnet device reached through the connection that read it.
 
     A tailnet credential's probe names no machines, but every device in its
-    reading is on the tailnet it opens. The record's ``connection_ref`` names
-    the connection when present; otherwise the tailnet connections of the
+    reading is on the tailnet it opens: the tailnet connections of the
     controller that took the reading.
     """
 
@@ -395,10 +394,7 @@ def _with_tailnet(
             by_controller.setdefault(connection.controller_id, set()).add(connection.connection_ref)
     found = {name: set(refs) for name, refs in opened.items()}
     for name, presence in present.items():
-        refs = (
-            {presence.connection_ref} if presence.connection_ref else by_controller.get(presence.controller_id, set())
-        )
-        if refs:
+        if refs := by_controller.get(presence.controller_id, set()):
             found.setdefault(name, set()).update(refs)
     return found
 
@@ -459,7 +455,7 @@ def _declarations() -> dict[str, Declared]:
         for resource in enabled_resources()
         if resource.kind == MACHINE_KIND and resource.spec.get("name")
     ]
-    telemetry = kept_by(TELEMETRY_KIND, "key", MachineReading)
+    telemetry = kept_by(MachineReading, "key")
     result = {}
     for key, spec in declared:
         reading = telemetry.get(key)

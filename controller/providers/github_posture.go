@@ -182,9 +182,11 @@ func githubEnvironments(environments []githubapi.Environment) ([]runtime.DeployE
 					return nil, &ProviderError{Message: "decode GitHub reviewer rule", Err: err}
 				}
 				for _, entry := range required.Reviewers {
-					user, _ := entry.Reviewer.AsSimpleUser()
-					team, _ := entry.Reviewer.AsTeam()
-					if name := cmp.Or(user.Login, team.Name); name != "" {
+					reviewer, err := githubNamed(entry.Reviewer)
+					if err != nil {
+						return nil, err
+					}
+					if name := cmp.Or(reviewer.Login, reviewer.Name); name != "" {
 						reviewers[name] = true
 					}
 				}

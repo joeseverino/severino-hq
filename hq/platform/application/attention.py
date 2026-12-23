@@ -22,6 +22,7 @@ from .derived_inputs import QUEUE_READS, composed_variant
 from .findings.derived import finding_key, raised_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
+from .freshness import last_read
 from .infrastructure import ResourceState, declared_resources, resource_health
 from .labels import capfirst, say
 from .projection import projected
@@ -52,16 +53,19 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     """What was read, then the bar it crossed: "56 MB of 29 GB free. Free
     space is under 512 MB and 3% of the disk." The one place a
     finding's reason is worded: its own ``why`` where its detector words
-    one, else from its gist and its rule's ``bars``."""
+    one, else from its gist and its rule's ``bars``. A gist that is only when
+    its reading was taken is ``observed_at``'s to say, beside the reason."""
 
     if rule is None or finding.why:
         return finding.why
+    aged = finding.observed_at is not None and finding.gist == ended(last_read(finding.observed_at))
+    gist = "" if aged else finding.gist
     bar = rule.bars.get(finding.severity, "")
     if not bar:
-        return finding.gist
+        return gist
     crossed = ended(capfirst(bar))
     # Said, so a gist that quotes an age is worded afresh here too.
-    return say(t"{cast(Phrase, finding.gist)} {Phrase(crossed)}") if finding.gist else crossed
+    return say(t"{cast(Phrase, gist)} {Phrase(crossed)}") if gist else crossed
 
 
 def rated(severity: str, bar: str) -> str:

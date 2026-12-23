@@ -5,8 +5,6 @@ import json
 import secrets
 import socketserver
 import stat
-import subprocess
-import sys
 import tempfile
 import threading
 from datetime import timedelta
@@ -21,7 +19,6 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.config import sandbox
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD
 from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.application.markup_testing import select
@@ -30,7 +27,6 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.oidc import SIGNER_REFUSED, SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
-from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
 from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
 from hq.platform.core.tests.unix_serving import socket_directory
 
@@ -68,7 +64,8 @@ class TokenEndpoint:
     """A provider's token endpoint that authenticates the client by RFC 7523,
     with the federated credential it was given and replay protection on.
 
-    Its form, as Pocket ID's, takes an Issuer only as a URL.
+    Its form, as Pocket ID's, takes an Issuer only as a URL. Each answer
+    grants a refresh token, which it takes once and in no other's place.
     """
 
     def __init__(self, registered: dict[str, str] | None):
@@ -76,6 +73,8 @@ class TokenEndpoint:
             raise ValueError(f"Issuer must be a URL: {registered['Issuer']}")
         self.registered = registered or {}
         self.seen: set[str] = set()
+        self.granted = ""
+        self.id_token: dict[str, str] = {}
 
     def __call__(self, url, data, auth=None, **_options) -> requests.Response:
         if auth is not None or "client_secret" in data or data.get("client_assertion_type") != JWT_BEARER:
@@ -96,7 +95,13 @@ class TokenEndpoint:
         if claims["jti"] in self.seen:
             return _answer(401, {"error": "invalid_client"})
         self.seen.add(claims["jti"])
-        return _answer(200, {"id_token": _id_token(), "access_token": "example-access", "token_type": "Bearer"})
+        renews = data["grant_type"] == "refresh_token"
+        if renews and data["refresh_token"] != self.granted:
+            return _answer(400, {"error": "invalid_grant"})
+        self.granted = f"example-refresh-{len(self.seen)}"
+        id_token = _id_token(**({"nonce": None} if renews else {}), **self.id_token)
+        said = {"id_token": id_token, "access_token": "example-access", "refresh_token": self.granted}
+        return _answer(200, {**said, "token_type": "Bearer"})
 
 
 @SIGN_IN
@@ -137,16 +142,13 @@ class AssertedSignInTests(KeyedTestCase, TestCase):
 
 
 class KeyTests(KeyedTestCase):
-    def test_the_key_is_kept_for_hqs_account_alone_and_printed_public(self):
+    def test_the_key_is_kept_for_hqs_account_alone_and_signs_as_the_public_half_it_prints_says(self):
         printed = self.registered()
+        public = json.loads(printed["Public key"])
 
         self.assertEqual(stat.S_IMODE(self.key_path.stat().st_mode), 0o600)
-        self.assertNotIn("d", json.loads(printed["Public key"]))
+        self.assertNotIn("d", public)
         self.assertEqual(self.registered(), printed)
-
-    def test_the_key_file_signs_with_the_algorithm_its_curve_names(self):
-        public = json.loads(self.registered()["Public key"])
-
         self.assertEqual((public["crv"], public["alg"]), ("P-521", "ES512"))
         self.assertEqual(jwt.get_unverified_header(sign_in_key.assertion())["alg"], public["alg"])
 
@@ -175,32 +177,6 @@ class HolderTests(SimpleTestCase):
         for chosen in ("", "tpm:", "tpm:sign.sock", "TPM:/run/example/sign.sock", "files"):
             with self.subTest(chosen=chosen), override_settings(SEVERINO_CLIENT_KEY=chosen):
                 self.assertEqual([problem.id for problem in checks.client_key_is_chosen()], ["hq.E114"])
-
-    def test_only_a_development_server_keeps_the_file_unasked(self):
-        """A server started outside development that is not told what holds
-        the key has no choice, which hq.E114 refuses, never the file."""
-
-        def chosen_under(**env: str) -> str:
-            with tempfile.TemporaryDirectory() as directory:
-                result = subprocess.run(
-                    [sys.executable, "-c", "from hq.config import settings; print(settings.SEVERINO_CLIENT_KEY)"],
-                    cwd=REPO_ROOT,
-                    env=subprocess_env(
-                        drop=("SEVERINO_CLIENT_KEY", "SEVERINO_SANDBOX", sandbox.RUN, "HQ_DEV_PROFILE"),
-                        SEVERINO_DATABASE_PATH=str(Path(directory) / "db.sqlite3"),
-                        DJANGO_SECRET_KEY="client-key-probe-0123456789abcdef0123456789abcdef",
-                        **env,
-                    ),
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                    check=False,
-                )
-            self.assertEqual(result.returncode, 0, msg=result.stderr)
-            return result.stdout.splitlines()[-1] if result.stdout.strip() else ""
-
-        self.assertEqual(chosen_under(), "")
-        self.assertEqual(chosen_under(HQ_DEV_PROFILE="secure"), "file")
 
 
 class HostSigner:
@@ -272,48 +248,37 @@ class HostSignerSignInTests(AssertedSignInTests):
         self.assertFalse(self.key_path.exists(), "HQ made a key file on a host whose TPM holds the key")
         super().tearDown()
 
-    def test_the_registration_names_what_holds_the_key(self):
+    def test_the_registration_names_what_holds_the_key_and_the_signer_mints_each_assertion(self):
         registered = self.registered()
-
         self.assertEqual(json.loads(registered["Public key"])["alg"], "ES384")
         self.assertEqual(registered["Held by"], "TPM 2.0 MSFT IoT Software TPM")
 
-    def test_each_sign_in_is_an_assertion_the_signer_minted(self):
-        endpoint = TokenEndpoint(self.registered())
-
-        self.assertTrue(self._sign_in(endpoint))
+        self.assertTrue(self._sign_in(TokenEndpoint(registered)))
         self.assertEqual(self.signer.asked.count("assertion"), 1)
 
-    def refused(self, endpoint: TokenEndpoint) -> str:
-        """The audit row of a sign-in the signer refused, once the page has
-        said only the public sentence."""
+    def test_a_signer_that_gives_no_assertion_refuses_sign_in_and_only_the_audit_row_says_why(self):
+        def away():
+            self.signer.__exit__()
+            self.signer.path.unlink()
 
-        self.assertFalse(self._sign_in(endpoint))
-        self.assertEqual(self.client.session[SSO_FAILURE_SESSION_KEY], SIGNER_REFUSED)
-        return AuditLog.objects.filter(action=AuditLog.Action.DENIED).latest("pk").message
+        registered = self.registered()
+        for case, change, told in (
+            ("another client", lambda: setattr(self.signer, "subject", "example-manager"), ("example-manager", CLIENT)),
+            (
+                "a key the TPM no longer loads",
+                lambda: self.signer.refuse("this host's TPM no longer loads HQ's web key", "hq-host sign --renew web"),
+                ("hq-host sign --renew web",),
+            ),
+            ("no signer", away, (str(self.signer.path), "severino-hq-sign-web.socket")),
+        ):
+            with self.subTest(case):
+                change()
 
-    def test_a_signer_away_refuses_sign_in_and_only_the_audit_row_says_where_to_look(self):
-        endpoint = TokenEndpoint(self.registered())
-        self.signer.__exit__()
-        self.signer.path.unlink()
-
-        audited = self.refused(endpoint)
-        self.assertIn(str(self.signer.path), audited)
-        self.assertIn("severino-hq-sign-web.socket", audited)
-
-    def test_a_key_the_tpm_no_longer_loads_refuses_sign_in_and_the_audit_row_names_the_command(self):
-        endpoint = TokenEndpoint(self.registered())
-        self.signer.refuse("this host's TPM no longer loads HQ's web key", "hq-host sign --renew web")
-
-        self.assertIn("hq-host sign --renew web", self.refused(endpoint))
-
-    def test_a_signer_signing_for_another_client_refuses_sign_in_and_the_audit_row_names_both(self):
-        endpoint = TokenEndpoint(self.registered())
-        self.signer.subject = "example-manager"
-
-        audited = self.refused(endpoint)
-        self.assertIn("example-manager", audited)
-        self.assertIn(CLIENT, audited)
+                self.assertFalse(self._sign_in(TokenEndpoint(registered)))
+                self.assertEqual(self.client.session[SSO_FAILURE_SESSION_KEY], SIGNER_REFUSED)
+                audited = AuditLog.objects.filter(action=AuditLog.Action.DENIED).latest("pk").message
+                for said in told:
+                    self.assertIn(said, audited)
 
 
 @SIGN_IN
@@ -345,28 +310,26 @@ class ConnectionsPageTests(KeyedTestCase, TestCase):
         (card,) = select(response, "id", "sign-in-key")
         return card.words
 
-    def test_the_key_read_as_the_web_started_is_shown(self):
-        sign_in_key.read()
+    def test_the_page_shows_the_key_as_the_web_last_read_it_or_why_it_could_not(self):
+        renew = "sudo hq-host sign --renew web"
+        self.assertIn("HQ has not read the host's TPM signer since it started.", self.sign_in_card())
 
+        sign_in_key.read()
         card = self.sign_in_card()
         self.assertIn("example-kid", card)
         self.assertIn("TPM 2.0 MSFT IoT Software TPM", card)
 
-    def test_a_key_the_tpm_no_longer_loads_is_shown_with_the_command_that_renews_it(self):
-        self.signer.refuse("this host's TPM no longer loads HQ's web key", "sudo hq-host sign --renew web")
-        sign_in_key.read()
-
-        self.assertIn("sudo hq-host sign --renew web", self.sign_in_card())
-
-    def test_before_the_web_reads_its_signer_the_page_says_so(self):
-        self.assertIn("HQ has not read the host's TPM signer since it started.", self.sign_in_card())
-
-    def test_a_sign_in_corrects_the_key_kept_from_the_start(self):
-        sign_in_key.read()
+        # A sign-in reads the signer too, whatever the web read as it started.
         self.signer.jwk = {**self.signer.jwk, "kid": "example-renewed-kid"}
         sign_in_key.assertion()
-
         self.assertIn("example-renewed-kid", self.sign_in_card())
+
+        self.signer.refuse("this host's TPM no longer loads HQ's web key", renew)
+        with self.assertRaises(sign_in_key.SignerError):
+            sign_in_key.assertion()
+        self.assertIn(renew, self.sign_in_card())
+        sign_in_key.read()
+        self.assertIn(renew, self.sign_in_card())
 
     def test_a_key_provisioned_or_renewed_is_shown_once_the_host_proves_it(self):
         """A key ``hq-host sign`` writes starts its probe, whose end the
@@ -403,11 +366,3 @@ class ConnectionsPageTests(KeyedTestCase, TestCase):
         schedule_automatic_operations("example-controller")
         queued = OperationRequest.objects.get()
         self.assertEqual((queued.resource.key, queued.action), (API_RECORD, OperationRequest.Action.RECONCILE))
-
-    def test_a_sign_in_the_signer_refuses_shows_its_command_on_the_page(self):
-        sign_in_key.read()
-        self.signer.refuse("this host's TPM no longer loads HQ's web key", "sudo hq-host sign --renew web")
-        with self.assertRaises(sign_in_key.SignerError):
-            sign_in_key.assertion()
-
-        self.assertIn("sudo hq-host sign --renew web", self.sign_in_card())

@@ -77,14 +77,8 @@ TOGGLES = [
 FIELD = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleForm()["name"]})
 CHOICE_CARDS = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleChoices()["answer"]})
 SUFFIXED = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleChoices()["share"]})
-DROPZONE = Example(
-    context=lambda: {
-        "field": ExampleFiles()["exports"],
-        "title": "Drop example exports here",
-        "hint": "CSV or JSON, several at once",
-    }
-)
-_STORED = '{{% include "partials/_dropzone.html" with field=form.{field} title="Drop an example receipt here" %}}'
+DROPZONE = Example(context=lambda: {"field": ExampleFiles()["exports"]})
+_STORED = "{{{{ form.{field}.as_field_group }}}}"
 DROPZONE_STATES = {
     # A file it holds, which the form may clear: the file's link and the box
     # that clears it each take their own press, the rest of the zone the picker's.
@@ -97,7 +91,7 @@ FORM = Example(context=lambda: {"form": ExampleForm(), "verb": "Save example", "
 FORM_ACTIONS = Example(context={"verb": "Save example", "cancel_url": "#", "note": "Saving changes the example."})
 # Answered in place: its Cancel answered there, and the line its refusal is said on.
 FORM_ACTIONS_IN_PLACE = Example(
-    '{% include "partials/_form_actions.html" with verb="Save example" cancel_url="#" live=True in_place=True only %}'
+    '{% include "partials/_form_actions.html" with verb="Save example" cancel_url="#" in_place=True only %}'
 )
 # Pinned once its form has changed (``bar``): quiet while nothing is, primary once something is.
 FORM_ACTIONS_BAR = Example(

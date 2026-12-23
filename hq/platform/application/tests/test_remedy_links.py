@@ -18,10 +18,10 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.application.capabilities import refusal
 from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import all_elements, elements, text, texts
 from hq.platform.application.report_testing import certificate_served
+from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.testing import connection, declare, operator
 
 from ..capabilities import capability_registry, capability_words
@@ -39,16 +39,12 @@ from .test_paths import PUBLIC_RANGE, estate, record, store
 from .test_tailnet_posture import policy as tailnet_policy
 
 # The notice a form draws when a blank field would overwrite the record.
-TRAP = "data-command-blanks"
+TRAP = SAVES_BLANKS
 UNOFFERED = "cannot be used here"
 
 
 def chosen(page) -> list[str]:
     return [option.attrs["value"] for option in elements(page, "option") if "selected" in option.attrs]
-
-
-def an_operator():
-    return operator()
 
 
 def _kind_for(spec) -> str:
@@ -63,7 +59,7 @@ class EveryTargetedCommandPreselectsTests(TestCase):
     """The capability side of the contract, for every command, not a sample."""
 
     def setUp(self):
-        self.client.force_login(an_operator())
+        self.client.force_login(operator())
 
     def test_a_target_past_the_first_page_is_chosen_for_every_resource_command(self):
         # More than the largest page of declarations, all sorting before the
@@ -174,10 +170,9 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
                 "name": "example-device",
                 "tags": ["tag:server"],
                 "addresses": ["100.64.0.20"],
-                "connection_ref": "example-tailnet",
             },
         )
-        self.user = an_operator()
+        self.user = operator()
         self.client.force_login(self.user)
 
     def emitted(self) -> list[tuple[str, str, str]]:
@@ -213,16 +208,6 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
             ]
         return found
 
-    def test_the_estate_emits_command_remedies_to_follow(self):
-        labels = {label for label, _url in _command_links(self.emitted())}
-
-        # The fixture is only worth something while it raises these.
-        self.assertIn("Change internal record", labels)
-        self.assertIn("Add access list", labels)
-        self.assertIn("Keep the live version", labels)
-        self.assertIn("Remove empty groups", labels)
-        self.assertIn(capability_words(UPDATE_CAPABILITY), labels)
-
     def test_a_box_of_remedies_holds_a_control(self):
         # A remedy left out because it leads to the page it is drawn on takes
         # its box with it, never an empty band where controls would be: a row's
@@ -239,16 +224,22 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
 
     def test_every_command_remedy_opens_with_its_target_chosen_and_no_trap(self):
         followed = _command_links(self.emitted())
-        self.assertTrue(followed)
+        # The estate is only worth following while it raises these.
+        self.assertLessEqual(
+            {
+                "Change internal record",
+                "Add access list",
+                "Keep the live version",
+                "Remove empty groups",
+                capability_words(UPDATE_CAPABILITY),
+            },
+            {label for label, _url in followed},
+        )
         for label, url in dict.fromkeys(followed):
             with self.subTest(remedy=label, url=url):
                 response = self.client.get(url)
 
                 target = parse_qs(urlsplit(url).query).get("target", [""])[0]
-                # One its record refuses now is drawn unusable, so nothing leads to its form.
-                if refusal(runs_at(url), target) is not None:
-                    self.assertEqual(response.status_code, 409)
-                    continue
                 self.assertEqual(response.status_code, 200)
                 if target:
                     self.assertIn(target, chosen(response))

@@ -163,10 +163,11 @@ func githubCheckOutput(run githubapi.CheckRun) runtime.JobFailure {
 }
 
 // stated is the failures that say why, nil for none: a job that failed before
-// any step did, or a check whose output is empty, says nothing.
+// any step did and carries no annotation, or a check whose output is empty,
+// says nothing.
 func stated(failures map[string]runtime.JobFailure) map[string]runtime.JobFailure {
 	maps.DeleteFunc(failures, func(_ string, failure runtime.JobFailure) bool {
-		return failure.Step == "" && failure.Error == "" && len(failure.Log) == 0
+		return failure.Step == "" && failure.Error == "" && len(failure.Log) == 0 && len(failure.Annotations) == 0
 	})
 	if len(failures) == 0 {
 		return nil

@@ -1,14 +1,13 @@
 package host
 
 import (
-	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
 
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -26,12 +25,13 @@ func TestTheFormerKeysAreWhereHQKeptThem(t *testing.T) {
 	}
 
 	data, acme := t.TempDir(), t.TempDir()
-	machine := &Machine{Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name != "docker" || !slices.Equal(args[:2], []string{"volume", "inspect"}) || args[len(args)-1] != volumeAt("/data").Name {
-			t.Errorf("ran %s %v", name, args)
+	programs := &hosttest.Programs{Answer: func(c hosttest.Call) error {
+		if !c.Is("docker volume inspect ") || c.Args[len(c.Args)-1] != volumeAt("/data").Name {
+			t.Errorf("ran %s", c.Line)
 		}
-		return exec.CommandContext(ctx, "printf", "%s\n", data)
+		return c.Says(data + "\n")
 	}}
+	machine := &Machine{Command: programs.Command}
 	for _, caller := range SignCallers {
 		if former, err := machine.FormerKeys(t.Context(), caller, acme); err != nil || len(former) != 0 {
 			t.Errorf("a host with no %s key file retires %v (%v)", caller, former, err)
@@ -41,12 +41,7 @@ func TestTheFormerKeysAreWhereHQKeptThem(t *testing.T) {
 	web := filepath.Join(data, SignInKeyFile)
 	seeds := []string{runtime.PocketIDKeyFile(acme, "https://id.example.com", "a"), runtime.PocketIDKeyFile(acme, "https://id.example.com", "b")}
 	for _, path := range append([]string{web}, seeds...) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("key"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, "key")
 	}
 	if former, err := machine.FormerKeys(t.Context(), SignWeb, acme); err != nil || !slices.Equal(former, []string{web}) {
 		t.Errorf("the web's former key is %v (%v)", former, err)

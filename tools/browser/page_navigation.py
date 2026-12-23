@@ -12,7 +12,7 @@ from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import BrowserGate, tab_key, with_script
-from tools.browser.probes.settle import PAINTED
+from tools.browser.probes.settle import SETTLE
 from tools.browser.widths import PHONE_SCREEN
 
 _MAP = "part/page-navigation-states"
@@ -71,7 +71,7 @@ class PageNavigationBrowserTests(BrowserGate):
     def open_map(self, address="", page="page-navigation"):
         self.page.set_viewport_size({"width": PHONE_SCREEN[0], "height": PHONE_SCREEN[1]})
         self.page.goto(f"{ORIGIN}/{page}/{address}", wait_until="load")
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
 
     def seen(self, link=None):
         seen = self.page.evaluate(_SEEN, self.css([SELECTORS["page_nav_list"], link]))
@@ -91,7 +91,7 @@ class PageNavigationBrowserTests(BrowserGate):
         reached = []
         for _ in links:
             self.page.keyboard.press(tab_key(self.browser))
-            self.page.evaluate(PAINTED)
+            self.page.evaluate(SETTLE)
             seen = self.seen()
             reached.append(" ".join(seen["link"].split()))
             with self.subTest(link=reached[-1]):
@@ -121,7 +121,7 @@ class PageNavigationBrowserTests(BrowserGate):
                 self.open_map()
                 for section, label in (("example-5", "Example history"), ("example-0", "Overview")):
                     put = self.page.evaluate(_SCROLL_TO, section)
-                    self.page.evaluate(PAINTED)
+                    self.page.evaluate(SETTLE)
                     current = self.seen(SELECTORS["page_nav_current"])
                     self.assertEqual(current["link"], label, current)
                     self.assertEqual(current["outside"], [0, 0], current)
@@ -136,8 +136,8 @@ class PageNavigationBrowserTests(BrowserGate):
         self.open_map("#example-5", page="page-navigation-answered")
         self.assertEqual(self.page.evaluate(_MARKED, self.css(SELECTORS["page_nav_current"])), ["Example history"])
         self.assertTrue(self.page.evaluate(_ANSWERED), "the region's answer was not placed")
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
         self.assertEqual(self.page.evaluate(_MARKED, self.css(SELECTORS["page_nav_current"])), ["Example history"])
         self.page.evaluate(_SCROLL_TO, "example-0")
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
         self.assertEqual(self.page.evaluate(_MARKED, self.css(SELECTORS["page_nav_current"])), ["Overview"])

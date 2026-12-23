@@ -344,6 +344,7 @@ RULES: tuple[FindingRule, ...] = (
             Tone.ATTENTION: "a run waits on a reviewer",
         },
         clears="a reviewer approves or rejects the run",
+        tools=("github_app",),
         domain=PROJECTS,
         gathered=True,
     ),
@@ -362,6 +363,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.SERIOUS: "a workflow's latest run on the default branch fails, or a check on its newest commit"},
         domain=PROJECTS,
         gathered=True,
+        tools=("github_app",),
     ),
     FindingRule(
         UNVERIFIED,
@@ -378,6 +380,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.SERIOUS: "the last deploy refused its image's signature"},
         domain=PROJECTS,
         gathered=True,
+        tools=("github_app",),
     ),
     FindingRule(
         ALERTS,
@@ -394,6 +397,7 @@ RULES: tuple[FindingRule, ...] = (
         },
         domain=PROJECTS,
         gathered=True,
+        tools=("github_app",),
     ),
     FindingRule(
         LAPSING,
@@ -411,6 +415,7 @@ RULES: tuple[FindingRule, ...] = (
         clears="its admission runs again, which renews the artifact",
         domain=PROJECTS,
         gathered=True,
+        tools=("github_app",),
     ),
-    REPOSITORY_STANDARD.rule(domain=PROJECTS),
+    REPOSITORY_STANDARD.rule(domain=PROJECTS, tools=("github_app",)),
 )

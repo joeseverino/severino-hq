@@ -68,7 +68,7 @@ with; the readers still build their own record structs.
 From the repository root, `mise run lint:controller` runs
 `controller/scripts/check.sh` (format, generated types, vendor slices,
 golangci-lint with the linters `.golangci.yml` names) and
-`mise run test:controller` the race tests, `go test -race ./...` here.
+`mise run test:controller` the tests, `go test ./...` here (`-race` on GitHub).
 A rule over the controller's own tests that no linter reads is a test in
 `testrules/`, which parses the module's test files and runs with the rest.
 Generated contracts and vendor slices must regenerate without a diff. The full

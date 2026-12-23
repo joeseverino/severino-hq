@@ -45,9 +45,64 @@ var (
 	githubTerminal = regexp.MustCompile(`\x1b\[[0-9;?]*[\x20-\x2f]*[\x40-\x7e]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[\x40-\x5f]`)
 )
 
-// failure is why a workflow run's job failed, from the first step that did,
-// and the annotations its check run carries; none for a job that failed
-// before any step did.
+// githubTimedOut opens the annotation GitHub leaves on a job it stopped for
+// running past its timeout-minutes, before the limit itself.
+const githubTimedOut = "The job has exceeded the maximum execution time"
+
+// timeLimits reads each job of the default branch's newest completed runs that
+// GitHub stopped at its time limit as timed out, and its run too. GitHub
+// concludes both cancelled, as it does what a person or a newer push stopped;
+// only the job's annotations tell them apart. The conclusion is set on the
+// check runs the read holds, so every reader of them says it. A run HQ holds
+// is not asked about again: HQ's plan leaves out one that timed out.
+func (g *githubRepository) timeLimits(ctx context.Context, head string, newest []githubapi.WorkflowRun) error {
+	for i, run := range newest {
+		stopped := run.Conclusion == string(githubapi.CheckRunConclusionCancelled) || githubFailed[run.Conclusion]
+		if !stopped || run.Status != "completed" || run.CheckSuiteID == 0 || g.holdsRun(run) {
+			continue
+		}
+		var checks []githubapi.CheckRun
+		var err error
+		if run.HeadSha == head {
+			checks, err = g.checkRuns(ctx, head)
+		} else {
+			checks, err = g.suiteChecks(ctx, run.CheckSuiteID)
+		}
+		if err != nil {
+			return err
+		}
+		for j, check := range checks {
+			if check.CheckSuite.ID != run.CheckSuiteID || check.Conclusion != githubapi.CheckRunConclusionCancelled {
+				continue
+			}
+			over, err := g.timedOut(ctx, check.ID)
+			if err != nil {
+				return err
+			}
+			if over {
+				checks[j].Conclusion = githubapi.CheckRunConclusionTimedOut
+				newest[i].Conclusion = string(githubapi.CheckRunConclusionTimedOut)
+			}
+		}
+	}
+	return nil
+}
+
+// timedOut is whether GitHub stopped a cancelled job at its time limit: one HQ
+// holds the failure of did, and its annotations say of any other.
+func (g *githubRepository) timedOut(ctx context.Context, job int) (bool, error) {
+	if _, held := g.failed[job]; held {
+		return true, nil
+	}
+	annotations, err := g.annotations(ctx, job)
+	return slices.ContainsFunc(annotations, func(each runtime.Annotation) bool {
+		return each.Level == "failure" && strings.HasPrefix(each.Message, githubTimedOut)
+	}), err
+}
+
+// failure is why a workflow run's job failed: the first step that did, or that
+// was running at the job's time limit, and the annotations its check run
+// carries, which alone say why where no step did.
 func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFailure, error) {
 	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job)))
 	if err != nil {
@@ -58,7 +113,7 @@ func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFai
 		return runtime.JobFailure{}, err
 	}
 	for _, step := range answer.Steps {
-		if !githubFailed[step.Conclusion] {
+		if !githubFailed[step.Conclusion] && step.Conclusion != string(githubapi.CheckRunConclusionCancelled) {
 			continue
 		}
 		found := runtime.JobFailure{Step: step.Name, Log: []string{}, Annotations: annotations}
@@ -83,13 +138,16 @@ func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFai
 		found.Withheld, found.Job = withheld, job
 		return found, nil
 	}
-	return runtime.JobFailure{}, nil
+	return runtime.JobFailure{Log: []string{}, Annotations: annotations, Job: job}, nil
 }
 
 // annotations is what a job's check run, the job's own id, says where it
 // failed: each annotation's path, line, level and message, one line each,
-// GitHub's first page of them.
+// GitHub's first page of them, read once in a repository's read.
 func (g *githubRepository) annotations(ctx context.Context, job int) ([]runtime.Annotation, error) {
+	if found, read := g.annotated[job]; read {
+		return found, nil
+	}
 	listed, err := json200(g.api.ChecksListAnnotationsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job), &githubapi.ChecksListAnnotationsParams{PerPage: new(githubAnnotationsKept)}))
 	if err != nil {
 		return nil, err
@@ -103,6 +161,10 @@ func (g *githubRepository) annotations(ctx context.Context, job int) ([]runtime.
 			Message: runtime.Line(githubLogLine(strings.Join(strings.Fields(each.Message), " "))),
 		})
 	}
+	if g.annotated == nil {
+		g.annotated = map[int][]runtime.Annotation{}
+	}
+	g.annotated[job] = found
 	return found, nil
 }
 

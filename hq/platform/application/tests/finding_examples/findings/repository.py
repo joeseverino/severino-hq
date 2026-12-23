@@ -7,7 +7,7 @@ from ....findings.steps import Do
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
 from ....tone import Tone
-from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago
+from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, stored
 
 KIND = "github.repository"
 RUN_KIND = "github.workflow_run"
@@ -150,19 +150,28 @@ ANNOTATED = {
         {"path": ".github", "level": "failure", "message": "Process completed with exit code 1."},
     ],
 }
+# A job GitHub stopped at its time limit: the step it was at, and why as its annotations say.
+OVERRAN = {
+    "step": "Seed the database",
+    "error": "The operation was canceled.",
+    "log": ["Seeding"],
+    "annotations": [
+        {"path": ".github", "level": "failure", "message": "The job has exceeded the maximum execution time of 30m0s"}
+    ],
+}
 # A job whose log says nothing of why it failed.
 UNSAID = {"step": "Run tests", "error": "Process completed with exit code 1.", "log": ["Ran 812 tests in 41.2s"]}
 # A check no workflow owns, as its output says why: its title and summary.
 DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2.0: GPL-3.0 is denied"]}
 
 
-def failed(**failures: dict) -> dict[str, Any]:
-    """The record of a workflow run whose jobs failed as ``failures`` say."""
+def failed(conclusion: str = "failure", **failures: dict) -> dict[str, Any]:
+    """The record of a workflow run whose jobs failed as ``failures`` say, and what it came to."""
 
     run = {
         "name": "CI",
         "branch": "main",
-        "conclusion": "failure",
+        "conclusion": conclusion,
         "url": "https://github.com/example/alpha/actions/runs/1",
     }
     return {"checks": {"state": "failure", "failing": sorted(failures), "failures": failures}, "runs": (run,)}
@@ -171,6 +180,28 @@ def failed(**failures: dict) -> dict[str, Any]:
 QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
 WAITS = "alpha: Deploy to production needs your approval"
+
+
+def pin(uses: str) -> dict:
+    """One ``uses:`` line of its CI."""
+
+    action, _, ref = uses.rpartition("@")
+    return {"path": ".github/workflows/ci.yml", "uses": uses, "action": action, "ref": ref, "sha": "a" * 40}
+
+
+def unpinned(*uses: dict, source: str = "https://github.com/example/host", raises=(), **record) -> Example:
+    """example/alpha, or the repository ``record`` names, not requiring pinning, its
+    ``uses`` lines read, HQ built from ``source``."""
+
+    held = {"private": True, "access": access(pinning_required=False), "variables": [], "pins": list(uses)}
+    return replace(alpha(raises=raises, **held, **record), settings={"SEVERINO_HQ_SOURCE": source})
+
+
+HOSTS = (
+    pin("example/host/.github/workflows/plugin-checks.yml@main"),
+    pin("example/host/.github/actions/admit-plugin@main"),
+)
+UNPINNED = "Unpinned actions can run"
 
 EXAMPLES = (
     Examples(
@@ -221,6 +252,18 @@ EXAMPLES = (
                     Raised(
                         "alpha: Failing on main",
                         gist="Failing job: compose (at Run the composed suite). FAIL: test_routes; composed suite: FAILED",
+                        primary=("Open run", "https://github.com/example/alpha/actions/runs/1"),
+                    ),
+                ),
+            ),
+            # Its run timed out with it, and is the one to open.
+            alpha(
+                **failed("timed_out", estate=OVERRAN),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        gist="Failing job: estate (at Seed the database)."
+                        " The job has exceeded the maximum execution time of 30m0s",
                         primary=("Open run", "https://github.com/example/alpha/actions/runs/1"),
                     ),
                 ),
@@ -319,6 +362,26 @@ EXAMPLES = (
                 alerts={"leaked_credentials": {"leaked": 1}},
                 raises=(Raised("alpha: 1 leaked credential", severity=SERIOUS),),
             ),
+            # Beside another kind, each is counted, and each is answered by a step of its own.
+            alpha(
+                alerts={"leaked_credentials": {"leaked": 1}, "dependabot": {"high": 1}},
+                raises=(
+                    Raised(
+                        "alpha: 2 serious alerts",
+                        severity=SERIOUS,
+                        evidence=(("Dependabot alerts", "1 high"), ("Leaked credential alerts", "1 leaked")),
+                        steps=(
+                            Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade dependencies"),
+                            Do("Revoke each leaked credential, then close its alert.", label="Revoke credentials"),
+                        ),
+                    ),
+                ),
+            ),
+            # An old reading tells what was read then, never what is so now.
+            Example(
+                readings={KIND: stored({**ALPHA, "alerts": {"dependabot": {"critical": 1}}}, age=ago(days=9).age)},
+                raises=(Raised("alpha: 1 serious alert was open", notice="2026-01-06T12:00:00+00:00"),),
+            ),
             # One no released version fixes yet stands as a finding, and asks no one to act.
             alpha(
                 alerts={"dependabot": {"high": 1}},
@@ -386,7 +449,12 @@ EXAMPLES = (
                 },
                 raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
             ),
+            # HQ's own workflows are followed at main on purpose, and nothing else is: no other
+            # action beside them, not the repository HQ is built from, and no host unnamed.
+            unpinned(*HOSTS, pin("actions/checkout@v4"), raises=(UNPINNED,)),
+            unpinned(*HOSTS, repository="example/host", raises=(UNPINNED,)),
+            unpinned(*HOSTS, source="", raises=(UNPINNED,)),
         ),
-        quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW),),
+        quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW), unpinned(*HOSTS)),
     ),
 )

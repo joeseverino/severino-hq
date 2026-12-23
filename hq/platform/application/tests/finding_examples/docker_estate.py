@@ -2,6 +2,7 @@ from unittest import mock
 
 from hq.platform.core.testing import connection, declare
 
+from ...findings.steps import ByHand, Why
 from . import Example, Examples, Raised, Says, on
 
 ON_LAB = {"connection_ref": "example-portainer", "environment_id": 1, "host": "lab-1", "host_address": "192.0.2.10"}
@@ -59,7 +60,15 @@ EXAMPLES = (
                 readings={"portainer.container": (container("a-web", "a-project"), container("a-stray"))},
                 given=lab,
                 raises=(
-                    Raised(on("lab-1", "Unrecognized container a-stray"), presses=("infrastructure.resource.adopt",)),
+                    Raised(
+                        on("lab-1", "Unrecognized container a-stray"),
+                        presses=("infrastructure.resource.adopt",),
+                        steps=(
+                            ByHand(
+                                "Remove container", 'ssh lab-1 "sudo docker rm -f a-stray"', Why.NOT_GRANTED, "lab-1"
+                            ),
+                        ),
+                    ),
                 ),
             ),
         ),

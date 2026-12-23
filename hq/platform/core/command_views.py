@@ -2,6 +2,7 @@
 
 import json
 import secrets
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, override
 
 from django import forms
@@ -14,10 +15,12 @@ from django.template.response import TemplateResponse
 from django.views import View
 
 from hq.platform.application.absence import DoesNotApply
+from hq.platform.application.action_links import Press
 from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.command_forms import command_form_class, own_fields
 from hq.platform.application.command_routes import RouteNamed, command_url
 from hq.platform.application.command_targets import (
+    as_here,
     capability_target_initial,
     capability_target_options,
     page_named,
@@ -30,24 +33,26 @@ from hq.platform.application.contracts import route_url
 from hq.platform.application.domains import all_domains
 from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
+    Refused,
     answer_type,
     capability_schema,
     requested,
 )
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
-from hq.platform.application.labels import field_label, lower_first
+from hq.platform.application.labels import Listed, field_label, lower_first
 from hq.platform.application.linked import Linked
-from hq.platform.application.pages import page_context
+from hq.platform.application.page_body import Form, Notice, Readout, Section, listed as as_table
+from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refusal_of, refusal_response, refuse
+from hq.platform.application.refusal_status import refusal_of, refusal_response
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.service_context import Cell, ServiceSection
-from hq.platform.application.tables import Fact, Field
+from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.automation_verdict import run_again
@@ -73,7 +78,7 @@ def _cell(value) -> str:
 
 def _result_projection(
     payload: dict, said: dict[str, dict[str, Any]], definitions: dict[str, Any]
-) -> tuple[tuple[Fact, ...], ServiceSection | None]:
+) -> tuple[tuple[Fact, ...], Section | None]:
     """The facts a result states, and the one list it carries, if any.
 
     A result is a machine contract that a person reads as facts: its scalars
@@ -156,27 +161,23 @@ def _is_flat_records(value: object) -> bool:
 
 def _result_table(
     key: str, records: list[dict], said: dict[str, dict[str, Any]], definitions: dict[str, Any]
-) -> ServiceSection:
+) -> Section:
     """A list of records as a table: a column for every field any record has,
-    each headed and kinded as the answer type declares it, drawn as every
-    registry-driven table is (partials/_page_sections.html)."""
+    each headed and kinded as the answer type declares it."""
 
     names = tuple(dict.fromkeys(column for item in records for column in item))
     items = said.get(key, {}).get("items", {})
     within = _answer_fields(items, definitions) if items else {}
-    return ServiceSection(
-        id="command-result-list",
-        label=_label(key, said),
-        columns=tuple(
-            Field(
-                _label(name, within),
-                kind=_column_kind(within.get(name, {})),
-                title=within.get(name, {}).get("description", ""),
-            )
-            for name in names
-        ),
-        records=tuple(tuple(Cell(_cell(item.get(column))) for column in names) for item in records),
+    columns = (
+        Field(
+            _label(name, within),
+            kind=_column_kind(within.get(name, {})),
+            title=within.get(name, {}).get("description", ""),
+        )
+        for name in names
     )
+    rows = (tuple(Cell(_cell(item.get(column))) for column in names) for item in records)
+    return Section(_label(key, said), as_table(columns, rows), id="command-result-list")
 
 
 def _named_records(form, query) -> dict[str, Any]:
@@ -224,25 +225,21 @@ def commands(_request):
     return redirect(f"{reverse('search')}#commands")
 
 
-class PressRefused(Http404):
-    """A workflow's press opened without the instance it belongs to, or from a
-    link whose instance no longer offers it, said in ``sentence``."""
-
-    def __init__(self, sentence: str) -> None:
-        super().__init__(sentence)
-        self.sentence = sentence
+SAVES_BLANKS = "Blanks are saved"
 
 
-def _unplaced(spec, step: str) -> str:
-    """What a workflow's press opened from no step of its says to do."""
+def _blanks(resource, url: str) -> Cell:
+    """What a form that does not open holding its record's values does with a field left blank."""
 
-    return f"{spec.label} is pressed from its {lower_first(step)} step. Start from Needs you."
+    said = "Each field is saved as submitted, blanks included. To change one field, use the record's edit page"
+    if not url:
+        return Cell(f"{said}.")
+    return Cell(f"{said}, from", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
 
 
 class CommandView(View):
     """Render and execute any permitted capability without reimplementing it."""
 
-    template_name = "command.html"
     runs = RouteNamed()
     # The command its route names, set as it dispatches.
     spec: CapabilitySpec
@@ -251,7 +248,7 @@ class CommandView(View):
     def dispatch(self, request, name: str, *args, **kwargs):
         if (spec := capability_spec(name)) is None:
             raise Http404("Unknown command.")
-        self.spec = spec
+        self.spec = as_here(spec)
         self.principal = web_principal(request.user)
         try:
             self.spec.authorize(self.principal)
@@ -270,17 +267,7 @@ class CommandView(View):
             target_options=self.target_options,
             record_choices=record_options(capability_schema(self.spec), principal=self.principal),
         )
-        try:
-            return super().dispatch(request, name, *args, **kwargs)
-        except PressRefused as refused_press:
-            if scripted(request):
-                return refusal_response(refuse(Code.CONFLICT, refused_press.sentence))
-            return TemplateResponse(
-                request,
-                self.template_name,
-                {**page_context(self.spec.title), "press_refused": refused_press.sentence},
-                status=409,
-            )
+        return super().dispatch(request, name, *args, **kwargs)
 
     def _result(self):
         saved = self.request.session.get("command_center_result")
@@ -291,45 +278,95 @@ class CommandView(View):
             return None
         return saved
 
-    def _context(self, form, *, result=None):
+    def _context(self, form, press: Press, *, result=None, unoffered: str = ""):
         resource = held_graph().resources.get(self.spec.subject_resource or "")
         schema = capability_schema(self.spec)
-        facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
         trail = self._trail()
-        start = starting_page(self.spec)
-        chosen, switch = self._chosen_target(form), self._switch(form)
+        # A workflow's press opened from no step of its starts where its steps are listed.
+        start = starting_page(self.spec) or (page_named("action_items") if press.answered else None)
+        chosen, (field, state, choices) = self._chosen_target(form), self._switch(form)
+        # The record it was opened for is the page's, so what refuses its press refuses the form.
+        press = replace(press, target=form["__target"].value() if chosen else "")
+        submit = PageAction.of(press, primary=True)
+        # What the page was opened for and where a switch stands, facts the form names.
+        form.stands = (*filter(None, (chosen, state and Fact(self.spec.title, state))), *self._beside())
+        form.opened_for_one = chosen is not None
+        about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
+        sections = (
+            self._answered(result, resource, resource_url) if result else None,
+            # A field left out of a call keeps what the record holds when the
+            # command is an update, and is saved as its default otherwise, from
+            # every door. This form leaves a blank field out.
+            Notice(SAVES_BLANKS, _blanks(resource, resource_url)) if self._saves_blanks(schema) else None,
+            self._starts(start),
+            Notice(f"{unoffered} cannot be used here", "Pick another below.") if unoffered else None,
+            Form(
+                form,
+                form.verb,
+                # Cancel goes back where it was opened from, else to the trail's end.
+                cancel=safe_next(self.request, fallback=trail[-1][1]),
+                fields="core/_command_fields.html",
+                hook="data-command-form" + (" data-command-hydrate-target" if self.spec.target_initial_fields else ""),
+                submit=submit,
+                switch=(field, choices),
+            ),
+            # What the command says of itself under its form: how it has gone, then what it is.
+            *(about.sections if about else ()),
+            Section(about.label, (about.facts,), id="command-about") if about and about.facts else None,
+        )
         return {
             # The summary under the title, as search shows it beside the command.
             **page_context(self.spec.title, self.spec.summary, trail=trail),
-            "command": self.spec,
-            "chosen_target": chosen,
-            # What the page was opened for and where a switch stands, facts the form names.
-            "stands": tuple(each for each in (chosen, switch and Fact(self.spec.title, switch["state"])) if each),
+            "sections": tuple(each for each in sections if each is not None),
             "form": form,
-            "result": result,
-            "result_facts": facts,
-            # The one list it carries, as the sections partials/_page_sections.html draws.
-            "result_sections": (table,) if table else (),
-            "result_json": (json.dumps(result["payload"], indent=2, sort_keys=True) if result else ""),
-            # The JSON opens only when the result shows nothing else.
-            "result_json_open": not facts and table is None,
-            "return_url": safe_next(self.request),
-            # Cancel goes back where it was opened from, else to the trail's end.
-            "cancel_url": safe_next(self.request, fallback=trail[-1][1]),
-            "resource_url": resource_url,
-            "resource_label": resource.label if resource else "",
-            "resource_open": f"Open {resource.label}" if resource else "",
-            "hydrates_target": bool(self.spec.target_initial_fields),
-            "switch": switch,
-            # A command that needs what one page hands it says to start there.
-            "starting_page": start,
-            "start_open": f"Open {start[0]}" if start else "",
-            "starts_on_its_page": self.spec.reached_from == ON_ITS_PAGE,
-            "saves_blanks": self._saves_blanks(schema),
-            # What the command says of itself beside its form, if it says anything.
-            "about": self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None,
+            "submit": submit,
         }
+
+    def _starts(self, start: tuple[str, str] | None) -> Notice | None:
+        """Where a command that needs what only one page hands out (a held
+        change, a token HQ gave a live record) starts; its form stays, for
+        what an API call would send."""
+
+        if start:
+            return Notice("", Cell(f"Start from {start[0]}", start[1]), tone="info")
+        if self.spec.reached_from == ON_ITS_PAGE:
+            return Notice(
+                "Record page only", "Open the record this command acts on and run it from there.", tone="info"
+            )
+        return None
+
+    def _answered(self, result, resource, resource_url: str) -> Section:
+        """The answer in the shape a person reads: the facts it states and the
+        one list it carries. The JSON is the same answer as API and MCP see
+        it, folded unless there is nothing else to show."""
+
+        facts, table = _result_projection(result["payload"], *_answer_said(self.spec))
+        back = safe_next(self.request)
+        raw = Readout(json.dumps(result["payload"], indent=2, sort_keys=True))
+        return Section(
+            "Result",
+            (
+                Notice("", "Already done. Nothing ran again.", tone="info") if result.get("replayed") else Cell(),
+                facts,
+                table or Cell(),
+                Section("Raw JSON", raw, id="command-result-json", folded=bool(facts or table)),
+            ),
+            id="command-result",
+            presses=(
+                PageAction("Back", back) if back else None,
+                PageAction(f"Open {resource.label}", resource_url) if resource_url else None,
+            ),
+        )
+
+    def _beside(self) -> tuple[Fact, ...]:
+        """What the command says of the record this page was opened for (``Target.beside``)."""
+
+        target, asked = self.spec.target, self.request.GET.get("target", "")
+        if target is None or target.beside is None or not asked:
+            return ()
+        record = target.find(asked)
+        return target.beside(record) if record is not None else ()
 
     def _trail(self):
         """Where the form lives: the records it writes, the page it declares
@@ -356,8 +393,9 @@ class CommandView(View):
             return False
         return bool(own_fields(schema) - set(schema.get("required", ())))
 
-    def _switch(self, form):
-        """A command that sets one thing to yes or no, as its two buttons.
+    def _switch(self, form) -> tuple[str, str, tuple[tuple[str, str], ...]]:
+        """A command that sets one thing to yes or no, as its two buttons: its
+        field, where it stands, and each value with its words.
 
         On a page opened for one record whose value the form holds, or for a
         command that declares its ``state``, it says that value and offers
@@ -366,7 +404,7 @@ class CommandView(View):
 
         field = form.switch
         if not field:
-            return None
+            return "", "", ()
         # Present where a chosen record was read into the form, else read
         # from the command's own declaration of where it stands.
         held = form.initial.get(field)
@@ -381,11 +419,7 @@ class CommandView(View):
             for variant, value in (("on", True), ("off", False))
             if state is not value
         )
-        return {
-            "field": field,
-            "state": "" if state is None else ("On" if state else "Off"),
-            "choices": choices,
-        }
+        return field, "" if state is None else ("On" if state else "Off"), choices
 
     def _chosen_target(self, form):
         """The one this page was opened for, named instead of offered in a list.
@@ -404,44 +438,55 @@ class CommandView(View):
         field.widget.attrs["hidden"] = True
         # A workflow's press is for the one instance its link names.
         change = None if taken_by(self.spec.name) else Linked("Change", command_url(self.spec.name))
-        return Fact(field.label, chosen.label, change)
+        return Fact(field.label, Quoted(chosen.label), change)
 
     def get(self, request, name: str):
+        return self._page(*self._opened())
+
+    def _page(self, start: dict[str, Any], press: Press, *, status: int = 200):
+        """The page as a link opens it, its form holding ``start``."""
+
+        request = self.request
         initial = {"next": safe_next(request)}
         target = request.GET.get("target", "") if self.spec.target else ""
         known_targets = {option.value for option in self.target_options or ()}
         if target and (self.target_options is None or target in known_targets):
             initial["__target"] = target
             initial.update(capability_target_initial(self.spec, target, principal=self.principal))
-        start = self._opened()
         named = start or _named_records(self.form_class(initial=initial), request.GET)
         result = self._result()
         # A read's form holds what it was just asked, so the next question
         # starts from the last.
         asked = result.get("asked", {}) if result else {}
         form = self.form_class(initial={**initial, **named, **asked})
-        context = self._context(form, result=result)
         # A link that named a target the form cannot offer says so, rather than
         # opening on an empty choice that looks like the link worked.
-        context["unoffered_target"] = target if target and "__target" not in initial else ""
-        return TemplateResponse(request, self.template_name, context)
+        unoffered = "" if "__target" in initial else target
+        context = self._context(form, press, result=result, unoffered=unoffered)
+        return TemplateResponse(request, PAGE, context, status=status)
 
-    def _opened(self):
-        """What the form opens holding from the link that opened it: the run
-        it asks again, or what the workflow instance it names knows of its
-        press. A workflow's press opened from no step of its is refused."""
+    def _opened(self) -> tuple[dict[str, Any], Press]:
+        """What the form opens holding from the link that opened it, the run
+        it asks again or what the workflow instance it names knows of its
+        press, and that press, answered as refused where it is a workflow's
+        opened from no step that offers it."""
 
+        press = Press(self.spec.name, confirms=True)
         if again := self.request.GET.get("again", ""):
-            return run_again(self.spec.name, again) or None
-        if not (instance := self.request.GET.get(INSTANCE, "")):
-            if (way := taken_by(self.spec.name)) is not None:
-                step = next(step for step in way.steps if step.takes == self.spec.name)
-                raise PressRefused(_unplaced(self.spec, step.title))
-            return None
-        try:
-            return opened(instance, self.spec.name, self.principal)
-        except HostRefusal as refusal:
-            raise PressRefused(str(refusal)) from refusal
+            return run_again(self.spec.name, again) or {}, press
+        if instance := self.request.GET.get(INSTANCE, ""):
+            try:
+                start = opened(instance, self.spec.name, self.principal)
+            except HostRefusal as refusal:
+                said = str(refusal)
+            else:
+                return start, replace(press, given=start)
+        elif (way := taken_by(self.spec.name)) is not None:
+            step = next(step for step in way.steps if step.takes == self.spec.name)
+            said = f"{self.spec.label} is pressed from its {lower_first(step.title)} step."
+        else:
+            return {}, press
+        return {}, replace(press, answered=(Refused(said, settles=False, code=Code.CONFLICT),))
 
     def _held(self, target: str) -> dict:
         """What the record a form edits holds, so a posted value its source no
@@ -470,16 +515,18 @@ class CommandView(View):
         return back if self.spec.effect.changes and set(result) <= {"ok", "message"} else ""
 
     def post(self, request, name: str):
-        start = self._opened()
-        initial = self._held(request.POST.get("__target", ""))
-        if start:
-            initial.update(start)
+        start, press = self._opened()
+        if press.answered:
+            if scripted(request):
+                return refusal_response(press.answered[0].answer())
+            return self._page(start, press, status=409)
+        initial = {**self._held(request.POST.get("__target", "")), **start}
         form = self.form_class(request.POST, request.FILES, initial=initial)
         # A page's script draws no page it is answered with, so a refusal is said to it as its sentence.
         if not form.is_valid():
             if scripted(request):
                 return refusal_response(form_refusal(self.spec.name, form))
-            return TemplateResponse(request, self.template_name, self._context(form), status=400)
+            return TemplateResponse(request, PAGE, self._context(form, press), status=400)
 
         payload = _json_value(form.command_payload)
         target = form.cleaned_data.get("__target")
@@ -494,7 +541,7 @@ class CommandView(View):
         if not result.get("ok") and scripted(request):
             return refusal_response(result)
         if refusal := refused(request, result, form=form):
-            return TemplateResponse(request, self.template_name, self._context(form), status=refusal.status)
+            return TemplateResponse(request, PAGE, self._context(form, press), status=refusal.status)
 
         target = "" if target is None else str(target)
         if landing := self._landing(result, target):

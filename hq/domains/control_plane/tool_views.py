@@ -1,82 +1,65 @@
 """Operator tools: lookups HQ runs on request."""
 
-from typing import override
+from typing import Any, override
 
-from django import forms
 from django.views.generic import TemplateView
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.capabilities import run_capability
+from hq.platform.application.display_words import Code
+from hq.platform.application.labels import say
 from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, address_facts, answers_table
 from hq.platform.application.moments import moment
+from hq.platform.application.page_body import Empty, Form, Section
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.tables import Cell
 lazy from hq.platform.application import security
-lazy from hq.platform.application.capabilities import command_spec
+lazy from hq.platform.application.capabilities import capability_words, command_spec
 lazy from hq.platform.application.command_forms import command_form_class
-lazy from hq.platform.application.toolkit import tab_named, tabs_for
 
 
 class ToolsView(PageMixin, TemplateView):
-    """The tools, one tab at a time, answering on a plain GET.
+    """The lookups an operator's question usually takes several of at once,
+    each a registered command with a page of its own at ``/commands/<name>/``,
+    answered here on a plain GET."""
 
-    Every tool is a registered capability with its own page at
-    `/commands/<name>/`; this one exists because an operator's question is usually
-    several at once. It holds no tool logic: it runs a tab of `application.toolkit`
-    through the shared authorization and hands the results to the tab's partial.
-    """
-
-    template_name = "control_plane/tools.html"
     page_title = "Tools"
     page_lede = "Looked up on public DNS, not AdGuard."
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        principal = security.web_principal(self.request.user)
-        tabs = tabs_for(principal)
-        current = tab_named(self.request.GET.get("tab", ""), principal)
-        context["tabs"] = [{"id": each.id, "label": each.label, "current": each == current} for each in tabs]
-        context["tab"] = current
-        if current is None:
-            return context
+    def body(self):
+        lookups = (
+            self._lookup(LOOK_UP_NAME, "name", "Name lookup"),
+            self._lookup(LOOK_UP_ADDRESS, "address", "Address lookup"),
+        )
+        return lookups if any(lookups) else (Empty("No tools available."),)
 
-        # Only what this tab offers, and only what was actually asked. An empty
-        # field is not a lookup of the empty string.
-        asked = {name: self.request.GET.get(field, "").strip() for name, field in current.capabilities.items()}
-        context["lookups"] = {
-            name: self._lookup(name, field, current.id, asked[name]) for name, field in current.capabilities.items()
-        }
-        context["results"] = {
-            name: run_capability(name, {current.capabilities[name]: value}, principal=principal).answer
-            for name, value in asked.items()
-            if value
-        }
-        # The capability answers with an ISO string, which is what the session
-        # and the machine API need. A template wants a datetime, so that HQ's
-        # own DATETIME_FORMAT applies rather than a second date style appearing
-        # on one page.
-        for reading in context["results"].values():
-            stamp = reading.get("observed_at") if isinstance(reading, dict) else None
-            if (when := moment(stamp, naive="keep")) is not None:
-                reading["observed_at"] = when
-        name = context["results"].get(LOOK_UP_NAME)
-        if isinstance(name, dict) and name.get("ok"):
-            context["answers"] = answers_table(name["answers"])
+    def _lookup(self, name: str, field: str, heading: str) -> Section | None:
+        """The one field a lookup asks, over what it answers once asked; None
+        for a reader who may not run it."""
+
+        principal, spec = security.web_principal(self.request.user), command_spec(name)
+        if not spec.permitted_to(principal):
+            return None
+        asked = self.request.GET.get(field, "").strip()
+        # Both lookups stand on one page, so each names its own ids.
+        form = command_form_class(spec, fields=(field,))(initial={field: asked}, auto_id=f"{field}-lookup-%s")
+        asks = Form(form, capability_words(name), method="get")
+        # An empty field is not a lookup of the empty string.
+        read: Any = run_capability(name, {field: asked}, principal=principal).answer if asked else None
+        if not read:
+            return Section(heading, asks)
+        if not read.get("ok"):
+            return Section(heading, (asks, Cell(read.get("message") or "Lookup failed.", muted=True)))
+        if name == LOOK_UP_NAME:
+            by = Cell(say(t"Answered by {Code(read['resolver'])}."), muted=True) if read["resolver"] else Cell()
+            return Section(heading, (asks, answers_table(read["answers"]), by))
         # A stored answer is read again by a press of its own, beside the
         # moment it was read, which comes back to this page.
-        address = context["results"].get(LOOK_UP_ADDRESS)
-        if isinstance(address, dict) and address.get("address"):
-            context["address"] = address_facts(address)
-        if isinstance(address, dict) and address.get("observed_at"):
-            context["reread"] = PageAction.post(LOOK_UP_ADDRESS, sends={"address": asked[LOOK_UP_ADDRESS]})
-        return context
-
-    @staticmethod
-    def _lookup(name: str, field: str, tab: str, asked: str) -> forms.Form:
-        """The one field a lookup asks, on the tab it answers on. Both lookups
-        stand on one page, so each names its own ids."""
-
-        form = command_form_class(command_spec(name), fields=(field,))(
-            initial={field: asked}, auto_id=f"{field}-lookup-%s"
+        stored = moment(read.get("observed_at"), naive="keep")
+        return Section(
+            heading,
+            (asks, address_facts(read)),
+            aside=Cell.reading(at=stored) if stored else None,
+            presses=(PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": asked})),) if stored else (),
         )
-        form.fields["tab"] = forms.CharField(widget=forms.HiddenInput, initial=tab)
-        return form

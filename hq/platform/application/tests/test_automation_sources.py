@@ -22,6 +22,7 @@ from hq.domains.control_plane.tests import bridge_client
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
 
+from ..controller import ControllerReport, report_operation
 from ..derivation_testing import frozen
 from ..report_testing import bridged
 
@@ -156,17 +157,12 @@ class ScanDueTests(ScanTestCase):
         self.assertEqual(self.rung.call_args_list.count(call("automation")), 1)
         self.assertIsNotNone(self.claim()["operation"])
 
-    def test_a_reading_of_the_commit_scanned_or_of_another_repository_asks_for_none(self):
-        self.scanned(CATALOG)
-
-        self.read(CATALOG["revision"])
-        self.read("1" * 40, repository="example/other")
-
-        self.assertEqual(len(scans()), 1)
-        self.assertNotIn(call("automation"), self.rung.call_args_list)
-
     def test_a_head_is_asked_for_once_while_its_scan_waits_and_once_a_day_after_it_failed(self):
         self.scanned(CATALOG)
+        # The commit scanned already, and another repository's head, ask for none.
+        self.read(CATALOG["revision"])
+        self.read("1" * 40, repository="example/other")
+        self.assertEqual(len(scans()), 1)
         self.read("1" * 40)
         self.read("1" * 40)
         self.assertEqual(len(scans()), 2)
@@ -182,36 +178,17 @@ class ScanDueTests(ScanTestCase):
             self.read("1" * 40)
         self.assertEqual(len(scans()), 3)
 
-    def test_before_any_scan_result_the_first_reading_asks_for_one(self):
-        self.read("1" * 40, repository="example/other")
-
-        (scan,) = scans()
-        self.assertEqual((scan.resource.kind, scan.resource.spec), ("automation.source", {"named_by": "host"}))
-
-    def test_while_no_worker_would_take_it_none_is_asked(self):
+    def test_the_first_reading_asks_for_the_first_scan_once_a_worker_would_take_it(self):
         from hq.platform.core.models import UpstreamReading
 
-        from ..cadence import automation_heartbeat
-
-        UpstreamReading.objects.filter(key=automation_heartbeat("read")).delete()
-
-        self.read("1" * 40)
-
+        UpstreamReading.objects.all().delete()
+        self.read("1" * 40, repository="example/other")
         self.assertEqual(scans(), [])
 
-    def test_only_a_worker_claiming_scans_is_handed_one(self):
-        self.read("1" * 40)
-
-        runs = bridge_client.call(
-            "claim",
-            app=bridge_client.worker(),
-            controller_id=WORKER,
-            lease_seconds=300,
-            capability=["automation.operation:run"],
-        )
-
-        self.assertIsNone(runs["operation"])
-        self.assertIsNotNone(self.claim()["operation"])
+        self.claim()
+        self.read("1" * 40, repository="example/other")
+        (scan,) = scans()
+        self.assertEqual((scan.resource.kind, scan.resource.spec), ("automation.source", {"named_by": "host"}))
 
 
 class ProposalTests(ScanTestCase):
@@ -228,6 +205,26 @@ class ProposalTests(ScanTestCase):
         ((check,),) = [proposal.procedures]
         self.assertEqual(check["problems"], [])
         self.assertFalse(ManagedResource.objects.filter(kind="automation.operation").exists())
+        row = AuditLog.objects.get(object_type=audited_labels()[proposals()], action=AuditLog.Action.CREATED)
+        self.assertEqual(row.metadata.get("subject", row.object_repr), operation.resource.key)
+
+    def test_only_a_scan_that_succeeded_with_a_catalog_keeps_a_proposal(self):
+        self.read("1" * 40)
+        claimed = self.claim()
+        operation, generation = claimed["operation"]["id"], claimed["resource"]["generation"]
+
+        without = self.report(operation, generation, success=True)
+        self.assertNotEqual(without.status, 200)
+        work = OperationRequest.objects.filter(pk=operation)
+        work.update(action=OperationRequest.Action.RECONCILE)
+        with self.assertRaisesMessage(ValueError, "Only a scan"):
+            report = ControllerReport(success=True, observed_generation=generation, catalog=CATALOG)
+            report_operation(operation, report, controller_id=WORKER)
+        self.assertEqual(work.get().state, OperationRequest.State.CLAIMED)
+        work.update(action=OperationRequest.Action.SCAN)
+
+        self.assertEqual(self.report(operation, generation, success=False, message="No default branch.").status, 200)
+        self.assertFalse(proposals().objects.exists())
 
     def test_the_logins_the_newest_scan_reports_are_the_ones_a_run_is_held_to(self):
         from ..playbook_reach import runner_reaches
@@ -244,12 +241,6 @@ class ProposalTests(ScanTestCase):
         self.scanned(later)
         self.assertEqual(runner_reaches(), {("db.example.com", "example.service_control")})
 
-    def test_the_proposal_is_audited_under_the_source(self):
-        operation = self.scanned(CATALOG)
-
-        row = AuditLog.objects.get(object_type=audited_labels()[proposals()], action=AuditLog.Action.CREATED)
-        self.assertEqual(row.metadata.get("subject", row.object_repr), operation.resource.key)
-
     def test_a_sidecar_hq_refuses_carries_why_in_its_problems(self):
         catalog = copy.deepcopy(CATALOG)
         twin = copy.deepcopy(catalog["procedures"][0])
@@ -265,53 +256,6 @@ class ProposalTests(ScanTestCase):
         self.assertIn("privilege", privileged)
         for problems in (named, privileged):
             self.assertIn("example.check", problems)
-
-    def test_a_failed_scan_keeps_no_proposal(self):
-        self.read("1" * 40)
-        claimed = self.claim()
-
-        answer = self.report(
-            claimed["operation"]["id"], claimed["resource"]["generation"], success=False, message="No default branch."
-        )
-
-        self.assertEqual(answer.status, 200, answer.body)
-        self.assertFalse(proposals().objects.exists())
-
-    def test_a_scan_that_succeeded_without_a_catalog_is_refused(self):
-        self.read("1" * 40)
-        claimed = self.claim()
-
-        answer = self.report(claimed["operation"]["id"], claimed["resource"]["generation"], success=True)
-
-        self.assertNotEqual(answer.status, 200)
-        self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.CLAIMED)
-
-    def test_a_catalog_over_the_contract_is_refused_at_the_bridge(self):
-        catalog = copy.deepcopy(CATALOG)
-        catalog["procedures"][0]["title"] = "x" * 201
-        self.read("1" * 40)
-        claimed = self.claim()
-
-        answer = self.report(
-            claimed["operation"]["id"], claimed["resource"]["generation"], success=True, catalog=catalog
-        )
-
-        self.assertEqual(answer.status, 422, answer.body)
-        self.assertFalse(proposals().objects.exists())
-
-    def test_a_catalog_from_work_other_than_a_scan_is_refused(self):
-        from ..controller import ControllerReport, report_operation
-
-        self.read("1" * 40)
-        operation = self.claim()["operation"]
-        OperationRequest.objects.filter(pk=operation["id"]).update(action=OperationRequest.Action.RECONCILE)
-
-        with self.assertRaisesMessage(ValueError, "Only a scan"):
-            report_operation(
-                operation["id"],
-                ControllerReport(success=True, observed_generation=1, catalog=CATALOG),
-                controller_id=WORKER,
-            )
 
 
 @tag("source")

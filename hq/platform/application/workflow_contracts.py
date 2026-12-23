@@ -34,6 +34,9 @@ class ActionLink:
         Describe("The command it runs, by its name in the command catalog; empty for a link to a page."),
     ] = ""
     target: Annotated[str, Describe("The record its command runs on; empty when the command takes none.")] = ""
+    sends: Annotated[frozendict[str, str], Describe("The form fields a `POST` to `url` carries, by name.")] = (
+        frozendict()
+    )
     reason: Annotated[str, Describe("Why it is offered here, in a sentence; empty when that goes without saying.")] = ""
     recommended: Annotated[bool, Describe("Whether it is the press to make first.")] = False
     refusal: Annotated[

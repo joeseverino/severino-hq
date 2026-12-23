@@ -40,7 +40,7 @@ from .security import (
 from .tone import Tone
 lazy from . import capabilities, tables
 lazy from .agent_access import agent_label, client_names
-lazy from .agent_registry import identity_of
+lazy from .agent_registry import identities, identity_of
 lazy from .entity_links import kind_label
 lazy from .integrations import held_graph
 lazy from .ui import counted
@@ -353,7 +353,7 @@ def columns() -> tuple[Column, ...]:
             str(dotted(*(interface_label(interface) for interface in identity.interfaces))),
             identity,
         )
-        for identity in AgentIdentity.objects.select_related("person")
+        for identity in identities().values()
     )
 
 

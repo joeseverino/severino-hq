@@ -14,8 +14,7 @@ from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Field, Row, check_drop, column_kind
 from hq.platform.core.part_examples import tags
-from hq.platform.core.template_parts import Part, Purpose, answers, slotted
-lazy from hq.platform.application.cadence_chart import CadenceMatrix
+from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.core.drawn_tables import drawn
 
 register = template.Library()
@@ -129,14 +128,6 @@ def chart_table(chart: Any) -> DataTable:
     )
     rows = tuple(Row((Cell(row.label, header=True), *map(Cell, row.cells))) for row in chart.table_rows)
     return DataTable(chart.title, columns, rows, region={"chart": True})
-
-
-@answers(register)
-def cadence_table(matrix: CadenceMatrix, *, label: str = "", compact: bool = False) -> DataTable:
-    """``{% cadence_table matrix label=... compact=... as table %}``: a
-    cadence matrix as its table of marks (``CadenceMatrix.table``)."""
-
-    return matrix.table(label or "", compact=bool(compact))
 
 
 def data_table(
@@ -474,7 +465,7 @@ DATA_TABLE = Part(
     A region whose tables hold no row draws the one empty state (`partials/_empty_state.html`) in their
     place, so no page draws headings over nothing. Its `empty=` says what is missing in the page's
     words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` with `clear=` says its
-    filter emptied it, with the way back. A table whose rows open an editor (`Cell(editor=)`) is a
+    filter emptied it, with the way back. A table whose rows open an editor (`Row(editor=)`) is a
     region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
     closes in place.
 

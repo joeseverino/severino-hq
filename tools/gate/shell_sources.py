@@ -1,8 +1,9 @@
-"""The shell scripts fast selects and lint:shell checks, including new files Git would track."""
+"""The shell scripts lint:shell:scripts checks: those among the files handed, or every one, new files Git would
+track included."""
 
 import re
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 from tools.task import ROOT, names
@@ -30,12 +31,12 @@ def violations(path: Path, lines: Iterable[bytes], *, script: bool) -> Iterator[
             yield number, "a mktemp template with a suffix after its X's"
 
 
-def main(root: Path = ROOT) -> int:
+def main(files: Sequence[str] = (), root: Path = ROOT) -> int:
     failed = False
-    sources = names("ls-files", "--cached", "--others", "--exclude-standard", root=root)
+    sources = files or names("ls-files", "--cached", "--others", "--exclude-standard", root=root)
     scripts = {root / name: True for name in sources if (root / name).is_file() and is_script(root / name)}
     workflows = {*root.glob(".github/workflows/*.yml"), *root.glob(".github/actions/*/action.yml")}
-    for path in sorted(workflows):
+    for path in sorted(workflows & {root / name for name in sources}):
         scripts.setdefault(path, False)
     for path, script in scripts.items():
         name = str(path.relative_to(root))
@@ -52,4 +53,4 @@ def main(root: Path = ROOT) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

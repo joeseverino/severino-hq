@@ -4,7 +4,7 @@
 ["ci:caches"]
 description = "Fill the caches CI's jobs restore: every Python group, the Go controller's builds, the npm tools and the Worker's"
 hide = true
-extends = "heavy"
+timeout = "30m"
 depends = ["setup:lint-tools", "setup:worker-tools"]
 run = [
   "uv sync --all-groups",
@@ -18,11 +18,11 @@ run = [
 description = "Redraw every docs screenshot from the showcase demo: mise run dev:look --docs"
 hide = true
 depends = [{ task = "setup:browser", args = ["webkit"] }, "demo:build"]
-extends = "heavy"
+timeout = "30m"
 run = "uv run --group browser python -m tools.demo_shots"
 
 # `mise run fix` writes every derived file: the fix mode of each gate tagged
-# derived, in order on an empty database, so none waits for the heavy turn.
+# derived, in order on an empty database.
 # The writers that are management commands share one Django process, which
 # starts once; the rest run as their own tasks. Then go generate, since the
 # bridge contract feeds the Go types.

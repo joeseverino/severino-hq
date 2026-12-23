@@ -1,8 +1,9 @@
 """The dashboard: its glance panels, their settings, the contacts panel and the links an operator pins."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
-from typing import Any, ClassVar, override
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, override
 
 from django.shortcuts import render
 from django.template.loader import render_to_string
@@ -14,11 +15,11 @@ from hq.domains.calendars.services import calendar_choices
 from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import DashboardConfiguration
 from hq.platform.application import action_items as queue_state, fragments, getting_started
+from hq.platform.application.action_links import Press
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import WorkerStanding, controller_standing
 from hq.platform.application.calendar import calendar_month, month_of
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.connections.setup import docs_url
@@ -27,16 +28,30 @@ from hq.platform.application.derivations import every_revision
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
+from hq.platform.application.labels import dotted
+from hq.platform.application.linked import Linked
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
-from hq.platform.application.pages import PageAction, PageMixin, PageVisit, page_context
+from hq.platform.application.page_body import Band, Empty, Form, Section, charted
+from hq.platform.application.page_reads import Remedy
+from hq.platform.application.pages import PageAction, PageDialog, PageMixin, PageVisit
+from hq.platform.application.pieces import Partial
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
-from hq.platform.application.security import web_principal
+from hq.platform.application.routes import reverse
+from hq.platform.application.security import Principal, web_principal
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell, Piece, Row, Said
+from hq.platform.application.ui import counted, measured
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
+
+if TYPE_CHECKING:
+    from django.forms import BaseForm
+
+    from hq.platform.application.dashboard import OperatingSnapshot, QueueItem
 
 # What is urgent is read on the dashboard itself, beside the held requests
 # and the work a person set going, while all of it is this many or fewer.
@@ -59,184 +74,269 @@ def _links_form(user, data=None):
     return form_class(data, auto_id="links-%s", initial={"keys": chosen})
 
 
-class DashboardLinkChoiceView(CapabilityCommandMixin, FormView):
+class DashboardLinkChoiceView(PageMixin, CapabilityCommandMixin, FormView):
     """Choose which outward links the dashboard shows, for this operator only.
 
     A preference, so it is stored the same way starring a domain is and reaches
     no spec, no generation and no controller: the world does not change because
-    somebody decided which shortcuts they want. A browser and a fetch both
-    follow the answer to the dashboard, and a fetch reads the panel out of it,
-    so what is shown is what was stored.
+    somebody decided which shortcuts they want. The answer leads back to the
+    links, so what is shown is what was stored.
     """
 
-    template_name = "core/dashboard_links.html"
+    page_title = "Dashboard links"
+    page_lede = LINKS_LEDE
+    page_trail = (("Dashboard", reverse_lazy("dashboard")),)
     submits = CHOOSE
-    success_url_name = "dashboard"
 
+    @override
     def get_form(self, form_class=None):
         return _links_form(self.request.user, self.request.POST if self.request.method == "POST" else None)
 
+    @override
     def payload(self, form):
         return {**super().payload(form), "kind": DASHBOARD_LINK}
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        title = page_context("Dashboard links", LINKS_LEDE)
-        return {**context, **title, "links_form": context["form"]}
+    @override
+    def get_success_url(self) -> str:
+        return reverse("dashboard") + "#links"
+
+    @override
+    def body(self):
+        return (_asked(self.form),)
 
 
-class DashboardView(fragments.FragmentMixin, TemplateView):
-    template_name = "dashboard.html"
+class DashboardView(PageMixin, TemplateView):
+    """The day, what needs its reader, and each domain's leading figures.
+
+    Domains contribute through their cards, overviews and attention items;
+    nothing here names one. A card with nothing to say is not there, so its
+    row closes up.
+    """
+
+    page_tab = "Dashboard"
     # What its estate figures count (``application.page_reads``): connecting
     # these first fills the page HQ opens on.
-    page_reads = ("tailscale.device", "portainer.container", "cloudflare.dns_record", "npm.proxy_host")
+    page_reads = ("tailscale.device", "portainer.container", "cloudflare.dns_record", "npm.proxy_host", "machine")
 
-    # A part of the dashboard asked for by name is composed alone: paging the
-    # month or saving the links reads what that card shows and nothing else.
-    def _calendar(self) -> dict:
+    @cached_property
+    def principal(self) -> Principal:
+        return web_principal(self.request.user)
+
+    @cached_property
+    def snapshot(self) -> OperatingSnapshot:
+        return operating_snapshot(principal=self.principal)
+
+    @cached_property
+    def waiting(self) -> tuple[list[QueueItem], list[QueueItem]]:
+        """What waits on its reader, and what the queue only tells them."""
+
+        return queue_state.split_waiting(self.snapshot["priority"])
+
+    @override
+    def get_page_title(self) -> str:
+        hour = timezone.localtime().hour
+        greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+        name = self.request.user.first_name if self.request.user.is_authenticated else ""
+        return f"{greeting}, {name}" if name else greeting
+
+    @override
+    def visit(self) -> PageVisit | None:
+        """What the queue is drawn from, asked for again once the page is
+        showing, when any of it is due."""
+
+        return PageVisit("page", "dashboard") if worth_asking("page", "dashboard") else None
+
+    @override
+    def body(self):
+        found = dashboard_highlights(self.principal)
+        top, below = found["highlights"], found["below"]
+        return (
+            self._needs_you(),
+            self._getting_started(),
+            *map(_highlight, top),
+            Section("Across HQ", Band(tuple(found["compact"]), size="line")),
+            # Each domain's leading chart; its own calendar is read on its pages.
+            *(charted(chart) for each in (*top, *below) if each["overview"] for chart in each["overview"].charts[:1]),
+            self._calendar(),
+            self._projects(),
+            self._publishing(),
+            self._messages(),
+            *map(_highlight, below),
+            self._links(),
+        )
+
+    def _needs_you(self) -> Section | None:
+        """A cut of the list Needs you draws (``action_items.at_a_glance``), so a row there is the row here."""
+
+        rows = queue_state.at_a_glance(self.waiting[0], NEEDS_YOU_IN_PLACE)
+        drawn = {"items": rows, "grouped": True, "triage": True, "glance": True}
+        return Section("Needs you", Piece(Partial.WORK_QUEUE, drawn, words="")) if rows else None
+
+    def _getting_started(self) -> Section | None:
+        """The setup steps a new HQ has left, gone once they are done. Every
+        step while any is left, the done ones marked, so the row shows how far
+        a new HQ has come."""
+
+        left = getting_started.remaining(self.principal)
+        if not left:
+            return None
+        guide = Cell("Install guide", docs_url("Install.md"), external=True)
+        return Section(
+            "Get started",
+            Piece(Partial.SETUP_STEPS, {"steps": getting_started.steps(self.principal)}, words=""),
+            aside=Cell(measured(len(left), "left"), parts=dotted(guide)),
+        )
+
+    # Paging the month reads what its card shows and nothing else (``regions``).
+    def _calendar(self) -> Section | None:
         today = timezone.localdate()
         month = month_of(self.request.GET.get("month"), today)
         calendar = calendar_month(month, choices=calendar_choices(self.request.user), today=today)
-        return {
-            "calendar": calendar,
-            "calendar_paging": {
-                "previous": with_query("", {"month": f"{(month - timedelta(days=1)):%Y-%m}"}),
-                "next": with_query("", {"month": f"{(month + timedelta(days=32)):%Y-%m}"}),
-                # Today leads back only from another month.
-                "today": "" if calendar.is_current else "?",
-            },
+        if calendar.empty:
+            return None
+        nav = {
+            "unit": "month",
+            "previous": with_query("", {"month": f"{(month - timedelta(days=1)):%Y-%m}"}),
+            "next": with_query("", {"month": f"{(month + timedelta(days=32)):%Y-%m}"}),
+            # Today leads back only from another month.
+            "today": "" if calendar.is_current else "?",
         }
+        return Section(
+            "",
+            Piece(Partial.MONTH_GRID, {"calendar": calendar, "compact": True}, words=""),
+            id="calendar",
+            moment=calendar.month,
+            when="month",
+            aside=Cell(piece=Piece(Partial.CALENDAR_NAV, nav, words="")),
+            turns=True,
+        )
 
-    def _links(self) -> dict:
-        # Consoles come from the connections a controller reported. Anything
-        # else an operator wants here is a fact about their installation and is
-        # named in their environment: an address written into this file is
-        # published to everyone who clones it and true for nobody else.
-        external_links, _ = outward_links(self.request.user)
-        return {
-            "external_links": external_links,
-            "links_form": _links_form(self.request.user),
-            "links_edit": PageAction.dialog(CHOOSE, "links", variant=DASHBOARD_LINK),
-            "links_lede": LINKS_LEDE,
-        }
+    regions = frozendict({"calendar": _calendar})
 
-    PARTS: ClassVar[dict[str, Callable[..., Any]]] = {"calendar": _calendar, "links": _links}
-
-    @override
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        part = self.PARTS.get(fragments.requested(self.request))
-        if part is not None:
-            ctx.update(part(self))
-            return ctx
-        principal = web_principal(self.request.user)
-        snapshot = operating_snapshot(principal=principal)
-        highlights = dashboard_highlights(principal)
-        left = getting_started.remaining(principal)
-        controller = controller_standing()
-        glance = _glance(self.request, controller)
-        for project in snapshot["active_projects"]:
-            project["last_push_at"] = moment(project["last_push_at"])
-        for collection in (snapshot["draft_content"], snapshot["recent_published"]):
-            for item in collection:
-                item["published_at"] = stamp_day(item["published_at"])
-        # What waits on this person, counted as the header's count endpoint counts it.
-        queue = snapshot["priority"]
-        doing, told = queue_state.split_waiting(queue)
-        action_queue_count = queue_state.count_waiting(queue)
-        # What the card reads of it (``action_items.at_a_glance``): a cut of
-        # the list Needs you draws, so a row there is the row here.
-        needs_you = queue_state.at_a_glance(doing, NEEDS_YOU_IN_PLACE)
-        hour = timezone.localtime().hour
-        greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
-        if self.request.user.is_authenticated and (name := self.request.user.first_name):
-            greeting = f"{greeting}, {name}"
+    def _projects(self) -> Section:
+        """The projects most recently changed. How many are active is said here
+        and nowhere else on the page."""
 
         # Shaped here, not in operating_snapshot(): that snapshot is also the
         # MCP payload, and a transport contract must not carry a UI shape.
-        content_rows = [
-            ListRow(
-                entity_link(Kind.WRITEUP, item["slug"], label=item["title"]),
-                meta=item["content_type_label"],
-            )
-            for item in snapshot["draft_content"]
-        ]
-        project_rows = [
-            ListRow(
-                entity_link("project", project["slug"], label=project["name"]),
-                detail=project["category_label"],
-                category=project["category"],
-                at=project["last_push_at"],
-            )
-            for project in snapshot["active_projects"]
-        ]
-        published_rows = [
-            ListRow(
-                RowTitle(
-                    item["title"],
-                    item["published_url"] or page_url(Kind.WRITEUP, item["slug"]),
-                    external=bool(item["published_url"]),
+        rows = [
+            Row(
+                (
+                    Cell.of(entity_link("project", row["slug"], label=row["name"])).beside(row["category_label"]),
+                    Cell(moment=moment(row["last_push_at"])),
                 ),
-                at=item["published_at"],
+                # Its category's color stands before its name (``data-category``, cards.css), which says it in words.
+                data={"category": row["category"]},
             )
-            for item in snapshot["recent_published"]
+            for row in self.snapshot["active_projects"]
         ]
+        active = self.snapshot["kpis"]["active_projects"]
+        return Section(
+            "Projects",
+            short_list("Projects", rows)
+            if rows
+            else Empty("No active projects.", remedy=Remedy("Add one", reverse("projects:create"))),
+            counted=False,
+            aside=measured(active, "active") if active else None,
+            more=Linked("All projects", reverse("projects:list")) if rows else None,
+        )
 
-        ctx.update(
-            **self._calendar(),
-            **self._links(),
-            greeting=greeting,
-            controller=controller,
-            # What the queue is drawn from, asked for again once the page is
-            # showing, when any of it is due.
-            page_visit=PageVisit("page", "dashboard") if worth_asking("page", "dashboard") else None,
-            # The rows the controller last read: reading them asks no one, so
-            # the card is drawn with the page.
-            recent_contacts=[
-                ListRow(
-                    entity_link(Kind.MESSAGE, str(submission["id"]), label=submission.get("name", "")),
-                    detail=submission.get("status", ""),
-                    at=moment(submission.get("created_at")),
+    def _publishing(self) -> Section:
+        """Drafts, or with none, what was last published."""
+
+        rows: list[tuple[Said, ...]]
+        every = reverse("content:list")
+        if drafts := self.snapshot["draft_content"]:
+            count = self.snapshot["kpis"]["draft_content"]
+            rows = [
+                (Cell.of(entity_link(Kind.WRITEUP, row["slug"], label=row["title"])), row["content_type_label"])
+                for row in drafts
+            ]
+            more = Linked(counted(count, "draft") if count else "Drafts", with_query(every, {"status": "draft"}))
+        else:
+            rows = [
+                (
+                    Linked(row["title"], row["published_url"] or page_url(Kind.WRITEUP, row["slug"])),
+                    stamp_day(row["published_at"]),
                 )
-                for submission in inbox.recent()
-            ],
-            unread_contacts_count=inbox.unread()[0],
-            content_rows=content_rows,
-            published_rows=published_rows,
-            project_rows=project_rows,
-            active_project_count=snapshot["kpis"]["active_projects"],
-            draft_content_count=snapshot["kpis"]["draft_content"],
-            action_queue_count=action_queue_count,
-            needs_you=needs_you,
+                for row in self.snapshot["recent_published"]
+            ]
+            more = Linked("All content", every)
+        return Section("Publishing", short_list("Publishing", rows), counted=False, more=more)
+
+    def _messages(self) -> Section:
+        """The rows the controller last read: reading them asks no one, so the
+        card is drawn with the page and nothing arrives after it."""
+
+        unread = inbox.unread()[0]
+        return Section(
+            "Messages",
+            short_list("Messages", map(inbox.line, inbox.recent())),
+            counted=False,
+            aside=measured(unread, "unread") if unread else None,
+            more=Linked("All messages", reverse("contacts:list")),
+        )
+
+    def _links(self) -> Section | None:
+        """Consoles come from the connections a controller reported. Anything
+        else an operator wants here is a fact about their installation and is
+        named in their environment: an address written into this file is
+        published to everyone who clones it and true for nobody else."""
+
+        links, _ = outward_links(self.request.user)
+        if not links:
+            return None
+        chooser = PageDialog(
+            "links", "Dashboard links", lede=LINKS_LEDE, body=(_asked(_links_form(self.request.user)),)
+        )
+        return Section(
+            "Links",
+            Piece(Partial.LINK_CHIPS, {"links": links}, words=""),
+            presses=(PageAction.of(Press(CHOOSE, variant=DASHBOARD_LINK), modal=chooser),),
+        )
+
+    @override
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        if self.alone is not None:
+            return context
+        doing, told = self.waiting
+        controller = controller_standing()
+        # What waits on this person, counted as the header's count endpoint counts it.
+        waits = queue_state.count_waiting(self.snapshot["priority"])
+        context.update(
+            controller=controller,
+            action_queue_count=waits,
             # While work on a row is under way its count follows it, as the row does.
             queue_moving=any(item.get("under_way") for item in doing),
-            # The setup steps a new HQ has left; empty once they are done.
-            # Every step while any is left, the done ones marked, so the row
-            # shows how far a new HQ has come.
-            getting_started=getting_started.steps(principal) if left else (),
-            getting_started_left=len(left),
-            install_guide=docs_url("Install.md") if left else "",
             notice_count=len(told),
-            aside_count=sum(1 for item in queue if item["aside"]),
-            profile_action_count=action_queue_count,
+            aside_count=sum(1 for item in self.snapshot["priority"] if item["aside"]),
+            profile_action_count=waits,
             show_action_count=True,
-            dashboard_cards=highlights["compact"],
-            dashboard_highlights=highlights["highlights"],
-            dashboard_below=highlights["below"],
-            # Each domain's leading chart; its own calendar is read on its pages.
-            dashboard_charts=[
-                chart
-                for section in (*highlights["highlights"], *highlights["below"])
-                if section["overview"] is not None
-                for chart in section["overview"].charts[:1]
-            ],
-            **glance,
-            **page_context(greeting),
+            **_glance(self.request, controller),
             page_dateline=timezone.localdate(),
-            page_aside="core/_dashboard_glance.html",
+            page_aside=DashboardGlanceView.template_name,
         )
-        ctx["page_facts"] = render_to_string("dashboard.html#status", ctx)
-        return ctx
+        context["page_facts"] = render_to_string(f"{DashboardGlanceView.template_name}#status", context)
+        return context
+
+
+def _asked(form: BaseForm) -> Form:
+    """The links chooser, in its dialog and on its page."""
+
+    return Form(form, "Save", cancel=reverse("dashboard"), action=reverse("dashboard_links"))
+
+
+def _highlight(domain: dict[str, Any]) -> Section:
+    """A domain's headline figures. Its contributors own the names, figures and windows."""
+
+    overview = domain["overview"]
+    return Section(
+        domain["label"],
+        Band(tuple(domain["figures"]), size="lead"),
+        aside=overview.period if overview else None,
+        more=Linked(f"View {domain['label']}", (overview.url if overview else "") or domain["cards"][0]["url"]),
+    )
 
 
 def _glance(request, controller: WorkerStanding) -> dict[str, Any]:
@@ -278,7 +378,7 @@ class DashboardGlanceStaleView(CommandPress):
     success_url_name = "dashboard_glance"
 
 
-class DashboardGlanceSettingsView(PageMixin, CommandFormPage, UpdateView):
+class DashboardGlanceSettingsView(CommandFormPage, UpdateView):
     model = DashboardConfiguration
     creates = updates = DASHBOARD_SETTINGS
     listed_route = "dashboard"

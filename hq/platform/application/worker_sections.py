@@ -4,30 +4,25 @@ every page says of a Worker (``workers.facts``), then its latest deployments."""
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 
 from . import workers
-from .service_context import ServiceSection
+from .page_body import Section, listed
 
 
-def worker(service, project) -> ServiceSection | None:
+def worker(service, project) -> Section | None:
     """What Cloudflare says of the Worker answering at the service's name."""
 
     del project
     found = workers.at(service)
     if found is None:
         return None
-    return ServiceSection(id="worker", label=f"Worker {found.name}", facts=workers.facts(found), renders=(WORKER_KIND,))
+    return Section(f"Worker {found.name}", workers.facts(found), id="worker", renders=(WORKER_KIND,))
 
 
-def deployments(service, project) -> ServiceSection | None:
+def deployments(service, project) -> Section | None:
     """The latest deployments of the Worker answering at the service's name."""
 
     del project
     found = workers.at(service)
     if found is None:
         return None
-    return ServiceSection(
-        id="worker-deployments",
-        label="Deployments",
-        columns=workers.DEPLOYMENT_COLUMNS,
-        records=workers.deployment_rows(found),
-        renders=(WORKER_KIND,),
-    )
+    table = listed(workers.DEPLOYMENT_COLUMNS, workers.deployment_rows(found))
+    return Section("Deployments", table, renders=(WORKER_KIND,))

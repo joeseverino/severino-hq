@@ -39,7 +39,7 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 		{runtime.ResourceKindHostFirewall, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindHostFirewall, `{"records":[],"refused":""}`)}, nil, true},
 	}
 	for _, c := range cases {
-		controller := NewController(New(c.env, supplied(), &fakeHTTP{}), declared)
+		controller := NewController(New(c.env, supplied(), nil), declared)
 		if got := controller.hasSource(string(c.kind), c.connected); got != c.want {
 			t.Errorf("%s with %v and %v: source %v, want %v", c.kind, c.env, c.connected, got, c.want)
 		}
@@ -63,7 +63,7 @@ func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
 	for _, reading := range host.Readings {
 		kind := string(reading.Kind)
 		report := func(dir string) runtime.KindReport {
-			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), &fakeHTTP{}),
+			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), nil),
 				runtime.ControllerRegistry{Observations: map[string]string{kind: "host"}})
 			inventory, err := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{reading.Kind}})
 			if err != nil {
@@ -93,13 +93,13 @@ func TestAnOnlyHeldReadingIgnoresConnections(t *testing.T) {
 		ConnectionCredentials: []runtime.ConnectionProvider{"github"},
 	}
 	connected := map[runtime.ConnectionProvider]bool{"github": true}
-	if NewController(New(runtime.Environment{}, supplied(), &fakeHTTP{}), declared).hasSource(kind, connected) {
+	if NewController(New(runtime.Environment{}, supplied(), nil), declared).hasSource(kind, connected) {
 		t.Error("a GitHub connection is not a profile's source")
 	}
 }
 
 func TestAHeldSourceIsDeclaredOncePerKind(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
+	r := New(runtime.Environment{}, supplied(), nil)
 	defer func() {
 		if recover() == nil {
 			t.Error("a second held source for one kind was accepted")

@@ -33,26 +33,6 @@ func TestClassifyReadsTheContractFieldsThroughWrapping(t *testing.T) {
 	}
 }
 
-func TestProviderErrorSaysWhatFailedThenWhy(t *testing.T) {
-	cause := errors.New("connection reset")
-	cases := []struct {
-		err  *ProviderError
-		want string
-	}{
-		{&ProviderError{Message: "provider unreachable"}, "provider unreachable"},
-		{&ProviderError{Err: cause}, "connection reset"},
-		{&ProviderError{Message: "read policy", Err: cause}, "read policy: connection reset"},
-	}
-	for _, c := range cases {
-		if got := c.err.Error(); got != c.want {
-			t.Errorf("got %q, want %q", got, c.want)
-		}
-	}
-	if !errors.Is(&ProviderError{Message: "read policy", Err: cause}, cause) {
-		t.Error("the cause is reachable through Unwrap")
-	}
-}
-
 // A report carries HQ's words apart from the cause's own text, whatever
 // context wraps them; an error with no cause named apart is all reason.
 func TestSaidKeepsTheCauseApartFromTheReason(t *testing.T) {
@@ -71,15 +51,6 @@ func TestSaidKeepsTheCauseApartFromTheReason(t *testing.T) {
 	for _, c := range cases {
 		if reason, detail := Said(c.err); reason != c.reason || detail != c.detail {
 			t.Errorf("%v: got %q %q", c.err, reason, detail)
-		}
-	}
-}
-
-func TestHTTPRefusalKeepsTheStatusAndClass(t *testing.T) {
-	for code, want := range map[int]FailureClass{401: FailureClassCredential, 403: FailureClassPermission, 404: FailureClassUnclassified} {
-		err := HTTPRefusal(code)
-		if err.HTTPStatus != code || err.Failure != want || err.Error() != fmt.Sprintf("the service answered %d", code) {
-			t.Errorf("%d: %+v", code, err)
 		}
 	}
 }

@@ -8,15 +8,16 @@ scope names a Unix listener, which is the only kind the application serves.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlencode
 
 from asgiref.sync import async_to_sync
 from pydantic import TypeAdapter, ValidationError
+from pydantic_core import to_jsonable_python
 
-from hq.domains.control_plane.bridge_actions import DECLARED
-from hq.domains.control_plane.bridge_application import application
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, EVENTS_ACTIONS
+from hq.domains.control_plane.bridge_application import application, bridge
 
 UNIX_LISTENER = ("/run/example/bridge.sock", None)
 
@@ -108,3 +109,112 @@ def call(action: str, payload: Any = None, *, app: Any = application, **query: A
     except ValidationError as exc:
         raise AssertionError(f"bridge {action} answered off its contract: {exc}") from exc
     return answer.json()
+
+
+def recording(ran: list[tuple[str, Any]]) -> Any:
+    """The bridge with each action replaced by a note of its name and the payload it was given, as JSON."""
+
+    def noted(name: str):
+        return lambda parameters, payload: ran.append((name, to_jsonable_python(payload))) or {"ok": True}
+
+    return bridge(tuple(replace(action, run=noted(action.name)) for action in (*ACTIONS, *EVENTS_ACTIONS)))
+
+
+def send(action: str, payload: Any, app: Any) -> Answer:
+    """``payload`` sent to ``action`` with a query it takes."""
+
+    takes = DECLARED[action].query.parameters()
+    query = {name: value for name, value in (("controller-id", "example"), ("operation", "1")) if name in takes}
+    return request(f"/{action}", query=query, body=json.dumps(payload).encode(), app=app)
+
+
+# One payload each action takes, conforming to the contract, with a string in
+# every place a provider's words can arrive.
+EXAMPLES: dict[str, Any] = {
+    "report": {
+        "success": True,
+        "observed_generation": 1,
+        "status": {"note": "Applied.", "consumers": [{"consumer": "example-proxy"}]},
+        "conditions": [{"type": "Ready", "status": True, "reason": "Applied", "message": "Applied."}],
+        "message": "Applied.",
+    },
+    "renew": {
+        "events": [
+            {
+                "host": "app.example.com",
+                "task": "Restart",
+                "outcome": "changed",
+                "message": "Restarted.",
+                "warnings": [],
+                "data": "",
+            }
+        ]
+    },
+    "connections": [
+        {
+            "connection_ref": "example-npm",
+            "provider": "npm",
+            "endpoint": "https://proxy.example.com",
+            "manages": True,
+            "probed": True,
+            "ok": True,
+            "detail": "Authenticated.",
+            "reaches": ["proxy.example.com"],
+        }
+    ],
+    "inventory": {
+        "adguard.rewrite": {
+            "ok": True,
+            "records": [{"domain": "app.example.com", "answer": "192.0.2.10", "enabled": True}],
+        }
+    },
+    "steps": [{"subject": "example-npm", "step": "npm.proxy_host:reconcile", "reason": "refused"}],
+    "analytics-plan": [{"site_tag": "tag", "connection_ref": "example-api"}],
+    "events": {
+        "source": "worker",
+        "events": [
+            {
+                "provider": "github_app",
+                "event": "push",
+                "subject": "example/app",
+                "delivery_id": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+                "received_at": "2026-01-15T12:00:00Z",
+                "token": "logout",
+            }
+        ],
+    },
+    "analytics": {
+        "sites": [
+            {
+                "site_tag": "tag",
+                "host": "example.com",
+                "connection_ref": "example-api",
+                "start": "2026-08-12",
+                "end": "2026-08-12",
+                "rows": [
+                    {
+                        "dimension": "path",
+                        "value": "/about/",
+                        "date": "2026-08-12",
+                        "pageviews": 3,
+                        "visits": 2,
+                        "sample_interval": 1,
+                    }
+                ],
+                "vitals": [],
+            }
+        ]
+    },
+    "glance": [
+        {
+            "panel_id": "weather",
+            "as_of": "2026-08-12T00:00:00+00:00",
+            "weather": {
+                "point": "41.8781,-87.6298",
+                "city": "Fairview",
+                "hours": [{"start": "2026-08-12T01:00:00+00:00", "name": "Tonight", "forecast": "Clear"}],
+                "alerts": [{"event": "Heat Advisory", "headline": "Heat Advisory until 8 PM", "severity": "Moderate"}],
+            },
+        }
+    ],
+}

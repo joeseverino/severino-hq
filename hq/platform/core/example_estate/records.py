@@ -310,7 +310,7 @@ UNFILED_RECEIPT = len(SPENDING) + 1
 # A switch handed down by a friend: no cost, no expense, nothing written about
 # it and no record beside it, so its page is its facts alone.
 SWITCH_ASSET = "hallway-switch"
-SWITCH = (300, "8-port gigabit switch", "networking")
+SWITCH = (300, "8-port gigabit switch <attic>", "networking")
 # More gear handed down with no cost written, so the queue's item for assets
 # without a cost names three, each a button, and its row holds more buttons
 # than its line shows.

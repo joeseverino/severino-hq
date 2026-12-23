@@ -63,6 +63,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Turn dependency updates on or off",
             variants=(("on", "Turn on updates"), ("off", "Turn off updates")),
             wants="turn dependency updates on or off for {target}",
+            tools=("github_app",),
         ),
         CapabilitySpec(
             dependency_updates.RUN_NOW,
@@ -80,6 +81,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "The run's outcome comes back as the github.dependency_run reading.",
             ),
             label="Update dependencies",
+            tools=("github_app",),
         ),
     )
 

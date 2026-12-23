@@ -188,7 +188,7 @@ class PendingRemovalTests(TestCase):
         response = self._page()
 
         self.assertIn(reverse("control_plane:reconcile", kwargs={"key": "going"}), self._offered(response))
-        self.assertFalse(response.context["resource"]["removal"]["pending"])
+        self.assertFalse(response.context["view"].record["removal"]["pending"])
 
     def test_a_queued_removal_withdraws_them_and_leaves_the_report(self):
         from ..resource_operations import OperationCommand, request_removal
@@ -201,7 +201,7 @@ class PendingRemovalTests(TestCase):
 
         response = self._page()
 
-        self.assertTrue(response.context["resource"]["removal"]["pending"])
+        self.assertTrue(response.context["view"].record["removal"]["pending"])
         self.assertNotIn(reverse("control_plane:reconcile", kwargs={"key": "going"}), self._offered(response))
 
     def test_the_topology_withdraws_them_too(self):

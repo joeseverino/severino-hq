@@ -14,27 +14,32 @@ from functools import cached_property, partial
 from typing import override
 
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.utils.text import slugify
-from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
+from hq.platform.application.action_links import Press
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.infrastructure import suggest_key
-from hq.platform.application.inventory import inventory_state
+from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed
 from hq.platform.application.linked import Linked
-from hq.platform.application.mail_policy import mail_overview, parse_spf
+from hq.platform.application.mail_policy import is_null_mx, mail_overview, parse_spf
 from hq.platform.application.moments import Span
-from hq.platform.application.pages import PageAction, RecordPageMixin, page_context
+from hq.platform.application.page_body import Band, Choice, Empty, Form, Notice, Problems, Section, Switch
+from hq.platform.application.page_relations import relations
+from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.pins import DOMAIN, PIN, pinned
-from hq.platform.application.problems import About, problems_about, problems_of
-from hq.platform.application.references import Kind
+from hq.platform.application.problems import About, problems_of
+from hq.platform.application.record_pages import RecordPageMixin
+from hq.platform.application.references import Kind, referenced_by
+from hq.platform.application.related import related
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     CREATE_CAPABILITY,
@@ -47,7 +52,8 @@ from hq.platform.application.resource_capabilities import (
 )
 from hq.platform.application.resources import every_item
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Region, Row, Said
+from hq.platform.application.short_lists import short_list
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Region, Row, Said
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, ZoneRecord, find_zone, zone_catalog
@@ -127,7 +133,7 @@ def _insight_facts(domain, principal) -> tuple[Fact, ...]:
     return tuple(shown)
 
 
-class ZoneIndexView(View):
+class ZoneIndexView(PageMixin, TemplateView):
     """Straight to a domain when there is one to go to.
 
     A list page is a stop on the way to the page an operator actually wanted;
@@ -137,33 +143,42 @@ class ZoneIndexView(View):
     it the one this opens.
     """
 
+    page_title = "Domains"
     page_reads = ("cloudflare.zone",)
 
-    def get(self, request):
-        zones = zone_catalog(pinned=pinned(request.user, DOMAIN))
-        managed = [zone for zone in zones if zone.managed]
-        if managed:
-            return redirect(page_url(Kind.ZONE, managed[0].zone))
-        return render(
-            request,
-            "control_plane/zone_index.html",
-            {
-                "facts": [
-                    Fact(
-                        zone.zone,
-                        Linked(counted(len(zone.records), "record"), zone.url),
-                        "Read only" if zone.observed_only and not zone.adopt else (),
-                        press=zone.adopt,
-                    )
-                    for zone in zones
-                ],
-                "inventory": inventory_state(),
-                **page_context("Domains", reads=self.page_reads),
-            },
+    @cached_property
+    def zones(self):
+        return zone_catalog(pinned=pinned(self.request.user, DOMAIN))
+
+    @override
+    def get(self, request, *args, **kwargs):
+        managed = next((zone for zone in self.zones if zone.managed), None)
+        return redirect(page_url(Kind.ZONE, managed.zone)) if managed else super().get(request, *args, **kwargs)
+
+    @override
+    def get_page_lede(self):
+        if not self.zones:
+            return ""
+        return "HQ can see these domains at Cloudflare and manages none of them yet. Managing one changes nothing at Cloudflare."
+
+    @override
+    def body(self):
+        facts = tuple(
+            Fact(
+                zone.zone,
+                Linked(counted(len(zone.records), "record"), zone.url),
+                "Read only" if zone.observed_only and not zone.adopt else (),
+                press=zone.adopt,
+            )
+            for zone in self.zones
+        )
+        return (
+            Section("Domains at Cloudflare", Band(facts)) if facts else Empty("No domains yet."),
+            sweeps_read(sweep for sweep in inventory_state() if sweep["kind"] in self.page_reads),
         )
 
 
-class ZoneMailView(CapabilityCommandMixin, FormView):
+class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
     """Everything that decides a domain's mail, on one page.
 
     Four records read separately mean nothing and read together are a policy:
@@ -173,7 +188,6 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
     as a string.
     """
 
-    template_name = "control_plane/zone_mail.html"
     submits = UPDATE_CAPABILITY
     runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)
     success_url_name = "zones:mail"
@@ -240,26 +254,86 @@ class ZoneMailView(CapabilityCommandMixin, FormView):
         }
 
     @override
-    def get_context_data(self, **kwargs):
-        found, overview = self.zone, self.overview
-        drawn = {section: policy.form for section, policy in self.policies.items()}
-        return {
-            **super().get_context_data(**kwargs),
-            "zone": found,
-            "mail": overview,
-            # Each managed record's Edit, by its declaration, coming back here.
-            "edits": {
-                record.resource_key: record.edit(self.request.get_full_path())
-                for name in overview.names
-                for record in name.records
-                if record.resource_key
-            },
-            # What is wrong with its mail, from the findings about the domain.
-            "problems": problems_of(About(urls=(found.url,), cards=(MAIL_CARD,)), web_principal(self.request.user)),
-            "senders_form": drawn[MailSendersForm.SECTION],
-            "failures_form": drawn[MailFailuresForm.SECTION],
-            **page_context(f"Email for {found.zone}", trail=((found.zone, found.url),)),
-        }
+    def get_page_title(self):
+        return f"Email for {self.zone.zone}"
+
+    @override
+    def get_page_trail(self):
+        return ((self.zone.zone, self.zone.url),)
+
+    @override
+    def problems(self):
+        return problems_of(About(urls=(self.zone.url,), cards=(MAIL_CARD,)), web_principal(self.request.user))
+
+    @override
+    def body(self):
+        """Where each stage stands, in the order mail flows, then what decides
+        it: a form for each policy, since each publishes a record of its own,
+        and the records its mail service dictates, here to be corrected."""
+
+        mail = self.overview
+        published = mail.dmarc_record
+        return (
+            Section(
+                "Mail",
+                Band(
+                    tuple(
+                        Fact(each.label, each.answer, (each.question, each.detail), url=mail.place(each))
+                        for each in mail.sections
+                    )
+                ),
+            ),
+            Section("Senders (SPF)", self._form(MailSendersForm), id="senders"),
+            Section(
+                "Failed mail (DMARC)",
+                (
+                    (Fact("Publishes as", Code(published.content)),) if published else (),
+                    self._form(MailFailuresForm),
+                ),
+                id="failed-mail",
+            ),
+            *(
+                Section(heading, (self._records(heading, stage.records), Cell(stage.source, muted=True)), id=anchor)
+                for heading, stage, anchor in (
+                    ("Delivery (MX)", mail.part("receiving"), "delivery"),
+                    ("Signing (DKIM)", mail.part("signing"), "signing"),
+                )
+                if stage.records
+            ),
+            # A subdomain with mail of its own decides nothing for this domain.
+            *(
+                Section(heading := f"Email for {other.name}", self._records(heading, other.records, typed=True))
+                for other in mail.elsewhere
+            ),
+        )
+
+    def _form(self, policy: type[MailPolicyForm]) -> Form:
+        form = self.policies[policy.SECTION].form
+        return Form(form, form.verb, note=form.note)
+
+    def _records(self, heading: str, records: tuple[ZoneRecord, ...], *, typed: bool = False) -> DataTable:
+        """The records themselves, each its name and what it says, edited from its row."""
+
+        here = self.request.get_full_path()
+        return short_list(
+            heading,
+            (
+                Row(
+                    (
+                        Cell(record.name, readout=True).beside(
+                            record.record_type if typed else None,
+                            "Null MX: this domain receives no mail"
+                            if is_null_mx(records)
+                            else Cell(record.content, readout=True, muted=True),
+                        ),
+                        Cell("" if record.priority is None or is_null_mx(records) else f"Priority {record.priority}"),
+                        Cell() if record.managed else Cell.toned("Not managed", Tone.ATTENTION),
+                    ),
+                    actions=(edit,) if record.managed and (edit := record.edit(here)) else (),
+                )
+                for record in records
+            ),
+        )
 
 
 _SECTIONS = (MailSendersForm.SECTION, MailFailuresForm.SECTION)
@@ -320,15 +394,13 @@ def _pin_action(name: str, pinned: bool) -> PageAction | None:
     first, and that page goes to the first managed domain.
     """
 
-    return PageAction.command(PIN, name, variant="off" if pinned else "on")
+    return PageAction.of(Press(PIN, name, variant="off" if pinned else "on"))
 
 
 class ZoneDetailView(RecordPageMixin, TemplateView):
     """One domain: every record in it, and what the zone currently says."""
 
-    template_name = "control_plane/zone_detail.html"
     resource = "domains"
-    context_object_name = "domain"
     url_kwarg = "zone"
 
     @cached_property
@@ -343,57 +415,118 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
         return (_pin_action(name, name in self.pins), *declaration_actions(declared))
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        domain = self.record
-        name = domain["name"]
-        here = self.request.get_full_path()
-        # The page's cut of the queue, which its head's Refresh reads again.
-        context["problems"] = problems_about(self.request.path, web_principal(self.request.user))
-        relationships, read_with = _page_relationships(
-            domain, relationships_for(Kind.ZONE.of(name), principal=web_principal(self.request.user))
-        )
+    def body(self):
+        """What stands in its way, what is known of it, its records, then what it relates to."""
+
+        domain, reader, here = self.record, web_principal(self.request.user), self.request.get_full_path()
+        name, declared = domain["name"], domain["declaration"]
+        # A page full of buttons that always fail is worse than one that says so once.
+        writes = public_dns_enabled()
+        found, read_with = _page_relationships(domain, relationships_for(Kind.ZONE.of(name), principal=reader))
         rows = [(record, _record_actions(record, here)) for record in domain["records"]]
-        every = every_item("domains", principal=web_principal(self.request.user), fields=["name", "url", "declaration"])
-        context.update(
-            {
-                # Every domain, so the switcher can reach an undeclared one
-                # without going back to a list to find it: pinned first, as
-                # the catalog sorts them.
-                "zones": [
+        return (
+            self._domains(),
+            Problems(),
+            None
+            if writes
+            else Notice("Read-only records", "Public DNS changes are off in HQ's settings.", tone="info"),
+            None if declared else self._undeclared(),
+            Section(name, Band(_insight_facts(domain, reader)), id="overview"),
+            *(
+                Piece(
+                    Partial.MODAL,
                     {
-                        "url": each["url"],
-                        "zone": each["name"],
-                        "pinned": each["name"] in self.pins,
-                        "managed": bool(each["declaration"]),
-                        "current": each["name"] == name,
-                    }
-                    for each in sorted(every, key=lambda each: (each["name"] not in self.pins, each["name"]))
-                ],
-                "adopt": (
-                    PageAction.post(ADOPT_ZONE, name, sends={"token": domain["adoption"]}, primary=True)
-                    if domain["adoption"]
-                    else None
-                ),
-                "record_kind": RECORD_KIND,
-                "inventory": inventory_state(),
-                # A deployment can have changing public DNS switched off. Where
-                # it is, every write below would be refused, and a page full of
-                # buttons that always fail is worse than a page that says so
-                # once.
-                "public_dns_enabled": public_dns_enabled(),
-                "records_lede": _records_lede(domain),
-                "records_table": records_table(
+                        "id": f"zone-{slugify(insight['label'])}",
+                        "title": insight["label"],
+                        "lede": insight["detail"],
+                        "body_template": "control_plane/_insight_rows.html",
+                        "table": short_list(
+                            insight["label"],
+                            (
+                                (Cell(each["title"], each["url"]).beside(Phrase(each["badge"], each["status"])),)
+                                for each in insight["rows"]
+                            ),
+                        ),
+                    },
+                    insight["label"],
+                )
+                for insight in domain["insights"]
+                if insight["rows"]
+            ),
+            Section(
+                "Records",
+                records_table(
                     [(record, actions) for record, actions in rows if not record["secondary"]],
                     [(record, actions) for record, actions in rows if record["secondary"]],
-                    managed=bool(domain["declaration"]),
+                    managed=bool(declared),
+                )
+                if rows
+                else Cell("No records.", muted=True),
+                lede=_records_lede(domain),
+                aside=_records_read(),
+                # Records already published are taken on by HQ's own read of a managed domain.
+                presses=(
+                    PageAction.of(
+                        Press(
+                            CREATE_CAPABILITY,
+                            given={"kind": RECORD_KIND, "zone": name},
+                            variant=RECORD_KIND,
+                            intent="Add record",
+                        ),
+                        primary=True,
+                    )
+                    if declared and writes
+                    else None,
                 ),
-                "relationships": relationships,
-                "read_with": read_with,
-                "insights": _insight_facts(domain, web_principal(self.request.user)),
-            }
+            ),
+            *relations(found, read_with=read_with),
+            *related(*referenced_by("zone", name, principal=reader)),
         )
-        return context
+
+    def _domains(self) -> Switch | None:
+        """Every domain, pinned first as the catalog sorts them, so an
+        undeclared one is reached without going back to a list to find it."""
+
+        every = every_item("domains", principal=web_principal(self.request.user), fields=["name", "url", "declaration"])
+        if len(every) < 2:
+            return None
+        zones = sorted(every, key=lambda each: (each["name"] not in self.pins, each["name"]))
+        return Switch(
+            "Domains",
+            tuple(
+                Choice(
+                    each["name"],
+                    each["url"],
+                    each["name"] == self.record["name"],
+                    mark="★" if each["name"] in self.pins else "",
+                    note="" if each["declaration"] else "not managed",
+                )
+                for each in zones
+            ),
+        )
+
+    def _undeclared(self) -> Notice:
+        """Why nothing on it can be changed here, and the press that takes it on where one may."""
+
+        token = self.record["adoption"]
+        adopt = (
+            PageAction.of(Press(ADOPT_ZONE, self.record["name"], sends={"token": token}), primary=True)
+            if token
+            else None
+        )
+        held = "Its connection's credential is read-only." if not adopt and self.record["observed_only"] else ""
+        return Notice("Read-only", held, (adopt,))
+
+
+def _records_read() -> Said:
+    """How old the records' reading is, or why there is none."""
+
+    for swept in inventory_state():
+        if swept["kind"] == RECORD_KIND:
+            return (
+                Cell.reading(reading=swept["age"]) if swept["read"] else Cell(swept["state_label"], title=swept["tip"])
+            )
+    return None
 
 
 # The fold the policy and verification records start in.
@@ -480,7 +613,7 @@ def _record_actions(record, here: str) -> tuple[PageAction, ...]:
     key = record["declaration"]
     offered = (
         Offered(edits=record["edits"]).edit(key, next=here),
-        PageAction.command(REMOVAL_CAPABILITY, key) if record["removes"] else None,
+        PageAction.of(Press(REMOVAL_CAPABILITY, key)) if record["removes"] else None,
     )
     return tuple(filter(None, offered))
 

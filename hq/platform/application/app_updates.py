@@ -49,6 +49,11 @@ lazy from .sequence_steps import Lines, Sequence
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
     from hq.domains.control_plane.observations.github import Upgrade
+    from hq.domains.control_plane.observations.public_registry import (
+        DigestRecord,
+        VulnerabilitiesRecord,
+        Vulnerability,
+    )
 
     from .dependency_updates import Branch
     from .workflow_contracts import ActionLink
@@ -69,9 +74,9 @@ class Pin:
     # tag names: what a scan reads. "" while neither says.
     digest: str
     # Its packages checked against OSV, None until they are.
-    checked: Mapping[str, Any] | None
+    checked: VulnerabilitiesRecord | None
     # What its publisher attached to that digest, None until read.
-    attested: Mapping[str, Any] | None = None
+    attested: DigestRecord | None = None
 
     @property
     def scanned(self) -> bool:
@@ -81,7 +86,7 @@ class Pin:
     def unlisted(self) -> bool:
         """Whether its publisher attached no package list, so no scan can check it."""
 
-        return self.attested is not None and not self.attested.get("packages")
+        return self.attested is not None and not self.attested.packages
 
     @property
     def said(self) -> str:
@@ -107,8 +112,8 @@ class AppUpdate:
     containers: tuple[Container, ...]
     # Of what makes each moved container vulnerable, what its new pin is
     # clear of; and what the new pins bring of their own. Worst first.
-    fixes: tuple[Mapping[str, Any], ...]
-    brings: tuple[Mapping[str, Any], ...]
+    fixes: tuple[Vulnerability, ...]
+    brings: tuple[Vulnerability, ...]
     checks: Checks | None
     # What its update run said it could not update, while its checks fail.
     artifact_problem: tuple[str, ...]
@@ -367,8 +372,8 @@ def _update(
         for item in running
         if any(_tail(path) in files for path in item.compose_files) and (not pins or _pin_of(item, pins))
     )
-    fixes: dict[str, Mapping[str, Any]] = {}
-    brings: dict[tuple[str, str], Mapping[str, Any]] = {}
+    fixes: dict[str, Vulnerability] = {}
+    brings: dict[tuple[str, str], Vulnerability] = {}
     for item in moved:
         pin = _pin_of(item, pins)
         if pin is None:
@@ -377,9 +382,9 @@ def _update(
             continue
         fixed, brought = weigh(item.standing, aim.tag, aim.advisories, aim.checked)
         for each in fixed:
-            fixes.setdefault(str(each.get("id", "")), each)
+            fixes.setdefault(each.id, each)
         for each in brought:
-            brings.setdefault((str(each.get("id", "")), str(each.get("package", ""))), each)
+            brings.setdefault((each.id, each.package), each)
     changed = pull.files
     named = {str(each.get("app") or "") for each in pull.apps or ()}
     return AppUpdate(
@@ -418,7 +423,7 @@ def _pin(service: str, before: ImageRef | None, after: ImageRef) -> Pin:
 def _pin_of(item: Container, pins: tuple[Pin, ...]) -> Pin | None:
     """The pin that moves ``item``: of its image, and of its service where both say one."""
 
-    service = str((item.runtime or {}).get("service", "") or "")
+    service = item.service
     name = item.standing.image.name
     for pin in pins:
         names = {pin.after.name, *((pin.before.name,) if pin.before else ())}
@@ -464,7 +469,7 @@ class UpdateAction:
         """Its control, drawn unusable with its capability's reason while the press would be refused."""
 
         named = UPDATE.naming(self.instance) if self.instance else {}
-        return PageAction.command(self.capability, self.target, primary=True, query={"next": back, **named})
+        return PageAction.of(Press(self.capability, self.target, {"next": back, **named}), primary=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -948,7 +953,7 @@ def _build(repository: Repository, app: str) -> Mapping[str, Any] | None:
 def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:
     """The image the default branch's head pins for ``item``, where it is not what runs."""
 
-    service = str((item.runtime or {}).get("service", "") or "")
+    service = item.service
     held = _at_head(repository, set(map(_tail, item.compose_files)), service)
     return first_step(item, (each for each in held if each.name == item.standing.image.name), lambda each: each)
 

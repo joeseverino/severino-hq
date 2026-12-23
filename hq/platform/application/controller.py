@@ -150,15 +150,27 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     )
 
 
-def _stopped(operation: OperationRequest, result: dict[str, Any]) -> None:
-    """End a run whose lease lapsed, or whose worker stopped before it
-    reported, as one whose outcome is unknown, whatever the worker said."""
+def _stopped(operation: OperationRequest, result: dict[str, Any], at: datetime | None = None) -> None:
+    """End a run whose lease lapsed, ``at`` the moment it did, or whose worker
+    stopped before it reported, as one whose outcome is unknown, whatever the
+    worker said."""
 
-    _end(operation, OperationRequest.State.CANCELLED, {**result, OUTCOME: ended_as(Ending.UNKNOWN)})
+    _end(operation, OperationRequest.State.CANCELLED, {**result, OUTCOME: ended_as(Ending.UNKNOWN)}, at)
+
+
+def _repeats(run: OperationRequest) -> bool:
+    return run.resource is not None and run.resource.spec.get("retry") == "safe"
+
+
+def put_back(run: OperationRequest) -> bool:
+    """Whether ``run`` waits its turn again once its lease ran out: its
+    manifest calls it safe to repeat, and its playbook is on."""
+
+    return _repeats(run) and run.resource is not None and run.resource.enabled
 
 
 def _fail_lapsed_runs(now) -> None:
-    """End each lapsed run its manifest does not call safe to repeat.
+    """End each lapsed run its manifest does not call safe to repeat (``_repeats``).
 
     A run may have changed machines before its worker stopped, so running it
     again could act twice. It ends cancelled, saved under its own id so each
@@ -170,11 +182,12 @@ def _fail_lapsed_runs(now) -> None:
         OperationRequest.objects.select_for_update()
         .select_related("resource")
         .filter(OPERATION_LAPSE.q(now), action=OperationRequest.Action.RUN)
-        .exclude(resource__spec__retry="safe")
     )
     for operation in lapsed:
+        if _repeats(operation):
+            continue
         with own_operation(operation):
-            _stopped(operation, {})
+            _stopped(operation, {}, operation.lease_expires_at)
 
 
 def release_lapsed(now) -> None:
@@ -194,7 +207,7 @@ def release_lapsed(now) -> None:
             When(called_off, then=Value(OperationRequest.State.CANCELLED)),
             default=Value(OperationRequest.State.QUEUED),
         ),
-        completed_at=Case(When(called_off, then=Value(now)), default=None),
+        completed_at=Case(When(called_off, then=F("lease_expires_at")), default=None),
         result=Case(When(called_off, then=Value(CALLED_OFF, output_field=JSONField())), default=F("result")),
         **RELEASED,
     )
@@ -729,17 +742,15 @@ def report_operation(
     run = operation.action == OperationRequest.Action.RUN
     if run and report.status:
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
-    if run != (report.outcome is not MISSING):
-        raise ValueError("A run reports how it ended, and nothing else does.")
+    if not run and any(said is not MISSING for said in (report.outcome, report.stated, report.preview)):
+        raise ValueError("Only a run reports how it ended, or what its playbook stated or changes.")
+    if run and report.outcome is MISSING:
+        raise ValueError("A run reports how it ended.")
     if report.outcome is not MISSING and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
     if report.stated is not MISSING:
-        if not run:
-            raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
     if report.preview is not MISSING:
-        if not run:
-            raise ValueError("Only a run reports what its playbook changes.")
         _hold_preview(operation, report.preview)
     scan = operation.action == OperationRequest.Action.SCAN
     tries = operation.action == OperationRequest.Action.TRY_LOGINS
@@ -768,13 +779,14 @@ def _finish(operation: OperationRequest, report: ControllerReport, result: dict[
     _end(operation, OperationRequest.State.SUCCEEDED if report.success else OperationRequest.State.FAILED, result)
 
 
-def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> None:
-    """End ``operation`` in ``state``, said by its one ending row (``work_ended``)
+def _end(operation: OperationRequest, state: str, result: dict[str, Any], at: datetime | None = None) -> None:
+    """End ``operation`` in ``state``, now or ``at`` the moment it stopped, said by its one ending row (``work_ended``)
     under the binding in force, so its record is written past its audit signal,
     then followed by what its workflow queues after it (``follow``)."""
 
     now = timezone.now()
-    fields = {"state": state, "result": result, "completed_at": now, "lease_expires_at": None, "claim_attempt": ""}
+    ended = at or now
+    fields = {"state": state, "result": result, "completed_at": ended, "lease_expires_at": None, "claim_attempt": ""}
     OperationRequest.objects.filter(pk=operation.pk).update(**fields, updated_at=now)
     for name, value in {**fields, "updated_at": now}.items():
         setattr(operation, name, value)
@@ -784,7 +796,7 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> Non
     message = said or operation.get_state_display()
     ok = state == OperationRequest.State.SUCCEEDED
     failure = Failure(message=message[:400], kind=str((outcome or {}).get("ending") or result.get("reason") or state))
-    seconds = (now - operation.claimed_at).total_seconds() if operation.claimed_at else 0
+    seconds = (ended - operation.claimed_at).total_seconds() if operation.claimed_at else 0
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, facets=() if ok else (failure,)))
     follow(operation)
     close_ended(operation)

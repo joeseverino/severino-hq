@@ -248,7 +248,7 @@ _ROWS = """{% load action_tags notice_tags %}{% if said %}<ul class="messages"><
 <p data-probe="other">{{ other }}</p>
 <div id="probe-strip" data-fragment="/probe-strip/"><p data-fragment-part="first">An example part of another region.</p></div>
 {% for line in lines %}<p>An example line {{ line }}.</p>{% endfor %}
-<ul class="list-rows" data-probe="rows">{% for row in rows %}<li data-row="{{ row.key }}"><span>Example {{ row.key }}</span>
+<ul data-probe="rows">{% for row in rows %}<li data-row="{{ row.key }}"><span>Example {{ row.key }}</span>
 {% if not forloop.first %}{% button "\u2191" offer=row.up look="glyph" title="Move up" %}{% endif %}
 {% if not forloop.last %}{% button "\u2193" offer=row.down look="glyph" title="Move down" %}{% endif %}
 {% button "\u00d7" offer=row.delete look="glyph" title="Delete" %}

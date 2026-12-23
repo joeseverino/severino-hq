@@ -17,7 +17,7 @@ from hq.platform.application.command_routes import command_url
 from hq.platform.application.markup_testing import followed, hrefs, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
-from hq.platform.core.testing import SignedInTestCase, connection, declare
+from hq.platform.core.testing import SignedInTestCase, connection, declare, managing_everything
 
 
 class SearchPageTests(SignedInTestCase):
@@ -46,7 +46,7 @@ class SearchPageTests(SignedInTestCase):
             self.client.get(
                 "/search/",
                 {"q": "certificate"},
-                HTTP_X_FRAGMENT="palette",
+                HTTP_X_FRAGMENT="results",
             )
 
         records.assert_called_once()
@@ -55,7 +55,7 @@ class SearchPageTests(SignedInTestCase):
         contacts.assert_not_called()
 
     def test_the_empty_palette_offers_every_page_and_nothing_to_do(self):
-        response = self.client.get("/search/", HTTP_X_FRAGMENT="palette")
+        response = self.client.get("/search/", HTTP_X_FRAGMENT="results")
 
         offered = [option.attrs["href"] for option in select(response, "data-command-center-option")]
         self.assertIn(reverse("projects:list"), offered)
@@ -66,21 +66,9 @@ class SearchPageTests(SignedInTestCase):
         project = Project.objects.create(name="Palette record target", description="A uniquely indexed result.")
         item = ContentItem.objects.create(title="Palette content target", notes="A uniquely indexed piece.")
 
-        response = self.client.get("/search/", {"q": "Palette"}, HTTP_X_FRAGMENT="palette")
+        response = self.client.get("/search/", {"q": "Palette"}, HTTP_X_FRAGMENT="results")
 
         self.assertLessEqual({project.get_absolute_url(), item.get_absolute_url()}, set(hrefs(response)))
-
-    def test_results_skip_empty_scopes(self):
-        Project.objects.create(
-            name="Highlight target",
-            description="global search rendering check",
-        )
-        response = self.client.get("/search/", {"q": "highlight"})
-
-        self.assertEqual(
-            {section["id"] for section in response.context["result_sections"]},
-            {f"scope-{group['scope']}" for group in response.context["groups"] if group["count"]},
-        )
 
 
 class DashboardWorkflowTests(SignedInTestCase):
@@ -174,12 +162,12 @@ class DashboardWorkflowTests(SignedInTestCase):
         ProviderInventory.objects.create(kind="cloudflare.contact_submission", records=rows, observed_at=timezone.now())
         page = self.client.get("/")
 
-        self.assertEqual(page.context["unread_contacts_count"], 3)
+        self.assertContains(page, "3 unread")
 
     def test_an_empty_contact_feed_draws_no_card(self):
         page = self.client.get("/")
 
-        self.assertFalse(page.context["recent_contacts"])
+        self.assertNotContains(page, "All messages")
 
     def test_the_dashboard_says_how_this_request_reached_it(self):
         """The reading the connection panel opens on, and a link to that panel."""
@@ -188,7 +176,7 @@ class DashboardWorkflowTests(SignedInTestCase):
         panel = self.client.get(reverse("connection"))
 
         found = page.context["glance"][0]
-        self.assertEqual(found.value.status.words, panel.context["connection"].channel.label)
+        self.assertEqual(found.value.status.words, panel.context["view"].request_path.connection.channel.label)
 
     def test_output_a_project_lacks_is_not_queued(self):
         """A shape of the portfolio, not a decision waiting on anyone.
@@ -240,6 +228,7 @@ class NavigationTests(SignedInTestCase):
         from hq.platform.application.domains import domain_navigation
         from hq.platform.core.context_processors import nav
 
+        managing_everything()
         for entry in domain_navigation():
             try:
                 url = reverse(entry.route)

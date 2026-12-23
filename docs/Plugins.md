@@ -148,8 +148,8 @@ and the signatures, fields, enum members and public methods behind it. An
 extension's binding to a renamed field or a new required parameter is a change
 this repository's suite cannot otherwise see, so `lint:sdk-breaking` reads the
 SDK at the change's base and here with Griffe and fails on each change that
-breaks a caller, named by file and line, unless `PLUGIN_API_VERSION` differs
-from the base's or from main's, the one released extensions speak. A branch
+breaks a caller, named by file and line, unless `PLUGIN_API_VERSION` is past
+the one main's tip speaks, which released extensions are built against. A branch
 moves it once, to main's next, so a release asks each extension to move once
 whatever it breaks, and a second move fails the gate. An addition passes with nothing to regenerate. Types, a
 pydantic field turning required, a class attribute's default type and a name
@@ -168,10 +168,9 @@ at every depth, so an unknown JSON key fails at the boundary instead of being
 dropped. `CapabilitySpec` refuses a command that carries a Pydantic config
 of its own (a `BaseModel`, or a type under `with_config`), which would hold
 over HQ's.
-Class-based views inherit
-`CapabilityRequiredMixin` and declare `required_capability`; function views use
-`@capability_required(...)`. Either only names the capability, which the page
-reads under beside the host's `read`. The host's page gate refuses a person who
+A view inherits
+`CapabilityRequiredMixin` and declares `required_capability`, which names the
+capability the page reads under beside the host's `read`. The host's page gate refuses a person who
 does not hold both, and records the refusal, before the view runs. It also refuses to serve a mixin view that names none. Each route
 an extension mounts names one of its own `operator_capabilities`, and a view
 that `runs` a command names one the command requires
@@ -679,8 +678,8 @@ told only to a reader of what the extension declares. A finding about one of
 its records names it in `about`, the row's reference
 (`hq_sdk.references.reference_to(row)`, for a model that declares
 `referable`), and leaves `subject` empty; `subject` is an estate node. HQ
-links the finding's title to the record's page, which draws it with
-`{% open_problems %}`, and leads its line elsewhere with the record's name.
+links the finding's title to the record's page, which draws it
+(`hq_sdk.pages.RecordPageMixin`), and leads its line elsewhere with the record's name.
 It tells the finding only to a reader the record is named to: one without the
 `requires` of its `Referable` is told nothing of it, and the queue holds it to
 that capability too. `part` tells apart several findings of one rule about one
@@ -807,7 +806,10 @@ NOTE = Target(noun="note", find=stored(Note, "slug"), sent_as="slug", resource="
 ```
 
 `find` answers the record a caller's name names, or None, which HQ refuses as
-not found; `stored(Model, "field")` finds a row. `sent_as` is how a call names
+not found; `stored(Model, "field")` finds a row, and a press drawn for each of
+a page's rows finds its own in one read of them all. A `find` of another shape
+that queries for each name declares `shared`, the same answer from one read.
+`sent_as` is how a call names
 one, a key of `TARGET_KINDS`, and `named_by` its words where the key's own do
 not fit. HQ derives the form's label and help from it. `resource` is the
 `ResourceSpec` that lists those records, narrowed by `query`, which HQ checks
@@ -1093,22 +1095,24 @@ Every view model `hq_sdk.ui` hands an extension says its values in words. It
 raises `ValueError` where it is built on a date-time
 stamp, a dumped record or list, a bare `True` or `False`, markup, a flag or
 `None` where text belongs, or a field's snake_case name as a label. A moment
-goes in its typed field (`ListRow.at`, `Insight.since`) or through
+goes in its typed field (`Cell.moment`) or through
 `hq_sdk.ui.when`.
 
-A page extends a frame and fills its blocks. It never extends `base.html` or
-draws its own head: the view declares the page (`hq_sdk.pages`). A head action
+A page returns what it shows as the parts of its `body` (`hq_sdk.pages`), and
+writes no template: the host draws them, and the head the view declares. A head action
 that opens a dialog declares that as well,
-`PageAction("Import", url, modal=PageDialog("import", "Import records", "notes/_import_form.html"))`,
-which `page.html` draws once with the page's context. A head action may also be
+`PageAction("Import", url, modal=PageDialog("import", "Import records", body=(Form(...),)))`,
+which `page.html` draws once. A head action may also be
 the control `hq_sdk.outbound.ask` returns, so `get_page_actions` returns
-`PageAction`s and those controls. A POST action sends
-its `value` as its `field`. One that must also send what it acts on, an
-identifier that may be any string, names it in `fields`
-(`fields={"client_id": client_id}`). It is then a form of its own, never
-drawn inside another.
+`PageAction`s and those controls. A command's button is a press the page
+names and HQ offers, `PageAction.of(Press("example.review", key))`, with
+`Press` from `hq_sdk.workflows`: its words, address and refusal are the
+command's, and it is None for a reader who may not run it. `modal=` opens the
+command's form in a dialog. What a press posts it names in `sends`
+(`sends={"status": "read"}`). One that sends more than one value is a form of
+its own, never drawn inside another.
 
-A page may fill `{% block print_footer %}` with the date and provenance its printed copy needs. The page frame shows it only on paper.
+A page's `printed` is the date and provenance its printed copy needs. The page frame shows it only on paper.
 
 Where the page sits is declared too. `page_trail` is every crumb above it, from
 the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
@@ -1149,15 +1153,16 @@ Where a row holds anything back, the table
 draws its toggle. `region` says what it draws with no rows (`empty`) and the
 box it fits; a table's `rows` or its `groups` of rows stand under its headings.
 
-A row edited on the page declares its editor on the cell
-(`Cell(editor=RowEditor(form, row.pk, label="Correct distance", action=url,
-verb="Save distance", initial={"distance_miles": row.miles}))`). It draws a link
-to the page with that row's editor open (`?edit=<key>`). On that page the
+A row edited on the page declares its editor on the row
+(`Row(cells, editor=RowEditor(form, row.pk, label="Correct distance", action=url,
+verb="Save distance", initial={"distance_miles": row.miles}))`), which a list
+page gives in `table_row`. It draws a press in the row's controls, to the page
+with that row's editor open (`?edit=<key>`). On that page the
 table moves the form into the line beneath the row and opens the row, with
 script or without. `form` is the one form the view declares for the table. It
 is drawn for the open row alone, with the values given by field name, or as
 it was sent when it is bound, and its ids carry the row's key. With script
-the link, the form and its Cancel are answered in the table's region. The
+the press, the form and its Cancel are answered in the table's region. The
 form posts `next`, the page with the editor closed, for the view to return to.
 
 A state is `{% status state %}`, a pill said in sentence case in the tone of
@@ -1293,7 +1298,7 @@ one as it is made. The view names `result_key` and `identity_attr`, how the
 answer nests the record and the field its commands target it by,
 `listed_route`, where Cancel leads from a new one, and `field_order` where
 the command's order is not a person's. It closes with the create's words, or
-Save changes, on `form_page.html`. A single-row record, whose update takes no
+Save changes. A single-row record, whose update takes no
 target, is one `UpdateView` naming the one command as both: it opens on the
 row, or as the set-up while none is stored, and returns to the row's
 `get_absolute_url`.
@@ -1646,10 +1651,10 @@ class Note(models.Model):
   reference. `role` lets a host field take the model without naming it. `note`
   names an attribute that tells two rows of one name apart, said beside the
   name in a form's choices only where another row shares it.
-- **Showing one.** `{% reference note "about" as thing %}` then
-  `{% entity thing %}`. A reference that names nothing is its stored name as
-  plain text, never an error.
-- **Both ends.** `{% referenced_by note %}` on the note's page lists every row
+- **Showing one.** `reference_of(note, "about", principal=reader)` is a fact's
+  value. A reference that names nothing is its stored name as plain text,
+  never an error.
+- **Both ends.** The note's page (`RecordPageMixin.closing`) lists every row
   of every installed model that names it, each under its field's `heading`, in
   one statement. `shows` are the columns a line is built from: its link is
   `str(row)` to `row.get_absolute_url()`, and `note` an attribute that says a
@@ -1667,11 +1672,12 @@ class Note(models.Model):
   rules: one finding per row, told to its reader, and about the row where its
   model declares `referable`, so the row's page draws it.
 
-A record's page draws what HQ derives about the record with three public
-parts, as the host's record pages do: `{% open_problems %}` for what is open
-about it (found by the page's own address), `{% referenced_by row %}` for
-what names it, and `{% record_history row %}` for its latest changes, read
-from the audit log for a model `hq_sdk.audit.register_audit` audits.
+A record's page is `hq_sdk.pages.RecordPageMixin`, as the host's are: it
+names the `resource` whose read opens it and the `model` its row is stored as.
+It draws what is open about the record (found by the page's own address), and
+its `body` ends with `*self.closing()`: what names it, then its latest
+changes, read from the audit log for a model `hq_sdk.audit.register_audit`
+audits.
 
 ## Calendar sources
 
@@ -1771,9 +1777,9 @@ Each read stores, on each event, the reference to the row the first kind (in
 the order of their kinds) names that exists, with its name; an identity no
 row has links nothing, and the next read links it once the row exists. The
 function runs on text a stranger wrote, so it only reads it: it answers an
-identity, and the host checks that against the kind's rows. `{%
-referenced_by course %}` then lists the course's events under "On the
-calendar", each to its day. `events_about(courses)` reads the events of
+identity, and the host checks that against the kind's rows. The course's
+page (`closing`) then lists its events under "On the calendar", each to its
+day. `events_about(courses)` reads the events of
 many rows in one query, so a page or finding over every course costs the same
 as one: it answers each row with its events from today on as `CalendarEvent`s,
 nearest first, every row a key. An extension that draws those events as a

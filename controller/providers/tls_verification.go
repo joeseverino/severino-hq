@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -33,60 +32,6 @@ func nameSet(names []string) map[string]bool {
 		set[name] = true
 	}
 	return set
-}
-
-// daysUntil is days left to the nearest day; negative only once past.
-func daysUntil(when, now time.Time) int {
-	left := when.Sub(now).Seconds() / 86400
-	if left < 0 {
-		return int(math.Floor(left))
-	}
-	if left > 0 {
-		return max(1, int(math.Floor(left+0.5)))
-	}
-	return 0
-}
-
-// expiryWords says when something runs out, from a daysUntil count, as HQ's
-// moments.expiry_words does: "expires in 3 days", "expires today", "expired
-// today", "expired 4 days ago". A past expiry is a past tense, never a count
-// below nothing. testdata/expiry-words.json holds the two to one table.
-func expiryWords(days int) string {
-	if days > 0 {
-		return "expires in " + daySpan(days)
-	}
-	if days == 0 {
-		return "expires today"
-	}
-	// daysUntil counts a moment past by under a day as -1, so the whole days
-	// since are one fewer.
-	if since := -days - 1; since > 0 {
-		return "expired " + daySpan(since) + " ago"
-	}
-	return "expired today"
-}
-
-// daysSaidAsDays is HQ's moments.DAYS_SAID_AS_DAYS: up to it a length is
-// counted in days, past it in calendar months, then years.
-const daysSaidAsDays = 90
-
-// daySpan is a whole number of days as HQ's moments.Span says it: the largest
-// unit it holds whole and that unit alone, calendar months counted from the
-// start of 2000 as Span counts them.
-func daySpan(days int) string {
-	count, unit := days, "day"
-	if days > daysSaidAsDays {
-		start := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
-		end := start.AddDate(0, 0, days)
-		count, unit = (end.Year()-start.Year())*12+int(end.Month()-start.Month()), "month"
-		if count >= 12 {
-			count, unit = count/12, "year"
-		}
-	}
-	if count != 1 {
-		unit += "s"
-	}
-	return strconv.Itoa(count) + "\u00a0" + unit
 }
 
 // npmCoveredHosts is the serving proxy hosts with a name the certificate covers.
@@ -192,50 +137,16 @@ func isProviderError(err error) bool {
 	return errors.As(err, &provider)
 }
 
-func tlsConditions(spec runtime.TLSCertificateSpec, observations []runtime.TLSObservation, unverified []string, unreachable []runtime.TLSUnreachable, daysRemaining int) []Condition {
-	conditions := []Condition{}
-	fingerprints := map[string]bool{}
-	for _, item := range observations {
-		fingerprints[item.FingerprintSha256] = true
-	}
-	if len(fingerprints) > 1 {
-		conditions = append(conditions, Condition{Type: runtime.ConditionDrifted, Status: true, Reason: "ConsumerMismatch", Message: "Sites are serving different certificates."})
-	}
-	if daysRemaining <= spec.RenewalWindowDays {
-		conditions = append(conditions, Condition{Type: runtime.ConditionDegraded, Status: true, Reason: "ExpiringSoon", Message: "A certificate a site serves " + expiryWords(daysRemaining) + "."})
-	}
-	if len(unverified) > 0 {
-		conditions = append(conditions, Condition{Type: runtime.ConditionDegraded, Status: true, Reason: "ConsumerUnverified", Message: "No name to check is set for: " + strings.Join(unverified, ", ")})
-	}
-	if len(unreachable) > 0 {
-		missed := make([]string, 0, len(unreachable))
-		for _, item := range unreachable {
-			if item.Domain != "" {
-				missed = append(missed, item.Domain)
-			} else {
-				missed = append(missed, item.Consumer)
-			}
-		}
-		conditions = append(conditions, Condition{Type: runtime.ConditionDegraded, Status: true, Reason: "ConsumerUnreachable", Message: "Could not be read: " + strings.Join(missed, ", ")})
-	}
-	if len(conditions) == 0 {
-		return []Condition{condition(runtime.ConditionReady, "Verified", "Every site is serving this certificate.")}
-	}
-	return conditions
-}
-
-// reconcileTLS reads what every consumer serves and judges it.
-func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificateSpec) (Result, *runtime.TLSCertificateStatus, error) {
+// servedTLS reads what every consumer serves.
+func (r *Registry) servedTLS(ctx context.Context, spec runtime.TLSCertificateSpec) (*runtime.TLSCertificateStatus, error) {
 	observations := []tlsReading{}
-	unverified := []string{}
 	unreachable := []runtime.TLSUnreachable{}
 	for _, consumer := range spec.Consumers {
 		domains, err := r.tlsConsumerDomains(ctx, consumer, spec)
 		if err != nil {
-			return Result{}, nil, err
+			return nil, err
 		}
 		if len(domains) == 0 {
-			unverified = append(unverified, consumer.Name)
 			continue
 		}
 		read, missed := r.readTLSConsumer(ctx, consumer, domains)
@@ -248,9 +159,9 @@ func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificate
 			for _, item := range unreachable {
 				reasons = append(reasons, item.Reason)
 			}
-			return Result{}, nil, &ProviderError{Message: "no service that serves the certificate could be reached: " + strings.Join(reasons, "; ")}
+			return nil, &ProviderError{Message: "no service that serves the certificate could be reached: " + strings.Join(reasons, "; ")}
 		}
-		return Result{}, nil, &ProviderError{Message: "no domains to verify TLS on were set"}
+		return nil, &ProviderError{Message: "no domains to verify TLS on were set"}
 	}
 	soonest, newest := observations[0], observations[0]
 	for _, item := range observations[1:] {
@@ -261,10 +172,6 @@ func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificate
 			newest = item
 		}
 	}
-	expiry, err := time.Parse(time.RFC3339, soonest.NotAfter)
-	if err != nil {
-		return Result{}, nil, &ProviderError{Message: "certificate expiry unreadable", Err: err}
-	}
 	verified := make([]string, 0, len(observations))
 	served := make([]runtime.TLSObservation, 0, len(observations))
 	for _, item := range observations {
@@ -272,7 +179,7 @@ func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificate
 		served = append(served, item.TLSObservation)
 	}
 	slices.Sort(verified)
-	status := &runtime.TLSCertificateStatus{
+	return &runtime.TLSCertificateStatus{
 		Issuer:               newest.Issuer,
 		NotAfter:             soonest.NotAfter,
 		ArtifactNotAfter:     newest.NotAfter,
@@ -281,13 +188,7 @@ func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificate
 		VerifiedDomains:      verified,
 		Consumers:            served,
 		UnreachableConsumers: unreachable,
-	}
-	return Result{
-		Changed:    false,
-		Status:     status,
-		Conditions: tlsConditions(spec, served, unverified, unreachable, daysUntil(expiry, r.Now())),
-		Message:    "Checked what each site serves.",
-	}, status, nil
+	}, nil
 }
 
 // A renewal's verification policy must fall inside the contract's bounds, in seconds.
@@ -374,19 +275,19 @@ func unserved(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateSta
 }
 
 // verifyTLSDeployment reads every consumer until each serves the expected certificate.
-func (r *Registry) verifyTLSDeployment(ctx context.Context, spec runtime.TLSCertificateSpec, expected string) (Result, *runtime.TLSCertificateStatus, error) {
+func (r *Registry) verifyTLSDeployment(ctx context.Context, spec runtime.TLSCertificateSpec, expected string) (*runtime.TLSCertificateStatus, error) {
 	timeout, interval, err := tlsVerificationPolicy(ctx)
 	if err != nil {
-		return Result{}, nil, err
+		return nil, err
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		result, status, err := r.reconcileTLS(ctx, spec)
+		status, err := r.servedTLS(ctx, spec)
 		if err != nil {
-			return Result{}, nil, err
+			return nil, err
 		}
 		if consumersServe(spec, status, expected) {
-			return result, status, nil
+			return status, nil
 		}
 		if !time.Now().Before(deadline) {
 			evidence := runtime.TLSVerificationEvidence{ExpectedFingerprintSha256: expected, Consumers: []runtime.TLSVerificationEvidenceServedInstead{}}
@@ -404,13 +305,13 @@ func (r *Registry) verifyTLSDeployment(ctx context.Context, spec runtime.TLSCert
 			for _, consumer := range consumers {
 				details = append(details, failing[consumer]...)
 			}
-			return Result{}, nil, &ProviderError{
+			return nil, &ProviderError{
 				Message: fmt.Sprintf("%d of %d services did not start serving the certificate within %ds: %s", len(failing), len(spec.Consumers), int(timeout.Seconds()), strings.Join(details, "; ")),
 				Status:  evidence,
 			}
 		}
 		if err := clock.Sleep(ctx, interval); err != nil {
-			return Result{}, nil, err
+			return nil, err
 		}
 	}
 }

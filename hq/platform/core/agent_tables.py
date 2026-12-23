@@ -5,10 +5,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row, RowEditor
+from hq.platform.application.pieces import Partial
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row, RowEditor
 from hq.platform.application.ui import counted, measured
 from hq.platform.core.templatetags.value_tags import interface_label
 
@@ -27,6 +29,11 @@ def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
     return DataTable("Needs approval", (Field("Device"),), rows)
 
 
+# What an agent that signs in as itself is given, each value by its label.
+type Values = tuple[tuple[str, str], ...]
+# An agent, what may be done to it, its grant's editor, and what it is given.
+type AgentRow = tuple[AgentStanding, Any, RowEditor | None, Values]
+
 _AGENT_COLUMNS = (
     Field("Agent", kind="identifier"),
     Field("Access", kind="status"),
@@ -35,46 +42,59 @@ _AGENT_COLUMNS = (
 )
 
 
-def agents(found: Sequence[tuple[AgentStanding, Any, RowEditor | None]]) -> DataTable:
+def agents(found: Sequence[AgentRow]) -> DataTable:
     """Each agent HQ has seen: what it is, whether its tokens are let in and
     what of its grant HQ lets it use, with a machine's grant chosen there,
     when it was last seen and what it did, and in its detail what it holds."""
 
-    rows = tuple(_agent(standing, actions, editor) for standing, actions, editor in found)
+    rows = tuple(_agent(*each) for each in found)
     return DataTable("Agents", _AGENT_COLUMNS, rows)
 
 
-def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None) -> Row:
+def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, values: Values) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id, "admission": standing.admission.name.lower()}
     if identity.blocked_at:
         data["blocked"] = ""
-    # An agent named by a metadata document reads as the name it gives
-    # itself, and its open line says the document's address.
+    # An agent reads as its client's name, and its open line says the id.
     named = standing.name != identity.client_id
     name = Cell(
         standing.name if named else "",
         quoted="" if named else f"`{identity.client_id}`",
         header=True,
         lines=_dotted(_about(standing)),
-        below=_held(standing),
+        below=(*_held(standing, given=bool(values)), *_given(values)),
     )
     # Whether it is let in, then of what it may hold: in force, beyond its
     # person's role, and what a new sign-in would add.
     access = [Cell.state(standing.admission)]
     if standing.in_force:
-        access.append(Cell(f"{len(standing.in_force)} of {len(standing.in_force) + len(standing.missing)}", muted=True))
+        access.append(Cell(_how_much(standing), muted=True))
         if standing.beyond_role:
             access.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
         if standing.missing:
             access.append(Cell(f"{len(standing.missing)} more after a new sign-in", muted=True))
+    if standing.undeclared:
+        access.append(Cell(f"{len(standing.undeclared)} more in Pocket ID", muted=True))
     cells = (
         name,
-        Cell(lines=tuple(access), sort=str(standing.admission.tone.rank), editor=editor),
-        Cell(moment=identity.last_seen),
+        Cell(lines=tuple(access), sort=str(standing.admission.tone.rank)),
+        Cell(moment=identity.last_seen if standing.called else None),
         _activity(standing.activity, standing.streams),
     )
-    return Row(cells, actions=actions, data=data)
+    return Row(cells, actions=actions, editor=editor, data=data)
+
+
+def _how_much(standing: AgentStanding) -> str:
+    """What of HQ it may use: one permission by its title, a machine's by how
+    many it was given, and a person's agent's out of what its person could give."""
+
+    held = len(standing.in_force)
+    if held == 1 and not standing.missing:
+        return in_words(standing.in_force[0])
+    if standing.identity.person_key:
+        return f"{held} of {held + len(standing.missing)}"
+    return counted(held, "permission")
 
 
 def _about(standing: AgentStanding) -> list[Cell]:
@@ -90,19 +110,34 @@ def _about(standing: AgentStanding) -> list[Cell]:
         said.append(Cell(f"Signs in {identity.get_signs_in_display().lower()}"))
     if identity.interfaces:
         said.append(Cell(f"Over {interface_label(identity.interfaces)}"))
+    if standing.secret:
+        said.append(Cell("Replace its secret with a key", f"{standing.page}#credentials", external=True))
     if standing.devices:
         said.append(Cell(f"From {counted(len(standing.devices), 'device')}", f"#devices-{identity.pk}"))
     return said
 
 
-def _held(standing: AgentStanding) -> tuple[Below, ...]:
-    """What its row opens to: its block, its person's role, the streams it
-    holds open, and the permissions it holds, holds beyond its role or lacks."""
+def _given(values: Values) -> Iterable[Below]:
+    """What the agent is set up with, each value under its label with its Copy."""
+
+    return (
+        Below(label, (Cell(piece=Piece(Partial.COMMAND, {"text": value}, words=value)),)) for label, value in values
+    )
+
+
+def _held(standing: AgentStanding, *, given: bool) -> tuple[Below, ...]:
+    """What its row opens to: its client's id unless it is among the values
+    ``given``, its block, its person's role, the streams it holds open, and
+    the permissions it holds, holds beyond its role or lacks."""
 
     identity = standing.identity
     lines = []
-    if standing.name != identity.client_id:
-        lines.append(Cell("Metadata document", parts=Listed(_code(identity.client_id), join="spaced")))
+    there = Cell("Open in Pocket ID", standing.page, external=True)
+    if given:
+        lines.append(there)
+    elif standing.page or standing.name != identity.client_id:
+        client = Listed(_code(identity.client_id), there if standing.page else None, join="spaced")
+        lines.append(Cell("Client", parts=client))
     if identity.blocked_at:
         lines.append(Cell(_by(f"Blocked {when(identity.blocked_at)}", identity.blocked_by)))
     if person := identity.person:
@@ -128,12 +163,16 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
             )
         )
     if standing.in_force:
-        lines.append(Cell("Permissions:", parts=_codes(standing.in_force)))
+        lines.append(Cell("Permissions:", parts=_titles(standing.in_force)))
     if standing.beyond_role and identity.person is not None:
         said = f"Granted, but beyond {identity.person.get_username()}'s role:"
-        lines.append(Cell(said, parts=_codes(standing.beyond_role)))
+        lines.append(Cell(said, parts=_titles(standing.beyond_role)))
     if standing.missing and standing.in_force:
-        lines.append(Cell("Not in its token:", parts=_codes(standing.missing), data={"missing": ""}))
+        lines.append(Cell("Not in its token:", parts=_titles(standing.missing), data={"missing": ""}))
+    if standing.undeclared:
+        lines.append(
+            Cell("In Pocket ID, not granted here:", parts=_titles(standing.undeclared), data={"undeclared": ""})
+        )
     if fix := _fix(standing):
         lines.append(fix)
     return (Below("", tuple(lines)),) if lines else ()
@@ -158,8 +197,8 @@ def _fix(standing: AgentStanding) -> Cell | None:
     return Cell("Grant HQ's permissions to", parts=grant, data={"missing": ""})
 
 
-def _codes(names: Iterable[str]) -> Listed[Cell]:
-    return Listed(*(_code(name) for name in names), join="spaced")
+def _titles(permissions: Iterable[str]) -> Listed[Cell]:
+    return Listed(Cell(", ".join(in_words(key) for key in permissions)), join="spaced")
 
 
 def _code(name: str) -> Cell:

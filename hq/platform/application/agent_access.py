@@ -8,7 +8,9 @@ import logging
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, Literal, TypedDict
+from itertools import chain
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict
+from urllib.parse import quote
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
@@ -22,12 +24,15 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
     API_RECORD,
     DEFAULT_SIGNING,
     PocketIDAPIStatus,
+    PocketIDClient,
+    in_words,
     listed,
 )
 from hq.domains.control_plane.providers import reported, validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
     DEVICE_INTERFACE,
+    NEEDS_A_PERSON,
     Capability,
     Principal,
     agent_grantable,
@@ -40,7 +45,7 @@ lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from . import agent_devices
 from .agent_devices import DeviceStanding
-from .agent_registry import identity_of
+from .agent_registry import identities, identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
 from .checks import Need, require
 from .command_fields import REGISTERED, Describe
@@ -60,6 +65,7 @@ from .ui import ended
 lazy from .capabilities import capability_registry
 lazy from .derived_inputs import Blocked, blocked as derived_blocked
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
+lazy from .tables import Cell, Fact
 
 logger = logging.getLogger("severino.agents")
 
@@ -218,6 +224,13 @@ def agents_paused() -> bool:
     return bool(row and row.paused)
 
 
+@projected
+def pause_drawn() -> bool:
+    """The switch as a page draws it, its menu and its control from one read. No door asks this."""
+
+    return agents_paused()
+
+
 @dataclass(frozen=True, slots=True)
 class AgentAccessCommand:
     """Whether every agent is paused."""
@@ -265,13 +278,27 @@ class AgentBlocked(TypedDict):
     blocked: Annotated[bool, Describe("Whether the agent is blocked now.")]
 
 
-AGENT = Target(noun="agent", find=lambda subject: identity_of(str(subject)).first(), named_by="client ID")
+AGENT = Target(
+    noun="agent",
+    find=lambda subject: identity_of(str(subject)).first(),
+    shared=lambda subject: identities().get(str(subject)),
+    named_by="client ID",
+)
 # A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
 CLIENT = Target(noun="client", find=str, sent_as="client_id")
 
 
 def _subject(row: AgentIdentity) -> str:
     return subject_of(row.client_id, row.person_key)
+
+
+def _kept_in_pocket_id(row: AgentIdentity) -> tuple[Fact, ...]:
+    """The client a removal leaves in Pocket ID, linked there, since HQ deletes none."""
+
+    if not (page := client_page(row.client_id)):
+        return ()
+    name = agent_name(row, client_names())
+    return (Fact("Stays in Pocket ID", Cell(name, page, external=True), "Delete it there to end its sign-in"),)
 
 
 def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, current: AgentIdentity) -> AgentBlocked:
@@ -377,64 +404,132 @@ def applied(api: ManagedResource) -> PocketIDAPIStatus:
     return reported(api, PocketIDAPIStatus)
 
 
-@projected
 def client_names() -> Mapping[str, str]:
-    """The name each agent named by a metadata document gives itself, by its
-    client id, as the last apply found them; none where it cannot be read.
-    Read once however many agents a page names."""
+    """The name Pocket ID lists each client by, by its client id, as the last apply found it."""
 
-    try:
-        record = declared()
-        return applied(record).names if record else {}
-    except DatabaseError, ValidationError:
-        return {}
+    api = _granted()
+    return api.status.names if api is not None else {}
 
 
-type GrantStanding = Literal["granted", "granting", "none", ""]
+def client_read(client_id: str) -> PocketIDClient | None:
+    """``client_id`` as the last apply found it in Pocket ID; None where it read none."""
+
+    api = _granted()
+    return next((each for each in api.status.agents if each.client == client_id), None) if api else None
+
+
+def client_page(client_id: str) -> str:
+    """The page of ``client_id`` in Pocket ID, or "" where the last apply found none."""
+
+    api = _granted()
+    if api is None or client_id not in api.status.names:
+        return ""
+    return f"{api.issuer}/settings/admin/clients/{quote(client_id, safe='')}"
+
+
+def machine_clients() -> frozenset[str]:
+    """Each client that signs in to HQ as itself, called yet or not: those
+    Pocket ID lists, and those HQ grants, which it may list no more."""
+
+    if (api := _granted()) is None:
+        return frozenset()
+    granted = (client for client, grant in api.grants.items() if grant.get("machine"))
+    return frozenset(chain((client.client for client in api.status.agents if client.itself), granted))
+
+
+type GrantStanding = Literal["granted", "granting", "absent", "none", ""]
 
 
 def grant_standing(identity: AgentIdentity) -> GrantStanding:
     """Whether HQ grants ``identity``'s client what its kind of token asks
     for: a person's agent on their behalf, a machine's as itself. Granted
     once Pocket ID holds it, granting while HQ declared it and Pocket ID has
-    not, none while HQ declares nothing for it, and "" while HQ manages no API
-    there to know. A metadata document's agents share the grant Pocket ID
+    not, absent where a machine's client is gone from there, none while HQ
+    declares nothing for it, and "" while HQ manages no API there to know. A metadata document's agents share the grant Pocket ID
     gives every document."""
 
-    found = _grants()
-    if found is None:
+    if (api := _granted()) is None:
         return ""
-    held, granted, documents = found
     client = identity.client_id
     if not REGISTERED.fullmatch(client):
-        return "granted" if documents and identity.person_key else "none"
-    grant = held.get(client) or {}
+        return "granted" if api.status.documents and identity.person_key else "none"
+    grant = api.grants.get(client) or {}
     if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
         return "none"
-    return "granted" if client in granted else "granting"
+    read = client_read(client)
+    if not identity.person_key and api.status.read:
+        if read is None:
+            return "absent"
+        if read.itself:
+            return "granted" if set(grant["machine"]) <= set(read.holds) else "granting"
+    return "granted" if client in api.status.granted else "granting"
 
 
 def machine_grant(client_id: str) -> tuple[str, ...]:
     """The permissions HQ declares ``client_id`` holds as itself."""
 
-    found = _grants()
-    return tuple((found[0].get(client_id) or {}).get("machine") or ()) if found else ()
+    api = _granted()
+    return tuple((api.grants.get(client_id) or {}).get("machine") or ()) if api else ()
+
+
+class _Granted(NamedTuple):
+    """What HQ declares of its agents' clients, and what the last apply found of them."""
+
+    issuer: str
+    grants: Mapping[str, Any]
+    status: PocketIDAPIStatus
 
 
 @projected
-def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
-    """The grants HQ declares by client, the clients Pocket ID holds a grant
-    for, and whether it admits metadata documents; None while HQ manages no
-    API there. Read once however many agents a page names."""
+def _granted() -> _Granted | None:
+    """None while HQ manages no API in Pocket ID. Read once however many
+    agents a page names."""
 
     try:
-        record = declared()
-        if record is None:
+        if (record := declared()) is None:
             return None
-        status = applied(record)
-        return record.spec.get("grants") or {}, frozenset(status.granted), status.documents
+        return _Granted(record.spec["issuer"], record.spec.get("grants") or {}, applied(record))
     except DatabaseError, ValidationError:
         return None
+
+
+def machine_grantable() -> frozenset[str]:
+    """Every permission a machine's agent could use: one that keeps something
+    of a person's is refused it whatever its grant."""
+
+    return agent_grantable() - NEEDS_A_PERSON
+
+
+class Permission(NamedTuple):
+    """A permission as a person chooses it: its key, its title, and what it acts on."""
+
+    key: str
+    title: str
+    group: str
+
+
+READ_ONLY = "Read only"
+
+
+def machine_permissions() -> tuple[Permission, ...]:
+    """Every permission a machine's agent may be granted: what only reads,
+    then the rest under what each acts on."""
+
+    effects: dict[str, set[Effect]] = defaultdict(set)
+    for spec in capability_registry():
+        for needed in spec.required_capabilities:
+            effects[str(needed)].add(spec.effect)
+    found = []
+    for key in machine_grantable():
+        # HQ's own name the verb first (write_assets), an extension's last (example.write).
+        acts_on, dotted, verb = key.rpartition(".")
+        if not dotted:
+            verb, _, acts_on = key.partition("_")
+        reads = verb == "read" or (effects[key] and effects[key] <= {Effect.READ, Effect.READ_REQUEST})
+        found.append(Permission(key, in_words(key), READ_ONLY if reads else in_words(acts_on or key)))
+    return tuple(
+        sorted(found, key=lambda each: (each.group != READ_ONLY, each.group, each.key != Capability.READ, each.key))
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,9 +625,7 @@ def declared_api() -> DeclaredAPI:
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
-    """What a person reads an agent as: the name its metadata document gives
-    it, where its client is named by one (``client_names``), else its client
-    id."""
+    """What a person reads an agent as: its client's name (``client_names``), else its client id."""
 
     return names.get(identity.client_id, identity.client_id)
 
@@ -612,7 +705,9 @@ class AgentGrantCommand:
         Describe(api="Whether it may ask for every permission but own_device on a signed-in person's behalf."),
     ] = False
     machine: Annotated[
-        tuple[str, ...], Field(title="As itself"), Describe(api="The permissions it holds as itself, each by its key.")
+        tuple[str, ...],
+        Field(title="What it may do"),
+        Describe(api="The permissions it holds as itself, each by its key."),
     ] = ()
 
 
@@ -632,8 +727,8 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     standing is its administrator's to give in Pocket ID."""
 
     machine = sorted(set(command.machine))
-    if unknown := set(machine) - agent_grantable():
-        raise InputError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
+    if unknown := set(machine) - machine_grantable():
+        raise InputError("Name only permissions an agent may hold as itself.", details={"refused": sorted(unknown)})
     api = declared()
     grants = {**(api.spec.get("grants") or {} if api else {})}
     grants.pop(current, None)
@@ -675,16 +770,17 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REMOVE_AGENT,
-            "Remove one agent HQ has seen, with its devices, its own rules and its client's last grant, so it is listed no more.",
+            "Remove one agent HQ has seen, with its devices, its own rules and its client's last grant.",
             Effect.DESTRUCTIVE,
             Capability.GOVERN_AGENTS,
             AgentRemoveCommand,
             remove_agent,
-            AGENT,
+            replace(AGENT, beside=_kept_in_pocket_id),
             needs=(UNBLOCKED,),
             execution_notes=(
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
                 "Withdraw its client's grant on HQ's API once no agent of that client is left.",
+                "Keep its client in Pocket ID, which stays listed until it is deleted there.",
             ),
             label="Remove an agent",
             verb="Remove",
@@ -706,6 +802,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Approve"), ("off", "Withdraw")),
             reached_from="agent_policy",
             state=agent_devices.device_approved,
+            tools=("tailscale",),
         ),
         CapabilitySpec(
             agent_devices.BLOCK_AGENT_DEVICE,
@@ -720,6 +817,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=agent_devices.device_blocked,
+            tools=("tailscale",),
         ),
         CapabilitySpec(
             SET_AGENT_GRANT,
@@ -738,6 +836,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Grant an agent",
             verb="Grant",
+            variants=(("change", "Change"),),
             reached_from="agent_policy",
         ),
         CapabilitySpec(

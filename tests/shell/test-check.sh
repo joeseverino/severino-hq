@@ -23,9 +23,10 @@ mkdir -p "${repo}/tools/gate" "${repo}/tools/pipeline" "${repo}/controller/cmd/h
 cd "${repo_dir}"
 cp .gitignore "${repo}/"
 cp .github/workflows/ci.yml "${repo}/.github/workflows/"
+cp go.mod go.sum "${repo}/"
 cp controller/cmd/hq-host/main.go "${repo}/controller/cmd/hq-host/"
 cp tools/__init__.py tools/task.py "${repo}/tools/"
-cp tools/gate/__init__.py tools/gate/chain.py tools/gate/check.py tools/gate/host.py tools/gate/landing.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
+cp tools/gate/__init__.py tools/gate/check.py tools/gate/host.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
 cp tools/pipeline/__init__.py tools/pipeline/ci_timings.py "${repo}/tools/pipeline/"
 # Hermetic: the fixture is a throwaway repository, so no signing and no hooks.
 git_() {
@@ -62,12 +63,13 @@ rm -rf "${dir}"
 echo "ok      the fake host"
 exit "${TEST_HOST_EXIT:-0}"
 EOF
-# go build writes, as the program, the hq-host source it was given.
+# go build writes, as the program, the hq-host source it was given, in a module alone.
 cat >"${bin}/go" <<'EOF'
 #!/bin/sh
 echo "go $* GOOS=${GOOS-} GOARCH=${GOARCH-} CGO_ENABLED=${CGO_ENABLED-}" >>"${TEST_LOG}"
+[ -f go.mod ] || { echo "go: go.mod file not found in current directory or any parent directory" >&2; exit 1; }
 while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
-cp cmd/hq-host/main.go "$2"
+cp "$3/main.go" "$2"
 # Padded past any pipe buffer, so a host that stops reading breaks the pipe.
 if [ -n "${TEST_PROGRAM_PAD-}" ]; then dd if=/dev/zero bs=1024 count=4096 2>/dev/null >>"$2"; fi
 EOF
@@ -228,24 +230,21 @@ list() { printf '%s,' "$@" | sed 's/,$//'; } # JSON values, comma-joined
 page() { # page <API path> <page> <key> <JSON values>
     printf '{"%s":[%s]}\n' "$3" "$4" >"${TEST_GH}/$(printf '%s' "repos/example/host/$1" | tr / _).$2.json"
 }
-run() { # run <id> <workflow file> <event> <status> <conclusion|null> <created>
-    printf '{"id":%s,"path":".github/workflows/%s","event":"%s","status":"%s","conclusion":%s,"created_at":"%s"}' \
-        "$1" "$2" "$3" "$4" "$5" "$6"
+run() { # run <id> <workflow file> <event> <status> <conclusion|null> <created> [branch]
+    printf '{"id":%s,"check_suite_id":%s,"path":".github/workflows/%s","event":"%s","status":"%s","conclusion":%s,"created_at":"%s","head_branch":"%s"}' \
+        "$1" "$1" "$2" "$3" "$4" "$5" "$6" "${7:-main}"
 }
 runs() { page actions/runs 1 workflow_runs "$(list "$@")"; }
-check() { printf '{"name":"%s","status":"%s","conclusion":%s}' "$3" "$1" "$2"; }
+check() { # check <status> <conclusion|null> <name> [the run it is of]
+    printf '{"name":"%s","status":"%s","conclusion":%s,"check_suite":{"id":%s}}' "$3" "$1" "$2" "${4:-0}"
+}
 checks() { # checks <page> <check...>
     n="$1"
     shift
     page "commits/${sha}/check-runs" "${n}" check_runs "$(list "$@")"
 }
 passed='"success"'
-# No earlier pull request run of CI to time a job against.
-fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}" && page actions/workflows/ci.yml/runs 1 workflow_runs ""; }
-job() { # job <name> <completed>: started at 10:00, its one step the whole of it
-    span="\"conclusion\":\"success\",\"started_at\":\"2026-10-19T10:00:00Z\",\"completed_at\":\"$2\""
-    printf '{"name":"%s",%s,"steps":[{"name":"Every check an image must pass",%s}]}' "$1" "${span}" "${span}"
-}
+fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}"; }
 # A pull request whose run of CI passed whole, beside an earlier release that
 # waits for approval.
 pull_request() {
@@ -268,15 +267,6 @@ expect 0 "a pull request whose CI passed" usage_remote=true
 says "success  .github/workflows/ci.yml (pull_request, run 11)"
 if grep -q '^mise run -c -j 1 lint ' "${TEST_LOG}"; then fail "--remote still ran the local gates"; fi
 
-# A CI job well past its time on earlier pull requests is noted, with its step
-# that grew, beside a verdict it leaves passed.
-pull_request
-page actions/workflows/ci.yml/runs 1 workflow_runs '{"id":7},{"id":8}'
-page actions/runs/7/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
-page actions/runs/8/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
-page actions/runs/11/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:25:00Z)"
-expect 0 "a pull request whose CI passed, one job slow" usage_remote=true
-says "note     grown: Build verify took 25m 00s, typically 3m 30s; its step Every check an image must pass took 25m 00s"
 remote_refuses() { # remote_refuses <why> [expected output]
     expect 1 "$1" usage_remote=true
     [ -z "${2:-}" ] || says "$2"
@@ -314,6 +304,25 @@ CHECK_REMOTE_TIMEOUT=600
 expect 0 "a run that finishes while watched" usage_remote=true
 CHECK_REMOTE_TIMEOUT=0
 grep -q '^gh run watch 11 ' "${TEST_LOG}" || fail "the running CI was not watched"
+
+# A trial's gates answer a plain read, with no Compose to wait for. A release
+# reads the pull request's run of the commit alone, whatever a trial said.
+trial() { run 41 ci.yml push completed "$1" 2026-10-19T12:00:00Z trial/example; }
+fresh
+runs "$(trial "${passed}")"
+checks 1 "$(check completed "${passed}" Lint 41)"
+run_check usage_remote=true || fail "a trial that passed: $(cat "${work}/out")"
+remote_refuses "a release only a trial ran" "no CI run on this commit of main or a pull request"
+runs "$(trial '"failure"')"
+checks 1 "$(check completed '"failure"' Lint 41)"
+if run_check usage_remote=true; then fail "a trial that failed reads as passed"; fi
+says "failure  Lint"
+pull_request
+runs "$(run 11 ci.yml pull_request completed "${passed}" 2026-10-19T10:00:00Z)" "$(trial '"failure"')"
+checks 1 "$(check completed "${passed}" Ready 11)" "$(check completed '"failure"' Lint 41)"
+expect 0 "a pull request that passed, beside a trial that failed" usage_remote=true
+runs "$(run 11 ci.yml pull_request completed '"failure"' 2026-10-19T10:00:00Z)" "$(trial "${passed}")"
+remote_refuses "a pull request that failed, before a trial that passed" "a workflow run did not pass"
 
 main_push
 expect 0 "a push to main whose CI and Compose passed" usage_remote=true

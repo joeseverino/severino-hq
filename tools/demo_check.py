@@ -55,8 +55,8 @@ _ENGINE = os.environ.get("HQ_BROWSER_ENGINE", "webkit")
 
 
 def _engine(playwright):
-    if _ENGINE not in {"chromium", "firefox", "webkit"}:
-        raise ValueError("HQ_BROWSER_ENGINE must be chromium, firefox, or webkit.")
+    if _ENGINE not in {"chromium", "webkit"}:
+        raise ValueError("HQ_BROWSER_ENGINE must be chromium or webkit.")
     return getattr(playwright, _ENGINE)
 
 
@@ -381,7 +381,7 @@ class DemoSiteTests(unittest.TestCase):
             text = (OUT / variants[key].strip("/") / "index.html").read_text(encoding="utf-8")
             offered.update((linked, f"{key} -> {linked}") for linked in _queries_linked(key, text))
         for asked, file in answers.items():
-            if asked.endswith("|palette"):
+            if asked.endswith("|results"):
                 text = (OUT / file.lstrip("/")).read_text(encoding="utf-8")
                 offered.update((linked, f"palette {asked} -> {linked}") for linked in _queries_linked("/search/", text))
         missing = sorted(why for key, why in offered.items() if key not in variants and key not in saved["refused"])
@@ -536,9 +536,13 @@ class DemoSiteTests(unittest.TestCase):
                     continue
                 with self.subTest(path=path):
                     self.assertTrue(page.locator(".demo-reset").count(), "Reset demo is in the user menu")
-                    switch = page.locator('form[action="/demo/"] [role="switch"]')
+                    switch = page.locator('[role="switch"][formaction="/demo/"]')
                     self.assertEqual(switch.get_attribute("aria-checked"), "true")
                     self.assertTrue(switch.is_disabled(), "Demo data can't be turned off")
+                    # The demo keeps the theme itself, with no account to keep it on.
+                    page.locator('[popovertarget="user-menu"]').click()
+                    page.locator('.menu-theme-option[value="dark"]').click()
+                    self.assertEqual(page.locator("html").get_attribute("data-theme"), "dark")
             errors += uncaught.so_far()
             browser.close()
         self.assertEqual(errors[:20], [])

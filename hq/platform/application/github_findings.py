@@ -10,21 +10,18 @@ against the events HQ stored. A missed event is repaired by the repository
 probe every sweep runs, so this only says what went missing.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
 
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import InboundEvent, ManagedResource
-from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import (
-    ALLOWANCE_KIND,
-    INSTALLATION_KIND,
     OTHERS_SPENT_ATTENTION,
     PROVIDER,
-    WEBHOOK_KIND,
+    AllowanceRecord,
     Delivery,
+    InstallationRecord,
     WebhookRecord,
     app_settings,
 )
@@ -35,12 +32,12 @@ from .absence import NoneHeld
 from .action_links import ActionLink
 from .answer_clock import reached
 from .display_words import Code
-from .facts import records_for_connection, stored_snapshot
+from .facts import last_held, records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
 from .labels import capfirst, lower_first, say
-from .moments import moment, when, when_at
+from .moments import when, when_at
 from .plugins import installed_plugins
 from .quoted import Quoted
 from .tone import Tone
@@ -80,8 +77,7 @@ STEPS = (
 )
 
 
-def _between(since: str, until: str) -> str:
-    start, end = moment(since), moment(until)
+def _between(start: datetime | None, end: datetime | None) -> str:
     if start is None or end is None:
         return "this hour"
     return f"between {when_at(start)} and {when_at(end)}"
@@ -93,19 +89,17 @@ class OthersSpent:
 
     account: str
     requests: int
-    since: str
-    until: str
+    since: datetime | None
+    until: datetime | None
 
 
-def _others_spent(record: Mapping[str, Any]) -> OthersSpent | None:
+def _others_spent(record: AllowanceRecord) -> OthersSpent | None:
     """What an allowance record says others spent, once it passes ``OTHERS_SPENT_ATTENTION``."""
 
-    spent = record.get("others_spent")
+    spent = record.others_spent
     if spent is None or int(spent) < OTHERS_SPENT_ATTENTION:
         return None
-    return OthersSpent(
-        str(record.get("account", "")), int(spent), str(record.get("others_since", "")), str(record["started_at"])
-    )
+    return OthersSpent(record.account, int(spent), record.others_since, record.started_at)
 
 
 def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -117,7 +111,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
     for node in estate.nodes():
         if node.kind != "connection" or node.provider != PROVIDER:
             continue
-        said = (_others_spent(record) for record in records_for_connection(ALLOWANCE_KIND, node.connection_ref))
+        said = (_others_spent(record) for record in records_for_connection(AllowanceRecord, node.connection_ref))
         for spend in dict.fromkeys(item for item in said if item is not None):
             account = spend.account
             between = _between(spend.since, spend.until)
@@ -147,13 +141,13 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
 TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
 
 
-def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
+def _unsubscribed(record: WebhookRecord) -> tuple[str, ...]:
     """The events HQ takes that the App is not subscribed to, once its
     webhook is in use: one that has delivered, or subscribes to any of them.
     An App never pointed at HQ is not set up, which is nothing to raise."""
 
-    subscribed = set(record.get("events") or ())
-    if not record.get("deliveries") and not subscribed & set(TAKEN):
+    subscribed = set(record.events)
+    if not record.deliveries and not subscribed & set(TAKEN):
         return ()
     return tuple(event for event in TAKEN if event not in subscribed)
 
@@ -170,26 +164,23 @@ def _gone(attempt: Delivery) -> bool:
 def stored_deliveries() -> tuple[str, ...]:
     """The guids of the attempts the App's delivery log holds that HQ stored an event of."""
 
-    stored = stored_snapshot(WEBHOOK_KIND)
-    logged = (
-        {each.get("guid") for record in stored.records for each in record.get("deliveries") or ()} if stored else ()
-    )
+    logged = {each.guid for _snapshot, record in last_held(WebhookRecord) for each in record.deliveries}
     held = InboundEvent.objects.filter(provider=PROVIDER, delivery_id__in=logged)
     return tuple(sorted(held.values_list("delivery_id", flat=True).distinct()))
 
 
-def _missed(record: Mapping[str, Any]) -> list[Delivery]:
+def _missed(record: WebhookRecord) -> list[Delivery]:
     """The newest attempt at each event the App's log holds that HQ stored
     none of and that can no longer reach it, newest first."""
 
     newest: dict[str, Delivery] = {}
-    for attempt in stored_record(WEBHOOK_KIND, record, WebhookRecord).deliveries:
+    for attempt in record.deliveries:
         newest.setdefault(attempt.guid, attempt)
     stored = set(delivered())
     return [attempt for guid, attempt in newest.items() if guid not in stored and _gone(attempt)]
 
 
-def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
+def _webhook(record: WebhookRecord, subject: str) -> Finding | None:
     missed = _missed(record)
     missing = _unsubscribed(record)
     if not missed and not missing:
@@ -219,7 +210,7 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
     return Finding(
         rule=WEBHOOK_RULE,
         subject=subject,
-        part=str(record.get("app", "")),
+        part=record.app,
         claim=claim,
         severity=Tone.ATTENTION,
         gist=gist,
@@ -250,7 +241,7 @@ def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
         _webhook(record, node.id)
         for node in estate.nodes()
         if node.kind == "connection" and node.provider == PROVIDER
-        for record in records_for_connection(WEBHOOK_KIND, node.connection_ref)
+        for record in records_for_connection(WebhookRecord, node.connection_ref)
     )
     return tuple(finding for finding in found if finding is not None)
 
@@ -280,14 +271,14 @@ def configured() -> dict[str, tuple[str, str]]:
     return found
 
 
-def _install(owner: str, records: list[Mapping[str, Any]]) -> tuple[ActionLink | None, str]:
+def _install(owner: str, records: list[InstallationRecord]) -> tuple[ActionLink | None, str]:
     """Where to let the App reach a repository of ``owner``, and the step:
     the installation's settings where it has one, else installing it there."""
 
     for record in records:
-        if repository_key(str(record.get("account", ""))) == owner and (url := web_url(str(record.get("url", "")))):
+        if repository_key(record.account) == owner and (url := web_url(record.url)):
             return opens("Open the installation's settings", url), "under Repository access, then save"
-    app = next((str(record["app"]) for record in records if record.get("app")), "")
+    app = next((record.app for record in records if record.app), "")
     url = web_url(f"https://github.com/apps/{app}/installations/new") if app else ""
     return (opens("Install the App", url) if url else None), f"when installing the App on {owner}"
 
@@ -300,10 +291,10 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
     for node in estate.nodes():
         if node.kind != "connection" or node.provider != PROVIDER:
             continue
-        records = list(records_for_connection(INSTALLATION_KIND, node.connection_ref))
+        records = list(records_for_connection(InstallationRecord, node.connection_ref))
         if not records:
             continue
-        reached = {repository_key(str(name)) for record in records for name in record.get("repositories") or ()}
+        reached = {repository_key(str(name)) for record in records for name in record.repositories}
         for key, (name, by) in sorted(configured().items()):
             if key in reached:
                 continue
@@ -336,6 +327,7 @@ RULES: tuple[FindingRule, ...] = (
             "GitHub lists the App's keys only on its settings page.",
         ),
         bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
+        tools=("github_app",),
     ),
     FindingRule(
         WEBHOOK_RULE,
@@ -352,6 +344,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.ATTENTION: "the App's log holds an event HQ never stored, or it is not sent an event HQ takes"},
         clears="the App's newest deliveries all reached HQ and it is subscribed to every event HQ takes",
+        tools=("github_app",),
     ),
     FindingRule(
         UNREACHED_RULE,
@@ -368,5 +361,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",
+        tools=("github_app",),
     ),
 )

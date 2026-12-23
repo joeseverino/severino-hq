@@ -1,6 +1,6 @@
 """Every image that installs from mise.toml carries the files its templates read.
 
-mise.toml takes Go's release from controller/go.mod through read_file, and mise
+mise.toml takes Go's release from go.mod through read_file, and mise
 refuses the whole file, every tool, when that read fails.
 """
 
@@ -103,7 +103,7 @@ class MiseConfigTravelsTests(SimpleTestCase):
     """A stage that installs from mise.toml carries go.mod beside it, and its build context admits it."""
 
     def test_every_image_that_copies_mise_toml_copies_what_it_reads(self):
-        self.assertIn("controller/go.mod", mise_reads())
+        self.assertIn("go.mod", mise_reads())
         configs = 0
         for image in image_files():
             with self.subTest(image=image):
@@ -115,17 +115,17 @@ class MiseConfigTravelsTests(SimpleTestCase):
     def test_a_stage_without_go_mod_or_a_context_without_it_fails(self):
         dockerfile = "FROM base AS tools\nWORKDIR /tools\nCOPY mise.toml mise.lock ./\n{go_mod}RUN mise install uv\n"
         cases = {
-            "no copy": (dockerfile.format(go_mod=""), "*\n!mise.toml\n!controller/go.mod\n"),
-            "elsewhere": (dockerfile.format(go_mod="COPY controller/go.mod ./\n"), "*\n!mise.toml\n!controller/\n"),
+            "no copy": (dockerfile.format(go_mod=""), "*\n!mise.toml\n!go.mod\n"),
+            "elsewhere": (dockerfile.format(go_mod="COPY go.mod controller/\n"), "*\n!mise.toml\n!go.mod\n"),
             "after the run": (
-                dockerfile.format(go_mod="") + "COPY controller/go.mod controller/\n",
-                "*\n!mise.toml\n!controller/go.mod\n",
+                dockerfile.format(go_mod="") + "COPY go.mod ./\n",
+                "*\n!mise.toml\n!go.mod\n",
             ),
-            "ignored": (dockerfile.format(go_mod="COPY controller/go.mod controller/\n"), "*\n!mise.toml\n"),
+            "ignored": (dockerfile.format(go_mod="COPY go.mod ./\n"), "*\n!mise.toml\n"),
         }
-        passing = (dockerfile.format(go_mod="COPY controller/go.mod controller/\n"), "*\n!mise.toml\n!controller/\n")
+        passing = (dockerfile.format(go_mod="COPY go.mod ./\n"), "*\n!mise.toml\n!go.mod\n")
         with tempfile.TemporaryDirectory() as folder, mock.patch(f"{__name__}.ROOT", Path(folder)):
-            (Path(folder) / "mise.toml").write_text("go = '{{ read_file(path=\"controller/go.mod\") }}'\n")
+            (Path(folder) / "mise.toml").write_text("go = '{{ read_file(path=\"go.mod\") }}'\n")
             for name, (text, ignore) in {"passing": passing, **cases}.items():
                 with self.subTest(case=name):
                     (Path(folder) / "Dockerfile").write_text(text)

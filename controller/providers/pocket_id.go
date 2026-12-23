@@ -262,15 +262,14 @@ func pocketIDDocumentsAdmitted(api *pocketidapi.APIResponseDto, want []string) b
 	return api.AllowCimdClients && slices.Equal(held, want)
 }
 
-// pocketIDDocumentNames is the name each client Pocket ID made from a
-// metadata document gives itself (its client_name, else its host), by its
-// client id, for those that reach the API, so a person reads a name where the
-// client id is a URL.
-func pocketIDDocumentNames(held map[string]pocketidapi.APIClientAccessDto) map[string]string {
+// pocketIDNames is the name Pocket ID lists each client by, by its client id
+// (for one made from a metadata document, its client_name, else its host), so
+// a person reads a name wherever HQ has seen the client.
+func pocketIDNames(clients map[string]pocketidapi.ClientWithAllowedGroupsDto) map[string]string {
 	names := map[string]string{}
-	for id, access := range held {
-		if access.Client.ClientType == "cimd" && access.Client.Name != "" {
-			names[id] = access.Client.Name
+	for id, client := range clients {
+		if client.Name != "" {
+			names[id] = client.Name
 		}
 	}
 	return names
@@ -450,6 +449,10 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		if grant, ok := spec.Grants[id]; ok {
 			declared = &grant
 		}
+		// A client deleted in Pocket ID has no grant to write or take back.
+		if _, ok := clients[id]; !ok {
+			continue
+		}
 		want := pocketIDGrant(declared, clients[id].IsPublic, held[id], ids)
 		if pocketIDHolds(held[id], want) {
 			continue
@@ -459,12 +462,21 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 			if _, err := json200(client.PUTApiAdminApisIDClientsClientIDWithResponse(ctx, api.ID, id, want)); err != nil {
 				return Result{}, err
 			}
+			access := held[id]
+			access.UserDelegatedAccess, access.UserDelegatedPermissionIds = *want.UserDelegatedAccess, want.UserDelegatedPermissionIds
+			access.ClientAccess, access.ClientPermissionIds = *want.ClientAccess, want.ClientPermissionIds
+			held[id] = access
 		}
 	}
 	status := keyed
 	status.Signing = api.AccessTokenSigningAlg
-	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
-	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
+	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), []string{}
+	for _, id := range slices.Sorted(maps.Keys(spec.Grants)) {
+		if _, ok := clients[id]; ok {
+			status.Granted = append(status.Granted, id)
+		}
+	}
+	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDNames(clients)
 	status.Public = pocketIDPublic(clients, status.Granted)
 	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
 	if err != nil {
@@ -473,7 +485,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	if status.Allowlisted, err = pocketIDAllowlisted(settings); err != nil {
 		return Result{}, err
 	}
-	reading, err := pocketIDRead(ctx, client, spec, clients, held, ids[string(runtime.PocketIDDeviceKey)], settings, applied)
+	reading, err := pocketIDRead(ctx, client, spec, clients, held, ids, settings, applied)
 	if err != nil {
 		return Result{}, err
 	}

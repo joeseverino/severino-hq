@@ -33,7 +33,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import fix_steps, update_steps
+lazy from hq.platform.core.example_estate import fix_steps, new_records, small, update_steps
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -60,12 +60,20 @@ class Seed:
     its environment and a test as settings."""
 
     plant: Callable[[Any], object]
-    settings: Mapping[str, str] = frozendict()
+    settings: Mapping[str, str | tuple[str, ...]] = frozendict()
     # Writes the set with every count multiplied by a scale, for a set that has one.
     at_scale: Callable[[Any, float], object] | None = None
     # Written after the example estate, so sets that differ only in what they
     # write onto it share one build of it (``each_built``).
     on_estate: bool = False
+    # What a reader's request for its pages arrives with, by WSGI name.
+    request: Callable[[], Mapping[str, Any]] = lambda: example_estate.REQUEST
+
+    @property
+    def environment(self) -> dict[str, str]:
+        """``settings`` as a server's environment holds them, a list's items parted by commas."""
+
+        return {name: held if isinstance(held, str) else ",".join(held) for name, held in self.settings.items()}
 
 
 def records_held() -> dict[str, int]:
@@ -408,7 +416,7 @@ def _retired(owner: AbstractBaseUser) -> None:
     removed, each still proxied by name, so the machine's page and its
     containers are drawn with only what is listed there placed."""
 
-    example_estate.infra.retired()
+    example_estate.infra.retired(web_principal(owner))
 
 
 def _short_named(owner: AbstractBaseUser) -> None:
@@ -499,6 +507,13 @@ def _record_change(owner: AbstractBaseUser) -> None:
     _neglected_domain(owner)
     example_estate.agents.asks_to_keep_and_raise(owner)
     example_estate.agents.asks_to_edit_the_server_s_record(owner)
+
+
+def _records_asked(owner: AbstractBaseUser) -> None:
+    """The example estate with an agent asking for one new record of each
+    kind it may, so what each would make is told on its row and its page."""
+
+    new_records.asked(owner)
 
 
 def _told_again(owner: AbstractBaseUser) -> None:
@@ -696,6 +711,12 @@ def _checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
     return seed
 
 
+def _small(owner: AbstractBaseUser) -> None:
+    """A set-up install without most of the tools HQ reads: no tailnet, no containers, no public DNS, no repositories."""
+
+    small.seed(owner)
+
+
 @contextmanager
 def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
     """Each audit event the block records, written as the set's owner made it
@@ -721,6 +742,7 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
 RESTART_STANDS = (
     "unread",
     "ready",
+    "unread-since",
     "blocked",
     "asked",
     "cleared",
@@ -731,12 +753,14 @@ RESTART_STANDS = (
     "verified",
 )
 # Each builder is reached through a function, so reading the registry imports none.
-# The example estate is a set-up HQ, so public DNS changes are on and HQ holds
-# its controller's key to seal to, as its installer sets them. The key is
-# X25519's base point beside a zero ML-KEM one, which no controller holds.
+# The example estate is a set-up HQ on a tailnet, so public DNS changes are on,
+# its agents' calls are placed on their devices, and HQ holds its controller's
+# key to seal to, as its installer sets them. The key is X25519's base point
+# beside a zero ML-KEM one, which no controller holds.
 _SET_UP = frozendict(
     {
         "SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1",
+        "SEVERINO_TAILSCALED_SOCKET": "/var/run/tailscale/tailscaled.sock",
         "SEVERINO_SEAL_PUBLIC_KEY": b64encode(bytes(1184) + b"\x09" + bytes(31)).decode(),
     }
 )
@@ -780,6 +804,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "record-change": _on_estate(_record_change),
+    "records-asked": _on_estate(_records_asked),
     "readings-aged": _on_estate(_readings_aged),
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "read-changed": _on_estate(_read_changed),
@@ -895,6 +920,15 @@ SEEDS: dict[str, Seed] = {
     "app-update-released-elsewhere": _on_estate(_released_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
+    "small": Seed(
+        _small,
+        frozendict(
+            SEVERINO_SEAL_PUBLIC_KEY=_SET_UP["SEVERINO_SEAL_PUBLIC_KEY"],
+            SEVERINO_TRUSTED_NETWORKS=("127.0.0.0/8", "::1/128", "10.0.0.0/8"),
+            SEVERINO_TRUSTED_PROXIES=("127.0.0.0/8", "::1/128"),
+        ),
+        request=lambda: small.REQUEST,
+    ),
     # Years of records, to measure pages at the size they grow to.
     "scale": Seed(lambda owner: bench.seed(owner=owner), at_scale=lambda owner, scale: bench.seed(scale, owner=owner)),
     # Those years, with the log, jobs and runs a busy year leaves: the lists of history at their size.
@@ -960,7 +994,7 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
     would the moment after.
     """
 
-    groups: dict[tuple[bool, frozendict[str, str]], list[str]] = {}
+    groups: dict[tuple[bool, frozendict[str, str | tuple[str, ...]]], list[str]] = {}
     for name in names:
         seed = get(name)
         groups.setdefault((seed.on_estate, frozendict(seed.settings)), []).append(name)

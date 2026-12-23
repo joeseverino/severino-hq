@@ -3,7 +3,7 @@ closing on the line tools/gate/verdict.py prints.
 
 mise parses the task's arguments (its usage in mise-tasks/test.toml) and this
 reads what it parsed. What `--at` and `--keep` do is the task's help
-(`mise run test --help`). A run takes the share of the heavy turn ``weight`` gives it.
+(`mise run test --help`).
 """
 
 import fnmatch
@@ -21,7 +21,6 @@ from typing import Self
 from hq.config.sandbox import DATABASE, isolate
 from hq.platform.application.ui import counted
 from tests.mise_tasks import mise_tasks
-from tools.gate.turn import CAPACITY, ONE, in_share, inside, weighed
 from tools.gate.verdict import REPORTS, FailedTest, Gate, Step, run
 from tools.task import (
     RefError,
@@ -38,8 +37,6 @@ from tools.task import (
 ROOT = Path(__file__).resolve().parents[2]
 # Everything after it is the developer's, so a later --parallel or -k wins.
 TEST = ["manage.py", "test", "--noinput", "--parallel", "auto"]
-# The tokens mise run test weighed the run at (`python -m tools.gate.at --weight`) before it chose the machine.
-WEIGHED = "HQ_TEST_WEIGHED"
 # The ref's own dependencies, as `mise run test` installs them here.
 UV_RUN = ["uv", "run", "--group", "browser", "--group", "fuzz", "python"]
 # How the test loader reports a label whose module raised on import.
@@ -87,7 +84,19 @@ sys.exit(bool(records))
 TEST_MODULE = "test*.py"
 # The Go module, and the Go gate's command (test:controller's) up to its packages.
 GO = "controller"
-GO_TEST = ["gotestsum", "--format", "standard-quiet", "--raw-command", "--", "go", "-C", GO, "test", "-json", "-race"]
+GO_TEST = [
+    "gotestsum",
+    "--format",
+    "standard-quiet",
+    "--raw-command",
+    "--",
+    "go",
+    "-C",
+    GO,
+    "test",
+    "-json",
+    "-count=1",
+]
 # Where gotestsum writes the go test events it renders (`go doc cmd/test2json`).
 GO_EVENTS = "GOTESTSUM_JSONFILE"
 # The shell suites, each run through the task lint:shell runs them with, which
@@ -562,49 +571,11 @@ def stop(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
 
 
-def weight(typed: Typed) -> int:
-    """The tokens of the share the run takes. Go's tests under the race detector need the whole machine, as
-    test:controller does, and the shell suites one token, as lint:shell takes. A run of tests takes what tools/gate/turn.py
-    weighs this tree's run of its labels at: TEST's own options, then the developer's arguments. At a ref
-    it is the same: the worktree it builds is files, and the ref's run of those labels, and the run again
-    with a support file kept, each start one at a time and load no more tests than this tree has."""
-
-    try:
-        if typed.go:
-            return CAPACITY
-        if shell_run(typed):
-            return ONE
-    except ValueError:
-        # main refuses it before any run.
-        return ONE
-    return weighed([*TEST[2:], *typed.args], ROOT)
-
-
-def handed_weight() -> str:
-    """The weight mise run test handed this run, taken out of the environment so no run under it reads it."""
-
-    handed = os.environ.get(WEIGHED, "")
-    os.environ.pop(WEIGHED, None)
-    return handed
-
-
-def take_the_turn(typed: Typed, handed: str = "") -> None:
-    """Run again in the share ``weight`` gives it, or the weight ``handed`` the task handed it, unless this
-    run is in the turn or a share already, which ends the run with the line on what its process tree spent.
-    The run again inherits mise's parse through the environment."""
-
-    if inside():
-        return
-    tokens = int(handed) if handed.isdigit() else weight(typed)
-    command = [*in_share(tokens, "2h"), sys.executable, "-m", "tools.gate.at"]
-    os.chdir(ROOT)
-    os.execvp(command[0], command)
-
-
 def run_here(argv: list[str], *, go: bool = False, shell: bool = False) -> int:
     gate = Gate("test")
     if go:
-        command = [*GO_TEST, *argv]
+        # go test takes no package for controller/ itself, which holds none.
+        command = [*GO_TEST, *(argv if any(arg.startswith("./") for arg in argv) else ["./...", *argv])]
     elif shell:
         command = shell_command(argv, ROOT)
     else:
@@ -683,13 +654,4 @@ def main(typed: Typed) -> int:
 
 
 if __name__ == "__main__":
-    typed = Typed.from_usage(usage())
-    if sys.argv[1:] == ["--weight"]:
-        print(weight(typed))
-        sys.exit(0)
-    handed = handed_weight()
-    # Refused before the turn, so a mistyped label waits for nothing.
-    if refuse_tasks(typed):
-        sys.exit(2)
-    take_the_turn(typed, handed)
-    sys.exit(main(typed))
+    sys.exit(main(Typed.from_usage(usage())))

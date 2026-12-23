@@ -133,7 +133,7 @@ RULES: tuple[FindingRule, ...] = (
         _connection_not_answering,
         remedy=Yours(
             Do("Open the connection and fix what its error says.", label="Fix connection"),
-            "HQ cannot change 1Password or your network.",
+            "HQ cannot change its credential store or your network.",
         ),
         bars={Tone.ATTENTION: "a connection fails its check"},
     ),

@@ -105,7 +105,8 @@ class ReceiptUploadCommand(ReceiptMetadataCommand):
     file: Annotated[
         ReceiptFile,
         RECEIPT_FILE,
-        Describe(f"The receipt: a PDF or image, up to {MAX_RECEIPT_BYTES // (1024 * 1024)} MB."),
+        Field(title="Receipt"),
+        Describe(f"A PDF or image, up to {MAX_RECEIPT_BYTES // (1024 * 1024)} MB."),
     ]
 
 

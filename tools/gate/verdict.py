@@ -47,25 +47,14 @@ RUN_REPORT = "MISE_TASK_REPORT_FILE"
 TASK_LOGS = "MISE_TASK_LOGS"
 
 
-# The line once a run that waited holds the heavy turn, the wait as mise
-# writes one (4.2s, 3m02s, 2h01m): mise's for a task's locks, every lock the
-# task holds named (src/task/task_lock.rs, held_names), and tools/gate/turn.py's
-# for a share of it.
-WAITED = re.compile(
-    r"^(?:\[[^\]\s]+\] )*got (?:locks? [\w.:-]+(?:, [\w.:-]+)*|a share of \d+) after ((?:\d+(?:\.\d+)?[hms])+)\s*$"
-)
-PART = re.compile(r"(\d+(?:\.\d+)?)([hms])")
-SPAN = {"h": 3600.0, "m": 60.0, "s": 1.0}
 # The runner's heading over a failed test's traceback, under the task whose
 # run printed it: the test's id is in the parentheses.
 FAILED_UNDER = re.compile(r"^(?:\[[^\]\s]+\] )*\[([^\]\s]+)\] (?:FAIL|ERROR): \S+ \(([^)\s]+)\)")
 # What a run says it spent, kept in the verdict file under the step times,
 # since that file is what outlives the run: the test runner's slowest classes
-# under their heading (hq/platform/core/run_report.py, report_class_times),
-# and tools/lib/measured's line on a heavy run's process tree.
+# under their heading (hq/platform/core/run_report.py, report_class_times).
 CLASSES = re.compile(r"^(?:\[[^\]\s]+\] )*(Slowest test classes:)\s*$")
 CLASS_TIME = re.compile(r"^(?:\[[^\]\s]+\] )*(\s+\d+(?:\.\d+)?s\s+\S+)\s*$")
-MEASURED = re.compile(r"^((?:\[[^\]\s]+\] )*)heavy: (.+\bwall\b.+)$")
 # A terminal escape sequence. mise colors its task lines on a CI runner even
 # into a pipe (and wherever CLICOLOR_FORCE is set), so a line is read without
 # them while the copy passed through keeps its color.
@@ -169,8 +158,6 @@ class Step:
     tests: list[FailedTest] = field(default_factory=list)
     seconds: float = 0.0
     took: dict[str, float] = field(default_factory=dict)
-    # Seconds the step's heavy commands waited for the heavy turn.
-    waited: float = 0.0
     unimported: list[str] = field(default_factory=list)
     # The command the step ran, which reruns a failure it names nothing in.
     command: list[str] = field(default_factory=list)
@@ -182,7 +169,7 @@ class Step:
     # The step's own last lines, and each failed task's as mise logged it.
     said: deque[str] = field(default_factory=lambda: deque(maxlen=TAIL_KEPT))
     logged: dict[str, list[str]] = field(default_factory=dict)
-    # What the step's runs said they spent (CLASSES, MEASURED), in the order said.
+    # What the step's runs said they spent (CLASSES), in the order said.
     spent: list[str] = field(default_factory=list)
     classes: bool = False
 
@@ -194,8 +181,6 @@ class Step:
             self.unimported.append(module[1])
         if failed := FAILED_UNDER.match(line):
             self.under.setdefault(test_label(failed[2]), failed[1])
-        if waiting := WAITED.match(line):
-            self.waited += sum(float(amount) * SPAN[unit] for amount, unit in PART.findall(waiting[1]))
         self.cost(line)
 
     def reported(self, report: Path, cwd: Path) -> None:
@@ -221,8 +206,6 @@ class Step:
             self.spent.append(timed[1])
         else:
             self.classes = False
-            if measured := MEASURED.match(line):
-                self.spent += ["", f"{measured[1]}heavy: {measured[2]}"]
 
     def tails(self) -> dict[str, list[str]]:
         """Each failed task's last lines, or the step's own when it names
@@ -371,8 +354,6 @@ def run(label: str, cmd: list[str], cwd: Path = ROOT) -> Step:
 
 def verdict(name: str, started: float, steps: list[Step], passed: str = "", outcome: str = "FAILED") -> str:
     elapsed = f"{time.monotonic() - started:.1f}s"
-    if waited := sum(step.waited for step in steps):
-        elapsed += f", {waited:.0f}s of it waiting for the turn"
     failed = [failure for step in steps for failure in step.failures()]
     # Only a failed step's judging is said, so the line reads as the failures alone.
     said = [step.detail[0] for step in steps if step.detail and not step.ok]
@@ -508,7 +489,6 @@ class Gate:
         self.root = root
         self.started = time.monotonic()
         self.tree = tree_now(root)
-        self.ended: str | None = None
         self.stem = re.sub(r"[^\w.-]+", "-", name).strip("-")
         self.path = VERDICTS / f"{self.stem}.txt"
         self.log_path = VERDICTS / f"{self.stem}.log"
@@ -537,9 +517,7 @@ class Gate:
         """The tree the gate judged: the checkout's when it opened, if the
         checkout still holds it now; None if it changed in the run."""
 
-        if self.ended is None:
-            self.ended = tree_now(self.root) or UNSETTLED
-        return self.tree if self.tree and self.tree == self.ended else None
+        return self.tree if self.tree and self.tree == tree_now(self.root) else None
 
     def close(
         self,

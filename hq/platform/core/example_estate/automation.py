@@ -73,6 +73,7 @@ from .agents import CLAIMS, assistant_claims, ruled, signed_in
 from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
 from .preview import PREVIEW
 from .sweep import amend
+from .work import late_reading
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -1497,7 +1498,8 @@ def _working(events: Events) -> Callable[[OperationRequest], None]:
 
 
 def _lapse(run: OperationRequest) -> None:
-    OperationRequest.objects.filter(pk=run.pk).update(lease_expires_at=timezone.now() - timedelta(minutes=10))
+    lapsed = timezone.now() - timedelta(minutes=10)
+    OperationRequest.objects.filter(pk=run.pk).update(claimed_at=lapsed - timedelta(minutes=5), lease_expires_at=lapsed)
 
 
 def _times(pk, at) -> tuple[datetime, datetime]:
@@ -1601,6 +1603,7 @@ UNIT_MISSING = Ended(
         ),
     ),
 )
+_RESTART_KINDS = ("host.reboot", "host.edge_reboot")
 WAITING_SINCE = "2026-12-01T03:00:00Z"
 SCHEDULED_AT = Ended(Ending.SUCCEEDED, "restarts at 03:00 (03:00 on its clock), with 1 delaying shutdown locks")
 
@@ -1615,8 +1618,8 @@ def _came_back(uptime: timedelta) -> Ended:
 def restarting(owner, stand: str) -> None:
     """The machine's waiting restart with ``owner``'s playbooks that check it
     and schedule it adopted, standing as ``stand`` says: "unread" before
-    HQ's check, "ready" once it found nothing blocking, "blocked" once it
-    found a lock, "asked" with the agent's schedule held for ``owner``,
+    HQ's check, "ready" once it found nothing blocking, "unread-since" once
+    the machine was then read no more, "blocked" once it found a lock, "asked" with the agent's schedule held for ``owner``,
     "cleared" once the flag went while that schedule waited, and HQ asked its check,
     "refused" once ``owner``'s schedule failed for want of its unit,
     "scheduled" once it holds, "cancelled" once a reading after it holds
@@ -1646,7 +1649,10 @@ def restarting(owner, stand: str) -> None:
             with doors.controller("sweep"):
                 ask_due(("host.reboot",), principal=internal_principal(doors.CONTROLLER))
         return
-    if stand in ("ready", "blocked"):
+    if stand == "unread-since":
+        for kind in _RESTART_KINDS:
+            late_reading(kind)
+    if stand in ("ready", "unread-since", "blocked"):
         return
     ended = UNIT_MISSING if stand == "refused" else SCHEDULED_AT
     with numbered(_FIXES):
@@ -1676,7 +1682,7 @@ def restarting(owner, stand: str) -> None:
 def _restart_read(**change: Any) -> None:
     """The machine's restart read again now, as ``change`` says it stands."""
 
-    for kind in ("host.reboot", "host.edge_reboot"):
+    for kind in _RESTART_KINDS:
         amend(kind, change={"read_at": stamp(), **change})
 
 

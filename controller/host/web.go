@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -229,7 +228,7 @@ func (w Web) container() container {
 // every process's stacks, given grace to, before it is removed, so the log
 // says where it stood. It says "ok", "failed" or "timeout", and how long it
 // ran. A run the caller cancels ends the same way, as a timeout.
-func releasePhase(ctx context.Context, docker func(context.Context, ...string) *exec.Cmd, web Web, bound, grace time.Duration, log io.Writer) (string, time.Duration) {
+func releasePhase(ctx context.Context, docker func(context.Context, ...string) *hostcore.Cmd, web Web, bound, grace time.Duration, log io.Writer) (string, time.Duration) {
 	name := web.name() + ReleaseSuffix
 	ended := context.WithoutCancel(ctx)
 	// One a killed run left holds the name.
@@ -240,15 +239,11 @@ func releasePhase(ctx context.Context, docker func(context.Context, ...string) *
 	// Not ctx: cancelling it would kill the client and leave the container.
 	run := docker(ended, args...)
 	run.Stdout, run.Stderr = log, log
-	if err := run.Start(); err != nil {
-		fmt.Fprintf(log, "(%v)\n", err)
-		return "failed", 0
-	}
 	// Closed rather than sent on, so every wait below sees an exit that
 	// came while an earlier one waited.
 	exited := make(chan struct{})
 	var err error
-	go func() { err = run.Wait(); close(exited) }()
+	go func() { err = run.Run(); close(exited) }()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
 	select {

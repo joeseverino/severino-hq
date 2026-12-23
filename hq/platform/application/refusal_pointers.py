@@ -42,7 +42,8 @@ class RefusalPointers(TypedDict, total=False, extra_items=Any):  # type: ignore[
         list[NextCall], Field(description="The read of each record or list named nearest the one asked for.")
     ]
     field: Annotated[str, Field(description="The argument to send.")]
-    scope: Annotated[str, Field(description="The permission to grant the token's client.")]
+    scope: Annotated[str, Field(description="The permission the token lacks.")]
+    grant_url: Annotated[str, Field(description="The page in HQ where an operator grants it to the token's client.")]
     identifier: Annotated[str, Field(description="The field the resource's records are addressed by.")]
     errors: Annotated[list[InputProblem], Field(description="Each field of a list or record read that was wrong.")]
     filters: Annotated[list[str], Field(description="What the resource's list narrows by.")]

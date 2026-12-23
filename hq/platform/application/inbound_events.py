@@ -27,6 +27,7 @@ lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
+lazy from hq.domains.control_plane.providers import observed
 
 from . import workers
 from .cadence import WorkerStanding, WorkerState, heard
@@ -42,6 +43,7 @@ lazy from .connections.credential_sight import PARTIAL, standing
 lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshot
 lazy from .freshness import last_read
+lazy from .page_reads import here
 
 if TYPE_CHECKING:
     from .connections.credential_sight import Standing
@@ -227,8 +229,9 @@ class Taken:
 
 
 def taken() -> tuple[Taken, ...]:
-    """Every event an admitted provider's declaration takes, its events
-    gathered by the readings they make due, in the order each declares them."""
+    """Every event an admitted provider's declaration takes of a tool the
+    install has, its events gathered by the readings they make due, in the
+    order each declares them."""
 
     heard = {source: channel_standing(source).state for source in InboundSource}
     found: list[Taken] = []
@@ -250,6 +253,7 @@ def taken() -> tuple[Taken, ...]:
                 tuple(k for k in reads if k in spec.complete),
             )
             for reads, events in alike.items()
+            if here(filter(observed, reads))
         )
     return tuple(found)
 

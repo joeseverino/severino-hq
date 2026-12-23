@@ -1,165 +1,259 @@
-"""A verb pressed on a record's page is its capability, run as the operator."""
+"""The verbs a record's page offers: which are confirmed first, what a
+container's reads back, what one cuts, and which unit carries it."""
 
-from django.test import TestCase
+from datetime import timedelta
+from unittest import mock
+
+from django.test import TestCase, override_settings
 from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
+from django.utils.html import strip_tags
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.platform.application.approval_review import asked, preview
-from hq.platform.application.approvals import APPROVE
+from hq.platform.application import cadence
+from hq.platform.application.asks import QUEUED
 from hq.platform.application.capabilities import command_spec, execute_capability
-from hq.platform.application.capability_policy import Rule
 from hq.platform.application.contracts import Effect
-from hq.platform.application.markup_testing import select
+from hq.platform.application.controller import ControllerReport, report_operation
+from hq.platform.application.inventory_testing import store
+from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.resource_operations import ACTION_CAPABILITY
-from hq.platform.application.security import Capability, Principal, web_principal
-from hq.platform.application.tests.consent import pressed
+from hq.platform.application.resource_capabilities import LIFECYCLE_VERBS, channels_inside, resource_capabilities
+from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
+from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.writers import keyed
-from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import declare, managing_everything, operator
+from hq.platform.application.work_runs import asked_operation
+from hq.platform.core.models import AgentAccess
+from hq.platform.core.testing import connection, declare, managing_everything, operator
 
-CONTAINER = {"connection_ref": "example-portainer", "host": "example-host", "name": "example-web"}
-LIFECYCLE = (OperationRequest.Action.RESTART, OperationRequest.Action.START, OperationRequest.Action.STOP)
-STOP = ACTION_CAPABILITY[OperationRequest.Action.STOP]
-MANAGES = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})
+from ..models import ManagedResource, OperationRequest, ReadRequest
+from ..observations.portainer import CONTAINER_KIND
+from ..provider_inventory import ProviderInventory
+
+Action = OperationRequest.Action
+HOST, EDGE = "example-host", "example-edge"
+ADDRESSES = {HOST: "192.0.2.10", EDGE: "192.0.2.20"}
 
 
-def agent(actor="example-agent", interface="mcp"):
-    return Principal(actor, interface, MANAGES, granted=frozenset(str(c) for c in MANAGES))
+def container(name: str, host: str = HOST) -> ManagedResource:
+    return declare(name, CONTAINER_KIND, {"connection_ref": "example-portainer", "host": host, "name": name})
 
 
-class LifecycleVerbTests(TestCase):
+def asked() -> set[str]:
+    return set(ReadRequest.objects.values_list("kind", flat=True))
+
+
+class Estate(TestCase):
     def setUp(self):
         managing_everything()
-        self.container = declare("example-web", CONTAINER_KIND, CONTAINER)
-        self.user = operator(self.client)
-
-    def press(self, action, **data):
-        return self.client.post(reverse(f"control_plane:{action}", kwargs={"key": "example-web"}), form_keyed(data))
-
-    def test_each_verb_queues_its_operation_under_the_operator(self):
-        for action in LIFECYCLE:
-            with self.subTest(action=action):
-                response = self.press(action, reason="Example reason.")
-
-                self.assertEqual(response.status_code, 302)
-                operation = OperationRequest.objects.get(action=action)
-                self.assertEqual((operation.requested_actor, operation.requested_interface), ("operator", "web"))
-                self.assertEqual(operation.reason, "Example reason.")
-                row = AuditLog.objects.filter(object_type="Infrastructure operation", object_id=str(operation.pk))
-                self.assertEqual(row.get().metadata["actor"], "operator")
-
-
-class RemovalVerbTests(TestCase):
-    def setUp(self):
-        managing_everything()
-        declare("example-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
+        for name, address in ADDRESSES.items():
+            declare(name, "machine", {"name": name, "role": "Docker host", "addresses": [address]})
         operator(self.client)
 
-    def test_removal_is_queued_and_audited_under_the_operator(self):
-        response = self.client.post(
-            reverse("control_plane:remove", kwargs={"key": "example-dns"}), form_keyed({"reason": "Gone."})
+    def running(self, *containers: dict, state: str = "running") -> None:
+        """The container sweep, as the Portainer reader stores it, read before anything in the test asked for it."""
+
+        store(
+            CONTAINER_KIND, *({"host": HOST, "state": state, **each} for each in containers), age=timedelta(minutes=1)
         )
 
-        self.assertRedirects(response, reverse("control_plane:detail", kwargs={"key": "example-dns"}))
-        operation = OperationRequest.objects.get(action=OperationRequest.Action.DELETE)
-        self.assertEqual((operation.requested_actor, operation.reason), ("operator", "Gone."))
-        self.assertTrue(
-            AuditLog.objects.filter(object_id=str(operation.pk), metadata__actor="operator").exists(),
-        )
+    def verb(self, action: str, key: str) -> str:
+        return reverse(f"control_plane:{action}", kwargs={"key": key})
 
-    def test_the_reason_is_a_field_posted_with_the_confirmation(self):
-        page = self.client.get(reverse("control_plane:remove", kwargs={"key": "example-dns"}))
-
-        (reason,) = select(page, "name", "reason")
-        self.assertEqual(reason.attrs["form"], "hq-post")
-        (label,) = select(page, "for", reason.attrs["id"])
-        self.assertIn("Why", label.text)
+    def press(self, action: str, key: str = "example-web", **data: str):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(self.verb(action, key), form_keyed(data))
 
 
-class AgentStopTests(TestCase):
-    """A stop takes a container away from whoever uses it, so a credential's
-    waits for a person unless a rule allows it; a person in the browser's runs."""
-
+class PressTests(Estate):
     def setUp(self):
-        managing_everything()
-        declare("example-web", CONTAINER_KIND, CONTAINER)
-        self.operator = web_principal(operator())
-
-    def stop(self, principal):
-        return execute_capability(STOP, keyed({"reason": "Example."}), principal=principal, target="example-web")
-
-    def test_an_agents_stop_waits_for_a_person_on_either_surface(self):
-        for interface in ("mcp", "api"):
-            with self.subTest(interface=interface):
-                result = self.stop(agent(interface=interface))
-
-                self.assertEqual(result.get("status"), "awaiting_approval", result)
-                self.assertFalse(OperationRequest.objects.exists())
-        self.assertEqual(ApprovalRequest.objects.filter(capability=STOP).count(), 2)
-
-    def test_a_held_stop_is_queued_once_approved(self):
-        held = self.stop(agent())
-        waiting = ApprovalRequest.objects.get()
-        shown = preview(waiting)
-        # The act is the whole of it, said by its sentence.
-        self.assertEqual((shown.rows, shown.lines), ((), ()))
-        self.assertEqual(str(asked(waiting)), "example-agent wants to stop the container example-web")
-
-        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-
-        operation = OperationRequest.objects.get(action=OperationRequest.Action.STOP)
-        self.assertEqual(operation.requested_actor, "example-agent")
-
-    def test_on_for_the_agent_lets_its_stop_run(self):
-        CapabilityRule.objects.create(subject="example-agent", capability=STOP, rule=Rule.ALLOW)
-
-        result = self.stop(agent(interface="api"))
-
-        self.assertTrue(result.get("ok"), result)
-        self.assertTrue(OperationRequest.objects.filter(action=OperationRequest.Action.STOP).exists())
-        self.assertFalse(ApprovalRequest.objects.exists())
-
-    def test_a_person_in_the_browser_is_never_held(self):
-        result = self.stop(self.operator)
-
-        self.assertTrue(result.get("ok"), result)
-        self.assertTrue(OperationRequest.objects.filter(action=OperationRequest.Action.STOP).exists())
-        self.assertFalse(ApprovalRequest.objects.exists())
-
-
-class ConfirmedVerbTests(TestCase):
-    """The web asks a person to confirm exactly the verbs whose capability is
-    destructive, so the page and the agents' default read one declaration."""
-
-    def setUp(self):
-        managing_everything()
-        declare("example-web", CONTAINER_KIND, CONTAINER)
-        operator(self.client)
+        super().setUp()
+        # A controller that arrived a moment ago, to take what is asked.
+        cadence.note_controller()
+        self.running({"name": "example-web", "ports": [8080]})
+        self.web = container("example-web")
 
     def test_a_verb_is_confirmed_on_a_page_of_its_own_exactly_when_its_capability_is_destructive(self):
-        pages = {action: _verb_url(action) for action in ACTION_CAPABILITY}
-        pages = {action: url for action, url in pages.items() if url}
-        confirmed = set()
-        for action, url in pages.items():
-            response = self.client.get(url)
-            with self.subTest(action=action):
-                self.assertIn(response.status_code, (200, 405))
+        """So the page and the agents' default, which holds what is destructive, read one declaration."""
+
+        confirmed, destructive = set(), set()
+        for action, capability in ACTION_CAPABILITY.items():
+            try:
+                response = self.client.get(self.verb(action, "example-web"))
+            except NoReverseMatch:
+                continue  # removal has a view of its own
+            self.assertIn(response.status_code, (200, 405), action)
             if response.status_code == 200:
                 confirmed.add(action)
-        destructive = {
-            action for action in pages if command_spec(ACTION_CAPABILITY[action]).effect is Effect.DESTRUCTIVE
-        }
-
-        self.assertIn(OperationRequest.Action.STOP, confirmed)
+            if command_spec(capability).effect is Effect.DESTRUCTIVE:
+                destructive.add(action)
+        self.assertIn(Action.STOP, confirmed)
         self.assertEqual(confirmed, destructive)
 
+    def test_a_verb_returns_to_the_page_that_offered_it_and_never_off_this_site(self):
+        machine = "/infrastructure/machines/a-host/"
+        detail = reverse("control_plane:detail", kwargs={"key": "example-web"})
+        for sent, landed in ((machine, machine), ("https://example.test/somewhere", detail)):
+            with self.subTest(next=sent):
+                self.assertRedirects(self.press(Action.RESTART, next=sent), landed, fetch_redirect_response=False)
 
-def _verb_url(action) -> str:
-    """The page a resource's verb posts to, or "" for one with a view of its own (removal)."""
+    def test_each_verb_asks_for_the_containers_to_be_read_and_a_refused_one_for_nothing(self):
+        for action in (Action.RESTART, Action.START, Action.STOP):
+            with self.subTest(action=action):
+                ReadRequest.objects.all().delete()
+                self.press(action)
+                self.assertTrue(OperationRequest.objects.filter(action=action).exists())
+                self.assertEqual(asked(), {CONTAINER_KIND})
 
-    try:
-        return reverse(f"control_plane:{action}", kwargs={"key": "example-web"})
-    except NoReverseMatch:
-        return ""
+        ManagedResource.objects.filter(pk=self.web.pk).update(enabled=False)
+        for made in (OperationRequest, ReadRequest):
+            made.objects.all().delete()
+        self.press(Action.STOP)
+        self.assertEqual((OperationRequest.objects.count(), asked()), (0, set()))
+
+    def test_every_followed_operation_asks_for_its_kind_again_once_reported(self):
+        """A sweep already running when it was queued may answer its ask with what it read before it acted."""
+
+        now = timezone.now()
+        lease = {"claimed_at": now, "lease_expires_at": now + timedelta(minutes=5)}
+        for action in sorted(set(ASKED_ACTION.values())):
+            for success in (True, False):
+                # A removal that succeeded took its record with it.
+                web = ManagedResource.objects.filter(key="example-web").first() or container("example-web")
+                operation = OperationRequest.objects.create(
+                    resource=web,
+                    action=action,
+                    state=OperationRequest.State.CLAIMED,
+                    idempotency_key=f"report-{action}-{success}",
+                    input={"generation": web.generation},
+                    claimed_by="example-controller",
+                    **lease,
+                )
+                ReadRequest.objects.all().delete()
+                report = ControllerReport(success=success, observed_generation=web.generation, status={})
+                with self.subTest(action=action, success=success), self.captureOnCommitCallbacks(execute=True):
+                    report_operation(str(operation.id), report, controller_id="example-controller")
+                self.assertEqual(asked(), {CONTAINER_KIND})
+
+    def test_a_press_no_claim_takes_says_why(self):
+        self.press(Action.STOP)
+        # Asked by an agent while agents are paused.
+        OperationRequest.objects.update(requested_interface="mcp")
+        AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
+
+        standing = asked_operation("example-web", Action.STOP).standing
+
+        self.assertEqual(standing.state, QUEUED)
+        self.assertIn("paused", standing.note)
+
+    def test_the_page_follows_the_read_and_then_offers_start(self):
+        page = reverse("control_plane:detail", kwargs={"key": "example-web"})
+
+        def visited() -> list[str]:
+            """What the page's own ask still waits for."""
+
+            ask = form_keyed({"subject": "resource", "name": "example-web"})
+            headers = {"X-Requested-With": "XMLHttpRequest"}
+            return followed(self.client.post(reverse("control_plane:visit"), ask, headers=headers))
+
+        def offered() -> set[str]:
+            html = self.client.get(page).content.decode()
+            return {verb for verb in (Action.START, Action.STOP) if self.verb(verb, "example-web") in html}
+
+        self.assertEqual(offered(), {Action.STOP})
+        self.press(Action.STOP)
+        self.assertEqual(visited(), ["estate"])
+
+        self.running({"name": "example-web", "ports": [8080]}, state="exited")
+        ProviderInventory.objects.filter(kind=CONTAINER_KIND).update(read_at=timezone.now())
+        self.assertEqual((visited(), offered()), ([], {Action.START}))
+
+
+class CutsItselfTests(Estate):
+    """A stop that cuts HQ's own way to a machine says so before it is pressed."""
+
+    def setUp(self):
+        super().setUp()
+        self.running(
+            {"name": "example-portainer", "ports": [9000]},
+            {"name": "example-web", "ports": [8080]},
+            {"name": "example-agent", "host": EDGE, "ports": [9000]},
+        )
+        self.portainer = container("example-portainer")
+        container("example-web")
+        container("example-agent", EDGE)
+
+    def reached_at(self, endpoint: str) -> None:
+        reader = connection("portainer", "example-portainer", manages=True, controller_id=HOST)
+        reader.endpoint, reader.reaches = endpoint, [HOST, EDGE]
+        reader.save(update_fields=["endpoint", "reaches"])
+
+    def warned(self, key: str) -> str:
+        """What stopping ``key`` warns of, or nothing."""
+
+        html = self.client.get(self.verb(Action.STOP, key)).content.decode()
+        return strip_tags(html) if 'data-cuts-connection="example-portainer"' in html else ""
+
+    def test_only_the_container_hqs_connection_runs_in_warns_and_says_how_to_start_it_again(self):
+        # One reached on loopback is on its controller's own machine, whatever publishes that port elsewhere.
+        for endpoint in ("http://192.0.2.10:9000", "http://127.0.0.1:9000"):
+            with self.subTest(endpoint=endpoint):
+                self.reached_at(endpoint)
+                for said in ("cannot start it again", "docker start example-portainer", EDGE):
+                    self.assertIn(said, self.warned("example-portainer"))
+                self.assertEqual((self.warned("example-web"), self.warned("example-agent")), ("", ""))
+
+    def test_a_container_acting_through_another_connection_can_still_be_started(self):
+        self.reached_at("http://192.0.2.10:9000")
+        self.portainer.spec = {**self.portainer.spec, "connection_ref": "example-other-portainer"}
+        (channel,) = channels_inside(self.portainer)
+        self.assertEqual(channel.connection_ref, "example-portainer")
+        self.assertFalse(channel.carries_its_verbs)
+
+
+@override_settings(SEVERINO_SITE_HOST="hq.example.com", ALLOWED_HOSTS=["hq.example.com", "testserver"])
+class UnitTests(Estate):
+    """A container whose label names the systemd unit that runs it is stopped,
+    started and restarted through that unit, which HQ reaches only on the
+    machine HQ runs on: there the verbs name the unit, elsewhere they say why not."""
+
+    def setUp(self):
+        super().setUp()
+        self.running(
+            {"name": "here", "ports": [9000], "unit": "example-here.service"},
+            {"name": "there", "host": EDGE, "unit": "example-there.service"},
+            {"name": "alone", "host": EDGE},
+        )
+        for name, host in (("here", HOST), ("there", EDGE), ("alone", EDGE)):
+            container(name, host)
+        # HQ's own host has this address, so the machine holding it runs HQ.
+        here = frozenset({"127.0.0.1", "::1", ADDRESSES[HOST]})
+        self.enterContext(mock.patch("hq.platform.application.hq_self.host_addresses", return_value=here))
+
+    def offered(self, key: str) -> dict:
+        actions = resource_capabilities(ManagedResource.objects.get(key=key)).actions
+        return {verb: allowed for verb, allowed in actions.items() if verb in LIFECYCLE_VERBS}
+
+    def test_on_hqs_machine_a_stop_names_the_unit_which_starts_it_again(self):
+        reader = connection("portainer", "example-portainer", manages=True)
+        reader.endpoint, reader.reaches = "http://192.0.2.10:9000", [HOST, EDGE]
+        reader.save(update_fields=["endpoint", "reaches"])
+        self.assertTrue(self.offered("here")["stop"].enabled)
+        self.assertTrue(self.offered("alone")["stop"].enabled, "no unit runs it, so any machine's will do")
+        for page in (self.verb("detail", "here"), self.verb("stop", "here")):
+            self.assertContains(self.client.get(page), 'data-run-by-unit="example-here.service"')
+        said = strip_tags(self.client.get(self.verb("stop", "here")).content.decode())
+        self.assertIn("sudo systemctl start example-here.service", said)
+        self.assertNotIn("docker start", said)
+
+    def test_elsewhere_each_verb_says_why_and_is_refused(self):
+        offered = self.offered("there")
+        (reason,) = {allowed.reason for allowed in offered.values()}
+        self.assertTrue(reason)
+        self.assertFalse(any(allowed.enabled for allowed in offered.values()))
+        self.assertIn(reason, self.client.get(self.verb("detail", "there")).content.decode())
+
+        self.press("stop", "there")
+        agent = Principal("example-agent", "mcp", frozenset(Capability))
+        result = execute_capability(ACTION_CAPABILITY["restart"], keyed(), principal=agent, target="there")
+        self.assertEqual(result["error"]["message"], reason)
+        self.assertFalse(OperationRequest.objects.exists())

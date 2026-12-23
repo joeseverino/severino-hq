@@ -9,13 +9,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-lazy from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.platform.core.network import host_of
+lazy from hq.domains.control_plane.observations.join_keys import keys_of
+lazy from hq.domains.control_plane.observations.tailscale import TailnetDnsRecord
 
-from .locate import host_of
-lazy from .facts import snapshots_of
-
-# The reading that names the resolvers tailnet devices use.
-DNS_KIND = "tailscale.dns"
+lazy from .facts import last_held
 
 # Named for annotations alone: a class's annotations can be read as it is made
 # (a dataclass's are), which would load a lazy import at once.
@@ -71,16 +69,8 @@ def role_context() -> RoleContext:
     """The tailnet-wide facts, from the stored DNS reading: every resolver
     tailnet devices use, the global ones and each a split domain names."""
 
-    resolvers = OBSERVATIONS[DNS_KIND].addresses
-    return RoleContext(
-        nameservers=frozenset(
-            host_of(server)
-            for snapshot in snapshots_of(DNS_KIND)
-            for record in snapshot.records
-            for server in resolvers(record)
-            if server
-        )
-    )
+    held = last_held(TailnetDnsRecord, connected=True)
+    return RoleContext(nameservers=frozenset(server for _row, record in held for server in keys_of(record).addresses))
 
 
 def roles_of(machine: Machine, context: RoleContext) -> tuple[MachineRole, ...]:

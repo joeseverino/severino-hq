@@ -23,7 +23,6 @@ from hq.platform.core.example_estate.automation import DISK_REPORT
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
 lazy from hq.platform.application.plugin_testing import form_keyed
-lazy from hq.platform.core.example_estate import REQUEST
 lazy from hq.platform.core.example_estate.agents import UNASKED, signing_in_through_pocket_id
 lazy from hq.platform.core.example_estate.names import MACHINE, ZONE
 
@@ -52,14 +51,12 @@ class Posted:
     def address(self) -> str:
         return reverse(self.route, args=self.args() if callable(self.args) else self.args)
 
-    def send(self, client: Client, **headers: str) -> _MonkeyPatchedWSGIResponse:
+    def send(self, client: Client, **headers: Any) -> _MonkeyPatchedWSGIResponse:
         """The form sent once by ``client``, as production answers it, a
         redirect followed, since a browser route cannot answer with one."""
 
         with self.within():
-            return client.post(
-                self.address(), form_keyed(self.data()), secure=True, follow=True, **{**headers, **REQUEST}
-            )
+            return client.post(self.address(), form_keyed(self.data()), secure=True, follow=True, **headers)
 
 
 def _resolver_answering() -> AbstractContextManager[Any]:

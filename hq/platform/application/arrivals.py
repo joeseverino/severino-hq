@@ -24,11 +24,10 @@ lazy from hq.platform.core.network import client_ip
 from .answer_clock import reached
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
-lazy from .facts import loaded, stored_snapshot
+lazy from .facts import last_held, stored_snapshot
 lazy from .inventory import record_inventory
 lazy from .moments import moment
 lazy from .request.channel import forwarding_of
-lazy from .tailnet_presence import tailnet_presence
 
 logger = logging.getLogger(__name__)
 
@@ -165,13 +164,12 @@ def _arrival(request, address: str) -> dict[str, Any]:
     """What identifies the source and how it arrived; nothing else."""
 
     device = tailnet.device_at(address)
-    presence = tailnet_presence().get(device.name) if device is not None else None
     forwarding = forwarding_of(request)
     return {
         "address": address,
         "device": device.name if device is not None else "",
         "channel": forwarding.channel.id,
-        "carried": presence.peer_path if presence is not None else "",
+        "carried": device.peer_path if device is not None else "",
         "forwarded_by": forwarding.peer if forwarding.trusted else "",
     }
 
@@ -220,21 +218,20 @@ class Arrival:
         return f"{way}, through the proxy at {self.forwarded_by}"
 
 
-def arrivals(snapshots=()) -> dict[str, Arrival]:
+def arrivals() -> dict[str, Arrival]:
     """Each current arrival by its device name, else its address."""
 
     found: dict[str, Arrival] = {}
-    for snapshot in snapshots:
-        for item in loaded(snapshot, ArrivalRecord):
-            if item.last_seen is None or not _current(item.last_seen):
-                continue
-            found[item.device or item.address] = Arrival(
-                address=item.address,
-                device=item.device,
-                channel=item.channel,
-                carried=item.carried,
-                forwarded_by=item.forwarded_by,
-                last_seen=item.last_seen,
-                count=item.count,
-            )
+    for _snapshot, item in last_held(ArrivalRecord):
+        if item.last_seen is None or not _current(item.last_seen):
+            continue
+        found[item.device or item.address] = Arrival(
+            address=item.address,
+            device=item.device,
+            channel=item.channel,
+            carried=item.carried,
+            forwarded_by=item.forwarded_by,
+            last_seen=item.last_seen,
+            count=item.count,
+        )
     return found

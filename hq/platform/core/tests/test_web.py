@@ -1,4 +1,4 @@
-"""The web shell's gate: who gets in, the security boundary, OIDC, protected files and what every response carries."""
+"""The web shell's gate: who gets in, the security boundary, protected files and what every response carries."""
 
 import asyncio
 import json
@@ -14,8 +14,8 @@ from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
+from django.db import connection
 from django.templatetags.static import static
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -24,8 +24,6 @@ from hq.platform.application.markup_testing import elements, hrefs
 from hq.platform.application.request import context as request_context
 from hq.platform.core.audit import record_event
 from hq.platform.core.log_lines import LineFormatter
-from hq.platform.core.oidc import HQOIDCAuthenticationBackend
-from hq.platform.core.testing import operator
 
 User = get_user_model()
 
@@ -103,6 +101,21 @@ class AuthGateTests(TestCase):
         for asset in assets:
             with self.subTest(asset=asset):
                 self.assertRegex(asset, r"\.[0-9a-f]{12}\.\w+$")
+
+    @override_settings(STATIC_LIVE=True)
+    @patch("hq.platform.core.health_views.collected", return_value=True)
+    def test_a_database_short_of_a_migration_or_never_migrated_is_not_ready(self, _collected):
+        # SQLite's DDL is transactional, so the test's rollback restores it.
+        for change in (
+            "DELETE FROM django_migrations WHERE id = (SELECT max(id) FROM django_migrations)",
+            "ALTER TABLE django_migrations RENAME TO django_migrations_away",
+        ):
+            with self.subTest(change):
+                with connection.cursor() as cursor:
+                    cursor.execute(change)
+                response = self.client.get("/health/ready/")
+
+                self.assertEqual((response.status_code, response.json()["checks"]["migrations"]), (503, False))
 
     @override_settings(STATIC_LIVE=True)
     def test_serving_live_needs_nothing_collected(self):
@@ -297,104 +310,6 @@ class SecurityBoundaryTests(TestCase):
 
         self.assertEqual(async_to_sync(exercise)(), ["first-request", "second-request"])
         self.assertIsNone(request_context.current())
-
-
-class OIDCBackendTests(TestCase):
-    @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user")
-    def test_a_sign_in_links_the_tailnet_login_it_signs_and_one_signing_none_forgets_it(self, get_user):
-        user = operator()
-        get_user.return_value = user
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type("Request", (), {"session": {}})()
-
-        backend.get_or_create_user("access-token", "id-token", {"tailscale_principal": " operator@passkey "})
-        self.assertEqual(user.linked_accounts.get(provider="tailscale").login, "operator@passkey")
-
-        backend.get_or_create_user("access-token", "id-token", {"tailscale_principal": ["operator@passkey"]})
-        self.assertFalse(user.linked_accounts.filter(provider="tailscale").exists())
-
-    @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user")
-    def test_a_sign_in_links_the_github_account_it_claims(self, get_user):
-        user = operator()
-        get_user.return_value = user
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type("Request", (), {"session": {}})()
-
-        backend.get_or_create_user("access-token", "id-token", {"github": "example-user"})
-
-        self.assertEqual(user.linked_accounts.get(provider="github").login, "example-user")
-
-    def test_allows_user_in_allowed_group(self):
-        backend = HQOIDCAuthenticationBackend()
-
-        with override_settings(SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}):
-            self.assertTrue(
-                backend.verify_claims(
-                    {
-                        "sub": "subject-1",
-                        "preferred_username": "joe",
-                        "groups": ["admins"],
-                    }
-                )
-            )
-
-    @override_settings(OIDC_ISSUER="https://id.example.test")
-    def test_a_signed_in_subject_keeps_its_account_whatever_it_is_renamed_to(self):
-        """Once bound, a name or address that moves to another person moves nothing."""
-
-        first = operator(username="joe", email="joe@example.com")
-        other = operator(username="sam", email="sam@example.com")
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type("Request", (), {"session": {}})()
-        with patch(
-            "mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user",
-            return_value=first,
-        ):
-            backend.get_or_create_user("a", "i", {"sub": "subject-1", "preferred_username": "joe"})
-
-        renamed = backend.filter_users_by_claims({"sub": "subject-1", "preferred_username": "sam"})
-        impostor = backend.filter_users_by_claims(
-            {"sub": "subject-2", "preferred_username": "joe", "email": "joe@example.com", "email_verified": True}
-        )
-
-        self.assertEqual(list(renamed), [first])
-        self.assertEqual(list(impostor), [])
-        self.assertEqual(
-            list(
-                backend.filter_users_by_claims({"sub": "subject-2", "email": "sam@example.com", "email_verified": True})
-            ),
-            [other],
-        )
-
-    def test_an_unverified_address_does_not_find_an_account(self):
-        operator(username="joe", email="joe@example.com")
-        backend = HQOIDCAuthenticationBackend()
-
-        users = backend.filter_users_by_claims(
-            {"sub": "subject-9", "preferred_username": "other", "email": "joe@example.com"}
-        )
-
-        self.assertEqual(list(users), [])
-
-    def test_a_token_without_a_subject_is_not_a_sign_in(self):
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type("Request", (), {"session": {}})()
-
-        with override_settings(SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}):
-            self.assertFalse(backend.verify_claims({"preferred_username": "joe", "groups": ["admins"]}))
-
-    def test_rejects_when_no_group_is_admitted(self):
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type("Request", (), {"session": {}})()
-
-        with override_settings(SEVERINO_OIDC_ROLE_GROUPS={}), self.assertRaises(PermissionDenied):
-            backend.verify_claims(
-                {
-                    "sub": "subject-1",
-                    "preferred_username": "joe",
-                    "groups": ["admins"],
-                }
-            )
 
 
 class CompressedResponseTests(TestCase):

@@ -9,29 +9,20 @@ offline CA, a phone. It carries what the machine is for and the addresses that
 reach it, and it puts the machine on the board by itself.
 """
 
+from types import SimpleNamespace
+
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 
-from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import connection, declare, operator
 
 from ..capabilities import capability_words
+from ..machine_roles import role_context, roles_of
 from ..machines import machine
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..services import CONTAINER_KIND
-
-
-def containers(*records):
-    ProviderInventory.objects.update_or_create(
-        kind=CONTAINER_KIND,
-        defaults={
-            "records": list(records),
-            "reachable": True,
-            "observed_at": timezone.now(),
-        },
-    )
 
 
 class MachinePageTests(TestCase):
@@ -43,14 +34,15 @@ class MachinePageTests(TestCase):
             endpoint="https://portainer.example",
             reaches=["a-docker-host"],
         )
-        containers(
+        store(
+            CONTAINER_KIND,
             {
                 "name": "app",
                 "host": "a-docker-host",
                 "image": "nginx:alpine",
                 "state": "running",
                 "ports": [8081],
-            }
+            },
         )
 
     def test_the_page_never_carries_a_credential(self):
@@ -71,14 +63,15 @@ class WhoeverSweptTests(TestCase):
 
     def setUp(self):
         declare("a-docker-host", "machine", {"name": "a-docker-host", "role": "Docker host", "addresses": ["10.0.0.9"]})
-        containers(
+        store(
+            CONTAINER_KIND,
             {
                 "name": "a-service",
                 "host": "a-laptop-that-swept",
                 "host_address": "10.0.0.9",
                 "state": "running",
                 "connection_ref": "a-portainer",
-            }
+            },
         )
 
     def test_another_name_finds_the_machine_and_its_page_redirects_there(self):
@@ -121,19 +114,7 @@ class DeclareFromWhatHQKnowsTests(TestCase):
 
     def setUp(self):
         operator(self.client)
-        ProviderInventory.objects.update_or_create(
-            kind="tailscale.device",
-            defaults={
-                "records": [
-                    {
-                        "name": "example-host",
-                        "online": True,
-                        "addresses": ["100.64.0.7"],
-                    }
-                ],
-                "observed_at": timezone.now(),
-            },
-        )
+        store("tailscale.device", {"name": "example-host", "online": True, "addresses": ["100.64.0.7"]})
 
     def test_the_form_opens_holding_the_seed(self):
         from urllib.parse import urlencode
@@ -147,7 +128,7 @@ class DeclareFromWhatHQKnowsTests(TestCase):
             )
         )
 
-        form = response.context["spec"]
+        form = response.context["form"]
         self.assertEqual(form.initial["name"], "example-host")
         self.assertEqual(form.initial["addresses"], ["100.64.0.7", "192.0.2.7"])
 
@@ -174,3 +155,20 @@ class DeclareFromWhatHQKnowsTests(TestCase):
         page = self.client.get(reverse("control_plane:machine", kwargs={"name": "example-host"}))
         labels = [action.label for action in page.context["page"].actions]
         self.assertIn(capability_words(UPDATE_CAPABILITY), labels)
+
+
+class TailnetDnsRoleTests(TestCase):
+    def test_a_machine_the_tailnet_resolves_through_serves_its_dns(self):
+        resolver, other = "100.64.0.53", "100.64.0.54"
+
+        def serves(address):
+            named = SimpleNamespace(addresses=(address,), presence=None)
+            return "tailnet-dns" in {role.id for role in roles_of(named, role_context())}
+
+        for said in ({"split_dns": {"example.com": [resolver]}}, {"nameservers": [resolver]}):
+            with self.subTest(said):
+                store(
+                    "tailscale.dns",
+                    {"record": "dns", "nameservers": [], "magic_dns": True, "search_paths": [], **said},
+                )
+                self.assertEqual((serves(resolver), serves(other)), (True, False))

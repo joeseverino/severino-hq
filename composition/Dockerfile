@@ -18,8 +18,7 @@ FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d0
 COPY --from=ghcr.io/jdx/mise:2026.12.15@sha256:a91c955b883f6ea1f24d595685e2e5d5b59e5c664b90fa9145f309e596ce16e2 /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools
 WORKDIR /tools
-COPY mise.toml mise.lock ./
-COPY controller/go.mod controller/
+COPY mise.toml mise.lock go.mod ./
 RUN mise install uv ast-grep typos \
     && install -D "$(mise which uv)" /opt/bin/uv \
     && install -D "$(mise which ast-grep)" /opt/bin/ast-grep \

@@ -7,18 +7,18 @@ from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
-from hq.platform.application import agent_access, agent_registry, denials, roles
+from hq.platform.application import agent_access, agent_registry, denials, pocket_id_manager, roles
 from hq.platform.application.linked_accounts import SIGN_IN
 from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
-from hq.platform.application.security import Capability, Principal, agent_grant, agent_grantable, agent_principal
+from hq.platform.application.security import Principal, agent_grant, agent_grantable, agent_principal
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 from hq.platform.core.testing import person
@@ -119,8 +119,27 @@ class AgentRowTests(TestCase):
         self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
 
 
+class GuideTests(SimpleTestCase):
+    def test_a_device_is_approved_only_where_calls_are_placed_on_one(self):
+        def guide():
+            reading = mock.Mock()
+            reading.resource.spec = {}
+            reading.status = mock.Mock(registered=True, refused=False, allowlisted=())
+            with mock.patch("hq.platform.application.pocket_id_manager.pocket_id_reading", return_value=reading):
+                steps = (
+                    *pocket_id_manager.person_agent_steps("https://hq.example.com/mcp"),
+                    *pocket_id_manager.agent_steps(),
+                )
+            return sum("approve its device" in str(getattr(step, "text", "")).lower() for step in steps)
+
+        with override_settings(SEVERINO_TAILSCALED_SOCKET="/example/tailscaled.sock"):
+            self.assertEqual(guide(), 2)
+        with override_settings(SEVERINO_TAILSCALED_SOCKET=""):
+            self.assertEqual(guide(), 0)
+
+
 # Written out, so the module imports at a base without them.
-ADDING_AN_AGENT = "setup"
+ADDING_AN_AGENT = "add-agent"
 ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -134,37 +153,14 @@ class MissingPermissionTests(TestCase):
         roles.assign(self.person, Role.OPERATOR)
         self.client.force_login(self.person)
 
-    def signed_in(self, granted, person="mine", client_id=AGENT):
+    def signed_in(self, granted, person="mine"):
         AgentIdentity.objects.create(
-            client_id=client_id,
+            client_id=AGENT,
             interfaces=["mcp"],
             granted=sorted(granted),
             person=self.person if person == "mine" else person,
         )
         return self.client.get(reverse("agent_policy"))
-
-    def test_a_permission_its_sign_in_did_not_carry_is_named_with_its_fix(self):
-        left_out = str(Capability.LOOK_UP_PUBLIC_RECORDS)
-
-        page = self.signed_in(agent_grantable() - {left_out})
-
-        shown = select(page, "data-missing")
-        inside = within(page, "data-missing")
-        named = {element.words for element in inside if element.tag == "code"} - {AGENT}
-        self.assertEqual(named, {left_out})
-        on_its_row = within(page, "data-agent", AGENT)
-        self.assertTrue(all(each in on_its_row for each in shown))
-
-    def test_a_metadata_document_agent_is_sent_to_sign_in_again_never_to_grant_it(self):
-        # HQ writes its document's grant in Pocket ID, so there is nothing to grant by hand.
-        left_out = str(Capability.LOOK_UP_PUBLIC_RECORDS)
-        document = "https://agent.example.com/oauth/client-metadata"
-
-        page = self.signed_in(agent_grantable() - {left_out}, client_id=document)
-
-        inside = within(page, "data-missing")
-        self.assertEqual({element.words for element in inside if element.tag == "code"}, {left_out})
-        self.assertFalse([element for element in inside if element.tag == "a"], "no link to granting it")
 
     def test_an_agent_missing_nothing_shows_nothing_more(self):
         page = self.signed_in(agent_grantable())

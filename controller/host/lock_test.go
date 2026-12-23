@@ -40,9 +40,7 @@ func TestALockAnotherAccountCouldReachIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	swapped := filepath.Join(open, "swapped.lock")
-	if err := os.WriteFile(swapped, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, swapped, "")
 	if release, err := (Lock{Path: swapped}).Exclusive(ctx); err == nil {
 		release()
 		t.Error("a lock in a directory others can write was taken")

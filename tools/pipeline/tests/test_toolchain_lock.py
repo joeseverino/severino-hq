@@ -35,6 +35,6 @@ class ImageTests(SimpleTestCase):
 class PinnedTests(SimpleTestCase):
     def test_mise_renders_go_from_the_go_mod_toolchain_line(self):
         """mise.toml's Go is a template over go.mod, so this is the version the gate checks."""
-        go_mod = (toolchain.ROOT / "controller" / "go.mod").read_text()
+        go_mod = (toolchain.ROOT / "go.mod").read_text()
         (release,) = re.findall(r"(?m)^toolchain go(\S+)$", go_mod)
         self.assertEqual(toolchain.pinned()["go"], release)

@@ -2,6 +2,7 @@ package hostcore
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"slices"
 	"strings"
@@ -44,5 +45,15 @@ func TestAProgramGivenNoInputReadsTheNullDevice(t *testing.T) {
 	out, err := Feed(Process(t.Context(), nil, "/bin/sh", "-c", `[ ! -p /dev/stdin ] || echo "stdin is a pipe"`), nil).Output()
 	if err != nil || len(out) != 0 {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// Every program HQ starts is made by Process, whose bound on a command's pipes
+// is kept here and shortened: with none the read waits for the orphan to end.
+func TestACommandReturnsPastAnOrphanHoldingItsPipe(t *testing.T) {
+	command := Command(t.Context(), "/bin/sh", "-c", "sleep 2 & echo said")
+	command.WaitDelay /= 500
+	if out, err := command.Output(); !errors.Is(err, exec.ErrWaitDelay) || string(out) != "said\n" {
+		t.Errorf("the command ended %q, %v, not by the bound on its pipes", out, err)
 	}
 }

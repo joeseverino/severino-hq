@@ -9,7 +9,7 @@ a replacement into the connection's 1Password item, built from references only
 
 import re
 import shlex
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -22,53 +22,22 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projecti
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.contract import ObservationRecord
+from hq.domains.control_plane.providers import KIND_OF_RECORD
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told
-from ..moments import moment
 from ..projection import projected
 from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
-lazy from .rows import connection_rows
+lazy from .rows import BOOTSTRAP, ITEM_ID, connection_rows, store_references
 
 # How far ahead of expiry a credential is replaced.
 RENEWAL_WINDOW = timedelta(days=30)
 
-_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_NAME = re.compile(r"^[^\x00-\x1f\x7f/]{1,200}$")
-_BOOTSTRAP = re.compile(r"^op://([^\x00-\x1f\x7f/]{1,200})/([^\x00-\x1f\x7f/]{1,200})$")
 _ACCOUNT = re.compile(r"^[A-Za-z0-9]{1,64}$")
 _TAG = re.compile(r"^tag:[A-Za-z0-9-]{1,64}$")
-
-
-def store_references(raw: Any) -> dict[str, str]:
-    """The ``vault``, ``item`` and ``bootstrap`` references a controller reported.
-
-    Anything else is dropped, and so is a value that is not a reference: this
-    field carries names, never values.
-    """
-
-    if not isinstance(raw, Mapping):
-        return {}
-    vault = str(raw.get("vault") or "").strip()
-    item = str(raw.get("item") or "").strip()
-    bootstrap = str(raw.get("bootstrap") or "").strip()
-    found: dict[str, str] = {}
-    if _NAME.match(vault) and _ITEM_ID.match(item):
-        found.update(vault=vault, item=item)
-    match = _BOOTSTRAP.match(bootstrap)
-    # A bootstrap the controller's own vault holds is one the controller reads.
-    # 1Password resolves a vault name without regard to case.
-    if match and match.group(1).strip().casefold() != vault.casefold():
-        found["bootstrap"] = bootstrap
-    return found
-
-
-def parse_expiry(raw: Any) -> datetime | None:
-    """A reported expiry as an aware datetime, or None."""
-
-    return moment(raw, naive="refuse")
 
 
 @cache
@@ -196,12 +165,12 @@ def _accounts(provider: str) -> tuple[str, ...]:
     return tuple(
         sorted(
             {
-                str(record.get("account_id"))
+                record.in_account
                 for kind, spec in OBSERVATIONS.items()
                 if spec.provider == provider
                 for snapshot in snapshots_of(kind)
-                for record in snapshot.records or ()
-                if isinstance(record, dict) and _ACCOUNT.match(str(record.get("account_id") or ""))
+                for record in snapshot.loaded
+                if _ACCOUNT.match(record.in_account)
             }
         )
     )
@@ -212,15 +181,15 @@ def _reference(vault: str, item: str, variable: str) -> str:
 
 
 def mint_command(
-    minter: Minter, provider: str, store: Mapping[str, str], held: Sequence[Mapping[str, Any]] = ()
+    minter: Minter, provider: str, store: Mapping[str, str], held: Iterable[str] = ()
 ) -> tuple[str, tuple[Prerequisite, ...], tuple[str, ...]]:
     """The operator command, what is set up before it runs as shown, and why
     there is none.
 
     A missing account or item leaves no command: guessing either would mint a
     credential for the wrong place. A value HQ has not read and the reader
-    holds (a bootstrap item's credential, the tag a credential ``held`` names
-    none of) the command reads from the environment, set by a step before it.
+    holds (a bootstrap item's credential, a tag where the credential ``held``
+    none) the command reads from the environment, set by a step before it.
     """
 
     blocking: list[str] = []
@@ -244,7 +213,7 @@ def mint_command(
         blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
     words = [shlex.quote(part) for part in arguments]
     if minter.tag_flag:
-        tags = sorted({str(tag) for record in held for tag in record.get("tags") or () if _TAG.match(str(tag))})
+        tags = sorted({tag for tag in held if _TAG.match(tag)})
         words += [shlex.quote(part) for tag in tags for part in (minter.tag_flag, tag)]
         if not tags:
             variable = f"{minter.task.removeprefix('mint:').upper()}_TAG"
@@ -261,7 +230,7 @@ def extend_command(extender: Extender, store: Mapping[str, str], identifier: str
     "" for an id HQ would not put in a command, or where the item names no
     bootstrap it could read, so the provider's own step stands instead."""
 
-    if not _ITEM_ID.match(identifier):
+    if not ITEM_ID.match(identifier):
         return ""
     words = [shlex.quote(part) for part in (*extender.invocation, extender.id_flag, identifier, extender.act_flag)]
     command, before = _bootstrapped(extender, store, words)
@@ -275,7 +244,7 @@ def _bootstrapped(
     bootstrap through ``op run`` from the item the store names, or from the
     environment, set by a step before it."""
 
-    bootstrap = _BOOTSTRAP.match(store.get("bootstrap", ""))
+    bootstrap = BOOTSTRAP.match(store.get("bootstrap", ""))
     line = " ".join(words)
     if bootstrap:
         prefix = [
@@ -299,7 +268,7 @@ class _Ungranted:
     granted: Granted | None = None
     # Whether every grant read states what it grants.
     stated: bool = False
-    records: tuple[Mapping[str, Any], ...] = ()
+    records: tuple[ObservationRecord, ...] = ()
     surplus: tuple[str, ...] = ()
 
     @property
@@ -324,16 +293,20 @@ def _ungranted(
     grants = kind.grants if kind else None
     if grants is None:
         return _Ungranted(refused)
-    records = tuple(records_for_connection(grants.kind, connection_ref))
+    records = records_for_connection(grants.record, connection_ref)
     shorts = [grants.short(record, asked) for record in records]
-    unread = tuple(name for name in OBSERVATIONS[grants.kind].requires if name in asked) if None in shorts else ()
+    unread = (
+        tuple(name for name in OBSERVATIONS[KIND_OF_RECORD[grants.record]].requires if name in asked)
+        if None in shorts
+        else ()
+    )
     lacked = (name for short in shorts for name in short or () if name not in proven)
     missing = tuple(dict.fromkeys((*refused, *unread, *lacked)))
     stated = bool(records) and None not in shorts
     surplus = tuple(dict.fromkeys(name for record in records for name in grants.surplus(record, asked)))
     if not (missing or surplus) or grants.grant is None:
         return _Ungranted(missing, stated=stated, records=records, surplus=surplus)
-    registered = tuple(records_for_connection(grants.registration, connection_ref)) if grants.registration else ()
+    registered = records_for_connection(grants.registration, connection_ref) if grants.registration else ()
     return _Ungranted(missing, grants.grant(records, registered, missing, surplus), stated, records, surplus)
 
 
@@ -361,8 +334,9 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     # there, and a write HQ does not use taken back, by its task where one
     # edits it; only a credential refused or expiring, or one whose provider
     # edits nothing in place, is minted anew.
-    extender = kind.grants.extender if kind and kind.grants else None
-    ids = {str(record.get("id") or "") for record in ungranted.records}
+    grants = kind.grants if kind else None
+    extender = grants.extender if grants else None
+    ids = {grants.identifier(record) for record in ungranted.records} if grants and extender else set()
     off = fix.missing or fix.surplus
     if extender and off and not (fix.refused or fix.expiring) and len(ids) == 1:
         adds = extend_command(extender, store_references(row.store), ids.pop())
@@ -370,7 +344,8 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
             return replace(fix, adds=adds, by_hand="", pages=())
     if kind is None or minter is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
         return fix
-    command, before, gaps = mint_command(minter, row.provider, store_references(row.store), ungranted.records)
+    tags = [tag for record in ungranted.records for tag in grants.tags(record) or ()] if grants else []
+    command, before, gaps = mint_command(minter, row.provider, store_references(row.store), tags)
     # Where to create it by hand instead: the provider's own declaration says.
     return replace(fix, command=command, before=before, gaps=gaps, by_hand=kind.create)
 

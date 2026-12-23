@@ -208,7 +208,7 @@ def readout_records(subject) -> tuple[tuple[str, str, str, tuple[dict[str, Any],
     found: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for joined in readings().about(subject):
         records = found.setdefault((joined.kind, joined.label, joined.connection_ref), [])
-        record = joined.spec.admitted(joined.record)
+        record = joined.record.stored()
         if record not in records:
             records.append(record)
     return tuple((kind, label, ref, tuple(records)) for (kind, label, ref), records in found.items())

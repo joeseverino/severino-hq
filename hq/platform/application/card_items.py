@@ -1,20 +1,17 @@
-"""What a card lists, as data: figures, readings, rows and dated events.
+"""What a card lists, as data: figures, readings and rows.
 
 Each is the shape one shared part draws (a band of facts,
-``_insight_grid.html``, ``_record_list.html``, ``_timeline.html``), which
+``_insight_grid.html``), which
 ``hq_sdk.ui`` exports so an extension fills the same part the host does.
 """
 
 import re
-from dataclasses import field
-from datetime import date
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
-from .display_words import QUOTED, display, refused
+from .display_words import display, refused
 from .labels import Listed, dotted, prose, restates
-from .non_empty import RequiredText, holds_something
 from .tone import Phrase, Tone, words_and_tone
-lazy from .ui import agreed, counted, counted_forms, ended
+lazy from .ui import agreed, counted_forms, ended
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
@@ -149,187 +146,3 @@ class Insight:
     body: str
     action: str = ""
     url: str = ""
-
-
-class RowLink(Protocol):
-    """What a row reads of the thing it names: an ``EntityLink`` fills it.
-
-    Named by its shape, as ``RowAction`` is, so a card's items stay clear of
-    the link builder and what it reads.
-    """
-
-    @property
-    def label(self) -> str:
-        """The words the link is drawn with."""
-
-    @property
-    def url(self) -> str:
-        """Where it leads."""
-
-    @property
-    def external(self) -> bool:
-        """Whether it leads out of HQ."""
-
-    @property
-    def kind_label(self) -> str:
-        """What kind of thing it leads to, in words."""
-
-
-class RowAction(Protocol):
-    """What a row reads of an action it ends with: a ``PageAction`` fills it.
-
-    Named by its shape rather than imported, so a card's items stay clear of
-    the page machinery behind ``pages``.
-    """
-
-    @property
-    def label(self) -> str:
-        """The words its button is drawn with."""
-
-    @property
-    def url(self) -> str:
-        """Where it sends."""
-
-    @property
-    def method(self) -> str:
-        """The HTTP method it sends with."""
-
-    @property
-    def refusal(self) -> str:
-        """Why it cannot be pressed now, "" while it can."""
-
-
-@display
-class RowTitle:
-    """A row's record named in words: its title, and the page it opens."""
-
-    title: str
-    url: str = ""
-    # Leaves HQ. Rendered so the operator knows before they click, and so a
-    # linked page cannot reach back through window.opener.
-    external: bool = False
-
-
-@display
-class Badge:
-    """A row's state, in words and their tone, so state is never color alone."""
-
-    text: RequiredText
-    tone: Tone = Tone.NEUTRAL
-
-    def __post_init__(self) -> None:
-        holds_something(self)
-
-
-@display
-class ListRow:
-    """One line of a compact record list: what it is, and when.
-
-    The shape ``partials/_record_list.html`` renders, so history panels, queues
-    and "latest N" lists read the same everywhere and a change to the row lands
-    everywhere at once. A row is for records that speak for themselves; one
-    that needs interpreting belongs in ``_insight_grid.html``.
-    """
-
-    # The record the row names: in words (``RowTitle``), or as the entity it
-    # is, drawn as every mention of one is, so the name opens its page or, on
-    # that page, stands as plain text.
-    named: RowLink | RowTitle
-    # Inline after the title, muted: the one fact that distinguishes this row.
-    detail: str = ""
-    # Trailing, right-aligned, in words: a duration, a measure, "Due Oct 3".
-    # Kept short: it is scanned.
-    meta: str = ""
-    state: Badge | None = None
-    # When the record happened, after ``meta``: a value, so the row says it
-    # in HQ's time words as the day it fell on, the moment itself on hover.
-    at: date | None = None
-    # What can be done to the record from its row, last on the line, each a
-    # ``PageAction``: a link to a page, or a POST through ``button`` ("Move up", "Delete"). A
-    # glyph's ``title`` names it aloud.
-    actions: tuple[RowAction, ...] = ()
-    # A project's category key ("homelab"), drawn as its color before the
-    # title; ``detail`` says it in words, since color is never alone.
-    category: str = ""
-    # Where a search found the record, under its line: the record's own text
-    # in runs, each with whether it is the match, which is marked. Quoted as
-    # the record holds it, so it is not held to words.
-    snippet: tuple[tuple[str, bool], ...] = field(default=(), metadata=QUOTED)
-    # The words a place is known by besides its name, each a chip after its
-    # line: a machine's state, the abilities of a connection a search matched.
-    chips: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        # A line that repeats what the row already says says nothing.
-        if restates(self.detail, self.title):
-            object.__setattr__(self, "detail", "")
-        snippet = "".join(text for text, _ in self.snippet)
-        if not any(matched for _, matched in self.snippet) and (
-            restates(snippet, self.title) or restates(snippet, self.detail)
-        ):
-            object.__setattr__(self, "snippet", ())
-
-    @property
-    def link(self) -> RowLink | None:
-        """The entity the row names, or None for one named in words."""
-
-        return None if isinstance(self.named, RowTitle) else self.named
-
-    # What the row says, read off ``named`` and ``state`` where a record of
-    # it is written out whole (``answers.domain.InsightRowPart``).
-    @property
-    def title(self) -> str:
-        return self.named.title if isinstance(self.named, RowTitle) else self.named.label
-
-    @property
-    def url(self) -> str:
-        return self.named.url
-
-    @property
-    def status(self) -> Tone | Literal[""]:
-        return self.state.tone if self.state else ""
-
-    @property
-    def badge(self) -> str:
-        return self.state.text if self.state else ""
-
-
-@display
-class TimelineItem:
-    """One dated event in the host-owned planning horizon.
-
-    Plugins emit meaning; HQ owns chronology, accessibility, responsive layout,
-    and state styling. The date remains a real ``date`` until the template so
-    callers cannot accidentally sort display strings such as "Nov 1".
-    """
-
-    when: date
-    title: str
-    detail: str = ""
-    url: str = ""
-    status: Tone = Tone.NEUTRAL
-    badge: str = ""
-
-
-@display
-class Timeline:
-    """A chronological, dependency-free planning surface, its items counted
-    as ``noun`` (``nouns`` for many where a rule cannot spell it)."""
-
-    title: str
-    description: str
-    items: tuple[TimelineItem, ...]
-    noun: str = "event"
-    nouns: str = ""
-
-    def __post_init__(self) -> None:
-        ordered = tuple(sorted(self.items, key=lambda item: (item.when, item.title)))
-        if ordered != self.items:
-            raise ValueError("Timeline items must be sorted chronologically.")
-        object.__setattr__(self, "nouns", counted_forms(self.noun, self.nouns or None)[1])
-
-    @property
-    def counted(self) -> str:
-        """How many items it holds, in its noun: "4 terms"."""
-
-        return counted(len(self.items), self.noun, self.nouns)

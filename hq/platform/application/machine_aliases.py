@@ -7,7 +7,7 @@ name they belong to.
 from hq.domains.control_plane.models import ProviderConnection
 
 from .locate import Machines, points_at_host
-from .tailnet_presence import Presence
+from .tailnet import Device
 
 
 def _connection_aliases(index: Machines, connections: tuple[ProviderConnection, ...]) -> dict[str, str]:
@@ -30,7 +30,7 @@ def _located_aliases(index: Machines, located: dict[str, str]) -> dict[str, str]
     return aliases
 
 
-def _presence_address_aliases(index: Machines, present: dict[str, Presence]) -> dict[str, str]:
+def _presence_address_aliases(index: Machines, present: dict[str, Device]) -> dict[str, str]:
     aliases = {}
     for name, presence in present.items():
         owner = next(
@@ -42,7 +42,7 @@ def _presence_address_aliases(index: Machines, present: dict[str, Presence]) -> 
     return aliases
 
 
-def _presence_name_aliases(index: Machines, present: dict[str, Presence], claimed: dict[str, str]) -> dict[str, str]:
+def _presence_name_aliases(index: Machines, present: dict[str, Device], claimed: dict[str, str]) -> dict[str, str]:
     aliases = {}
     known = {_folded(existing): existing for existing in index.names}
     for name, presence in present.items():
@@ -65,7 +65,7 @@ def same_machine(
     index: Machines,
     located: dict[str, str],
     connections: tuple[ProviderConnection, ...],
-    present: dict[str, Presence] | None = None,
+    present: dict[str, Device] | None = None,
 ) -> dict[str, str]:
     """Names that are one machine.
 

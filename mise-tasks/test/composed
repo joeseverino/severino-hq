@@ -2,7 +2,7 @@
 #MISE description="The suite composed with the set mise.local.toml names, as the image runs it; mise run test --composed"
 #MISE hide=true
 #MISE extends="django"
-#MISE env={DJANGO_DEBUG=false, SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
+#MISE env={DJANGO_DEBUG=false}
 #USAGE arg "[arguments]..." var=#true help="Passed on to manage.py test: test labels, --tag, --parallel"
 
 # The suite runs in a copy of only what the image's /app holds
@@ -20,12 +20,6 @@ set -eu
 . ./tools/lib/extension-set.sh
 compose_extensions
 
-# The whole suite takes the heavy turn; a run its arguments narrow to one
-# process takes a share of it (tools/gate/turn.py).
-test_arguments="--noinput --parallel auto --exclude-tag=source ${usage_arguments:-}"
-turn_bound=30m
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 
 # shellcheck source=tools/lib/image-tree.sh
 . ./tools/lib/image-tree.sh

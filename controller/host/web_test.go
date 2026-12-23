@@ -2,7 +2,6 @@ package host
 
 import (
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

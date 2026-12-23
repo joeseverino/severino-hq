@@ -193,14 +193,14 @@ def _totals(report: Report, base: Report | None, width: str, *, first: bool) -> 
     return ["total" if first else "", width, *server, *browser]
 
 
-def aligned(rows: list[list[str]], left: frozenset[int] = frozenset({0})) -> list[str]:
-    """The rows as columns two spaces apart, the ``left`` columns' words left-aligned and every
+def aligned(rows: list[list[str]]) -> list[str]:
+    """The rows as columns two spaces apart, the first column's words left-aligned and every
     other column's right-aligned under its header."""
 
     sizes = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
     return [
         "  ".join(
-            cell.ljust(size) if column in left else cell.rjust(size)
+            cell.rjust(size) if column else cell.ljust(size)
             for column, (cell, size) in enumerate(zip(row, sizes, strict=True))
         ).rstrip()
         for row in rows

@@ -387,6 +387,8 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		ACME:           host.ACMEDir,
 		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
+		TailscaledUnit: host.TailscaledEnabledUnit,
+		NftablesUnit:   host.NftablesEnabledUnit,
 		UnitSocket:     host.UnitSocket,
 		LocalEvents:    host.LocalEventsSocket,
 		LocalKeys:      host.LocalEventsKeys,

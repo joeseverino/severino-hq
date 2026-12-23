@@ -3,13 +3,12 @@ so a provider imports its vocabulary without the registry in
 ``control_plane.providers`` that collects and derives from it.
 """
 
-import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
 
 from django.urls import NoReverseMatch
 from pydantic import (
@@ -28,6 +27,7 @@ from hq.platform.application.labels import Listed, capfirst, dotted, plural
 from hq.platform.application.moments import expiry_words, moment, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
+from hq.platform.application.tone import Phrase
 
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
@@ -35,7 +35,8 @@ from .names import in_zone
 from .observations.contract import ObservationRecord, ReadingPart, ServiceFacet
 from .permissions import Permission
 
-logger = logging.getLogger("severino.providers")
+if TYPE_CHECKING:
+    from .provider_adapters.contracts import IngressPolicy, ServedCertificate
 
 
 @cache
@@ -375,7 +376,7 @@ class NameContext:
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderSpec:
+class ProviderSpec[R: ObservationRecord = Any]:
     kind: str
     # What this is called in a sentence, and what it does in one line. Both are
     # read by people: "adguard.rewrite" is the identifier, not the name, and a
@@ -391,6 +392,8 @@ class ProviderSpec:
     label: Sentence = field(kw_only=True)
     # Many of them, where adding a letter to ``label`` does not say it.
     label_plural: str = ""
+    # Whether ``label`` opens on a product's name, whose capital every sentence keeps.
+    opens_named: bool = False
 
     # ----- Service participation ---------------------------------------------
     #
@@ -510,10 +513,11 @@ class ProviderSpec:
     console: Callable[[dict[str, Any]], str] | None = None
     # What a record's own page calls that link, as a button. Blank: no button.
     console_label: str = ""
-    # Whether a record puts its provider in front of the names it carries: a
+    # The member, of a declaration and a swept record alike, that puts the
+    # provider in front of the names it carries: a
     # proxied Cloudflare record. A reading whose ``fronted_by`` names this kind
     # applies to a name only where this says so.
-    fronts: Callable[[dict[str, Any]], bool] | None = None
+    fronts: str = ""
     # What decides whether two records of this kind on one name replace each
     # other: they do when this answers the same. A name's A and AAAA records sit
     # side by side (dual stack), so a DNS kind answers its record type or
@@ -521,10 +525,10 @@ class ProviderSpec:
     slot: Callable[[dict[str, Any]], str] | None = None
     # From an observed record: the source policy it applies to its names, as a
     # ``provider_adapters.contracts.IngressPolicy``.
-    ingress_policy: Callable[[dict[str, Any]], Any] | None = None
+    ingress_policy: Callable[[R], IngressPolicy] | None = None
     # From an observed record: the certificate it serves its names with, as a
     # ``provider_adapters.contracts.ServedCertificate``, or None.
-    served_certificate: Callable[[dict[str, Any]], Any] | None = None
+    served_certificate: Callable[[R], ServedCertificate | None] | None = None
     # Headers a proxy of this kind adds to corroborate the forwarded client
     # and scheme, in that order.
     forwarding_headers: tuple[str, str] | tuple[()] = ()
@@ -540,7 +544,7 @@ class ProviderSpec:
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things
     # nobody declared anywhere says which of its records are safe to adopt.
-    adopts: Callable[[dict[str, Any]], bool] | None = None
+    adopts: Callable[[R], bool] | None = None
     # Where a sweep lists every record of this kind, the part of the estate a
     # declaration is listed in (its machine), or None for one kept when it is
     # missing. A declaration a complete listing of its part no longer holds is
@@ -585,14 +589,14 @@ class ProviderSpec:
     choices: str = ""
     # The schema of the records a sweep reports of this kind, unless a
     # reading declares the kind too and names it (``providers.record_type``).
-    record: type[ObservationRecord] | None = None
+    record: type[R] | None = None
     # Turns a record the provider already holds into the spec that would
     # reproduce it. This is what makes adoption safe: the declaration starts out
     # equal to the world, so the first reconciliation after adopting changes
     # nothing. Built from the same field set the reconciler sends, so a setting
     # HQ can express is a setting adoption captures. Read only through
     # ``record_spec``, which says when it cannot read a record.
-    _from_record: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    _from_record: Callable[[R], dict[str, Any]] | None = None
     # What this resource actually does, as rows of desired beside observed,
     # since the interesting case is when they differ, and either may be blank:
     # a certificate has no authored expiry, only a found one.
@@ -706,6 +710,8 @@ class ProviderSpec:
     requires: tuple[Permission, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.opens_named:
+            object.__setattr__(self, "label", Phrase(self.label, as_written=True))
         if (self.covers or self.hostnames or self.origin) and not self.facet:
             raise ValueError(
                 f"{self.kind!r} describes hostnames but names no part of a service, so nothing would ever read them."
@@ -785,7 +791,8 @@ class ProviderSpec:
     def many(self) -> str:
         """What many of them are called."""
 
-        return self.label_plural or plural(self.label)
+        many = self.label_plural or plural(self.label)
+        return Phrase(many, as_written=True) if self.opens_named else many
 
     @property
     def sweeps(self) -> bool:
@@ -794,29 +801,15 @@ class ProviderSpec:
 
         return self._from_record is not None
 
-    def record_spec(self, record: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The spec a swept record reproduces, or None when this kind has none
-        or cannot read the record.
+    def in_front(self, spec: Mapping[str, Any]) -> bool:
+        """Whether the provider answers for the names of this declaration or record itself."""
 
-        The one place a swept record becomes a spec. A record the provider
-        cannot read is the controller's reading and the provider's model
-        disagreeing, so it is logged; leaving it out of a page hides it from
-        everything that reads the inventory.
-        """
+        return bool(self.fronts and spec.get(self.fronts))
 
-        if self._from_record is None:
-            return None
-        try:
-            return self._from_record(dict(record))
-        except (KeyError, TypeError, ValueError) as error:
-            logger.warning(
-                "A %s record from %s is one its provider cannot read: %r",
-                self.kind,
-                record.get("connection_ref") or "a connection",
-                error,
-                extra={"event": "providers.record.unreadable", "kind": self.kind},
-            )
-            return None
+    def record_spec(self, record: R) -> dict[str, Any] | None:
+        """The spec a swept record reproduces, or None when this kind has none."""
+
+        return self._from_record(record) if self._from_record is not None else None
 
     def schema(self) -> dict[str, Any]:
         return json_schema(adapter(self.spec_type))

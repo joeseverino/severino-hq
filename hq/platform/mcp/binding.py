@@ -59,7 +59,7 @@ class Tool:
     _omission: dict[str, Schema] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
-        run = partial(_held, self.handler, self.requires)
+        run = partial(_held, self.handler)
         object.__setattr__(self, "execute", sync_to_async(run, thread_sensitive=True))
 
     def answered(self, value: Any) -> Any:
@@ -79,9 +79,11 @@ class Tool:
         return self.requires.admits(principal)
 
     async def call(self, arguments: Mapping[str, Any]) -> Any:
-        """The handler's answer, once the arguments pass its model, whose
-        refusal never quotes the input, or the refusal for one that ran too long."""
+        """The handler's answer, once the caller is one ``requires`` admits and
+        the arguments pass its model, whose refusal never quotes the input, or
+        the refusal for one that ran too long."""
 
+        self.requires.check(current_principal())
         try:
             bound = self.arguments.model_validate(dict(arguments))
         except ValidationError as exc:
@@ -153,16 +155,15 @@ def _renamed(model: type[BaseModel], arguments: Mapping[str, Any], exc: Validati
     return ValidationError.from_exception_data(exc.title, [*said, *kept], hide_input=True)
 
 
-def _held(handler: Callable[..., Any], requires: Requirement, **arguments: Any) -> Any:
-    """``handler``'s answer, for a caller ``requires`` admits, run while it
-    holds one of its agent's calls at once, on the request's thread.
+def _held(handler: Callable[..., Any], **arguments: Any) -> Any:
+    """``handler``'s answer, run while it holds one of its agent's calls at
+    once, on the request's thread.
 
     The call is given back when the handler returns, so one that outlived its
     timeout still counts against its agent until it ends.
     """
 
     principal = current_principal()
-    requires.check(principal)
     with agent_admission.at_once(principal, source=caller_address()) as busy:
         if busy is not None:
             return busy.refusal.answer()

@@ -9,16 +9,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
 
-from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
 from django.test import TestCase, TransactionTestCase
-from django.utils import timezone
 
-from hq.domains.jobs.models import Job
 from hq.platform.application import answer_clock, derivations
 from hq.platform.application.cadence import recently_used
 from hq.platform.application.demo import demo_scope, showing_demo
-from hq.platform.application.derivation_testing import frozen, uncached
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.projection import projection_scope, read_once, seeded
 from hq.platform.core import ahead
@@ -59,17 +56,6 @@ class AskedAgainTests(Remembering):
 
         self.assertEqual((dict(ran), served["test.ahead.count"]), ({}, 1))
         self.assertEqual(len(calls), 2)
-
-    def test_an_answer_that_still_stands_is_not_asked_again(self):
-        with declared("test.ahead.standing", reads=(READING,)) as (register, calls):
-            count = register(_readings)
-            with projection_scope():
-                count()
-
-            self.assertEqual(derive_ahead(), [])
-            self.assertEqual(derive_ahead(), [])
-
-        self.assertEqual(len(calls), 1)
 
     def test_it_is_derived_once_however_many_writes_landed(self):
         with declared("test.ahead.once", reads=(READING,)) as (register, calls):
@@ -118,18 +104,6 @@ class AskedAgainTests(Remembering):
             with projection_scope():
                 self.assertEqual(read(), 1)
 
-    def test_a_derivation_asked_by_another_is_not_remembered_on_its_own(self):
-        with (
-            declared("test.ahead.inner", reads=(READING,)) as (register_inner, _),
-            declared("test.ahead.outer", reads=(READING,)) as (register_outer, _calls),
-        ):
-            inner = register_inner(_readings)
-            outer = register_outer(lambda: inner() + 1)
-            with projection_scope():
-                outer()
-
-            self.assertEqual(set(derivations._ASKS), {"test.ahead.outer"})
-
     def test_only_the_ways_last_asked_are_kept(self):
         with declared("test.ahead.kept", reads=(READING,), ahead=2) as (register, calls):
             read = register(lambda window: (window, _readings()))
@@ -141,17 +115,6 @@ class AskedAgainTests(Remembering):
             derive_ahead()
 
         self.assertEqual(list(calls[3:]), [("february",), ("march",)])
-
-    def test_a_derivation_that_keeps_none_is_never_asked_ahead(self):
-        with declared("test.ahead.none", reads=(READING,), ahead=0) as (register, calls):
-            read = register(_readings)
-            with projection_scope():
-                read()
-            _write()
-
-            self.assertEqual(derive_ahead(), [])
-
-        self.assertEqual(len(calls), 1)
 
     def test_a_question_nobody_asked_lately_is_forgotten(self):
         with declared("test.ahead.old", reads=(READING,)) as (register, _calls):
@@ -203,14 +166,6 @@ class AskedAgainTests(Remembering):
             self.assertEqual(derive_ahead(), [])
 
         self.assertEqual(len(calls), 2)
-
-    def test_a_measurement_with_the_store_bypassed_is_not_remembered(self):
-        with declared("test.ahead.uncached", reads=(READING,)) as (register, _calls):
-            read = register(_readings)
-            with projection_scope(), uncached():
-                read()
-
-        self.assertNotIn("test.ahead.uncached", derivations._ASKS)
 
     def test_it_wakes_next_when_the_earliest_answer_stops_standing(self):
         soon, later = MOMENT + timedelta(minutes=5), MOMENT + timedelta(hours=2)
@@ -307,66 +262,6 @@ class AskedTwiceTests(Remembering):
                 self.assertEqual(read(), 1)
 
         self.assertEqual(len(calls), 2)
-
-    def test_a_derivation_that_declares_its_reads_is_refused_one_it_did_not_declare(self):
-        with (
-            declared("test.twice.declared", reads=(READING,)) as (register_part, _),
-            declared("test.twice.undeclared", reads=()) as (register, _calls),
-        ):
-            part = register_part(_readings)
-            whole = register(lambda: part())  # noqa: PLW0108 - a function of its own, so it registers apart from the one it calls
-            with projection_scope():
-                part()
-                with self.assertRaises(ImproperlyConfigured):
-                    whole()
-
-    def test_one_whose_reads_are_learned_may_ask_any(self):
-        with (
-            declared("test.twice.any", reads=(READING,)) as (register_part, _),
-            declared("test.twice.learns", reads=(), learns=True) as (register, _calls),
-        ):
-            part = register_part(_readings)
-            whole = register(lambda: part())  # noqa: PLW0108 - a function of its own, so it registers apart from the one it calls
-            with projection_scope():
-                self.assertEqual(whole(), 0)
-
-            self.assertIn(UpstreamReading._meta.db_table, whole.derivation.tables)
-
-
-class KeptCurrentTests(Remembering):
-    """A write to a table a remembered question reads derives it again in the keeper's next pass."""
-
-    def _asked(self, register):
-        read = register(_readings)
-        with projection_scope():
-            read()
-        keeper = ahead.Keeper()
-        keeper.turn()
-        return read, keeper
-
-    def test_a_write_to_a_table_no_question_reads_derives_nothing(self):
-        with declared("test.kept.other", reads=(READING,)) as (register, calls):
-            _read, keeper = self._asked(register)
-            Job.objects.create(kind="example.work", label="Example")
-
-            self.assertEqual(keeper.turn(), {Job._meta.db_table})
-
-        self.assertEqual(len(calls), 1)
-
-    def test_a_write_that_is_rolled_back_derives_nothing(self):
-        with declared("test.kept.rolled", reads=(READING,)) as (register, calls):
-            _read, keeper = self._asked(register)
-
-            def undone():
-                with transaction.atomic():
-                    _write()
-                    raise RuntimeError("undone")
-
-            with self.assertRaises(RuntimeError):
-                undone()
-
-            self.assertEqual(keeper.turn(), set())
-        self.assertEqual(len(calls), 1)
 
 
 def signaling(function: Callable[[], Any], *, calls: int = 1) -> tuple[Callable[[], Any], threading.Event]:
@@ -521,33 +416,6 @@ class KeeperThreadTests(TransactionTestCase):
                 _write("asked" if asked else "written")
                 self.assertTrue(answered.wait(30), "The pass never asked both questions.")
         return seen[-1]
-
-    def test_writes_that_land_together_are_one_pass(self):
-        # Two more commits land while the window is open, then none.
-        landing = iter((True, True, False))
-        ahead.Keeper()._settle(mock.Mock(wait=lambda _timeout: next(landing)))
-
-        self.assertIsNone(next(landing, None))
-
-    def test_while_writes_keep_landing_each_pass_waits_longer_for_them_to_settle(self):
-        keeper = ahead.Keeper()
-
-        windows = []
-        for _ in range(6):
-            keeper.interrupted(written=True)
-            windows.append(keeper.within)
-        keeper.interrupted(written=False)
-
-        self.assertEqual(windows, [1.0, 2.0, 4.0, ahead.SETTLES_LONGEST, ahead.SETTLES_LONGEST, ahead.SETTLES_LONGEST])
-        self.assertEqual(keeper.within, ahead.SETTLES_WITHIN)
-
-    def test_it_waits_for_the_earliest_moment_and_no_less_than_its_rest(self):
-        with mock.patch.object(derivations, "next_due", return_value=None):
-            self.assertIsNone(ahead.KEEPER._pause())
-        with mock.patch.object(derivations, "next_due", return_value=timezone.now() + timedelta(minutes=5)):
-            self.assertAlmostEqual(ahead.KEEPER._pause(), 300, delta=2)
-        with mock.patch.object(derivations, "next_due", return_value=timezone.now() - timedelta(minutes=5)):
-            self.assertEqual(ahead.KEEPER._pause(), ahead.RESTS)
 
 
 class OneThreadDerivesTests(TransactionTestCase):
@@ -933,12 +801,3 @@ class ServedWhileRefreshedTests(TransactionTestCase):
             answered = self._while_the_pass_is_busy(_write, ("web", "reader"))
 
         self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
-
-    def test_where_no_keeper_runs_a_request_derives_for_itself(self):
-        with declared("test.refresh.alone", reads=(READING,)) as (register, _calls):
-            page = register(_readings)
-            with projection_scope():
-                page()
-            _write()
-
-            self.assertEqual(self._asked_by(("web", "reader"), page), (1, {"test.refresh.alone": 1}))

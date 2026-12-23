@@ -16,12 +16,10 @@ from .tone import Urgency
 lazy from .action_links import read_link, revived, with_lead
 lazy from .capabilities import capability_spec
 lazy from .entity_links import EntityLink
-lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .labels import restates
 lazy from .moments import moment
 lazy from .routes import reverse
-lazy from .ui import ended
 lazy from .web_addresses import web_url
 lazy from .workflow_contracts import ActionLink
 
@@ -152,34 +150,10 @@ def _facts(facts: Iterable[Mapping[str, Any]], said: str) -> list[dict[str, Any]
     return [{"label": label, "values": values} for label, values in grouped.items()]
 
 
-def _origin(item: Mapping[str, Any]) -> dict[str, Any]:
-    """Why an item is as urgent as it is, in its raiser's words (``Insight.why``)
-    and what clears it (``Insight.clears``), then what raised it: the domain and
-    the key it raised it under, and for a finding its rule and where that is
-    declared. ``panel`` is the id its panel and the pill that opens it share,
-    short since a page writes it five times for each item."""
-
-    key = str(item.get("key", ""))
-    _, finding, rest = key.partition(":finding:")
-    rule = rule_origin(rest.split(":", 1)[0]) if finding else None
-    why, clears = item.get("why", ""), item.get("clears", "")
-    return {
-        "why": f"{why} {ended(f'Clears once {clears}')}" if why and clears else why,
-        "source": item.get("source", ""),
-        "key": key,
-        "panel": f"origin-{_digest(key)}",
-        **(rule or {}),
-    }
-
-
 def item_anchor(key: str) -> str:
     """Where an item's card is on the queue page, stable while its key is."""
 
-    return f"item-{_digest(key)}"
-
-
-def _digest(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()[:12]
+    return f"item-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
 
 
 def _own_page(item: Mapping[str, Any], subject: Mapping[str, Any], anchor: str) -> str:
@@ -249,7 +223,6 @@ def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
         "doing": doing(item),
         "late": _late(item),
         "facts": _facts(item.get("facts", ()), title),
-        "origin": _origin(item),
         "advice": advice,
         "reason": item.get("no_help_reason", ""),
         "steps": list(_steps(item, said)),

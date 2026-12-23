@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,9 +35,7 @@ func lentHeld[T any, N ~string](t *testing.T, l *launch, kind N) ([]T, error) {
 func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 	const kind, whole = "host.firewall", `{"records":[{"record":"interface-binding","accept_requires_interface":true}],"refused":""}`
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere.json")
-	if err := os.WriteFile(elsewhere, []byte(whole), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, elsewhere, whole)
 	write := func(body string) func(string) error {
 		return func(path string) error { return os.WriteFile(path, []byte(body), 0o600) }
 	}
@@ -75,13 +74,6 @@ func TestAReadingNotTakenSaysWhy(t *testing.T) {
 
 	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
-	}
-	// A daemon that does not answer is never read as an empty lock.
-	if found, err := lentHeld[runtime.HostTailnetLockRecord](t, l, runtime.ResourceKindHostTailnetLock); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
-		t.Errorf("a lock no daemon stated: %+v (%v)", found, err)
-	}
-	if _, given := l.mounted[heldPath(heldTarget, string(runtime.ResourceKindHostFirewall))]; given {
-		t.Error("a host with no firewall chain is given a firewall reading")
 	}
 	if !slices.Contains(l.envs(), heldEnv+"="+heldTarget) {
 		t.Errorf("the directory is not named: %v", l.envs())
@@ -193,16 +185,36 @@ func TestTheTailnetIsReadFromTheDaemonsStatus(t *testing.T) {
 	}
 }
 
-// A host with no daemon has no local tailnet. One whose daemon answers
-// anything but a whole status is a failed read that says why.
-func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
-	document := heldPath(heldTarget, string(runtime.ResourceKindTailscaleDevice))
-	none := newLaunch(t)
-	none.controller.Tailscaled = filepath.Join(t.TempDir(), "absent.sock")
-	none.run(t, Plan)
-	if data, given := none.mounted[document]; given {
-		t.Errorf("a host with no daemon is given %s", data)
+// A tool that does not answer is one this host does not have only where its
+// unit is not enabled. Enabled and stopped, it is a failed read, so HQ goes on
+// saying it could not confirm what the tool says.
+func TestAStoppedToolIsAFailedReadAndNeverAnAbsentOne(t *testing.T) {
+	kinds := []runtime.ResourceKind{
+		runtime.ResourceKindTailscaleDevice, runtime.ResourceKindHostTailnetLock, runtime.ResourceKindHostFirewall,
 	}
+	absent, stopped := newLaunch(t), newLaunch(t)
+	link := filepath.Join(t.TempDir(), "example.service")
+	if err := os.Symlink("/absent/example.service", link); err != nil {
+		t.Fatal(err)
+	}
+	stopped.controller.TailscaledUnit, stopped.controller.NftablesUnit = link, link
+
+	absent.run(t, Plan)
+	stopped.run(t, Plan)
+
+	for _, kind := range kinds {
+		document := heldPath(heldTarget, string(kind))
+		if data, given := absent.mounted[document]; given {
+			t.Errorf("a host without the tool is given a reading of %s: %s", kind, data)
+		}
+		if _, err := lentHeld[any](t, stopped, kind); err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "did not say") && !strings.Contains(err.Error(), "could not be read") {
+			t.Errorf("a stopped tool's reading of %s says %v", kind, err)
+		}
+	}
+}
+
+// A daemon that answers anything but a whole status is a failed read that says why.
+func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 	for name, answer := range map[string]string{
 		"not json":            "not json",
 		"no machine":          `{}`,
@@ -229,9 +241,7 @@ func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 		`"connect":{"read_at":"2026-01-02T00:00:00Z","version":"1.8.1","dependencies":[{"service":"sync","status":"TOKEN_NEEDED"}]}}`
 	l := newLaunch(t)
 	status := filepath.Join(l.controller.SecretDir, "status.json")
-	if err := os.WriteFile(status, []byte(`{"schema_version":1,`+said), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, status, `{"schema_version":1,`+said)
 
 	l.run(t, Plan)
 

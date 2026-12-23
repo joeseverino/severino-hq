@@ -11,7 +11,7 @@ from django.conf import settings
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.models import InboundEvent, ReadRequest
 from hq.domains.control_plane.observations.portainer import ENVIRONMENT_KIND
 from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
 from hq.domains.control_plane.tests import bridge_client
@@ -65,40 +65,39 @@ class ApplyEventsTests(TestCase):
         ):
             return bridged("events", batch)
 
-    def test_a_declared_event_is_stored_once_and_makes_its_reading_due(self):
-        from hq.domains.control_plane.models import InboundEvent
+    def test_an_event_is_stored_once_and_makes_due_what_its_declaration_reads(self):
+        """An event no declaration names is stored and makes nothing due, and so
+        does a run of HQ's own that went wrong: the read it would ask rings the
+        controller, so a pass that failed would ask the next."""
 
-        answer = self.apply(worker(PUSH))
+        alert = {**PUSH, "provider": "cloudflare_api", "event": "tunnel_health_event", "subject": "0123abcd"}
+        moved = sorted([ENVIRONMENT_KIND, "portainer.container", "portainer.image", "portainer.runtime"])
+        died = ("die", "start", "health_status: unhealthy", "oom", "destroy")
+        for source, event, reads in (
+            ("worker", PUSH, PUSHED),
+            ("worker", {**PUSH, "event": "pull_request.opened"}, PUSHED),
+            ("worker", alert, ["cloudflare.alert", "cloudflare.tunnel"]),
+            *(("host", {**DIED, "event": f"docker.container.{action}"}, moved) for action in died),
+            *(("host", {**DIED, "event": f"own_run.{ending}"}, []) for ending in ("failed", "timeout", "canceled")),
+            ("worker", {**PUSH, "event": "star.created"}, None),
+            *(
+                ("host", {**DIED, "event": undeclared}, None)
+                for undeclared in ("docker.image.pull", "docker", "container.die", "unit.started.again")
+            ),
+        ):
+            with self.subTest(event=event["event"]):
+                ReadRequest.objects.all().delete()
+                InboundEvent.objects.all().delete()
+                answer = self.apply({"source": source, "events": [event]})
+                stored = InboundEvent.objects.get()
+                self.assertEqual((asked(), sorted(answer["asked"])), (reads or [], reads or []))
+                self.assertEqual((stored.source, stored.subject), (source, event["subject"]))
+                self.assertEqual(stored.outcome, "ignored" if reads is None else "applied")
+                self.assertEqual(self.ring.called, bool(reads))
 
-        event = InboundEvent.objects.get()
-        self.assertEqual((event.provider, event.event, event.subject), ("github_app", "push", "example/app"))
-        self.assertEqual((event.source, event.outcome), ("worker", "applied"))
-        self.assertEqual(asked(), PUSHED)
-        self.assertEqual(answer["applied"], 1)
-
-    def test_an_action_of_a_declared_event_is_that_event(self):
-        self.apply(worker({**PUSH, "event": "pull_request.opened"}))
-
-        self.assertEqual(asked(), PUSHED)
-
-    def test_a_container_change_makes_the_container_readings_due(self):
-        """Each container reading a change moves, and once the controller
-        stores a recreated container running a digest HQ has not read, the
-        registry read starts, once."""
-
-        from hq.domains.control_plane.models import InboundEvent
-
+    def test_a_recreated_container_on_a_digest_hq_has_not_read_starts_the_registry_read_once(self):
         from ..report_testing import bridged
         from .test_containers import running
-
-        for action in ("die", "start", "health_status: unhealthy", "oom", "destroy"):
-            event = {**DIED, "event": f"docker.container.{action}", "delivery_id": action}
-            self.apply({"source": "host", "events": [event]})
-
-        self.assertEqual(
-            asked(), sorted([ENVIRONMENT_KIND, "portainer.container", "portainer.image", "portainer.runtime"])
-        )
-        self.assertEqual(set(InboundEvent.objects.values_list("outcome", flat=True)), {"applied"})
 
         recreated = running("example-app", "ghcr.io/example/app:v2@sha256:" + "c" * 64)
         with (
@@ -115,8 +114,6 @@ class ApplyEventsTests(TestCase):
         canceled reads the units; one that ended done reads them only where HQ
         holds its unit failed, which the read clears, and is otherwise stored
         with nothing asked, so no pass starts."""
-
-        from hq.domains.control_plane.models import InboundEvent
 
         from ..inventory_testing import store
 
@@ -145,36 +142,6 @@ class ApplyEventsTests(TestCase):
                     self.assertEqual((asked(), answer["asked"], answer["applied"]), (reads, reads, 1))
                     self.assertEqual(InboundEvent.objects.get(event=f"unit.job.{result}", subject=subject).reads, reads)
                     self.assertEqual(self.ring.called, bool(reads))
-
-    def test_an_own_run_that_went_wrong_is_stored_and_asks_nothing(self):
-        """A job of HQ's own pass or run that failed, timed out or was
-        canceled: the read it would ask rings the controller, so a pass that
-        failed would ask the next."""
-
-        from hq.domains.control_plane.models import InboundEvent
-
-        for result in ("failed", "timeout", "canceled"):
-            with self.subTest(result=result):
-                answer = self.apply({"source": "host", "events": [{
-                    "provider": "host", "event": f"own_run.{result}", "subject": "severino-hq-controller.service",
-                    "delivery_id": f"job-4033-{result}", "received_at": "2026-11-26T12:00:00Z",
-                }]})  # fmt: skip
-
-                self.assertEqual((asked(), answer["asked"], answer["applied"]), ([], [], 1))
-                self.assertTrue(InboundEvent.objects.filter(event=f"own_run.{result}").exists())
-                self.assertFalse(self.ring.called)
-
-    def test_a_cloudflare_alert_makes_its_reading_and_the_alert_history_due(self):
-        """As the Worker forwards a Cloudflare notification: its alert_type,
-        the account it fired for, and the body's digest as the delivery."""
-
-        self.apply(worker({
-            "provider": "cloudflare_api", "event": "tunnel_health_event", "subject": "0123abcd",
-            "delivery_id": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-            "received_at": "2026-11-26T12:00:00Z",
-        }))  # fmt: skip
-
-        self.assertEqual(asked(), ["cloudflare.alert", "cloudflare.tunnel"])
 
     def test_a_pocket_id_change_has_the_reconcile_read_pocket_id_again_now(self):
         """As the Worker forwards Pocket ID's audit-log stream: each event's
@@ -216,7 +183,7 @@ class ApplyEventsTests(TestCase):
         the reconcile reads the resource again, or the web's read ends, and
         read once it has."""
 
-        from hq.domains.control_plane.models import InboundEvent, ManagedResource
+        from hq.domains.control_plane.models import ManagedResource
         from hq.domains.jobs.models import Job, JobState
         from hq.domains.jobs.testing import held_jobs
         from hq.platform.core.testing import declare
@@ -249,17 +216,7 @@ class ApplyEventsTests(TestCase):
         Job.objects.filter(kind="sign_in.read").update(state=JobState.SUCCEEDED, finished_at=read)
         self.assertEqual(landed(), {"pocket_id": DONE, "host": DONE})
 
-    def test_a_host_event_outside_the_declaration_makes_nothing_due(self):
-        from hq.domains.control_plane.models import InboundEvent
-
-        for event in ("docker.image.pull", "docker", "container.die", "unit.started.again"):
-            self.apply({"source": "host", "events": [{**DIED, "event": event, "delivery_id": event}]})
-
-        self.assertEqual(set(InboundEvent.objects.values_list("outcome", flat=True)), {"ignored"})
-        self.assertEqual(asked(), [])
-
     def test_a_replayed_delivery_asks_nothing(self):
-        from hq.domains.control_plane.models import InboundEvent
 
         self.apply(worker(PUSH))
         ReadRequest.objects.all().delete()
@@ -270,16 +227,7 @@ class ApplyEventsTests(TestCase):
         self.assertEqual(asked(), [])
         self.assertEqual(answer["repeated"], 2)
 
-    def test_an_event_no_declaration_names_is_ignored(self):
-        from hq.domains.control_plane.models import InboundEvent
-
-        self.apply(worker({**PUSH, "event": "star.created"}))
-
-        self.assertEqual(InboundEvent.objects.get().outcome, "ignored")
-        self.assertEqual(asked(), [])
-
     def test_a_batch_off_the_contract_is_refused_whole(self):
-        from hq.domains.control_plane.models import InboundEvent
 
         for batch in (
             worker(PUSH, {**PUSH, "provider": "example.elsewhere", "delivery_id": "other"}),
@@ -420,7 +368,7 @@ class ApplyEventsTests(TestCase):
 
     def test_events_stored_before_the_routine_window_are_deleted_whatever_their_sender_said(self):
         from hq.domains.control_plane.inbound_spec import pointed
-        from hq.domains.control_plane.models import InboundEvent
+        from hq.platform.core.models import AuditLog
 
         from ..inbound import prune_events
 
@@ -429,31 +377,19 @@ class ApplyEventsTests(TestCase):
         # The older event told a fact, which goes with it.
         older = {**PUSH, "delivery_id": "older", "event": "deployment_status.created", **fact.read(fact.example)}
         self.apply(worker(PUSH, {**older, "subject": pointed(fact.example, spec.subject_pointer)}))
-        InboundEvent.objects.update(received_at=timezone.now() - timedelta(days=400))
-        InboundEvent.objects.filter(delivery_id="older").update(applied_at=timezone.now() - timedelta(days=400))
+        long_ago = timezone.now() - timedelta(days=400)
+        InboundEvent.objects.update(received_at=long_ago)
+        InboundEvent.objects.filter(delivery_id="older").update(applied_at=long_ago)
+        told = str(InboundEvent.objects.get(delivery_id="older"))
 
         self.assertEqual(prune_events()["deleted"], 1, "it counts the events it deleted")
+
         self.assertEqual(list(InboundEvent.objects.values_list("delivery_id", flat=True)), [PUSH["delivery_id"]])
-
-    def test_a_pruned_event_leaves_no_row_behind(self):
-        from hq.domains.control_plane.models import InboundEvent
-        from hq.platform.core.models import AuditLog
-
-        from ..inbound import prune_events
-
-        self.apply(worker(PUSH))
-        told = str(InboundEvent.objects.get())
-        InboundEvent.objects.update(applied_at=timezone.now() - timedelta(days=400))
-
-        prune_events()
-
-        self.assertFalse(InboundEvent.objects.exists())
         self.assertFalse(AuditLog.objects.filter(object_repr=told).exists())
 
 
 class BridgeEventsTests(TestCase):
     def test_a_batch_posted_to_the_bridge_makes_its_reading_due(self):
-        from hq.domains.control_plane.models import InboundEvent
 
         with self.captureOnCommitCallbacks(execute=True):
             bridge_client.call("events", worker(PUSH), app=bridge_client.events())
@@ -529,10 +465,6 @@ class EventsWorkerTests(TestCase):
         self.assertIn("413", github.said.each[1])
         self.assertEqual((routes["/socket"].said.because, routes["/socket"].said.each), ((), ()))
 
-    def test_a_worker_whose_answers_were_not_read_counts_no_route(self):
-        from hq.platform.application.inbound_events import events_worker
-        from hq.platform.application.inventory_testing import store
-
+        # Answers that were not read count no route.
         store("cloudflare.worker", {"connection_ref": "example-cloudflare", "name": "hq-events"})
-
         self.assertIsNone(events_worker().routes)

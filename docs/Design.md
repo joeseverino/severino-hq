@@ -629,16 +629,6 @@ held to the same size.
 `tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
-**Words share their line's baseline.** Every run of words on a line stands on
-that line's baseline: a chip, a pill, a change's two values, a band's facts,
-and a target among words. A link or words that open a tip, set in a line of
-words, are a target tall by their padding, which leaves the line its height
-and the target on its baseline; a box of a line's own a target tall set by its
-top drops its words below their neighbors'.
-*Gate:* the survey's `words off their line` (`WORDS_OFF_THEIR_LINE` in
-`tools/browser/probes/overlaps.py`), on every line of every page and width
-the layout checks read.
-
 A printed page's provenance belongs in its frame's `print_footer` block;
 the page frame owns its visibility and typography.
 
@@ -680,6 +670,10 @@ Headers and asides:
 
 Alignment:
 
+- Every run of words on a line stands on its baseline: a chip, a pill, a
+  change's two values, a band's facts, and a target among words, which is a
+  target tall by its padding, since a box of a line's own set by its top drops
+  its words below their neighbors'.
 - A link sits on the line of the words it continues, and an external link's
   arrow stays with its last word.
 - A route is one row or one column, its hops spaced evenly, its line running

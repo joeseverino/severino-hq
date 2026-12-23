@@ -25,6 +25,7 @@ lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
 
 from .derivations import derivation
+from .projection import projected
 lazy from . import entity_links, outbound_work
 lazy from .answer_clock import reached
 lazy from .cadence import controller_standing, every_sweep, swept
@@ -133,15 +134,21 @@ class ReadMoments:
         request never waits on one (``cadence.ask`` starts its work instead),
         but an event can make one due (``inbound_flow``)."""
 
-        readers = outbound_work.readers()
-        ended = dict(
-            Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
-            .values("kind")
-            .annotate(at=Max("finished_at"))
-            .values_list("kind", "at")
-        )
-        own = {kind: ended[name] for kind, name in readers.items() if name in ended}
-        return replace(self, read={**own, **self.read})
+        return replace(self, read={**_own_reads(), **self.read})
+
+
+@projected
+def _own_reads() -> dict[str, datetime]:
+    """When HQ's own work last ended a read of each kind it reads."""
+
+    readers = outbound_work.readers()
+    ended = dict(
+        Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
+        .values("kind")
+        .annotate(at=Max("finished_at"))
+        .values_list("kind", "at")
+    )
+    return {kind: ended[name] for kind, name in readers.items() if name in ended}
 
 
 _MOMENTS_READS = (
@@ -156,7 +163,7 @@ _MOMENTS_READS = (
 def _moments() -> ReadMoments:
     probed: dict[str, datetime] = {}
     providers: dict[str, set[str]] = {}
-    for ref, observed_at, provider in ProviderConnection.objects.values_list(
+    for ref, observed_at, provider in ProviderConnection.objects.filter(unreported_at=None).values_list(
         "connection_ref", "observed_at", "provider"
     ):
         probed[ref] = max(observed_at, probed.get(ref, observed_at))

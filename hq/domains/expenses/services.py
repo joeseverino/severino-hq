@@ -13,8 +13,9 @@ from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICE
 from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Day, Describe, Names, Refers
-from hq.platform.application.cost_sums import CostTotals, cost_totals, costs_by_category
+from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.labels import Listed
 from hq.platform.application.money import money
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
@@ -23,7 +24,7 @@ from hq.platform.application.records.saves import Link, linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import shared_doc
-from hq.platform.application.tables import Fact
+from hq.platform.application.tables import Cell, Fact
 from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
@@ -95,10 +96,15 @@ def list_totals(rows: QuerySet) -> ListTotals:
     return row(cost_totals(rows), ListTotals, categories=categories)
 
 
-def said_totals(totals: ListTotals, *, narrowed: bool) -> CostTotals:
-    """A list read's ``totals`` as its page says them."""
+def said_totals(totals: ListTotals, *, narrowed: bool) -> Cell | None:
+    """A list read's ``totals`` as its page says them, of what matches where it
+    is ``narrowed``; None with nothing to add up."""
 
-    return CostTotals(Decimal(totals["total"]), Decimal(totals["deductible"]), totals["count"], narrowed)
+    total, deductible = (Cell(amount=Decimal(sum_), name=True) for sum_ in (totals["total"], totals["deductible"]))
+    if not (total.amount or deductible.amount):
+        return None
+    said = ("Matching:", total, "total") if narrowed else ("Total", total)
+    return Cell.saying(Listed(Listed(*said, join="spaced"), Listed("deductible (est.)", deductible, join="spaced")))
 
 
 def category_figures(categories: list[CategorySums], *, query, choices) -> tuple[Fact, ...]:

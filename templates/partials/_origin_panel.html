@@ -1,11 +1,11 @@
 {% comment %}
-What raised a queue item (`item.origin`, from `application.decisions`), given
-`item` and the panel's `facts`: a popover its urgency's Cmd- or Ctrl-click opens (app.js), whose one
-list says why in its raiser's words, then what raised it (the domain, a
-finding's rule, severity and the line it is defined at, and the key), all in
-view; when its reading was taken and since when close it in a quiet line at
-its bottom right. It is drawn after the line the urgency sits in, never inside
-its words.
-{% endcomment %}{% partialdef origin %}
-{% facts items=facts %}
-{% endpartialdef %}{% partialdef read %}{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}{% if item.observed_at and item.since %}{% dot %}{% endif %}{% if item.since %}Since {{ item.since|when:"day" }}{% endif %}{% endpartialdef %}{% if item.observed_at or item.since %}{% include "partials/_modal.html" with id=item.origin.panel title=item.label body_template="partials/_origin_panel.html#origin" foot_template="partials/_origin_panel.html#read" modal_class="origin-panel" popover=True %}{% else %}{% include "partials/_modal.html" with id=item.origin.panel title=item.label body_template="partials/_origin_panel.html#origin" modal_class="origin-panel" popover=True %}{% endif %}
+What raised a queue item, given `item` and its `facts` (`queue_table.raised_by`):
+why in its raiser's words, then the domain, a finding's rule, severity and the
+line it is defined at, and the key; when its reading was taken and since when
+close it in a quiet line at its bottom right. It is one part, `raised`: what the
+item's own address answers, and what a row no address answers for carries.
+A Cmd- or Ctrl-click on the row places either in the page's one panel
+(app.js), cloned from the empty one base.html holds, whose body is `region`.
+{% endcomment %}<template>{% partialdef raised inline %}{% facts items=facts %}
+{% if item.observed_at or item.since %}<p class="modal-foot">{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}{% if item.observed_at and item.since %}{% dot %}{% endif %}{% if item.since %}Since {{ item.since|when:"day" }}{% endif %}</p>{% endif %}{% endpartialdef %}</template>
+{% partialdef region %}<div data-fragment-failure="HQ could not read what raised this."></div>{% endpartialdef %}

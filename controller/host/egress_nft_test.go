@@ -98,9 +98,7 @@ func nftChecker(t *testing.T) func(table string) ([]byte, error) {
 	}
 	check := func(prefix []string, table string) ([]byte, error) {
 		path := filepath.Join(t.TempDir(), "table.nft")
-		if err := os.WriteFile(path, []byte(table), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, table)
 		command := append(slices.Clone(prefix), "nft", "-c", "-f", path)
 		return exec.CommandContext(t.Context(), command[0], command[1:]...).CombinedOutput()
 	}

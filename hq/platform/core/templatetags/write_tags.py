@@ -169,15 +169,16 @@ slotted(
         purpose=Purpose.RECORDS,
         name="row_editor",
         rules="""
-        **A row's editor opens under it.** A row edited on the page holds `{% row_editor form key
-        label=... action=... verb=... field=value %}` in a cell: a link to the page with that row's
-        editor open (`?edit=<key>`, the other query kept), beneath the lines the cell says. On that page the region moves the form
+        **A row's editor opens under it.** A row edited on the page declares `Row(editor=RowEditor(...))`,
+        drawn as `{% row_editor form key label=... action=... verb=... field=value %}`: a press in the row's
+        controls, first of its actions, that leads to the page with that row's editor open (`?edit=<key>`,
+        the other query kept). On that page the region moves the form
         (`.row-editor`) into the line beneath the row and draws the row open, its toggle saying so, and
         with no script that line shows, since no toggle can open it. The view declares one form for the
-        table, drawn for the open row alone. It holds the values the cell gives by field name, or what
+        table, drawn for the open row alone. It holds the values the row gives by field name, or what
         was sent when it is bound. Its ids carry the row's key, so none is drawn twice. A region that
-        holds an editor's link is a region of the page (`data-fragment`, its id from its label). So with
-        script the link, the form and its Cancel are answered there through `fragment.js`'s own paths.
+        holds an editor's press is a region of the page (`data-fragment`, its id from its label). So with
+        script the press, the form and its Cancel are answered there through `fragment.js`'s own paths.
         The form posts `next`, the page with the editor closed. *Gate:* `part/row-editor-open`, and
         `test_part_refusals.py` for a value its form lacks.
         """,

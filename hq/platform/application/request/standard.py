@@ -16,16 +16,17 @@ from django.utils import timezone
 from django.utils.csp import CSP
 
 from hq.domains.control_plane.names import is_hostname
+from hq.domains.control_plane.provider_adapters.npm import DEFINITION as NPM_HOST, FORWARDING_HEADERS
 from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
-lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
+lazy from hq.domains.control_plane.providers import operator_label
 
 from .. import tailnet
 from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
 from ..freshness import PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
-from ..posture import EDGE, FIREWALL, SIGN_IN, STANDARD, advanced
+from ..posture import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
 from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
@@ -100,6 +101,10 @@ class RequestFacts:
     # (``connections.security``); None where nothing asked for them.
     edge: Reading | None = None
     firewall: Reading | None = None
+    # The kind of the proxy record that carries HQ's name, "" where HQ read none.
+    proxy: str = ""
+    # Whether the install has a tailnet a request could come by instead.
+    tailnet_here: bool = True
 
     @property
     def peer(self) -> str:
@@ -149,10 +154,9 @@ class RequestFacts:
 
 
 def measure_request(facts: RequestFacts) -> Measurement:
-    """``facts`` against the request standard. A check of HQ's standard among
-    them is an open item, shown quietly, unless Advanced HQ posture is on."""
+    """``facts`` against the request standard."""
 
-    return measure(facts, REQUEST_STANDARD, quiet=() if advanced() else STANDARD)
+    return measure(facts, REQUEST_STANDARD)
 
 
 # ----- The checks -----------------------------------------------------------------
@@ -223,8 +227,8 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
         return Reading.unavailable(evidence=said, detail=verdict.detail)
     # The grant itself: the rule is what an operator would go and change.
     rules = tuple(
-        f"{', '.join(tailnet.as_devices(rule.get('who') or ['?'], owners))} to "
-        f"{'; '.join(tailnet.by_device(rule.get('to') or ['?'], owners))}"
+        f"{', '.join(tailnet.as_devices(rule.who or ['?'], owners))} to "
+        f"{'; '.join(tailnet.by_device(rule.to or ['?'], owners))}"
         for rule in verdict.rules
     )
     evidence = ", ".join(tailnet.as_devices(verdict.via, owners)) or f"port {port}"
@@ -387,23 +391,19 @@ def _forwarder(facts: RequestFacts) -> Reading:
     return Reading.met(facts.named(device), detail=ended(f"{facts.named(device)} holds this address, {trusted}"))
 
 
-def _forwarding_spec():
-    """The proxy kind that declares the headers it forwards, if any does."""
-
-    return next((spec for spec in PROVIDERS.values() if spec.forwarding_headers), None)
-
-
 def _proxy_headers_apply(facts: RequestFacts) -> bool:
-    return facts.forwarding.trusted and _forwarding_spec() is not None
+    """Whether the proxy the headers are read of may have forwarded this: HQ
+    reads HQ's name on it, or on no proxy at all."""
+
+    return facts.forwarding.trusted and facts.proxy in {"", NPM_HOST.kind}
 
 
 def _proxy_headers(facts: RequestFacts) -> Reading:
     """A proxy's redundant forwarding headers, cross-checked without granting
     them authority: the ones its kind declares as ``forwarding_headers``."""
 
-    declared = _forwarding_spec()
-    client_header, scheme_header = declared.forwarding_headers
-    proxy = operator_label(declared.kind)
+    client_header, scheme_header = FORWARDING_HEADERS
+    proxy = operator_label(NPM_HOST.kind)
 
     def header(name: str) -> str:
         return str(facts.request.META.get(f"HTTP_{name.upper().replace('-', '_')}", "") or "").strip()
@@ -565,7 +565,7 @@ def _transport(facts: RequestFacts) -> Reading:
     elif over_tailnet:
         detail = "WireGuard encrypts this request. There is no TLS inside it."
     elif tls:
-        detail = "TLS encrypts this request. The caller is not on the tailnet."
+        detail = f"TLS encrypts this request.{' The caller is not on the tailnet.' if facts.tailnet_here else ''}"
     else:
         detail = "This request reached HQ without TLS."
     return Reading.judged(tls or over_tailnet, evidence=encryption(facts.channel, tls), note=detail)
@@ -626,6 +626,7 @@ PROXY_HEADERS = Check(
     None,
     applies=_proxy_headers_apply,
     unmet="The proxy's headers disagree",
+    tools=NPM_HOST.connection_providers,
     hop="ingress",
     boundary="Forwarding evidence",
     mechanism="The proxy's forwarding headers",
@@ -658,6 +659,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "",
         None,
         unmet="The address is not on the tailnet",
+        tools=TAILNET_TOOLS,
         hop="network",
         boundary="Network",
         mechanism="The tailnet address range",
@@ -679,6 +681,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=lambda facts: not _proxied(facts),
         unmet="The tailnet policy does not allow this device",
+        tools=TAILNET_TOOLS,
         hop="network",
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
@@ -695,6 +698,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=_proxied,
         unmet="The tailnet policy does not allow you to reach the proxy",
+        tools=TAILNET_TOOLS,
         hop="network",
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
@@ -709,6 +713,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=_proxied,
         unmet="The tailnet policy does not allow the proxy to reach HQ",
+        tools=TAILNET_TOOLS,
         hop="ingress",
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
@@ -722,6 +727,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "",
         None,
         unmet="The tailnet does not admit this device",
+        tools=TAILNET_TOOLS,
         hop="device",
         boundary="Device identity",
         mechanism="The tailnet device list",
@@ -741,6 +747,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=_locked,
         unmet="The node key is not signed by tailnet lock",
+        tools=TAILNET_TOOLS,
         hop="device",
         boundary="Device identity",
         mechanism="Tailnet lock signature",
@@ -762,6 +769,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=_is_person,
         unmet="A different tailnet account owns this device",
+        tools=TAILNET_TOOLS,
         hop="device",
         boundary="Identity correlation",
         mechanism="The session and the tailnet device owner",
@@ -786,6 +794,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         None,
         applies=_is_agent,
         unmet="This device is not approved for the agent",
+        tools=TAILNET_TOOLS,
         hop="device",
         boundary="Identity correlation",
         mechanism="Device approval on the Agents page",
@@ -812,6 +821,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "",
         None,
         unmet="Another machine measured this link",
+        tools=TAILNET_TOOLS,
         hop="network",
         boundary="Transport attestation",
         mechanism="Tailscale on the machine that read the tailnet",
@@ -879,7 +889,15 @@ def _example(record: Mapping[str, Any]) -> RequestFacts:
     serves HQ and measured the link."""
 
     known = {
-        name: tailnet.Device(name=name, **{"observed_at": timezone.now(), "authorized": True, **fields})
+        name: tailnet.Device.model_validate(
+            {
+                "name": name,
+                "observed_at": timezone.now(),
+                "authorized": True,
+                **fields,
+                "reach": [{"port": port, "who": who} for port, who in fields.get("reach", {}).items()],
+            }
+        )
         for name, fields in record["devices"].items()
     }
     return RequestFacts(

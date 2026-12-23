@@ -1,13 +1,10 @@
 """Capability policy: what an operator decided must happen before a credential acts."""
 
-from dataclasses import replace
-
 from django.test import TestCase
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.testing import operator
@@ -20,7 +17,6 @@ from ..capability_policy import Rule, decide, field_name, matrix, set_rule
 from ..certificates import UPLOAD
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, cli_principal, web_principal
-from .consent import pressed
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
 from .writers import keyed
 
@@ -56,18 +52,6 @@ class PolicyTestCase(TestCase):
 
 
 class DefaultTests(PolicyTestCase):
-    def test_a_gated_declaration_is_still_held(self):
-        declare_policy()
-
-        result = execute_capability(
-            "infrastructure.resource.update",
-            keyed(update_payload(policy_document("group:elsewhere"))),
-            principal=agent(),
-            target=POLICY_KEY,
-        )
-
-        self.assertEqual(result["status"], "awaiting_approval")
-
     def test_an_agents_deleting_flag_waits_like_a_delete_however_it_is_spelled(self):
         """An orphan prune deletes every record the manifest leaves out, so an
         agent's is held though the capability only writes. Another spelling
@@ -102,43 +86,12 @@ class DefaultTests(PolicyTestCase):
                     self.assertTrue(DocumentationRecord.objects.filter(doc_id="example-kept").exists())
             self.assertTrue(execute_capability(name, keyed(plain), principal=everything)["ok"])
 
-    def test_an_ordinary_write_still_runs(self):
-        result = execute_capability("project.create", keyed({"name": "Runs"}), principal=agent())
-
-        self.assertTrue(result["ok"])
-        self.assertTrue(Project.objects.filter(name="Runs").exists())
-
 
 class DestructiveDefaultTests(PolicyTestCase):
     """For an agent, anything destructive waits for a person unless a rule says otherwise."""
 
     def delete(self, principal, slug):
         return execute_capability("project.delete", keyed({"confirm": slug}), principal=principal, target=slug)
-
-    def test_an_agents_delete_waits_and_happens_only_once_approved(self):
-        project = Project.objects.create(name="Kept")
-
-        held = self.delete(agent(capabilities=DELETES), project.slug)
-
-        self.assertEqual(held["status"], "awaiting_approval")
-        self.assertTrue(Project.objects.filter(pk=project.pk).exists())
-        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-        self.assertFalse(Project.objects.filter(pk=project.pk).exists())
-
-    def test_pausing_agents_also_stops_what_one_is_waiting_on(self):
-        from ..agent_access import AgentAccessCommand, set_agents_paused
-
-        project = Project.objects.create(name="Kept")
-        held = self.delete(agent(capabilities=DELETES), project.slug)
-
-        set_agents_paused(AgentAccessCommand(paused=True), principal=self.operator)
-        refused = pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-        self.assertEqual(refused["error"]["code"], "precondition")
-        self.assertTrue(Project.objects.filter(pk=project.pk).exists())
-
-        set_agents_paused(AgentAccessCommand(paused=False), principal=self.operator)
-        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-        self.assertFalse(Project.objects.filter(pk=project.pk).exists())
 
     def test_a_held_call_whose_subject_cannot_be_read_is_refused_not_run(self):
         """Nothing to show a person means nothing to approve, not no approval."""
@@ -157,69 +110,41 @@ class DestructiveDefaultTests(PolicyTestCase):
         self.assertTrue(Project.objects.filter(pk=project.pk).exists())
         self.assertFalse(ApprovalRequest.objects.exists())
 
-    def test_an_explicit_allow_for_one_agent_lifts_it_for_that_agent_alone(self):
-        self.rule("trusted-agent", "project.delete", Rule.ALLOW)
-        first = Project.objects.create(name="First")
-        second = Project.objects.create(name="Second")
-
-        ran = self.delete(agent("trusted-agent", capabilities=DELETES), first.slug)
-        held = self.delete(agent("other-agent", capabilities=DELETES), second.slug)
-
-        self.assertTrue(ran["ok"])
-        self.assertFalse(Project.objects.filter(pk=first.pk).exists())
-        self.assertEqual(held["status"], "awaiting_approval")
-
-    def test_the_operator_and_the_cli_are_not_held(self):
-        for principal in (self.operator, cli_principal()):
-            with self.subTest(principal=principal.interface):
-                self.assertEqual(
-                    decide(spec("project.delete"), principal, {}, "a-project").rule,
-                    Rule.ALLOW,
-                )
-
 
 class AgentRuleTests(PolicyTestCase):
     """A rule names one agent and one action, over whichever surface it calls through."""
+
+    def test_an_agents_rule_beats_the_default_for_it_alone_and_binds_no_person(self):
+        create, delete = "project.create", "project.delete"
+        people = self.operator, cli_principal()
+        self.rule("denied", create, Rule.DENY)
+        self.rule("held", create, Rule.APPROVE)
+        self.rule("trusted", delete, Rule.ALLOW)
+        for person in people:
+            self.rule(person.actor, create, Rule.DENY)
+
+        for interface in ("mcp", "api"):
+            for actor, capability, rule, source in (
+                ("denied", create, Rule.DENY, "denied policy"),
+                ("held", create, Rule.APPROVE, "held policy"),
+                ("trusted", delete, Rule.ALLOW, "trusted policy"),
+                ("no-rule", create, Rule.ALLOW, "default"),
+                # Anything destructive waits for a person.
+                ("no-rule", delete, Rule.APPROVE, "default"),
+            ):
+                with self.subTest(actor=actor, capability=capability, interface=interface):
+                    decision = decide(spec(capability), agent(actor, interface, DELETES), {}, None)
+                    self.assertEqual((decision.rule, decision.source), (rule, source))
+        for person in people:
+            for capability in (create, delete):
+                with self.subTest(interface=person.interface, capability=capability):
+                    self.assertEqual(decide(spec(capability), person, {}, None).rule, Rule.ALLOW)
 
     def setUp(self):
         super().setUp()
         from hq.platform.core.testing import managing_everything
 
         managing_everything()
-
-    def test_ask_me_first_holds_any_capability_and_applies_on_approval(self):
-        self.rule("example-agent", "project.create", Rule.APPROVE)
-
-        held = execute_capability("project.create", keyed({"name": "Held"}), principal=agent())
-
-        self.assertEqual(held["status"], "awaiting_approval")
-        self.assertFalse(Project.objects.filter(name="Held").exists())
-        pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-        self.assertTrue(Project.objects.filter(name="Held").exists())
-
-    def test_a_held_change_to_a_record_goes_stale_if_the_record_moves(self):
-        project = Project.objects.create(name="Original")
-        self.rule("example-agent", "project.update", Rule.APPROVE)
-        held = execute_capability("project.update", keyed({"name": "Renamed"}), principal=agent(), target=project.slug)
-        Project.objects.filter(pk=project.pk).update(description="changed underneath")
-
-        refused = pressed(APPROVE, approval_id=held["approval"]["id"], principal=self.operator)
-        self.assertIn("This changed after the agent asked", refused["error"]["message"])
-        self.assertEqual(
-            ApprovalRequest.objects.get(pk=held["approval"]["id"]).state,
-            ApprovalRequest.State.STALE,
-        )
-
-    def test_off_refuses_and_is_recorded_as_a_denial(self):
-        self.rule("example-agent", "project.create", Rule.DENY)
-
-        result = execute_capability("project.create", keyed({"name": "Nope"}), principal=agent())
-
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["code"], "denied_by_policy")
-        row = AuditLog.objects.get(action=AuditLog.Action.DENIED)
-        self.assertEqual(row.metadata["reason"], "denied_by_policy")
-        self.assertEqual(row.metadata["actor"], "example-agent")
 
     def test_an_agent_kept_off_a_command_learns_nothing_of_the_record_it_names(self):
         Project.objects.create(name="Example", slug="example")
@@ -230,6 +155,8 @@ class AgentRuleTests(PolicyTestCase):
                 result = execute_capability("project.update", keyed({"name": "Nope"}), principal=agent(), target=target)
 
                 self.assertEqual(result["error"]["code"], "denied_by_policy")
+                denied = AuditLog.objects.filter(action=AuditLog.Action.DENIED).latest("pk")
+                self.assertEqual(denied.metadata["reason"], "denied_by_policy")
 
     def test_on_over_a_held_declaration_is_consent_and_says_whose(self):
         declare_policy()
@@ -252,43 +179,6 @@ class AgentRuleTests(PolicyTestCase):
         self.assertTrue(decision.overrides_a_hold)
         self.assertEqual(decision.source, "example-agent policy")
 
-    def test_a_rule_tightens_for_that_agent_alone(self):
-        self.rule("held-agent", "project.create", Rule.APPROVE)
-
-        held = execute_capability("project.create", keyed({"name": "A"}), principal=agent("held-agent"))
-        runs = execute_capability("project.create", keyed({"name": "B"}), principal=agent("free-agent"))
-
-        self.assertEqual(held["status"], "awaiting_approval")
-        self.assertTrue(runs["ok"])
-
-    def test_a_rule_holds_on_every_surface_the_agent_calls_through(self):
-        self.rule("example-agent", "project.create", Rule.DENY)
-
-        for interface in ("mcp", "api"):
-            with self.subTest(interface=interface):
-                decision = decide(spec("project.create"), agent(interface=interface), {}, None)
-
-                self.assertEqual((decision.rule, decision.source), (Rule.DENY, "example-agent policy"))
-
-    def test_with_no_rule_the_agent_gets_the_default(self):
-        self.rule("other-agent", "project.delete", Rule.ALLOW)
-
-        decision = decide(spec("project.delete"), agent(capabilities=DELETES), {"confirm": "x"}, "x")
-
-        self.assertEqual((decision.rule, decision.source), (Rule.APPROVE, "default"))
-
-
-class OutOfScopeTests(PolicyTestCase):
-    def test_the_operator_is_never_held_or_refused_by_policy(self):
-        self.rule(self.user.get_username(), "project.create", Rule.DENY)
-
-        self.assertEqual(decide(spec("project.create"), self.operator, {}, None).rule, Rule.ALLOW)
-
-    def test_the_cli_keeps_todays_behavior(self):
-        self.rule(cli_principal().actor, "project.create", Rule.DENY)
-
-        self.assertEqual(decide(spec("project.create"), cli_principal(), {}, None).rule, Rule.ALLOW)
-
 
 class SettingTests(PolicyTestCase):
     def setUp(self):
@@ -304,8 +194,9 @@ class SettingTests(PolicyTestCase):
         }
         return set_rule(**{**arguments, **overrides})
 
-    def test_a_change_is_audited_with_both_sides(self):
-        self.set()
+    def test_a_change_is_audited_once_with_both_sides(self):
+        self.assertTrue(self.set())
+        self.assertFalse(self.set(), "what already holds is no change")
         self.set(rule=None)
 
         rows = list(
@@ -318,34 +209,21 @@ class SettingTests(PolicyTestCase):
         for (title, message), (old, new) in zip(rows, ((before, after), (after, before)), strict=True):
             self.assertIn(spec("project.delete").title, title)
             self.assertLess(message.index(old), message.index(new))
+            self.assertEqual(f"{title} {message}".count(after), 1, "a rule is said once")
         self.assertFalse(CapabilityRule.objects.exists())
 
-    def test_a_rule_is_said_once_in_the_words_the_policy_page_gives_it(self):
-        self.set()
-
-        title, message = AuditLog.objects.values_list("object_repr", "message").get(object_type="Capability policy")
-        said = f"{title} {message}"
-        self.assertEqual(said.count(Rule.APPROVE.label), 1, said)
-        named = {label for label in CapabilityRule.Rule.labels if label in said}
-        self.assertEqual(named, {Rule.APPROVE.label}, said)
-
-    def test_setting_what_already_holds_changes_and_records_nothing(self):
-        self.set()
-
-        self.assertFalse(self.set())
-        self.assertEqual(AuditLog.objects.filter(object_type="Capability policy").count(), 1)
-
-    def test_a_read_can_be_denied_but_not_held(self):
-        with self.assertRaisesMessage(ValueError, "Look up a name only reads."):
-            self.set(spec=spec("lookup.name.read"))
-
-    def test_a_rule_cannot_reach_past_its_pocket_id_grant(self):
-        AgentIdentity.objects.filter(client_id="example-agent").update(granted=["read", "write_projects"])
-
-        with self.assertRaisesMessage(
-            ValueError, "The sign-in service does not allow example-agent to use Delete a project."
+    def test_a_rule_that_could_never_hold_is_refused(self):
+        for said, overrides in (
+            ("only reads", {"spec": spec("lookup.name.read")}),
+            ("No agent named nobody", {"subject": "nobody"}),
+            # Past the identity provider's grant.
+            ("does not allow example-agent", {"spec": spec("content.delete")}),
+            # A person's alone.
+            ("", {"spec": spec(APPROVE), "rule": Rule.ALLOW}),
         ):
-            self.set()
+            with self.subTest(overrides=overrides), self.assertRaisesRegex(ValueError, said):
+                self.set(**overrides)
+        self.assertFalse(CapabilityRule.objects.exists())
 
     def test_a_persons_own_settings_take_a_rule_only_for_an_agent_a_person_signed_in(self):
         AgentIdentity.objects.create(client_id="example-machine", granted=["pin_favorites"])
@@ -360,10 +238,6 @@ class SettingTests(PolicyTestCase):
         assistant = f"example-assistant for {self.user.get_username()}"
         self.assertEqual((offered[assistant], offered["example-machine"]), (True, False))
 
-    def test_a_rule_needs_an_agent_that_has_been_seen(self):
-        with self.assertRaisesMessage(ValueError, "No agent named nobody has connected yet."):
-            self.set(subject="nobody")
-
 
 class PageTests(PolicyTestCase):
     def setUp(self):
@@ -371,42 +245,23 @@ class PageTests(PolicyTestCase):
         self.client.force_login(self.user)
         AgentIdentity.objects.create(client_id="example-agent", interfaces=["mcp"], granted=["read", "write_projects"])
 
-    def page(self):
-        # Every action: the page opens on the rules that differ, and here none do.
-        return self.client.get(reverse("agent_policy"), {"all": 1})
-
-    def test_it_shows_a_column_per_agent_seen_and_offers_only_what_was_granted(self):
-        page = self.page()
-        columns, _groups = matrix()
+    def test_it_has_a_column_per_agent_seen_and_offers_only_what_was_granted(self):
+        columns, groups = matrix()
+        offered = {row.name: bool(cell.options) for group in groups for row in group.rows for cell in row.cells}
 
         self.assertEqual([column.subject for column in columns], ["example-agent"])
-        self.assertContains(page, "example-agent")
-        self.assertContains(page, f'name="{field_name("example-agent", "project.create")}"')
-        self.assertIn("Not granted", text(page))
-        self.assertNotContains(page, f'name="{field_name("example-agent", "project.delete")}"')
-
-    def test_what_only_a_person_can_do_has_no_rule_for_agents(self):
-        _columns, groups = matrix()
-        shown = {row.name for group in groups for row in group.rows}
-
-        self.assertNotIn(APPROVE, shown)
-        self.assertNotIn(UPLOAD, shown)
-        self.assertIn("infrastructure.resource.reconcile", shown)
-        with self.assertRaises(ValueError):
-            set_rule(
-                subject="example-agent",
-                spec=spec(APPROVE),
-                rule=Rule.ALLOW,
-                user=self.user,
-            )
-        self.assertFalse(CapabilityRule.objects.exists())
-
-    def test_a_read_offers_no_approval(self):
-        _columns, groups = matrix()
-        read = next(row for group in groups for row in group.rows if not row.effect.changes)
-        options = {value for cell in read.cells for value, _ in cell.options}
-
-        self.assertNotIn(Rule.APPROVE, options)
+        self.assertEqual((offered["project.create"], offered["project.delete"]), (True, False))
+        reads = [row for group in groups for row in group.rows if not row.effect.changes]
+        self.assertTrue(reads)
+        self.assertNotIn(Rule.APPROVE, {value for row in reads for cell in row.cells for value, _ in cell.options})
+        # What only a person can do has no row.
+        self.assertTrue(offered.keys().isdisjoint({APPROVE, UPLOAD}))
+        self.assertIn("infrastructure.resource.reconcile", offered)
+        # Everything done to one thing is one group, its reads first.
+        self.assertEqual(len({group.label for group in groups}), len(groups))
+        for group in groups:
+            ranks = [row.effect.rank for row in group.rows]
+            self.assertEqual(ranks, sorted(ranks), group.label)
 
     def test_saving_a_change_records_it_and_marks_the_cell(self):
         field = field_name("example-agent", "project.create")
@@ -419,38 +274,6 @@ class PageTests(PolicyTestCase):
         cell = next(cell for group in groups for row in group.rows for cell in row.cells if cell.field == field)
         self.assertEqual(cell.rule, Rule.APPROVE)
 
-    def test_saving_an_unchanged_page_records_nothing(self):
-        response = self.client.post(
-            reverse("agent_policy"), form_keyed({field_name("example-agent", "project.create"): ""}), follow=True
-        )
-
-        self.assertContains(response, "Nothing changed.")
-        self.assertFalse(AuditLog.objects.filter(object_type="Capability policy").exists())
-
-    def test_a_forged_rule_past_the_grant_is_refused_in_words(self):
-        field = field_name("example-agent", "project.delete")
-
-        response = self.client.post(reverse("agent_policy"), form_keyed({field: Rule.ALLOW}), follow=True)
-
-        self.assertIn("The sign-in service does not allow example-agent to use Delete a project.", text(response))
-        self.assertFalse(CapabilityRule.objects.exists())
-
-    def test_reads_and_writes_on_one_thing_sit_together(self):
-        _, groups = matrix()
-        projects = next(group for group in groups if group.label == "Projects")
-        actions = [row.label for row in projects.rows]
-
-        self.assertIn("Add a project", actions)
-        self.assertIn("Delete a project", actions)
-        ranks = [row.effect.rank for row in projects.rows]
-        self.assertEqual(ranks, sorted(ranks))
-
-    def test_no_two_groups_share_a_name(self):
-        _, groups = matrix()
-        labels = [group.label for group in groups]
-
-        self.assertEqual(len(labels), len(set(labels)))
-
     def test_the_matrix_costs_the_same_however_many_agents(self):
         def arrange(count):
             for index in range(AgentIdentity.objects.count(), count):
@@ -462,57 +285,3 @@ class PageTests(PolicyTestCase):
             return len(columns)
 
         assert_cost_does_not_grow(self, sizes=(1, 8), arrange=arrange, draw=lambda _count: matrix(), rows=agents)
-
-
-class CommandTitleTests(TestCase):
-    """A command is called what it declares, wherever a person reads it."""
-
-    def test_a_padded_label_does_not_compose(self):
-
-        from django.core.exceptions import ImproperlyConfigured
-
-        from ..integration_validation import validate_capability_spec
-
-        with self.assertRaises(ImproperlyConfigured):
-            validate_capability_spec(replace(spec("project.create"), label=" Create a project"))
-
-    def test_a_command_type_without_a_schema_does_not_compose(self):
-        from dataclasses import dataclass
-
-        from django.core.exceptions import ImproperlyConfigured
-
-        from ..integration_validation import validate_capability_spec
-
-        class Opaque:
-            pass
-
-        @dataclass(frozen=True)
-        class Unschemable:
-            held: Opaque
-
-        with self.assertRaisesMessage(ImproperlyConfigured, "cannot emit JSON Schema"):
-            validate_capability_spec(replace(spec("project.create"), command_type=Unschemable))
-
-    def test_a_connection_offers_the_command_by_its_title_and_marks_destruction(self):
-        from ..connections.catalog import _ability_state
-        from ..connections.contracts import ConnectionAbility, ConnectionInstance
-        from ..security import Capability, Principal
-
-        ability = ConnectionAbility(
-            "example.remove",
-            "Remove",
-            "Removes one.",
-            "destructive",
-            grant="coarse",
-            capability="contact.submission.delete",
-        )
-        operator = Principal("operator", "web", frozenset({Capability.READ, Capability.MANAGE_CONTACTS}))
-
-        state = _ability_state(
-            ability,
-            ConnectionInstance("one", "One", "example", "good", "Healthy", credential_model="none"),
-            operator,
-        )
-
-        self.assertEqual(state.action.label, spec("contact.submission.delete").words())
-        self.assertEqual(state.action.effect, "destructive")

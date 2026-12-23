@@ -80,31 +80,25 @@ class UnreadableSiblingTests(SimpleTestCase):
         self.assertLogsTheFailure(logs)
         self.assertEqual([(entry["id"], entry["overview"]) for entry in overviews], [("example.good", overview)])
 
-    def test_dashboard_sections_carry_an_unreadable_sibling_as_one_card(self):
-        unreadable = self.cards(broken)
-
-        self.assertEqual(unreadable["value"], "Unreadable")
-        self.assertEqual(unreadable["value"].tone, "attention")
-
-    def test_a_card_the_host_cannot_draw_as_it_says_is_its_sources_failure(self):
-        """An unknown key, a Counted beside a value, a count not given as a Counted, or one id twice."""
-
+    def test_a_sibling_that_raises_or_answers_what_cannot_be_drawn_is_one_unreadable_card(self):
         card = {**GOOD_CARD, "id": "example-broken-1"}
         plain = {**card, "label": "Good readings"}
-        cases = ({**card, "tint": "red"}, {**card, "value": "Good"}, {**plain, "value": 1}, {**plain, "value": "1"})
-        for cards in (*((case,) for case in cases), (card, card)):
-            with self.subTest(cards=cards):
-                self.assertEqual(self.cards(lambda cards=cards: cards)["value"], "Unreadable")
+        for name, failing in {
+            "it raises": broken,
+            "an unknown key": lambda: ({**card, "tint": "red"},),
+            "a count beside a value": lambda: ({**card, "value": "Good"},),
+            "a count given as a number": lambda: ({**plain, "value": 1},),
+            "a count given as text": lambda: ({**plain, "value": "1"},),
+            "one id twice": lambda: (card, card),
+        }.items():
+            with self.subTest(name):
+                unreadable = self.cards(failing)
+                self.assertEqual((unreadable["value"], unreadable["value"].tone), ("Unreadable", "attention"))
 
-    def test_overviews_leave_out_an_unreadable_sibling(self):
+    def test_overviews_leave_out_a_sibling_that_raises_or_answers_another_shape_and_one_with_nothing(self):
         self.overviews(broken)
-
-    def test_an_overview_of_another_shape_is_its_sources_failure(self):
         self.overviews(lambda: {"description": "Example"})
-
-    def test_an_overview_that_answers_nothing_is_no_section(self):
         self.installed(PluginIntegration(), PluginIntegration(overview=lambda: None))
-
         self.assertEqual(plugins.plugin_overviews(), ())
 
 
@@ -149,40 +143,21 @@ class UnreadableRuleTests(TestCase):
 
 
 class KitNamesARefusedAnswerTests(TestCase):
-    def test_the_kit_names_each_provider_whose_answer_the_host_refuses(self):
-        manifest, contribution = sibling(identifier="example.malformed", name="Malformed")
-        malformed = replace(
-            contribution,
-            dashboard=lambda: ({**GOOD_CARD, "tint": "red"},),
-            overview=lambda: {"description": "Example"},
-        )
-
-        with installed((manifest, malformed)):
-            found = providers_derived_again(manifest.id)
-
-        self.assertEqual({line.partition(":")[0] for line in found}, {"dashboard", "overview"})
-
-    def test_the_kit_names_a_provider_giving_two_items_one_key(self):
-        manifest, contribution = sibling(identifier="example.repeated", name="Repeated")
-        twice = example_rule(
-            "example-good", lambda _estate: (GOOD_ITEM, replace(GOOD_ITEM, claim="Good source item again"))
-        )
-        repeated = replace(contribution, findings=lambda: (twice,))
-
-        with installed((manifest, repeated)):
-            found = providers_derived_again(manifest.id)
-
-        self.assertEqual([line.partition(":")[0] for line in found], ["findings"])
-
-    def test_the_kit_names_nothing_of_a_well_formed_provider(self):
-        overview = DomainOverview("Example", "/example/", (Fact("Good reading", "1"),))
-        manifest, contribution = sibling(
-            identifier="example.wellformed",
-            name="Well formed",
-            cards=(GOOD_CARD,),
-            findings=(GOOD_RULE,),
-            overview=overview,
-        )
-
-        with installed((manifest, contribution)):
-            self.assertEqual(providers_derived_again(manifest.id), [])
+    def test_the_kit_names_each_provider_whose_answer_the_host_refuses_and_no_other(self):
+        good = {
+            "dashboard": lambda: (GOOD_CARD,),
+            "overview": lambda: DomainOverview("Example", "/example/", (Fact("Good reading", "1"),)),
+            "findings": lambda: (GOOD_RULE,),
+        }
+        twice = example_rule("example-good", lambda _estate: (GOOD_ITEM, replace(GOOD_ITEM, claim="Said again")))
+        for refused in (
+            {},
+            {"dashboard": lambda: ({**GOOD_CARD, "tint": "red"},), "overview": lambda: {"description": "Example"}},
+            # Two items under one key.
+            {"findings": lambda: (twice,)},
+        ):
+            with self.subTest(refused=sorted(refused)):
+                manifest, contribution = sibling(identifier="example.malformed", name="Malformed")
+                with installed((manifest, replace(contribution, **{**good, **refused}))):
+                    found = providers_derived_again(manifest.id)
+                self.assertEqual({line.partition(":")[0] for line in found}, set(refused))

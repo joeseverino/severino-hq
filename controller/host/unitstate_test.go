@@ -68,9 +68,7 @@ func unitsRead(t *testing.T, units Units, shipped ...string) ([]runtime.HostUnit
 		t.Fatal(err)
 	}
 	for _, name := range shipped {
-		if err := os.WriteFile(filepath.Join(l.controller.UnitDir(), name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(l.controller.UnitDir(), name), "")
 	}
 	return l.controller.units(t.Context())
 }

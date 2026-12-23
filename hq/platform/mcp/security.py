@@ -25,7 +25,7 @@ lazy from mcp import types
 lazy from mcp.server.auth.handlers.metadata import ProtectedResourceMetadataHandler
 lazy from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
 lazy from mcp.server.auth.provider import AccessToken
-lazy from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, RequestBodyLimitMiddleware
+lazy from mcp.server.transport_security import RequestBodyLimitMiddleware
 lazy from mcp.shared.auth import ProtectedResourceMetadata
 lazy from pydantic import AnyHttpUrl
 lazy from starlette.authentication import AuthCredentials, UnauthenticatedUser
@@ -38,6 +38,7 @@ from hq.platform.core.network import strict_host
 from hq.platform.core.outside_requests import thread_of_its_own
 from hq.platform.mcp.identity import set_principal
 lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
+lazy from hq.platform.application import uploads
 lazy from hq.platform.application.agent_access import accepted
 lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
@@ -194,9 +195,9 @@ class MCPBoundary:
 
     @cached_property
     def _strict(self) -> ASGIApp:
-        # The SDK's own limit buffers the body, so it is read here whole and
-        # never past the size the SDK would accept.
-        return RequestBodyLimitMiddleware(_StrictBody(self.app), DEFAULT_MAX_REQUEST_BODY_SIZE)
+        # The body is read here whole, and never past the size the server
+        # behind it accepts: the largest call any tool takes, its files included.
+        return RequestBodyLimitMiddleware(_StrictBody(self.app), uploads.largest_call())
 
     @cached_property
     def _metadata(self) -> AnyHttpUrl | None:

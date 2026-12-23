@@ -46,6 +46,9 @@ type Controller struct {
 	CertStore string
 	// Tailscaled is the tailscale daemon's local API socket.
 	Tailscaled string
+	// TailscaledUnit and NftablesUnit are the links systemd keeps for each
+	// enabled unit (TailscaledEnabledUnit and NftablesEnabledUnit on a host).
+	TailscaledUnit, NftablesUnit string
 	// UnitSocket is root's socket for a container's unit (UnitSocket on a
 	// host); its directory is lent to the pass when it is there.
 	UnitSocket string

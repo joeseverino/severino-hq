@@ -10,9 +10,6 @@
 #USAGE }
 set -eu
 
-# One process renders the pages through the test client, a narrow run that
-# goes ahead beside heavy work (tools/gate/turn.py).
-
 seed="${usage_seed:?}"
 out=var/demo
 [ "$seed" = showcase ] || out="var/demo-$seed"

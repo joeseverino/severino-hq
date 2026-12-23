@@ -275,12 +275,7 @@ func TestAUnitThatKeepsSudoFromStartingIsNamed(t *testing.T) {
 	} {
 		t.Run(c.write, func(t *testing.T) {
 			dir := copyUnits(t)
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.write)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, c.write), []byte(c.body), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			put(t, filepath.Join(dir, c.write), c.body)
 			named := cmp.Or(c.named, c.write)
 			if breaks := sudoUnitBreaks(t, dir); len(breaks) != 1 || !strings.HasPrefix(breaks[0], named+" ") {
 				t.Errorf("named %v, want %s alone", breaks, named)
@@ -316,12 +311,7 @@ func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyUnits(t)
 			for name, body := range c.write {
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				put(t, filepath.Join(dir, name), body)
 			}
 			if c.drop != "" {
 				if err := os.Remove(filepath.Join(dir, c.drop)); err != nil {
@@ -341,12 +331,7 @@ func TestShippedLeavesOutTemplatesAndStrays(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a.service", "a.timer", "b.path", "a.service.d/10-x.conf",
 		"a.service.d/20-y.conf.example", "connect.conf.example", "README", ".DS_Store", "nested/deeper/c.service"} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(dir, name), "")
 	}
 
 	shipped, err := Shipped(dir)
@@ -356,6 +341,9 @@ func TestShippedLeavesOutTemplatesAndStrays(t *testing.T) {
 	}
 	if want := []string{"a.service", "a.service.d/10-x.conf", "a.timer", "b.path"}; !slices.Equal(shipped, want) {
 		t.Errorf("shipped %v, want %v", shipped, want)
+	}
+	if _, err := Shipped(filepath.Join(dir, "absent")); err == nil {
+		t.Error("a directory that is not there ships nothing, and is no error")
 	}
 }
 
@@ -376,12 +364,7 @@ func TestTheSetupRunsWhatEndsByDesignAndKeepsTheRest(t *testing.T) {
 		"watch.path":                     "[Path]\nPathExists=/run/example\n",
 		"paths.target.d/10-example.conf": "[Unit]\nWants=probe@web.service\n",
 	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(dir, name), body)
 	}
 	shipped, err := Shipped(dir)
 	if err != nil {

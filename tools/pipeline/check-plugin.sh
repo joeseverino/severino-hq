@@ -2,21 +2,25 @@
 # One extension package's contract check against this host, as its CI runs
 # it. Run by path where there is no mise (the installer image, the reusable
 # workflow); `mise run plugin:check` is the same program.
-#   tools/pipeline/check-plugin.sh [--plugin-root PATH]
+#   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own]
+# With --own it ends at the package's own lint, types and tests: what a landing
+# asks, where CI also walks the host's checks over it and installs its wheel.
 # The plugin reference and Django app are read from the package
 # (tools/pipeline/plugin_identity.py), where they are declared once.
 set -eu
 unset CDPATH
 
 usage() {
-    echo "usage: $0 [--plugin-root PATH]" >&2
+    echo "usage: $0 [--plugin-root PATH] [--own]" >&2
     exit 2
 }
 
 plugin_root=.
+own=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --plugin-root) [ "$#" -ge 2 ] || usage; plugin_root=$2; shift 2 ;;
+        --own) own=1; shift ;;
         *) usage ;;
     esac
 done
@@ -37,7 +41,7 @@ if [ -z "${HQ_PLUGIN_CHECK_VERDICT:-}" ]; then
     plugin_root=$(pwd)
     cd "$hq_root"
     exec env HQ_PLUGIN_CHECK_VERDICT=1 HQ_GATE_TREE="$plugin_root" python3 -m tools.gate.verdict "plugin-check:$django_app" \
-        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root"
+        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root" ${own:+--own}
 fi
 if ! grep -q '^\[tool\.mypy\]' pyproject.toml; then
     echo "pyproject.toml declares no [tool.mypy]: every extension declares its type check there (docs/Plugins.md)." >&2
@@ -118,6 +122,10 @@ export SEVERINO_HQ_PLUGINS="$plugin_reference"
 MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 "$python" "$hq_root/manage.py" check
 "$python" "$hq_root/manage.py" makemigrations --check --dry-run "$django_app"
+if [ -n "$own" ]; then
+    "$python" "$hq_root/manage.py" test "$django_app"
+    exit
+fi
 # The template checks read every template Django loads, so they hold the
 # plugin's wording and markup as they hold the host's; the view checks read
 # every routed view's source, the plugin's included, and the POST walk holds

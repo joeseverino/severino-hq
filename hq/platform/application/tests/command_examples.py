@@ -36,7 +36,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
-from hq.platform.core.models import AgentIdentity
+from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import connection, declare, managing_everything, operator
 
 from ..adoption import Unmanaged, unmanaged
@@ -189,10 +189,17 @@ def previewed_at(revision: str) -> Broke:
     return broke
 
 
-def run_waiting() -> None:
-    asked = execute_capability(RESTART_RUN, keyed(run_payload()), principal=a_person())
+def run_waiting(*hosts: str) -> None:
+    asked = execute_capability(RESTART_RUN, keyed(run_payload(*hosts)), principal=a_person())
     if not asked["ok"]:
         raise AssertionError(asked)
+
+
+def worker_silent() -> None:
+    UpstreamReading.objects.update(observed_at=timezone.now() - timedelta(days=1))
+
+
+no_login = partial(mock.patch, "hq.platform.application.playbook_reach.runner_reaches", return_value=frozenset())
 
 
 def scanned() -> dict[str, int]:
@@ -208,6 +215,11 @@ def scanned() -> dict[str, int]:
 def example_agent() -> str:
     AgentIdentity.objects.create(client_id="example-agent", interfaces=["mcp"], granted=["read"])
     return "example-agent"
+
+
+def lost_connection() -> str:
+    connection("cloudflare_api", REF, reachable=False, unreported_at=timezone.now())
+    return REF
 
 
 def message() -> int:
@@ -385,6 +397,12 @@ def update_open(**changed: Any) -> dict[str, Any]:
     return {"repository": "example/alpha", "number": 7}
 
 
+def machine_busy() -> None:
+    """Another playbook's run on the machine the update applies on."""
+
+    run_waiting(UPDATED)
+
+
 def update_merged() -> dict[str, Any]:
     """An app that runs a pin from before the one its default branch holds."""
 
@@ -419,6 +437,7 @@ def runs_as_root(user: str = "") -> dict[str, Any]:
     return {"address": f"{UPDATED}:app", "check": "not-root"}
 
 
+OUTSIDE = {"path": ".github/workflows/ci.yml", "status": "modified", "additions": 1, "deletions": 1, "app": ""}
 CHECKS_FAILED = {"state": "failure", "total": 1, "failing": ["test"], "running": 0}
 
 
@@ -518,7 +537,21 @@ EXAMPLES = (
             MISSING: gone(OperationRequest),
         },
     ),
-    CommandExample(command=RESTART_RUN, kept=str, payload=run_payload(), breaks={}),
+    CommandExample(
+        command=RESTART_RUN,
+        kept=str,
+        payload=run_payload(),
+        breaks=(
+            asks := {
+                "no login": no_login,
+                "switched off": changed(ManagedResource, enabled=False),
+                "worker silent": worker_silent,
+                "run in the way": run_waiting,
+            }
+        ),
+        # Each is of the machines its form names.
+        sent=frozenset(asks),
+    ),
     CommandExample(
         command="automation.run.apply",
         kept=passed_preview,
@@ -545,6 +578,11 @@ EXAMPLES = (
         alone=lambda: web_principal(operator()),
         breaks={"agent-unblocked": changed(AgentIdentity, blocked_at=timezone.now())},
     ),
+    CommandExample(
+        command="infrastructure.connection.remove",
+        kept=lost_connection,
+        breaks={"connection-gone": changed(ProviderConnection, unreported_at=None)},
+    ),
     person_decides(
         command="agent.grant.set",
         kept=example_agent,
@@ -570,18 +608,31 @@ EXAMPLES = (
         breaks={
             MISSING: arranged,
             "checks failed": lambda: update_open(checks=CHECKS_FAILED),
+            "another login's": lambda: update_open(author="example-writer"),
+            "from a fork": lambda: update_open(head_repository="example-fork/alpha"),
+            "onto another branch": lambda: update_open(base_branch="release"),
+            "more files than read": lambda: update_open(changed_files=101),
+            "files unread": lambda: update_open(files=None, changed_files=0),
+            "a file outside its apps": lambda: update_open(files=[OUTSIDE], changed_files=1),
+            "playbook switched off": changed(ManagedResource, enabled=False),
+            "machine busy": machine_busy,
         },
     ),
     CommandExample(
         command="app_update.apply",
         kept=update_merged,
         payload={"head_sha": HEAD},
-        breaks={MISSING: lambda: github(compose=["compose/app/compose.yaml"], updater=UPDATER)},
+        breaks={
+            MISSING: lambda: github(compose=["compose/app/compose.yaml"], updater=UPDATER),
+        },
     ),
     CommandExample(
         command="app_update.open",
         kept=update_held,
-        breaks={MISSING: ran, "opted-in": changed(Project, dependency_updates=False)},
+        breaks={
+            MISSING: ran,
+            "opted-in": changed(Project, dependency_updates=False),
+        },
     ),
     CommandExample(
         command="container.hardening.apply",

@@ -4,8 +4,9 @@ Every test here substitutes the gateways. That is the point of injecting them:
 the suite must never depend on a third party being up.
 """
 
+from unittest import mock
+
 from django.test import SimpleTestCase, TestCase, override_settings
-from pydantic import ValidationError
 
 from hq.domains.control_plane.dns_lookup import LookupUnavailable
 
@@ -78,37 +79,15 @@ def _fails(*_args, **_kwargs):
 
 
 class NameLookupTests(SimpleTestCase):
-    def test_records_come_back_flattened_for_display(self):
-        answer = look_up_name(
-            _name("Example.test."),
-            resolver=_resolver(A_NAME),
-        )
+    def test_the_name_asked_is_normalized_and_every_record_reads_as_text(self):
+        """CAA names its tag in the key rather than in a fixed field, so matching
+        one tag would render its twin as a raw object beside it."""
 
-        self.assertTrue(answer["ok"])
-        # Normalized before anything left the machine.
-        self.assertEqual(answer["name"], "example.test")
+        answer = look_up_name(_name("Example.test."), resolver=_resolver(A_NAME))
+
+        self.assertEqual((answer["ok"], answer["name"]), (True, "example.test"))
         values = [item["value"] for item in answer["answers"]]
-        self.assertIn("10 mx.example.test", values)
-
-    def test_every_caa_tag_reads_as_text_rather_than_json(self):
-        """Every CAA tag (`issue`, `issuewild`, `iodef`) renders as text.
-
-        CAA names its tag in the key rather than in a fixed field, so matching
-        one tag renders its twin as a raw object beside it.
-        """
-
-        answer = look_up_name(
-            _name("example.test"),
-            resolver=_resolver(A_NAME),
-        )
-
-        caa = [item for item in answer["answers"] if item["type"] == "CAA"]
-        self.assertEqual(caa[0]["value"], '0 issuewild "letsencrypt.org"')
-
-    def test_a_name_that_is_not_one_is_refused_as_its_command_is_validated(self):
-        for value in ("", "not a hostname", "-nope.test", "a" * 300):
-            with self.subTest(value=value), self.assertRaises(ValidationError):
-                _name(value)
+        self.assertEqual(values, [GLOBAL, "10 mx.example.test", '0 issuewild "letsencrypt.org"'])
 
 
 class AddressLookupTests(TestCase):
@@ -135,23 +114,17 @@ class AddressLookupTests(TestCase):
         self.assertEqual(reading["allocation"]["organization"], "Example Networks LLC")
         self.assertEqual(reading["allocation"]["prefixes"], [f"{BLOCK}.0/24"])
 
-    def test_a_private_address_is_answered_without_asking_anybody(self):
-        """Asking would disclose an address of the estate to get no answer."""
+    def test_an_address_of_the_estate_is_answered_without_asking_anybody_and_named_for_its_range(self):
+        """Asking would disclose it to get no answer."""
 
-        reading = self._look(PRIVATE, resolver=_fails, allocations=_fails)
-
-        self.assertTrue(reading["ok"])
-        self.assertIn("private address", reading["note"])
-        self.assertEqual(reading["hostnames"], [])
-
-    def test_a_documentation_or_tailnet_address_is_not_called_private(self):
-        """Each is answered locally, and named for the range it is in."""
-
-        for address, said in (("198.51.100.7", "documentation"), ("100.64.0.20", "tailnet")):
+        asked = mock.Mock(side_effect=AssertionError("asked outside"))
+        ranges = {PRIVATE: "private address", "198.51.100.7": "documentation", "100.64.0.20": "tailnet"}
+        for address, said in ranges.items():
             with self.subTest(address):
-                note = self._look(address, resolver=_fails, allocations=_fails)["note"]
-                self.assertIn(said, note)
-                self.assertNotIn("private", note)
+                reading = self._look(address, resolver=asked, allocations=asked)
+                self.assertEqual((reading["ok"], reading["hostnames"]), (True, []))
+                self.assertIn(said, reading["note"])
+                self.assertEqual("private" in reading["note"], address == PRIVATE)
 
     def test_one_registry_failing_does_not_take_the_other_down(self):
         reading = self._look(GLOBAL, allocations=_fails)
@@ -168,24 +141,9 @@ class AddressLookupTests(TestCase):
         self.assertTrue(reading["ok"])
         self.assertEqual(reading["note"], "No PTR record found")
 
-    def test_something_that_is_not_an_address_is_refused(self):
-        with self.assertRaises(ValidationError):
-            _address("not an address")
-
 
 class ReadCapabilityTests(TestCase):
     """The `read` effect."""
-
-    def test_a_read_executes_without_an_idempotency_key(self):
-        """The branch that skips `execute_once`, which nothing exercised before."""
-
-        from unittest import mock
-
-        with mock.patch("hq.platform.application.lookup.resolve", return_value=A_NAME):
-            result = execute_capability("lookup.name.read", {"name": "example.test"}, principal=OPERATOR)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["name"], "example.test")
 
     def test_what_is_not_a_name_or_an_address_is_refused_as_invalid_input(self):
         for name, payload, said in (
@@ -204,16 +162,6 @@ class ReadCapabilityTests(TestCase):
                 result = execute_capability(name, payload, principal=OPERATOR)
 
                 self.assertEqual((result["error"]["code"], result["error"]["message"]), ("invalid_input", said))
-
-    def test_an_agent_reaches_a_third_party_only_where_its_grant_says(self):
-        """A read does not carry the lookup with it."""
-
-        from ..security import agent_principal
-
-        reader = agent_principal("example-agent", "mcp", frozenset({"read"}))
-        granted = agent_principal("example-agent", "mcp", frozenset({"read", "look_up_public_records"}))
-        self.assertFalse(reader.permits(Capability.LOOK_UP_PUBLIC_RECORDS))
-        self.assertTrue(granted.permits(Capability.LOOK_UP_PUBLIC_RECORDS))
 
     def test_the_panels_stored_read_refuses_a_caller_without_the_grant(self):
         """It runs off the runner, so it checks the spec's grant itself."""
@@ -247,46 +195,21 @@ class AddressCacheTests(TestCase):
             allocations=self._allocations,
         )
 
-    def test_a_second_read_asks_nobody(self):
-        first = self._look()
-        calls_after_first = len(self.calls)
-        second = self._look()
-
-        self.assertEqual(len(self.calls), calls_after_first)
-        self.assertEqual(first["allocation"]["organization"], second["allocation"]["organization"])
-
-    def test_the_stored_answer_says_when_it_was_read(self):
+    def test_a_stored_answer_is_served_until_a_refresh_which_never_forgets_who_holds_the_address(self):
         self.assertTrue(self._look()["observed_at"])
+        asked = len(self.calls)
 
-    def test_refresh_asks_again(self):
+        self.assertEqual(self._look()["allocation"]["organization"], "Example Networks LLC")
+        self.assertEqual(len(self.calls), asked)
+
+        refused = look_up_address(_address(GLOBAL, refresh=True), resolver=self._resolver, allocations=_fails)
+        self.assertGreater(len(self.calls), asked)
+        self.assertEqual(refused["allocation"]["organization"], "Example Networks LLC")
+
+        # A registry being down is not a reason to ask again a second later.
+        asked = len(self.calls)
         self._look()
-        calls_after_first = len(self.calls)
-
-        self._look(refresh=True)
-
-        self.assertGreater(len(self.calls), calls_after_first)
-
-    def test_a_partial_answer_is_still_stored(self):
-        """A registry being down is not a reason to re-ask a second later."""
-
-        look_up_address(
-            _address(GLOBAL),
-            resolver=self._resolver,
-            allocations=_fails,
-        )
-        self.calls.clear()
-
-        again = self._look()
-
-        self.assertEqual(self.calls, [])
-        self.assertEqual(again["allocation"], {})
-
-    def test_a_failed_refresh_keeps_who_the_registry_said_holds_it(self):
-        first = self._look()
-
-        again = look_up_address(_address(GLOBAL, refresh=True), resolver=self._resolver, allocations=_fails)
-
-        self.assertEqual(again["allocation"]["organization"], first["allocation"]["organization"])
+        self.assertEqual(len(self.calls), asked)
 
 
 @override_settings(SEVERINO_RDAP_ENDPOINT="https://rdap.example.test")

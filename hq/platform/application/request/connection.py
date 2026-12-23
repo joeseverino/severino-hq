@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from ipaddress import ip_address
 from typing import Any
 
-from hq.domains.control_plane.names import is_hostname
+from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.platform.core.network import split_host_port
 
 from .. import tailnet
@@ -18,10 +18,11 @@ from ..checks import Standing
 from ..display_words import Code
 from ..labels import Listed, capfirst, dotted, human_bytes
 from ..pieces import Partial
+from ..posture import TAILNET_TOOLS, asked
 from ..reach import network_of, on_link_networks
 from ..routes import reverse
 from ..standards import CheckResult, Measurement
-from ..tables import Cell, Fact, Piece, Said
+from ..tables import Cell, Fact, Piece, Said, codes
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .channel import Channel, encryption, forwarding_of
@@ -29,11 +30,11 @@ from .identity import Identity, identity_of
 from .standard import RequestFacts, ServingDeviceResolution, measure_request
 lazy from .. import machines
 lazy from ..entity_links import entity_link
+lazy from ..facts import Subject, readings
 lazy from ..hq_self import hq_machine, hq_service, own_addresses, served_at
 lazy from ..infrastructure import declared_machines
 lazy from ..locate import index_of
 lazy from ..moments import Span, moment
-lazy from ..tailnet_presence import tailnet_presence
 lazy from ..zones import public_answers_for
 
 
@@ -163,8 +164,7 @@ class Connection:
 
     @property
     def failing(self) -> tuple[CheckResult, ...]:
-        """The checks not met that count against the request: a check of HQ's
-        standard is an open item, shown quietly, unless Advanced HQ posture is on."""
+        """The checks not met that count against the request (``posture.faulted``)."""
 
         return tuple(result for result in self.checks.unmet if result.enforced)
 
@@ -187,11 +187,12 @@ class Connection:
 
     @property
     def tone(self) -> str:
-        """The dot's tone: the network's, except that the tailnet's is held
-        back until every check on the way in is confirmed."""
+        """The dot's tone: the network's, except that the private way in's is
+        held back until every check on it is confirmed."""
 
-        if self.channel.id != "tailnet" or self.verdict == "confirmed":
-            return self.channel.tone
+        here = self.facts.tailnet_here
+        if self.verdict == "confirmed" or not self.channel.private_way(tailnet_here=here):
+            return self.channel.tone(tailnet_here=here)
         return Tone.ATTENTION if self.verdict == "failing" else Tone.NEUTRAL
 
     @property
@@ -389,10 +390,10 @@ class Connection:
                 else None,
             ),
             Fact("MagicDNS", Code(device.dns_name) if device else None),
-            Fact("Tags", Listed(*map(Code, device.tags), join="spaced") if device else None),
-            Fact("Signed in via", who.route and Listed(who.route, Code(who.provider), join="spaced")),
-            Fact("Groups", Listed(*map(Code, who.groups), join="spaced")),
-            Fact("Rights", "superuser" if who.superuser else "staff" if who.staff else "standard"),
+            Fact("Tags", codes(device.tags or ()) if device else None),
+            Fact("Signed in via", who.route and Listed(capfirst(who.route), Code(who.provider), join="spaced")),
+            Fact("Groups", codes(who.groups)),
+            Fact("Rights", "Superuser" if who.superuser else "Staff" if who.staff else "Standard"),
             Fact("Last sign-in", who.last_sign_in),
             Fact("Session until", who.session_expires),
         )
@@ -479,13 +480,24 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         # (see `_serving_device_resolution` for why the observer flag is not the answer)
         serving=serving,
         observer=observer,
-        presence=tailnet_presence().get(peer_device.name) if peer_device else None,
-        lock=tailnet.policy().lock if device is not None else {},
+        presence=peer_device,
+        lock=lock.stored() if device is not None and (lock := tailnet.policy().lock) else {},
         declared=declared,
         names=names,
         edge=edge,
         firewall=firewall,
+        proxy=_proxy_kind(name),
+        tailnet_here=asked(TAILNET_TOOLS),
     )
+
+
+def _proxy_kind(name: str) -> str:
+    """The kind of the proxy record that carries ``name``, "" where HQ read none."""
+
+    if not is_hostname(name):
+        return ""
+    about = readings().about(Subject.of(hostnames=(normalized_hostname(name),)))
+    return next((joined.spec.kind for joined in about if joined.spec.facet == "proxy"), "")
 
 
 def connection(request, *, edge=None, firewall=None, principal=None) -> Connection:

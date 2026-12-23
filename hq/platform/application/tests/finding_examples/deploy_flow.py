@@ -77,10 +77,8 @@ def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Examp
         "deployments": [deploy],
     }
     if failing:
-        ran = {"name": "Deploy", "url": RUN, "status": "completed", "conclusion": "failure", "branch": "main"}
         record["default_branch"] = "main"
         record["checks"] = {"state": "failure", "total": 1, "failing": ["Deploy"]}
-        record["runs"] = [{**ran, "sha": "c" * 40}]
     checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
     rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
     return Example(

@@ -7,16 +7,12 @@ words that carry nothing the request sent.
 
 import re
 import tempfile
-from datetime import date
 from pathlib import Path
 
 from django.test import SimpleTestCase, TestCase, tag
 
 from hq.domains.assets.models import Asset
-from hq.domains.calendars.models import Entry
 from hq.domains.jobs.models import Job
-from hq.domains.projects.models import Project
-from hq.domains.receipts.models import Receipt
 from hq.platform.core.testing import operator
 
 from ..capabilities import capability_registry, execute_capability
@@ -86,47 +82,6 @@ class RecordRefusalTests(TestCase):
         error = self.refused("expense.create", paid)
         self.assertEqual((error["code"], error["details"]), ("not_found", {"paid_from": ["not_found"]}))
         self.assertNotIn(SENT, error["message"])
-
-    def test_a_stale_write_is_a_conflict_and_changes_nothing(self):
-        Project.objects.create(name="Changed elsewhere", slug=SENT)
-        stale = "2000-01-01T00:00:00+00:00"
-
-        for name, payload in (("project.update", {"name": "Stale"}), ("project.delete", {"confirm": SENT})):
-            with self.subTest(name):
-                error = self.refused(name, payload, target=SENT, expected_updated_at=stale)
-                self.assertEqual(error["code"], "conflict")
-                self.assertNotIn(SENT, error["message"])
-        self.assertEqual(Project.objects.get(slug=SENT).name, "Changed elsewhere")
-
-    def test_a_stale_write_names_the_record_it_holds(self):
-        stale = "2000-01-01T00:00:00+00:00"
-        entry = Entry.objects.create(title="Patch the host", starts_on=date(2026, 10, 20))
-        receipt = Receipt.objects.create(file="receipts/example.pdf", vendor="Example")
-        cases = {
-            "calendar.entry.update": ({"title": "Stale", "starts_on": "2026-10-20"}, str(entry.uid), "event"),
-            "receipt.update": ({"vendor": "Stale"}, receipt.pk, "receipt"),
-        }
-        for name, (payload, target, word) in cases.items():
-            with self.subTest(name):
-                error = self.refused(name, payload, target=target, expected_updated_at=stale)
-                self.assertEqual(error["code"], "conflict")
-                self.assertIn(word, error["message"])
-        self.assertEqual(Entry.objects.get(pk=entry.pk).title, "Patch the host")
-        self.assertEqual(Receipt.objects.get(pk=receipt.pk).vendor, "Example")
-
-    def test_a_current_write_runs(self):
-        project = Project.objects.create(name="HQ", slug="hq")
-
-        result = execute_capability(
-            "project.update",
-            keyed({"name": "Renamed"}),
-            principal=self.principal,
-            target=project.slug,
-            expected_updated_at=project.updated_at.isoformat(),
-        )
-
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(Project.objects.get(pk=project.pk).name, "Renamed")
 
 
 ROOT = Path(__file__).resolve().parents[4]

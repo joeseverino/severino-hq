@@ -117,9 +117,10 @@ def _offered(running: list[Container], subject: str) -> Iterator[Finding]:
     # One that waits on someone outside asks nothing of anyone here: its
     # pages say why. One whose work a person set going is under way is its
     # workflow instance's row until that work ends, and a fix HQ proposed is
-    # the row of the finding it was pressed on.
+    # the row of the finding it was pressed on. One read too long ago waits
+    # on HQ's next read, which its machine's own finding asks for.
     fixes = state.row is not None and state.row.finding
-    if not (fixes or _held_on_github(lead, state) or state.approval.waits or _set_going(state)):
+    if not (fixes or _held_on_github(lead, state) or state.approval.waits or state.flow.unread or _set_going(state)):
         yield _update(running, subject, state)
 
 
@@ -350,9 +351,7 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
     make, said once however many advisories."""
 
     standing = running[0].standing
-    fixed = fixed_in(
-        patched for advisory in standing.advisories for _vulnerable, patched in advisory.get("vulnerabilities") or ()
-    )
+    fixed = fixed_in(patched for advisory in standing.advisories for _vulnerable, patched in advisory.vulnerabilities)
     _level, reached = _reach(running)
     upgrade = _upgrade(running, plan)
     upgrade["evidence"] = (
@@ -428,7 +427,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
     for (_project, wanted), members in projects.items():
         machine, names = members[0].machine.name, _names(members)
         files = tuple(members[0].compose_files)
-        services = [str((item.runtime or {}).get("service", "") or "") for item in members]
+        services = [item.service for item in members]
         start = (
             ByHand.on(
                 machine,
@@ -537,6 +536,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container the internet may reach has an advisory whose fixing release brings its own"},
+        tools=("portainer",),
     ),
     FindingRule(
         UPDATE,
@@ -551,6 +551,7 @@ RULES: tuple[FindingRule, ...] = (
             Tone.ATTENTION: "a newer release of a container's image is out",
             Tone.NEUTRAL: "nothing routes to the container",
         },
+        tools=("portainer",),
     ),
     FindingRule(
         UNPINNED,
@@ -563,6 +564,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs a registry image by its tag, with no digest"},
+        tools=("portainer",),
     ),
-    HARDENING_STANDARD.rule(card=CONTAINERS_CARD),
+    HARDENING_STANDARD.rule(card=CONTAINERS_CARD, tools=("portainer",)),
 )

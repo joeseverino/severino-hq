@@ -11,13 +11,13 @@ from django.template import engines
 from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, TestCase, tag
 
+from hq.platform.application.pages import PageAction, PageDialog, page_context
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation as validation, template_contract
 from hq.platform.core.plugin_validation import template_violations
 from hq.platform.core.template_classes import class_words
 from hq.platform.core.tests.browser.catalog.drawings import drawings
 from hq_sdk.money import money
-from hq_sdk.pages import PageAction, PageDialog, page_context
 from hq_sdk.testing import plain
 
 ROOT = Path(__file__).resolve().parents[4]

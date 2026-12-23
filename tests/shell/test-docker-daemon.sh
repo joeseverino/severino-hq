@@ -75,11 +75,6 @@ run = '${mise_bin} run work && test -e "${work}/up" && ${mise_bin} run work'
 depends_post = ["image:docker stop"]
 run = '${mise_bin} run image:docker start && docker info && ${mise_bin} run work && test -e "${work}/up"'
 
-[tasks.heavy]
-lock = "heavy"
-depends_post = ["image:docker stop"]
-run = '${mise_bin} run image:docker start && docker info'
-
 [tasks.hold]
 usage = 'arg "<name>"'
 depends = ["image:docker start"]
@@ -114,17 +109,11 @@ fresh
 run work || fail "a task with no daemon running failed: $(cat "${work}/out")"
 [ ! -e "${work}/up" ] || fail "the VM a task started is still up after it"
 [ "$(starts) $(stops)" = "1 1" ] || fail "a task started the VM $(starts) times and stopped it $(stops), not once each"
-grep -q -- '--vz-rosetta' "${work}/colima.log" || fail "the VM starts without Rosetta, which browser --linux needs"
+grep -q -- '--vz-rosetta' "${work}/colima.log" || fail "the VM starts without Rosetta, which production's images need"
 # colima runs under the lock, and what it leaves running would hold the lock,
 # so every later start and stop would wait on it for good.
 grep -qv "${lock_name}" "${work}/colima.locks" && fail "colima ran outside the lock: $(cat "${work}/colima.locks")"
 [ ! -s "${work}/leaks" ] || fail "colima runs holding the lock: $(cat "${work}/leaks")"
-
-# Run from the body of a task holding the heavy turn, it takes its lock after
-# the one it inherits.
-fresh
-run heavy || fail "a task holding the heavy turn could not start the VM from its body: $(cat "${work}/out")"
-[ "$(starts) $(stops)" = "1 1" ] || fail "a heavy task started the VM $(starts) times and stopped it $(stops), not once each"
 
 # Failed, it stops the VM all the same.
 fresh

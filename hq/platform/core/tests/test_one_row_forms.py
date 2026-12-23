@@ -23,7 +23,7 @@ class OneRowFormPageTests(TestCase):
 
         page = self.client.get(self.url)
         self.assertEqual(page.context["form"].initial["infrastructure_label"], "Example lab")
-        self.assertEqual(page.context["form_verb"], SAVE_CHANGES)
+        self.assertEqual(page.context["verb"], SAVE_CHANGES)
 
         saved = self.client.post(
             self.url, form_keyed({"infrastructure_label": "Example rack", "weather_label": "Rain"})
@@ -36,7 +36,7 @@ class OneRowFormPageTests(TestCase):
 
     def test_while_none_is_stored_it_opens_as_its_set_up(self):
         page = self.client.get(self.url)
-        self.assertEqual(page.context["form_verb"], capability_words(DASHBOARD_SETTINGS))
+        self.assertEqual(page.context["verb"], capability_words(DASHBOARD_SETTINGS))
 
         self.client.post(self.url, form_keyed({"infrastructure_label": "Example lab"}))
         self.assertEqual(DashboardConfiguration.objects.get().infrastructure_label, "Example lab")

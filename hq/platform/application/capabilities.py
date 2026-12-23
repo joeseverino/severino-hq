@@ -143,21 +143,25 @@ def refused_now(
     workflow's own, where a step takes it and no instance offers it
     (``instances.unoffered``). None where it would run."""
 
-    return unmet(spec, named, None if drawn else asker, command) or unoffered(spec.name, named, asker)
+    return unmet(spec, named, None if drawn else asker, command, drawn=drawn) or unoffered(spec.name, named, asker)
 
 
-def unmet(spec: CapabilitySpec, named: Named, asker: Principal | None = None, command: Any = None) -> Refused | None:
+def unmet(
+    spec: CapabilitySpec, named: Named, asker: Principal | None = None, command: Any = None, *, drawn: bool = False
+) -> Refused | None:
     """What keeps a call of ``spec`` on what ``named`` names from running: that
     HQ holds nothing its fields name, then the first of its ``needs`` the
     record does not meet, then of what each declaration it would write must,
     then that it would change nothing. None where nothing does, or HQ holds no
-    such record by a target, which the target answers."""
+    such record by a target, which the target answers. A press ``drawn`` is
+    judged on the record its answer already read (``Target.drawn``)."""
 
     if not (spec.addressed or spec.needs or spec.change):
         return None
     current = None
     if spec.target is not None:
-        if not isinstance(named, str) or (current := spec.target.find(named)) is None:
+        find = spec.target.drawn if drawn else spec.target.find
+        if not isinstance(named, str) or (current := find(named)) is None:
             return None
     elif spec.addressed is not None:
         if not isinstance(named, Mapping) or (command is None and not all(map(named.get, spec.addressed.by))):

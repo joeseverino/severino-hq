@@ -3,34 +3,31 @@ package host
 import (
 	"context"
 	"encoding/json"
-	"github.com/joeseverino/severino-hq/controller/internal/secret"
-	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 const exampleImage = "ghcr.io/renovatebot/renovate:1.2.3@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type renovation struct {
-	r     *Renovator
-	mu    sync.Mutex
-	calls [][]string
+	r *Renovator
+	hosttest.Programs
 	// envs is each run's environment file as docker would read it, and its mode.
 	envs  []string
 	modes []os.FileMode
 	// docker is what the fake's `docker run` does: a shell command, given
 	// docker's arguments and dockerEnv beside the environment.
-	docker    string
-	dockerEnv []string
+	docker func(hosttest.Call) error
 	// network is what `docker network inspect` prints, empty while there is
 	// no network; `docker network create` makes it renovateNetworkJSON.
 	network string
@@ -53,16 +50,12 @@ func newRenovation(t *testing.T) *renovation {
 	if err := os.MkdirAll(filepath.Join(lib, "deploy", "renovate"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(lib, "deploy", "renovate", "image"), []byte(exampleImage+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(lib, "deploy", "renovate", "config.json"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(lib, "deploy", "renovate", "image"), exampleImage+"\n")
+	put(t, filepath.Join(lib, "deploy", "renovate", "config.json"), "{}\n")
 	if err := os.Mkdir(filepath.Join(root, "spool"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	v := &renovation{docker: "exit 0", network: renovateNetworkJSON, loaded: filepath.Join(root, "loaded.nft")}
+	v := &renovation{docker: func(hosttest.Call) error { return nil }, network: renovateNetworkJSON}
 	v.r = &Renovator{
 		Machine:    &Machine{Lib: lib, LogDir: filepath.Join(root, "log"), Runs: filepath.Join(root, "runs")},
 		Spool:      filepath.Join(root, "spool"),
@@ -70,39 +63,28 @@ func newRenovation(t *testing.T) *renovation {
 		OwnerBound: time.Hour,
 		Now:        time.Now,
 	}
-	v.r.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		v.mu.Lock()
-		v.calls = append(v.calls, append([]string{name}, args...))
-		v.mu.Unlock()
-		if name == "docker" && args[0] == "run" {
-			env := args[slices.Index(args, "--env-file")+1]
+	v.r.Command, v.Answer = v.Command, func(c hosttest.Call) error {
+		switch {
+		case c.Is("docker run "):
+			env := c.Args[slices.Index(c.Args, "--env-file")+1]
 			data, _ := os.ReadFile(env)
 			info, _ := os.Lstat(env)
 			v.envs = append(v.envs, string(data))
 			v.modes = append(v.modes, info.Mode().Perm())
-			command := exec.CommandContext(ctx, "/bin/sh", append([]string{"-c", v.docker, "sh"}, args...)...)
-			command.Env = append(os.Environ(), v.dockerEnv...)
-			return command
-		}
-		answer := func(out string, code int) *exec.Cmd {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
-		}
-		switch {
-		case name == "docker" && slices.Equal(args[:2], []string{"network", "inspect"}):
-			if v.network == "" {
-				return answer("Error response from daemon: network severino-hq-renovate not found", 1)
-			}
-			return answer(v.network, 0)
-		case name == "docker" && slices.Equal(args[:2], []string{"network", "create"}):
+			return v.docker(c)
+		case c.Is("docker network inspect ") && v.network == "":
+			return c.Fails("Error response from daemon: network severino-hq-renovate not found")
+		case c.Is("docker network inspect "):
+			return c.Says(v.network)
+		case c.Is("docker network create "):
 			v.network = renovateNetworkJSON
-		case name == "nft":
-			code := 0
+		case c.Is("nft "):
+			v.loaded = c.Given()
 			if v.nftFails {
-				code = 1
+				return c.Fails("")
 			}
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `cat > "$1"; exit "$2"`, "sh", v.loaded, strconv.Itoa(code))
 		}
-		return answer("", 0)
+		return nil
 	}
 	return v
 }
@@ -175,25 +157,23 @@ func TestTheRenovateContainerReachesNothingOfTheHosts(t *testing.T) {
 func TestAnAbsentRenovateImageIsPulledBeforeAnyOwnerRuns(t *testing.T) {
 	v := newRenovation(t)
 	v.spool(t, exampleRun("example"))
-	v.docker = "exit 125"
-	program := v.r.Command
-	v.r.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		command := program(ctx, name, args...)
-		if args[0] == "image" || args[0] == "pull" {
-			return exec.CommandContext(ctx, "false")
+	v.docker = func(c hosttest.Call) error { return c.Exits(125, "", "") }
+	v.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("docker image ", "docker pull ") {
+			return false, nil
 		}
-		return command
-	}
+		return true, c.Fails("")
+	})
 
 	if err := v.r.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	pulled := slices.IndexFunc(v.calls, func(call []string) bool {
+	pulled := slices.IndexFunc(v.Calls(), func(call []string) bool {
 		return slices.Equal(call, []string{"docker", "pull", "--quiet", exampleImage})
 	})
-	if ran := slices.IndexFunc(v.calls, runsContainer); pulled < 0 || ran < pulled {
-		t.Errorf("the image is not pulled before an owner runs: %q", v.calls)
+	if ran := slices.IndexFunc(v.Calls(), runsContainer); pulled < 0 || ran < pulled {
+		t.Errorf("the image is not pulled before an owner runs: %q", v.Calls())
 	}
 	if runs := v.outcome(t); len(runs) != 1 || runs[0].Outcome != "failed" || *runs[0].ExitCode != 125 {
 		t.Errorf("the outcome is %+v", runs)
@@ -216,7 +196,7 @@ func TestEachOwnerRunsWithItsOwnTokenAndNothingIsLeft(t *testing.T) {
 			t.Errorf("%s's environment file is %q, %v", owner, v.envs[i], v.modes[i])
 		}
 	}
-	for _, call := range v.calls {
+	for _, call := range v.Calls() {
 		if strings.Contains(strings.Join(call, " "), exampleToken) {
 			t.Error("the token is on a command line")
 		}
@@ -246,12 +226,14 @@ func (v *renovation) writeReport(t *testing.T, more ...string) {
 	for _, branch := range more {
 		report = strings.Replace(report, `"branches": [`, `"branches": [`+branch+",", 1)
 	}
-	path := filepath.Join(t.TempDir(), "report.json")
-	if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
-		t.Fatal(err)
+	v.docker = func(c hosttest.Call) error {
+		for _, arg := range c.Args {
+			if dir, target, ok := bind(arg); ok && target == "/run/renovate/report" {
+				put(t, filepath.Join(dir, "report.json"), report)
+			}
+		}
+		return nil
 	}
-	v.docker = `for arg in "$@"; do case "$arg" in type=bind,source=*,target=/run/renovate/report) dir=${arg#type=bind,source=}; dir=${dir%%,*};; esac; done; cp "$REPORT" "$dir/report.json"`
-	v.dockerEnv = []string{"REPORT=" + path}
 }
 
 // Open PR's run names one repository and has Renovate open its branches as
@@ -297,7 +279,7 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 
 func TestAFailedRunIsRecordedAndLeavesNothing(t *testing.T) {
 	v := newRenovation(t)
-	v.docker = "echo renovate failed >&2; exit 3"
+	v.docker = func(c hosttest.Call) error { return c.Exits(3, "", "renovate failed\n") }
 	v.spool(t, exampleRun("example"))
 
 	if err := v.r.Run(context.Background()); err != nil {
@@ -315,7 +297,7 @@ func TestAFailedRunIsRecordedAndLeavesNothing(t *testing.T) {
 
 func TestARunPastItsBoundIsStoppedAndItsContainerRemoved(t *testing.T) {
 	v := newRenovation(t)
-	v.docker = "exec sleep 60"
+	v.docker = hosttest.Call.Hangs
 	v.r.OwnerBound = 50 * time.Millisecond
 	v.spool(t, exampleRun("example"))
 
@@ -326,12 +308,12 @@ func TestARunPastItsBoundIsStoppedAndItsContainerRemoved(t *testing.T) {
 	if run := v.outcome(t)[0]; run.Outcome != "timeout" {
 		t.Errorf("recorded %+v", run)
 	}
-	run := v.calls[slices.IndexFunc(v.calls, runsContainer)]
+	run := v.Calls()[slices.IndexFunc(v.Calls(), runsContainer)]
 	name := run[slices.Index(run, "--name")+1]
-	if !slices.ContainsFunc(v.calls, func(call []string) bool {
+	if !slices.ContainsFunc(v.Calls(), func(call []string) bool {
 		return slices.Equal(call, []string{"docker", "rm", "--force", "--volumes", name})
 	}) {
-		t.Errorf("the container was not removed: %v", v.calls)
+		t.Errorf("the container was not removed: %v", v.Calls())
 	}
 	v.nothingLeft(t)
 }
@@ -359,8 +341,8 @@ func TestNothingSpooledIsNothingToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(v.calls) != 0 {
-		t.Errorf("ran %v", v.calls)
+	if len(v.Calls()) != 0 {
+		t.Errorf("ran %v", v.Calls())
 	}
 	if _, err := os.Lstat(v.r.Outcome); err == nil {
 		t.Error("recorded an outcome of no run")
@@ -387,16 +369,14 @@ func TestWhatAnEarlierRunLeftIsRemoved(t *testing.T) {
 
 func TestAnUnpinnedImageIsNeverRun(t *testing.T) {
 	v := newRenovation(t)
-	if err := os.WriteFile(filepath.Join(v.r.Lib, "deploy", "renovate", "image"), []byte("ghcr.io/renovatebot/renovate:latest\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(v.r.Lib, "deploy", "renovate", "image"), "ghcr.io/renovatebot/renovate:latest\n")
 	v.spool(t, exampleRun("example"))
 
 	if err := v.r.Run(context.Background()); err == nil {
 		t.Fatal("ran an image a tag could move")
 	}
-	if len(v.calls) != 0 {
-		t.Errorf("ran %v", v.calls)
+	if len(v.Calls()) != 0 {
+		t.Errorf("ran %v", v.Calls())
 	}
 	v.nothingLeft(t)
 }

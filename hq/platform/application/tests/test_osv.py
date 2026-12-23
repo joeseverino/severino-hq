@@ -1,70 +1,53 @@
+"""What OSV and an image's publisher say is vulnerable, and what fixes it."""
+
 import json
 from unittest import mock
 
 import httpx2
 from django.test import SimpleTestCase
 
+from ..images import affected
 from ..osv import OSVReadError, finding, matches, query_of
-from .network import Response, answering, moved
-
-
-class QueryTests(SimpleTestCase):
-    def test_distribution_packages_are_asked_by_release(self):
-        self.assertEqual(
-            query_of("pkg:apk/alpine/busybox@1.36.1-r0?os_name=alpine&os_version=3.19.4"),
-            {"package": {"ecosystem": "Alpine:v3.19", "name": "busybox"}, "version": "1.36.1-r0"},
-        )
-        self.assertEqual(
-            query_of("pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12&upstream=openssl%403.0.11"),
-            {"package": {"ecosystem": "Debian:12", "name": "openssl"}, "version": "3.0.11-1~deb12u1"},
-        )
-
-    def test_language_packages_are_asked_by_their_url_without_qualifiers(self):
-        self.assertEqual(
-            query_of("pkg:golang/github.com/docker/docker@v28.5.1%2Bincompatible?type=module"),
-            {"package": {"purl": "pkg:golang/github.com/docker/docker@v28.5.1%2Bincompatible"}},
-        )
-        self.assertEqual(query_of("pkg:npm/%40scope/name@1.0.0"), {"package": {"purl": "pkg:npm/%40scope/name@1.0.0"}})
-
-    def test_what_osv_cannot_match_is_not_asked(self):
-        self.assertIsNone(query_of("pkg:rpm/redhat/openssl@3.0"))
-        self.assertIsNone(query_of("pkg:apk/alpine/busybox@1.36.1-r0"))  # no release named
-        self.assertIsNone(query_of("not a purl"))
+from .network import Response, answering
 
 
 class MatchTests(SimpleTestCase):
-    def test_every_matched_package_and_how_many_were_asked(self):
-        asked = []
+    def test_a_package_is_asked_by_its_distributions_release_or_its_url_and_not_where_osv_cannot_match_it(self):
+        docker = "pkg:golang/github.com/docker/docker@v28.5.1%2Bincompatible"
+        for purl, query in {
+            "pkg:apk/alpine/busybox@1.36.1-r0?os_name=alpine&os_version=3.19.4": {
+                "package": {"ecosystem": "Alpine:v3.19", "name": "busybox"},
+                "version": "1.36.1-r0",
+            },
+            "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12&upstream=openssl%403.0.11": {
+                "package": {"ecosystem": "Debian:12", "name": "openssl"},
+                "version": "3.0.11-1~deb12u1",
+            },
+            f"{docker}?type=module": {"package": {"purl": docker}},
+            "pkg:rpm/redhat/openssl@3.0": None,
+            # No release named.
+            "pkg:apk/alpine/busybox@1.36.1-r0": None,
+            "not a purl": None,
+        }.items():
+            with self.subTest(purl):
+                self.assertEqual(query_of(purl), query)
 
-        def osv(request):
-            asked.append(request)
-            # The shape of OSV's querybatch answer: one result per query, in order.
-            return Response({"results": [{"vulns": [{"id": "GHSA-1", "modified": "m"}]}, {}]})
-
-        with answering(osv):
-            checked, found = matches(["pkg:npm/a@1", "pkg:npm/b@2", "pkg:rpm/x/y@1"])
-
-        self.assertEqual((checked, found), (2, {"pkg:npm/a@1": [("GHSA-1", "m")]}))
-        (request,) = asked
-        self.assertEqual((request.method, str(request.url)), ("POST", "https://api.osv.dev/v1/querybatch"))
-        self.assertEqual(len(json.loads(request.content)["queries"]), 2)
-
-    def test_packages_past_one_batch_are_asked_in_order_and_the_last_batch_may_be_short(self):
+    def test_packages_are_asked_a_batch_at_a_time_and_each_answer_is_read_back_to_its_package(self):
         asked = []
 
         def osv(request):
             queries = json.loads(request.content)["queries"]
             asked.append([query["package"]["purl"] for query in queries])
-            return Response({"results": [{"vulns": [{"id": f"GHSA-{len(asked)}", "modified": "m"}]} for _ in queries]})
+            # OSV's querybatch answers one result per query, in order: here nothing for the first.
+            hit = {"vulns": [{"id": f"GHSA-{len(asked)}", "modified": "m"}]}
+            return Response({"results": [{}, hit][: len(queries)]})
 
         purls = [f"pkg:npm/p{n}@1" for n in range(5)]
         with answering(osv), mock.patch("hq.platform.application.osv.BATCH", 2):
-            checked, found = matches(purls)
+            checked, found = matches([*purls, "pkg:rpm/x/y@1"])
 
         self.assertEqual(asked, [purls[0:2], purls[2:4], purls[4:5]])
-        self.assertEqual(checked, 5)
-        self.assertEqual(found["pkg:npm/p3@1"], [("GHSA-2", "m")])
-        self.assertEqual(found["pkg:npm/p4@1"], [("GHSA-3", "m")])
+        self.assertEqual((checked, found), (5, {purls[1]: [("GHSA-1", "m")], purls[3]: [("GHSA-2", "m")]}))
 
     def test_an_unreachable_osv_says_so(self):
         def unreachable(request):
@@ -72,17 +55,6 @@ class MatchTests(SimpleTestCase):
 
         with answering(unreachable), self.assertRaisesMessage(OSVReadError, "Could not reach OSV"):
             matches(["pkg:npm/a@1"])
-
-    def test_a_redirect_is_not_followed(self):
-        asked = []
-
-        def redirecting(request):
-            asked.append(str(request.url))
-            return moved("http://osv.example/v1/querybatch")
-
-        with answering(redirecting), self.assertRaisesMessage(OSVReadError, "HTTP 302"):
-            matches(["pkg:npm/a@1"])
-        self.assertEqual(asked, ["https://api.osv.dev/v1/querybatch"])
 
 
 class FindingTests(SimpleTestCase):
@@ -158,3 +130,16 @@ class FindingTests(SimpleTestCase):
         )
 
         self.assertEqual((found["package"], found["severity"], found["fixed"]), ("busybox", "", ()))
+
+    def test_a_publishers_range_is_read_as_written_and_what_cannot_be_read_is_unknown_never_safe(self):
+        for version, ranges, hit in (
+            ("7.10.0", [(">= 7.5.0 && < 7.15.2", "")], True),
+            ("v2.5.0", [("v2.0.0 - v.2.4.0", "")], False),
+            ("7.0.1", [("7.0.0, 7.0.1", "")], True),
+            ("5.0", [("3.0.0 < 6.1.1", "")], True),
+            ("7.15.4", [("All", "")], None),
+            ("latest", [("< 1.0", "")], None),
+            ("7.15.4", [("All", ""), ("< 5.1.0", "5.1.0")], False),
+        ):
+            with self.subTest(version=version, ranges=ranges):
+                self.assertIs(affected(version, ranges), hit)

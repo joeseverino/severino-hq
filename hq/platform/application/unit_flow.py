@@ -110,7 +110,7 @@ def held_failed(unit: str) -> bool:
 def _way(record: ManagedResource) -> UnitWay:
     rows = read_once("unit_flow.rows", _rows)
     name = str((record.spec or {}).get("unit", ""))
-    unit = rows.get(name) or units.unit_state({"unit": name})
+    unit = rows.get(name) or units.UnitState(unit=units.SystemdName(name))
     return UnitWay(unit, rows.get(unit.activates) if unit.activates else None)
 
 
@@ -120,6 +120,7 @@ UNIT_WAY = SequenceSpec(
     about=lambda way: way.unit.label,
     record=UNIT_KIND,
     subject=lambda filed: _way(filed.record),
+    stands_on=lambda way: (way.unit.age, way.started.age if way.started is not None else None),
     finds=STALLED_RULE,
     examples={
         "due": Example("standard", "severino-hq-backup-timer", SCHEDULE, IDLE),

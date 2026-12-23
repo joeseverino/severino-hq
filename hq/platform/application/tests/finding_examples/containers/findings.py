@@ -4,6 +4,7 @@ from unittest import mock
 
 from django.utils import timezone
 
+from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
 from .... import inbound_testing
@@ -15,8 +16,8 @@ from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
 from ...test_container_standard import KEPT, runtime
-from ...test_containers import HIGH, built, estate, exposed, inventory, running
-from ...test_github_estate import store
+from ...test_containers import HIGH, built, estate, exposed, running
+from ...test_github_estate import store as github
 from ...test_upgrades import TARGET
 from .. import Example, Examples, Raised, on
 
@@ -37,14 +38,14 @@ def box(*, reach=None, runtimes=(), declared: dict | None = None, compose=(), ra
     def given():
         estate(**said)
         if runtimes:
-            inventory("portainer.runtime", list(runtimes))
+            store("portainer.runtime", *list(runtimes))
         if compose:
             projects = [
                 {"host": "example-box", "name": path.split("/")[1], "config_files": [f"/srv/apps/{path[8:]}"]}
                 for path in compose
             ]
-            inventory("portainer.compose_project", projects)
-            store(compose=list(compose), updater=UPDATER)
+            store("portainer.compose_project", *projects)
+            github(compose=list(compose), updater=UPDATER)
         for name, spec in (declared or {}).items():
             declare(
                 f"example-box-{name}",
@@ -60,14 +61,14 @@ def started(reference: str, *digests: str, registry: dict | None = None, raises=
     """proxy on example-box, started from ``reference``, its image held under ``digests``."""
 
     def given():
-        inventory("portainer.container", [running("proxy", reference)])
+        store("portainer.container", *[running("proxy", reference)])
         image = {"connection_ref": "example-portainer", "host": "example-box", "id": DIGEST}
         user = {"container": "proxy", "reference": reference, "service": "proxy"}
-        inventory(
-            "portainer.image", [{**image, "tags": [f"{PROXY}:1.13.1"], "digests": list(digests), "containers": [user]}]
+        store(
+            "portainer.image", *[{**image, "tags": [f"{PROXY}:1.13.1"], "digests": list(digests), "containers": [user]}]
         )
         read = registry or {"tags": ["1.13.1"]}
-        inventory("registry.image", [{"image": f"docker.io/{PROXY}", "read_at": timezone.now().isoformat(), **read}])
+        store("registry.image", *[{"image": f"docker.io/{PROXY}", "read_at": timezone.now().isoformat(), **read}])
 
     return Example(given=given, raises=raises)
 
@@ -154,13 +155,13 @@ def update(
         for event, about, says in told:
             inbound_testing.told("example/alpha", event, about, says)
         if held:
-            store(**{**REPOSITORY, **held})
+            github(**{**REPOSITORY, **held})
         if branches:
             run = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
             ran = {"started_at": timezone.now().isoformat(), "branches": list(branches)}
-            inventory("github.dependency_run", [{**run, **ran}])
+            store("github.dependency_run", *[{**run, **ran}])
         if digests:
-            inventory("registry.digest", list(digests))
+            store("registry.digest", *list(digests))
         if queued is not None:
             waiting_run(own=queued)
         if pulled:
@@ -305,7 +306,7 @@ def ahead(*held: str, raises=None) -> Example:
     def given():
         estate(app_tags=("v1.2.0",))
         waiting = [{"id": index, "environments": ["production"], "sha": sha} for index, sha in enumerate(held)]
-        store(
+        github(
             repository="example/app",
             deployments=[{"environment": "production", "sha": "def", "state": "success"}],
             waiting=waiting,

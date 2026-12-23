@@ -2,33 +2,30 @@ package unit
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/host"
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 )
 
 // release is a machine whose installed release ships a timer and a service,
 // beside the container estate, acting through a fake that records each call.
-func release(t *testing.T) (*Runner, *[]string) {
+func release(t *testing.T) (*Runner, *hosttest.Programs) {
 	m := estate(t)
 	m.units["example-job.timer"], m.units["example-job.service"] = show("example-job.timer"), show("example-job.service")
-	calls := []string{}
+	m.Answer = func(hosttest.Call) error { return nil }
 	runner := &Runner{
 		EUID: 0, Units: m,
-		Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
-			calls = append(calls, strings.Join(append([]string{name}, args...), " "))
-			return answer(ctx, "", 0)
-		},
+		Command: m.Command,
 		Shipped: func() ([]string, error) {
 			return []string{"example-job.service", "example-job.service.d/limits.conf", "example-job.timer"}, nil
 		},
 		DeployLock: filepath.Join(t.TempDir(), "deploy.lock"),
 	}
-	return runner, &calls
+	return runner, &m.Programs
 }
 
 func TestEachShippedVerbActsOnAUnitTheReleaseShips(t *testing.T) {
@@ -43,11 +40,11 @@ func TestEachShippedVerbActsOnAUnitTheReleaseShips(t *testing.T) {
 		if result := runner.Run(context.Background(), line); result.Outcome != Done {
 			t.Fatalf("%q: %+v", line, result)
 		}
-		if (*calls)[len(*calls)-1] != ran {
-			t.Errorf("%q ran %v", line, *calls)
+		if calls.Lines()[len(calls.Lines())-1] != ran {
+			t.Errorf("%q ran %v", line, calls.Lines())
 		}
-		if slices.ContainsFunc(*calls, func(call string) bool { return strings.HasPrefix(call, "docker") }) {
-			t.Errorf("%q read docker: %v", line, *calls)
+		if slices.ContainsFunc(calls.Lines(), func(call string) bool { return strings.HasPrefix(call, "docker") }) {
+			t.Errorf("%q read docker: %v", line, calls.Lines())
 		}
 	}
 }
@@ -66,10 +63,10 @@ func TestOnlyAUnitTheReleaseShipsTakesTheSecondGrammar(t *testing.T) {
 	} {
 		runner, calls := release(t)
 		result := runner.Run(context.Background(), line)
-		if result.Outcome != Refused || slices.ContainsFunc(*calls, func(call string) bool {
+		if result.Outcome != Refused || slices.ContainsFunc(calls.Lines(), func(call string) bool {
 			return strings.HasPrefix(call, "systemctl ")
 		}) {
-			t.Errorf("%q: %+v, calls %v", line, result, *calls)
+			t.Errorf("%q: %+v, calls %v", line, result, calls.Lines())
 		}
 	}
 }
@@ -82,7 +79,7 @@ func TestAShippedUnitIsRefusedWhileADeployHoldsTheRelease(t *testing.T) {
 	}
 	defer release()
 	result := runner.Run(context.Background(), "start example-job.timer")
-	if result.Outcome != Refused || !strings.Contains(result.Reason, "deploy") || len(*calls) != 0 {
-		t.Fatalf("%+v, calls %v", result, *calls)
+	if result.Outcome != Refused || !strings.Contains(result.Reason, "deploy") || len(calls.Lines()) != 0 {
+		t.Fatalf("%+v, calls %v", result, calls.Lines())
 	}
 }

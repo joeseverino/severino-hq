@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -132,16 +131,20 @@ func arrived[T any](t *testing.T, from chan T) T {
 	return zero
 }
 
-// arrivals is each line of a batch, read as `hq-controller events` reads it.
-func arrivals(t *testing.T, lines []byte) []runtime.InboundArrival {
+// arrivals is the first events told, as many as wanted, in however many
+// batches the machine's load cut them into, each read as `hq-controller
+// events` reads it. An event told that should not be stands among them.
+func arrivals(t *testing.T, told chan []byte, wanted int) []runtime.InboundArrival {
 	t.Helper()
 	var read []runtime.InboundArrival
-	for line := range strings.SplitSeq(strings.TrimSuffix(string(lines), "\n"), "\n") {
-		arrival, err := runtime.ReadArrival([]byte(line))
-		if err != nil {
-			t.Fatalf("hq-controller events refuses %q: %v", line, err)
+	for len(read) < wanted {
+		for line := range bytes.Lines(arrived(t, told)) {
+			arrival, err := runtime.ReadArrival(bytes.TrimSuffix(line, []byte("\n")))
+			if err != nil {
+				t.Fatalf("hq-controller events refuses %q: %v", line, err)
+			}
+			read = append(read, arrival)
 		}
-		read = append(read, arrival)
 	}
 	return read
 }
@@ -170,7 +173,7 @@ func TestTheWatcherAsksDockerForTheContainerChangesHQReads(t *testing.T) {
 	}
 }
 
-func TestABurstIsOneBatchOfEventsHQReads(t *testing.T) {
+func TestEachContainerChangeIsToldAsAnEventHQReads(t *testing.T) {
 	const at = int64(1461943101381709551)
 	socket, _ := fakeEngine(t, stream{
 		lines: engineMessage("die", at) + engineMessage("health_status: unhealthy", at+1) + engineMessage("start", at+2),
@@ -178,9 +181,9 @@ func TestABurstIsOneBatchOfEventsHQReads(t *testing.T) {
 	})
 	told, _ := watch(t, docker(socket))
 
-	events := arrivals(t, arrived(t, told))
+	events := arrivals(t, told, 3)
 	if len(events) != 3 {
-		t.Fatalf("a burst of 3 was told as a batch of %d", len(events))
+		t.Fatalf("3 changes were told as %+v", events)
 	}
 	died := events[0]
 	if died.Provider != runtime.InboundProviderHost || died.Event != string(runtime.HostEventDockerContainer)+".die" || died.Subject != "my-container" {
@@ -211,7 +214,7 @@ func TestHQsOwnRunsAreNeverTold(t *testing.T) {
 	})
 	told, _ := watch(t, docker(socket))
 
-	events := arrivals(t, arrived(t, told))
+	events := arrivals(t, told, 1)
 	if len(events) != 1 || events[0].Subject != "my-container" {
 		t.Fatalf("told %+v, want only my-container's die", events)
 	}
@@ -226,7 +229,7 @@ func TestEachReadOfTheStreamTellsHQItReconnected(t *testing.T) {
 
 	arrived(t, asked)
 	arrived(t, reconnected)
-	if events := arrivals(t, arrived(t, told)); len(events) != 1 {
+	if events := arrivals(t, told, 1); len(events) != 1 {
 		t.Fatalf("told %+v", events)
 	}
 	arrived(t, asked)

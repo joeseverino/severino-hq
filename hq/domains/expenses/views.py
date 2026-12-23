@@ -11,17 +11,24 @@ from django.views.generic import (
 from hq.domains.docs_index.services import document_link
 from hq.domains.expenses.services import category_figures, said_totals
 from hq.platform.application import related
+from hq.platform.application.absence import NoneHeld
+from hq.platform.application.action_links import Press
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day, when_day
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.money import money
+from hq.platform.application.page_body import Band, Section, Words
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import referenced_by_row, resolve_many
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Fact, Field, facts
 from hq.platform.application.ui import measured
-from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.application.url_query import with_query
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
 
 from .models import EXPENSE_CATEGORY_CHOICES, Expense
 
@@ -45,7 +52,6 @@ COSTS = (
 class ExpenseListView(ListPageMixin, TemplateView):
     resource = "expenses"
     table_empty = "No expenses yet."
-    template_name = "expenses/expense_list.html"
     page_size = 50
     page_title = "Expenses"
     table_selectable = True
@@ -64,17 +70,16 @@ class ExpenseListView(ListPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return (PageAction.command("expense.create", primary=True),)
+        return (PageAction.of(Press("expense.create"), primary=True),)
 
     @override
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+    def body(self):
         totals = self.collection["totals"]
-        ctx["totals"] = said_totals(totals, narrowed=bool(ctx["table"]["active_count"]))
-        ctx["by_category"] = category_figures(
-            totals["categories"], query=self.request.GET, choices=EXPENSE_CATEGORY_CHOICES
+        figures = category_figures(totals["categories"], query=self.request.GET, choices=EXPENSE_CATEGORY_CHOICES)
+        return (
+            said_totals(totals, narrowed=self.narrowed),
+            Section("Totals by category", Band(figures, size="large")),
         )
-        return ctx
 
 
 EXPENSES_TRAIL = (("Expenses", reverse_lazy("expenses:list")),)
@@ -93,16 +98,13 @@ class ExpensePage(PageMixin):
 
 class ExpenseDetailView(RecordPageMixin, TemplateView):
     resource = "expenses"
-    context_object_name = "expense"
     url_kwarg = "pk"
     page_trail = EXPENSES_TRAIL
-    template_name = "expenses/expense_detail.html"
     model = Expense
     stored_related = ("receipts",)
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         record, principal = self.record, web_principal(self.request.user)
         named = (
             ("project", record["related_project"], record["project_name"]),
@@ -118,7 +120,7 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             [(record["paid_from"], found.paid_from_name), (record["about"], found.about_name)],
             principal=principal,
         )
-        context["facts"] = (
+        said = (
             *facts(record, *COSTS),
             Fact("Payment method", record["payment_method_label"]),
             Fact("Paid from", account),
@@ -130,9 +132,15 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             Fact("For", about and Listed(about.kind_label, about, join="spaced")),
         )
         receipts = related.receipts(found.receipts.all())
-        context["receipted"] = bool(receipts.items)
-        context["related"] = related.related(receipts, *referenced_by_row(found, principal=principal))
-        return context
+        upload = with_query(reverse("receipts:create"), {"related_expense": record["id"]})
+        return (
+            Section("Expense", said),
+            Section("Notes", Words(record["notes"])),
+            None
+            if receipts.items
+            else Section("Receipts", Cell(NoneHeld("receipts"), parts=Listed(Cell("Upload one", upload)))),
+            *related.related(receipts, *referenced_by_row(found, principal=principal)),
+        )
 
     @override
     def get_page_title(self):
@@ -146,18 +154,18 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         pk = self.record["id"]
         return (
-            PageAction.command("expense.update", pk),
-            PageAction.command("expense.delete", pk),
+            PageAction.of(Press("expense.update", str(pk))),
+            PageAction.of(Press("expense.delete", str(pk))),
         )
 
 
 # What saving the expense's form does, said under it.
-FORM_PAGE = {"form_note": "Deductible estimate = cost × business use. Updated when you save."}
+SAVING = "Deductible estimate = cost × business use. Updated when you save."
 
 
 class ExpenseCreateView(ExpensePage, RecordFormMixin, CreateView):
     page_title = "New expense"
-    extra_context = FORM_PAGE
+    form_note = SAVING
 
     @override
     def get_initial(self):
@@ -172,11 +180,16 @@ class ExpenseCreateView(ExpensePage, RecordFormMixin, CreateView):
 
 class ExpenseUpdateView(ExpensePage, RecordFormMixin, UpdateView):
     page_title = "Edit expense"
-    extra_context = FORM_PAGE
+    form_note = SAVING
 
 
 class ExpenseDeleteView(ExpensePage, RecordDeleteMixin, DeleteView):
     page_title = "Delete expense?"
-    template_name = "expenses/expense_confirm_delete.html"
     success_url = reverse_lazy("expenses:list")
-    context_object_name = "expense"
+
+    @override
+    def consequences(self):
+        return deletes(
+            self.object.label,
+            f"({when_day(self.object.date)}, {money(self.object.total_cost)}) permanently. Its receipts stay, unlinked.",
+        )

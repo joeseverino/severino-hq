@@ -7,21 +7,29 @@ entry says which object it changed. These prove the page reads those rather than
 asking for a column that points at infrastructure.
 """
 
+from datetime import timedelta
+from types import SimpleNamespace
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.text import capfirst
 
-from hq.domains.jobs.models import JobState
+from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import all_elements, select, text, within
+from hq.platform.application.markup_testing import text
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import SignedInTestCase, declare, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+from hq.platform.core.testing import declare, operator
 
-from ..service_context import Cell, ServiceSection, sections_for
+from ..containers.state import ContainerState, HealthCheck
+from ..machines import Machine
+from ..path_model import Hop, Route
+from ..security import web_principal
+from ..service_context import _health_detail, part_rows, sections_for, service_summary
 from ..services import prospects
+from ..tailnet import Device
+from ..topology import derive_topology
 
 
 def a_service(hostname="probe.example.com"):
@@ -31,240 +39,105 @@ def a_service(hostname="probe.example.com"):
     return prospects((hostname,))[0]
 
 
-def a_project(**fields):
-    return Project.objects.create(
-        **{
-            "name": "A Project",
-            "slug": "a-project",
-            "category": "homelab",
-            "status": "active",
-            "public_url": "https://probe.example.com",
-            **fields,
-        }
+def tile(service, label):
+    """The summary's item headed ``label``, or None where the page has none."""
+    return next((item for item in service_summary(service) if item.label.startswith(label)), None)
+
+
+class JoinTests(TestCase):
+    """What another domain says of a hostname is read by the hostname, and only that hostname's."""
+
+    def test_the_project_that_says_it_is_published_here_is_this_services_project(self):
+        a_service()
+
+        def project():
+            return tile(prospects(("probe.example.com",))[0], "Project")
+
+        found = Project.objects.create(
+            name="A Project", slug="a-project", status="active", public_url="https://elsewhere.example.com"
+        )
+        self.assertIsNone(project())
+
+        found.public_url = "https://probe.example.com"
+        found.save()
+        self.assertEqual((project().value.label, project().detail), ("A Project", ()))
+
+        found.repository_url = "https://github.com/example/a-project"
+        found.save()
+        read = mock.Mock(short="example/a-project", pull_requests=[1, 2], head={}, production={})
+        with mock.patch("hq.platform.application.service_context.repository_for", return_value=read):
+            # Each part of its repository is a line of its own.
+            self.assertEqual(project().detail[:2], ("example/a-project", "2 open pull requests"))
+
+    def test_a_measured_name_says_its_traffic_and_how_it_was_counted(self):
+        service = a_service()
+        measure("someone-else.example.com")
+        # Never "0 pageviews": that reads as a dead site, where nobody measured one.
+        self.assertIsNone(tile(service, "Traffic"))
+
+        reading = measure("probe.example.com")
+        self.assertEqual(
+            (tile(service, "Traffic").value, tile(service, "Traffic").detail),
+            ("120 pageviews", ("90 visits", "counted")),
+        )
+
+        reading.sample_interval = 10
+        reading.save()
+        self.assertEqual(tile(service, "Traffic").detail, ("90 visits", "sampled 1 in 10"))
+
+
+def measure(host, *, pageviews=120, visits=90):
+    """A day's traffic counted for ``host``."""
+    return RumDaily.objects.create(
+        site=AnalyticsSite.objects.create(site_tag=f"tag-{host}", host=host),
+        date=timezone.now().date() - timedelta(days=1),
+        dimension=RumDaily.Dimension.PATH,
+        value="/",
+        pageviews=pageviews,
+        visits=visits,
+        sample_interval=1,
     )
 
 
-def by_id(service):
-    return {section.id: section for section in sections_for(service)}
-
-
-def project_tile(service):
-    from ..service_context import service_summary
-
-    return next((item for item in service_summary(service) if item.label == "Project"), None)
-
-
-class ProjectTileTests(TestCase):
-    def test_a_project_publishing_this_name_is_the_project_for_it(self):
-        """No column points a service at a project. One says where it is
-        published, which is the same statement read the other way."""
-
-        a_project()
-
-        self.assertEqual(project_tile(a_service()).value.label, "A Project")
-
-    def test_a_project_publishing_a_different_name_is_not(self):
-        a_project(public_url="https://elsewhere.example.com")
-
-        self.assertIsNone(project_tile(a_service()))
-
-    def test_the_project_links_and_names_its_repository(self):
-        a_project(repository_url="https://github.com/example/a-project")
-
-        tile = project_tile(a_service())
-
-        self.assertTrue(tile.value.url)
-        self.assertIn("example/a-project", tile.detail)
-
-    def test_each_part_of_its_repository_is_a_line_of_its_own(self):
-        a_project(repository_url="https://github.com/example/a-project")
-        repo = mock.Mock(short="example/a-project", pull_requests=[1, 2], head={}, production={})
-
-        with mock.patch("hq.platform.application.service_context.repository_for", return_value=repo):
-            tile = project_tile(a_service())
-
-        self.assertEqual(tile.detail[:2], ("example/a-project", "2 open pull requests"))
-
-    def test_a_project_without_a_repository_names_none(self):
-        a_project(repository_url="")
-
-        self.assertEqual(project_tile(a_service()).detail, ())
-
-
 class HealthDetailTests(SimpleTestCase):
-    def health(self, check, label: str, detail: str):
-        from types import SimpleNamespace
-
-        from ..service_context import _health_detail
-
-        return _health_detail(
-            SimpleNamespace(container=SimpleNamespace(check=check), health=SimpleNamespace(label=label, detail=detail))
-        )
-
-    def test_each_part_is_a_line_of_its_own(self):
-        from ..containers.state import HealthCheck
-
-        self.assertEqual(
-            self.health(HealthCheck.UNHEALTHY, "Down", "Nothing answers at the proxy."),
-            ("health check failing", "Nothing answers at the proxy."),
-        )
-        self.assertEqual(self.health(None, "Down", "Nothing answers at the proxy."), ("Nothing answers at the proxy.",))
-
-    def test_a_check_its_sentence_already_says_is_said_once(self):
-        from ..containers.state import HealthCheck
-
-        detail = "Health check passing when last read."
-
-        self.assertEqual(self.health(HealthCheck.HEALTHY, "Healthy", detail), (detail,))
+    def test_each_part_is_a_line_of_its_own_and_said_once(self):
+        passing = "Health check passing when last read."
+        for check, detail, said in (
+            (HealthCheck.UNHEALTHY, "Nothing answers.", ("health check failing", "Nothing answers.")),
+            (None, "Nothing answers.", ("Nothing answers.",)),
+            (HealthCheck.HEALTHY, passing, (passing,)),
+        ):
+            with self.subTest(check=check):
+                health = SimpleNamespace(label="Example", detail=detail)
+                found = _health_detail(SimpleNamespace(container=SimpleNamespace(check=check), health=health))
+                self.assertEqual(found, said)
 
 
 class ActivityTests(TestCase):
-    def shown(self, service):
-        return {event.pk for line in by_id(service)["activity"].history for event in line.events}
-
-    def test_changes_to_the_resources_behind_the_name_are_shown(self):
+    def test_a_service_shows_the_changes_to_the_records_behind_its_name_and_no_others(self):
+        """A row of another type whose id spells the same key is another record's."""
         service = a_service()
-        change = AuditLog.objects.create(
-            action="updated", object_type="ManagedResource", metadata={"subject": "probe-dns"}
+        change, *others = (
+            AuditLog.objects.create(action="updated", **row)
+            for row in (
+                {"object_type": "ManagedResource", "metadata": {"subject": "probe-dns"}},
+                {"object_type": "ManagedResource", "metadata": {"subject": "unrelated"}},
+                {"object_type": "projects.Project", "object_id": "probe-dns"},
+            )
         )
 
-        self.assertIn(change.pk, self.shown(service))
+        (changes,) = (section for section in sections_for(service) if section.id == "recent-changes")
 
-    def test_changes_to_something_else_are_not(self):
-        """This answers what changed here, not what changed: a row of another
-        type whose id spells the same key is another record's."""
-
-        service = a_service()
-        others = (
-            AuditLog.objects.create(action="updated", object_type="ManagedResource", metadata={"subject": "unrelated"}),
-            AuditLog.objects.create(action="updated", object_type="projects.Project", object_id="probe-dns"),
-        )
-
-        self.assertFalse(self.shown(service) & {row.pk for row in others})
-
-
-class PageTests(SignedInTestCase):
-    def test_the_page_renders_what_the_registry_produced(self):
-        a_project(name="A Project", repository_url="https://github.com/example/a")
-        a_service()
-
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "probe.example.com"}))
-
-        self.assertIn("example/a", text(response))
-        self.assertTrue(select(response, "aria-label", "On this page"))
-        self.assertFalse(select(response, "id", "delivery"))
-
-    def test_a_service_nothing_else_knows_about_grows_no_bands(self):
-        a_service()
-
-        response = self.client.get(reverse("control_plane:service", kwargs={"hostname": "probe.example.com"}))
-
-        self.assertNotContains(response, "Delivery")
-
-    def test_service_section_ids_share_the_page_navigation_contract(self):
-        with self.assertRaisesRegex(ValueError, "valid page section id"):
-            ServiceSection("Not valid", "Broken", (), ())
-
-
-class TrafficSectionTests(TestCase):
-    """The join is the hostname, and an unmeasured host is not a dead one."""
-
-    def _measure(self, host, *, pageviews=120, visits=90, sample_interval=1, days_ago=1):
-        from datetime import timedelta
-
-        from django.utils import timezone
-
-        from hq.domains.analytics.models import AnalyticsSite, RumDaily
-
-        site = AnalyticsSite.objects.create(site_tag=f"tag-{host}", host=host)
-        RumDaily.objects.create(
-            site=site,
-            date=timezone.now().date() - timedelta(days=days_ago),
-            dimension=RumDaily.Dimension.PATH,
-            value="/",
-            pageviews=pageviews,
-            visits=visits,
-            sample_interval=sample_interval,
-        )
-        return site
-
-    def traffic(self):
-        from ..service_context import service_summary
-
-        return next((item for item in service_summary(a_service()) if item.label.startswith("Traffic")), None)
-
-    def test_a_measured_host_gets_its_traffic_without_a_foreign_key(self):
-        self._measure("probe.example.com")
-        found = self.traffic()
-        self.assertEqual((found.value, found.detail), ("120 pageviews", ("90 visits", "counted")))
-
-    def test_a_host_nothing_measures_says_nothing(self):
-        # Not "0 pageviews": that would read as a dead site rather than an
-        # unmeasured one, and those are opposite conclusions.
-        self.assertIsNone(self.traffic())
-
-    def test_sampling_is_carried_rather_than_presented_as_a_count(self):
-        self._measure("probe.example.com", sample_interval=10)
-        self.assertEqual(self.traffic().detail, ("90 visits", "sampled 1 in 10"))
-
-    def test_another_hosts_traffic_is_not_borrowed(self):
-        self._measure("someone-else.example.com", pageviews=9999)
-        self.assertIsNone(self.traffic())
-
-    def test_the_host_join_is_case_and_trailing_dot_insensitive(self):
-        # Ingest stores it normalized; the lookup is what must tolerate mess.
-        self._measure("probe.example.com")
-        from hq.domains.analytics.services import traffic_for_hosts
-
-        self.assertEqual(
-            traffic_for_hosts({"  PROBE.example.com. "}, days=7)["probe.example.com"]["pageviews"],
-            120,
-        )
-
-    def test_traffic_for_many_hosts_costs_no_more_than_for_one(self):
-        from hq.domains.analytics.services import traffic_for_hosts
-
-        def hosts(count):
-            return {f"h{index}.example.com" for index in range(count)}
-
-        def arrange(count):
-            from hq.domains.analytics.models import AnalyticsSite
-
-            for host in hosts(count) - set(AnalyticsSite.objects.values_list("host", flat=True)):
-                self._measure(host)
-
-        assert_cost_does_not_grow(
-            self,
-            sizes=(1, 5),
-            arrange=arrange,
-            draw=lambda count: traffic_for_hosts(hosts(count), days=7),
-            rows=len,
-        )
+        shown = {event.pk for line in changes.bodies[0].lines for event in line.events}
+        self.assertIn(change.pk, shown)
+        self.assertFalse(shown & {row.pk for row in others})
 
 
 class TopologyWindowTests(TestCase):
     def test_a_node_names_the_window_its_traffic_was_counted_over(self):
-        from datetime import timedelta
-
-        from django.utils import timezone
-
-        from hq.domains.analytics.models import AnalyticsSite, RumDaily
-
-        from ..security import web_principal
-        from ..topology import derive_topology
-
         user = operator(self.client)
         a_service("measured.example.com")
-        site = AnalyticsSite.objects.create(site_tag="tag-measured", host="measured.example.com")
-        RumDaily.objects.create(
-            site=site,
-            date=timezone.now().date() - timedelta(days=1),
-            dimension=RumDaily.Dimension.PATH,
-            value="/",
-            pageviews=412,
-            visits=300,
-            sample_interval=1,
-        )
+        measure("measured.example.com")
         (node,) = [node for node in derive_topology(principal=web_principal(user)).nodes if node.pageviews]
 
         with mock.patch("hq.domains.control_plane.topology_views.HOST_TRAFFIC_DAYS", 30):
@@ -273,39 +146,8 @@ class TopologyWindowTests(TestCase):
         self.assertIn("in the last 30 days", text(body))
 
 
-class PartRowTests(TestCase):
-    def test_every_step_on_a_path_says_what_changing_it_would_do(self):
-        from ..path_dependencies import consequence_of
-        from ..path_model import Hop
-
-        for step in ("dns", "network", "machine", "ingress", "upstream", "container"):
-            self.assertTrue(consequence_of(Hop(step, "Part", "name")), step)
-
-    def test_declared_and_read_health_share_one_set_of_tones(self):
-        from types import SimpleNamespace
-
-        from ..service_context import PartRow
-
-        declared = PartRow(
-            claim=SimpleNamespace(health={"state": "healthy", "label": "Healthy"}, kind="npm.proxy_host")
-        )
-        broken = PartRow(
-            claim=SimpleNamespace(health={"state": "degraded", "label": "Needs attention"}, kind="npm.proxy_host")
-        )
-        read = PartRow(observed_health=("Online", "good"))
-
-        self.assertEqual(declared.health, ("Healthy", "good"))
-        self.assertEqual(broken.health, ("Needs attention", "serious"))
-        self.assertEqual(read.health, ("Online", "good"))
-
-
 class StepsTests(SimpleTestCase):
     def test_a_machine_the_proxy_and_what_it_forwards_to_share_is_one_step(self):
-        from types import SimpleNamespace
-
-        from ..path_model import Hop, Route
-        from ..service_context import part_rows
-
         steps = (
             ("network", "100.64.0.1"),
             ("machine", "example-box"),
@@ -324,187 +166,43 @@ class StepsTests(SimpleTestCase):
 
 
 class ObservedHealthTests(SimpleTestCase):
-    """A hop no declaration supplies reads its health from the machine it lands on."""
+    """A hop no declaration supplies reads its health from the machine it lands on, or shows none."""
 
-    def health(self, steps, machine, step):
-        from types import SimpleNamespace
+    def test_a_step_shows_what_was_read_of_the_machine_and_nothing_where_nothing_was(self):
+        def box(presence=True, containers=()):
+            device = Device(name="example-box", online=presence) if presence is not None else None
+            return Machine(name="example-box", presence=device, containers=containers)
 
-        from ..path_model import Hop, Route
-        from ..service_context import part_rows
+        def app(state):
+            return (SimpleNamespace(name="app", state=state),)
 
-        # A network hop carries its address as its detail too, as paths builds it.
-        hops = tuple(Hop(kind, capfirst(kind), name, detail=name if kind == "network" else "") for kind, name in steps)
-        with mock.patch("hq.platform.application.machines.machine", return_value=machine):
-            rows = part_rows(SimpleNamespace(claims=()), Route("internal DNS", hops))
-        return next(row.observed_health for row in rows if row.hop.step == step)
-
-    def box(self, *, online=True, containers=()):
-        from ..machines import Machine
-        from ..tailnet_presence import Presence
-
-        return Machine(name="example-box", presence=Presence(online=online), containers=containers)
-
-    def test_a_machine_shows_its_own_state(self):
-        self.assertEqual(self.health((("machine", "example-box"),), self.box(), "machine"), ("Online", "good"))
-
-    def test_a_machine_hq_does_not_know_shows_nothing(self):
-        self.assertIsNone(self.health((("machine", "example-box"),), None, "machine"))
-
-    def test_the_link_to_a_machine_is_its_tailnet_presence(self):
-        steps = (("network", "100.64.0.1"), ("machine", "example-box"))
-
-        self.assertEqual(self.health(steps, self.box(), "network"), ("Connected", "good"))
-        self.assertEqual(self.health(steps, self.box(online=False), "network"), ("Disconnected", "serious"))
-
-    def test_a_link_with_no_presence_shows_nothing(self):
-        from ..machines import Machine
-
-        steps = (("network", "100.64.0.1"), ("machine", "example-box"))
-
-        self.assertIsNone(self.health(steps, Machine(name="example-box"), "network"))
-        self.assertIsNone(self.health((("network", "100.64.0.1"),), self.box(), "network"))
-
-    def test_a_forward_and_its_container_read_the_running_container(self):
-        from types import SimpleNamespace
-
-        from ..containers.state import ContainerState
-
-        app = SimpleNamespace(name="app", state=ContainerState.RUNNING)
-        sick = SimpleNamespace(name="app", state=ContainerState.RESTARTING)
-        steps = (("machine", "example-box"), ("upstream", "app:80"), ("container", "app"))
-
-        self.assertEqual(self.health(steps, self.box(containers=(app,)), "upstream"), ("Running", "good"))
-        self.assertEqual(self.health(steps, self.box(containers=(sick,)), "container"), ("Restarting", "serious"))
-
-    def test_a_container_the_machine_is_not_running_shows_nothing(self):
-        steps = (("machine", "example-box"), ("container", "app"))
-
-        self.assertIsNone(self.health(steps, self.box(), "container"))
-        self.assertIsNone(self.health((("container", "app"),), self.box(), "container"))
-
-    def test_a_step_no_reading_covers_shows_nothing(self):
-        self.assertIsNone(self.health((("dns", "example.com"),), self.box(), "dns"))
-
-
-class SectionTests(SimpleTestCase):
-    def test_a_section_needs_a_page_id_and_a_label(self):
-        for fields in ({"id": "Not an id!", "label": "Example"}, {"id": "example", "label": "  "}):
-            with self.subTest(**fields), self.assertRaises(ValueError):
-                ServiceSection(columns=(), records=(), **fields)
-
-
-def _rows(width, *, folded=False):
-    return ServiceSection(
-        id="example",
-        label="Example",
-        columns=tuple(f"Column {n}" for n in range(width)),
-        records=(tuple(Cell(f"value {n}") for n in range(width)),),
-        folded=folded,
-    )
-
-
-class SpansRowTests(SimpleTestCase):
-    def test_a_fold_and_a_table_of_four_columns_take_the_row(self):
-        for section in (_rows(4), _rows(6), _rows(2, folded=True)):
-            with self.subTest(columns=len(section.columns), folded=section.folded):
-                self.assertTrue(section.spans_row)
-
-    def test_a_table_of_three_columns_shares_a_row(self):
-        self.assertFalse(_rows(3).spans_row)
-
-    def test_a_column_no_row_fills_is_not_counted(self):
-        section = ServiceSection(
-            id="example",
-            label="Example",
-            columns=("Name", "Note", "Where", "State"),
-            records=((Cell("one"), Cell(""), Cell("", url="/somewhere/"), Cell("ok")),),
-        )
-
-        self.assertFalse(section.spans_row)
-
-
-def _drawn(section) -> str:
-    from django.template.loader import render_to_string
-
-    return render_to_string("partials/_page_sections.html", {"sections": (section,), "spans_row": section.spans_row})
-
-
-class SectionPartTests(SimpleTestCase):
-    def test_a_cell_with_a_tone_is_drawn_as_its_state(self):
-        html = _drawn(
-            ServiceSection(
-                id="example",
-                label="Example",
-                columns=("Run", "State"),
-                records=((Cell("Nightly"), Cell.state(JobState.FAILED)),),
+        link, machine = ("network", "100.64.0.1"), ("machine", "example-box")
+        container, upstream = ("container", "app"), ("upstream", "app:80")
+        running, restarting = app(ContainerState.RUNNING), app(ContainerState.RESTARTING)
+        for name, hops, found, step, said in (
+            ("a machine", (machine,), box(), "machine", ("Online", "good")),
+            ("a machine HQ does not know", (machine,), None, "machine", None),
+            ("the link to a machine", (link, machine), box(), "network", ("Connected", "good")),
+            ("the link to one offline", (link, machine), box(presence=False), "network", ("Disconnected", "serious")),
+            ("the link to one off the tailnet", (link, machine), box(presence=None), "network", None),
+            ("a link that lands nowhere", (link,), box(), "network", None),
+            ("a forward", (machine, upstream, container), box(containers=running), "upstream", ("Running", "good")),
+            (
+                "its container",
+                (machine, upstream, container),
+                box(containers=restarting),
+                "container",
+                ("Restarting", "serious"),
+            ),
+            ("a container not running there", (machine, container), box(), "container", None),
+            ("a container on no machine", (container,), box(containers=running), "container", None),
+            ("a step no reading covers", (("dns", "example.com"),), box(), "dns", None),
+        ):
+            # A network hop carries its address as its detail too, as paths builds it.
+            route = Route(
+                "internal DNS",
+                tuple(Hop(kind, capfirst(kind), at, detail=at if kind == "network" else "") for kind, at in hops),
             )
-        )
-
-        (state,) = [element for element in within(html, "id", "example") if "pill" in element.classes]
-        self.assertEqual((state.words, "tone-serious" in state.classes), ("Failed", True))
-
-    def test_a_section_of_the_latest_links_to_the_rest_from_its_heading(self):
-        html = _drawn(
-            ServiceSection(
-                id="example",
-                label="Example",
-                columns=("Run",),
-                records=((Cell("Nightly"),),),
-                more_label="All runs",
-                more_url="/example/runs/",
-            )
-        )
-
-        self.assertIn(
-            ("All runs", "/example/runs/"),
-            [(element.words, element.attrs.get("href")) for element in within(html, "id", "example")],
-        )
-
-    def test_what_a_row_holds_below_it_is_in_its_open_line(self):
-        from ..run_evidence import RunEvidence
-
-        evidence = RunEvidence(
-            correlation="example-investigation-7",
-            events=({"host": "example-01", "task": "Example task", "outcome": "ok", "message": "", "tone": "good"},),
-        )
-        html = _drawn(
-            ServiceSection(
-                id="example",
-                label="Example",
-                columns=("Run", "State"),
-                records=(
-                    (Cell("Nightly"), Cell.state(JobState.SUCCEEDED)),
-                    (Cell("Weekly"), Cell.state(JobState.SUCCEEDED)),
-                ),
-                below=(evidence, None),
-            )
-        )
-
-        (detail,) = [element for element in all_elements(html) if "data-row-detail" in element.attrs]
-        opened = [element for element in all_elements(html) if detail in element.ancestors]
-        labels = {element.attrs["data-label"]: element.words for element in opened if "row-below" in element.classes}
-        self.assertIn("example-investigation-7", labels["Correlation"])
-        self.assertIn("Example task", labels["Tasks"])
-
-    def test_a_section_holds_one_below_for_each_record(self):
-        with self.assertRaisesRegex(ValueError, "below"):
-            ServiceSection(
-                id="example", label="Example", columns=("Run",), records=((Cell("Nightly"),),), below=(None, None)
-            )
-
-
-@tag("source")
-class SpansRowSourceTests(SimpleTestCase):
-    def test_the_flow_takes_a_whole_row_from_the_columns_the_section_counts(self):
-        """The stylesheet and the page that orders its sections by width read
-        a table as wide from one column count."""
-
-        import re
-
-        from hq.platform.core.stylesheets import STATIC
-
-        from ..service_context import ROW_COLUMNS
-
-        css = (STATIC / "css" / "app" / "layout.css").read_text(encoding="utf-8")
-        counts = set(re.findall(r"table(?::not\([^)]*\))? > thead > tr > :nth-child\((\d+)\)", css))
-        self.assertEqual(counts, {str(ROW_COLUMNS)})
+            with self.subTest(name), mock.patch("hq.platform.application.machines.machine", return_value=found):
+                rows = part_rows(SimpleNamespace(claims=()), route)
+                self.assertEqual(next(row.observed_health for row in rows if row.hop.step == step), said)

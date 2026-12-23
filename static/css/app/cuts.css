@@ -150,8 +150,9 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .data-table > tbody > tr > [data-kind="identifier"] > .cell-clamp > :is(a[href], [tabindex]):not(.btn) { line-height: var(--target-min); }
 /* A fact on one line of its own (`{% cell_line text=... lines=1 %}`). */
 .data-table > tbody > tr > td .cell-line[data-lines="1"] { display: block; }
-/* A match's context is a line of the row's own, two lines at most. WebKit lays a value's parts out past its clamp, so the box holds two lines too. */
-.list-rows .row-snippet { flex-basis: 100%; margin: 0; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden; }
+/* Where a search found a record (`quoted.Found`): two lines at most, its match part of the word it is found in, in the ink of what it names. WebKit lays a value's parts out past its clamp, so the box holds two lines too. */
+.found { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden; }
+.found > mark { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); border-radius: var(--radius-sm); font-weight: 600; }
 
 /* The calendar: a day's events on one line each, inside the day. */
 /* A span is one bar across its days in a week, drawn from the day it is
@@ -214,13 +215,6 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   grid-area: 2 / 3 / 3 / 4; min-width: 0; white-space: nowrap;
   font-size: var(--text-3xs); color: var(--muted-2);
   font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis;
-}
-/* A share's label is its first line, the rest clamped rather than run past
-   the row on one line: wrapped, no part of it stands beyond the row's edge. WebKit
-   lays a value's parts out past its clamp, so the box holds one line too. */
-.bar-label {
-  min-inline-size: 0;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; max-block-size: 1lh; overflow: hidden;
 }
 
 /* A run of short parts in a cell (`Cell(fit=True)`, drawn_tables): its first parts

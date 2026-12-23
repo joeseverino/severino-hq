@@ -13,8 +13,7 @@ FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d0
 COPY --from=ghcr.io/jdx/mise:2026.12.15@sha256:a91c955b883f6ea1f24d595685e2e5d5b59e5c664b90fa9145f309e596ce16e2 /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools
 WORKDIR /tools
-COPY mise.toml mise.lock ./
-COPY controller/go.mod controller/
+COPY mise.toml mise.lock go.mod ./
 RUN mise install go uv \
     && cp -a "$(mise where go)" /opt/go \
     && install -D "$(mise which uv)" /opt/bin/uv
@@ -85,17 +84,17 @@ ENV PATH=/opt/go/bin:$PATH \
     GOTOOLCHAIN=local \
     GOFLAGS=-mod=readonly
 WORKDIR /src
-COPY controller/go.mod controller/go.sum ./
+COPY go.mod go.sum ./
 RUN go mod download
-COPY controller/ ./
+COPY controller/ controller/
 # hq-host deploys only what its source repository's compose workflow signed,
 # so it is told that repository here, from the source the image is labeled with.
 ARG HQ_SOURCE=""
-RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./cmd/hq-controller \
-    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-secrets ./cmd/hq-secrets \
-    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-edge ./cmd/hq-edge \
+RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./controller/cmd/hq-controller \
+    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-secrets ./controller/cmd/hq-secrets \
+    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-edge ./controller/cmd/hq-edge \
     && go build -trimpath -ldflags="-s -w -buildid= -X github.com/joeseverino/severino-hq/controller/host.BuildSource=${HQ_SOURCE#https://github.com/}" \
-        -o /out/hq-host ./cmd/hq-host
+        -o /out/hq-host ./controller/cmd/hq-host
 
 
 # The inbound-events Worker's bundle as HQ's host runs it (deploy/workerd),

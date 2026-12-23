@@ -1,16 +1,19 @@
 """The one-time import: validated whole, applied whole, audited per record."""
 
 import json
+from collections import Counter
 from decimal import Decimal
 
 from django.test import TestCase
 
 from hq.domains.assets.models import Asset
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.projects.models import Project
 from hq.platform.core.models import AuditLog
 
 from ..capabilities import command_spec, execute_capability
 from ..registry_import import MAX_IMPORT_RECORDS
+from ..report_testing import bridged
 from ..security import cli_principal
 
 DOCUMENT = {
@@ -48,27 +51,27 @@ def imported_events():
 
 
 class ImportTests(TestCase):
-    def test_a_document_imports_projects_and_assets(self):
+    def test_a_document_is_checked_then_imported_then_changes_nothing_and_each_import_is_audited(self):
+        checked = run(check_only=True)
+        self.assertEqual((checked["ok"], checked["summary"]["created"]), (True, 3), checked)
+        self.assertFalse(Project.objects.exists() or AuditLog.objects.exists())
+
         result = run()
 
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"]["created"], 3)
+        self.assertEqual((result["ok"], result["summary"]["created"]), (True, 3), result)
         asset = Asset.objects.get(slug="example-server")
         self.assertEqual(asset.total_cost, Decimal("420.00"))
         self.assertEqual(list(asset.related_projects.values_list("slug", flat=True)), ["example-site"])
+        self.assertEqual(
+            Counter(imported_events().values_list("object_type", flat=True)), {"Project": 2, "Asset": 1, "Registry": 1}
+        )
+        stored = list(Project.objects.order_by("slug").values())
 
-    def test_importing_twice_changes_nothing(self):
-        run()
-        before = {project.slug: project.updated_at for project in Project.objects.all()}
+        repeated = run()
 
-        result = run()
-
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(result["summary"], {"created": 0, "updated": 0, "unchanged": 3, "kept": 0})
-        self.assertEqual(Project.objects.count(), 2)
-        self.assertEqual(Asset.objects.count(), 1)
-        after = {project.slug: project.updated_at for project in Project.objects.all()}
-        self.assertEqual(before, after)
+        self.assertEqual(repeated["summary"], {"created": 0, "updated": 0, "unchanged": 3, "kept": 0})
+        self.assertEqual(list(Project.objects.order_by("slug").values()), stored)
+        self.assertEqual(imported_events().count(), 8)
 
     def test_a_field_left_out_keeps_its_stored_value(self):
         run()
@@ -79,23 +82,6 @@ class ImportTests(TestCase):
         project = Project.objects.get(slug="example-tool")
         self.assertEqual(project.notes, "kept")
         self.assertEqual(project.status, "paused")
-
-    def test_one_audit_event_per_record_and_one_for_the_import(self):
-        run()
-
-        events = imported_events()
-        self.assertEqual(events.count(), 4)
-        self.assertEqual(events.filter(object_type="Project").count(), 2)
-        self.assertEqual(events.filter(object_type="Asset").count(), 1)
-        summary = events.get(object_type="Registry")
-        self.assertEqual(summary.metadata["summary"]["created"], 3)
-        self.assertEqual(summary.metadata["operation"], "hq.import")
-
-    def test_a_repeat_import_is_still_audited(self):
-        run()
-        run()
-
-        self.assertEqual(imported_events().count(), 8)
 
 
 class ValidationTests(TestCase):
@@ -110,18 +96,6 @@ class ValidationTests(TestCase):
         self.assertFalse(imported_events().exists())
         return result
 
-    def test_a_slug_twice_is_refused(self):
-        self.assert_refused(
-            {"projects": [{"slug": "twice", "name": "A"}, {"slug": "twice", "name": "B"}]},
-            "appears twice",
-        )
-
-    def test_an_asset_naming_an_unknown_project_is_refused(self):
-        self.assert_refused(
-            {"assets": [{"slug": "example", "item_name": "A", "related_projects": ["nowhere"]}]},
-            "nowhere",
-        )
-
     def test_every_problem_is_reported_at_once(self):
         shape = self.assert_refused({"projects": [{"name": "A"}, {"slug": "b", "name": "B", "hostname": "nope"}]})
         self.assertEqual(len(shape["error"]["details"]), 2)
@@ -130,30 +104,22 @@ class ValidationTests(TestCase):
         )
         self.assertEqual(len(content["error"]["details"]), 2)
 
-    def test_a_refusal_answers_the_code_of_what_it_depends_on(self):
-        cases = (
+    def test_a_refusal_names_its_cause_and_answers_the_code_of_what_it_depends_on(self):
+        twice = {"projects": [{"slug": "twice", "name": "A"}, {"slug": "twice", "name": "B"}]}
+        nowhere = {"slug": "example", "item_name": "A", "related_projects": ["nowhere"]}
+        for document, code, said in (
             # A record no document may hold, whatever HQ stores.
-            ({"projects": [{"slug": "twice", "name": "A"}, {"slug": "twice", "name": "B"}]}, "invalid_input"),
+            (twice, "invalid_input", "appears twice"),
             # A record naming one HQ does not have.
-            ({"assets": [{"slug": "example", "item_name": "A", "related_projects": ["nowhere"]}]}, "not_found"),
+            ({"assets": [nowhere]}, "not_found", "nowhere"),
             # A new record lacking what creating one needs.
-            ({"assets": [{"slug": "example"}]}, "precondition"),
+            ({"assets": [{"slug": "example"}]}, "precondition", ""),
             # The first cause any record holds, in that order.
-            (
-                {
-                    "projects": [{"slug": "twice", "name": "A"}, {"slug": "twice", "name": "B"}],
-                    "assets": [{"slug": "example", "item_name": "A", "related_projects": ["nowhere"]}],
-                },
-                "invalid_input",
-            ),
-            (
-                {"assets": [{"slug": "example", "item_name": "A", "related_projects": ["nowhere"]}, {"slug": "new"}]},
-                "not_found",
-            ),
-        )
-        for document, code in cases:
+            ({**twice, "assets": [nowhere]}, "invalid_input", "nowhere"),
+            ({"assets": [nowhere, {"slug": "new"}]}, "not_found", "nowhere"),
+        ):
             with self.subTest(code=code, document=document):
-                self.assertEqual(self.assert_refused(document)["error"]["code"], code)
+                self.assertEqual(self.assert_refused(document, said)["error"]["code"], code)
 
     def test_the_record_limit_is_enforced(self):
         document = {"projects": [{"slug": f"p-{index}", "name": "P"} for index in range(MAX_IMPORT_RECORDS + 1)]}
@@ -177,17 +143,6 @@ class ValidationTests(TestCase):
         self.assertFalse(imported_events().exists())
 
 
-class CheckOnlyTests(TestCase):
-    def test_check_only_reports_and_writes_nothing(self):
-        result = run(check_only=True)
-
-        self.assertTrue(result["ok"], result)
-        self.assertTrue(result["check_only"])
-        self.assertEqual(result["summary"]["created"], 3)
-        self.assertFalse(Project.objects.exists())
-        self.assertFalse(AuditLog.objects.exists())
-
-
 class DerivedFieldTests(TestCase):
     def test_a_stored_public_url_that_differs_is_kept_and_reported(self):
         Project.objects.create(slug="example-site", name="Example site", public_url="https://pages.example.com")
@@ -209,13 +164,6 @@ class DerivedFieldTests(TestCase):
         self.assertEqual(Project.objects.get(slug="example-site").public_url, "https://pages.example.com")
         self.assertEqual(result["summary"]["kept"], 1)
 
-    def test_a_blank_public_url_is_filled(self):
-        Project.objects.create(slug="example-site", name="Example site")
-
-        run()
-
-        self.assertEqual(Project.objects.get(slug="example-site").public_url, "https://www.example.com")
-
 
 class CapabilityGateTests(TestCase):
     def test_it_requires_what_creating_both_requires(self):
@@ -225,3 +173,21 @@ class CapabilityGateTests(TestCase):
         )
 
         self.assertEqual(set(spec.required_capabilities), creates)
+
+
+class RepositorySweepTests(TestCase):
+    def test_a_second_sweep_of_the_repositories_the_app_reads_changes_no_project(self):
+        """Every repository the GitHub App reads becomes a project when a sweep records it."""
+
+        Project.objects.create(name="Beta", slug="beta")
+        records = [
+            {"connection_ref": "example-github", "url": f"https://github.com/{name}", "repository": name}
+            for name in ("example/alpha", "example/beta")
+        ]
+        stored = []
+        for _ in range(2):
+            bridged("inventory", {REPOSITORY_KIND: {"ok": True, "records": records}}, controller_id="controller")
+            stored.append(dict(Project.objects.values_list("slug", "updated_at")))
+
+        self.assertEqual(set(stored[0]), {"alpha", "beta"})
+        self.assertEqual(*stored)

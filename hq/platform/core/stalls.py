@@ -24,8 +24,8 @@ from hq.platform.core.live_objects import live
 
 # Seconds a test process may go without progress (a test, a class fixture or a
 # subtest starting, a subtest ending, or its process tree spending CPU) before
-# the test it is in fails: short enough that a hung test frees the machine's
-# heavy turn within minutes. A test that is working spends CPU however slowly
+# the test it is in fails: short enough that a hung test ends its run
+# within minutes. A test that is working spends CPU however slowly
 # load lets it, so no load makes it stall. The environment overrides it; 0
 # turns the watch off.
 STALL_SECONDS = "HQ_TEST_STALL_SECONDS"
@@ -48,12 +48,6 @@ _FALLBACK_GRACE = 30.0
 # What interrupts the test's thread: a real signal, so a blocking call in it
 # returns with EINTR and the handler runs there.
 _INTERRUPT = signal.SIGALRM
-
-# The folder where the measurer running the gate (tools/lib/measured) reads
-# each test process's last mark, a file named for its pid, so a run that stops
-# outside any watch is ended naming the test it hung in, after it signals the
-# process to dump every stack.
-MARKS = "HQ_TEST_MARKS"
 
 
 class Stalled(Exception):
@@ -183,13 +177,10 @@ class StallWatch:
     what load stretches (docs/Development.md).
     """
 
-    def __init__(
-        self, seconds: float | None, stream=None, grace: float = _FALLBACK_GRACE, marks_folder: str | None = None
-    ):
+    def __init__(self, seconds: float | None, stream=None, grace: float = _FALLBACK_GRACE):
         self.seconds = seconds or 0.0
         self.stream = stream
         self.grace = grace
-        self.marks_folder = marks_folder
         self.evidence: list = []
         # A parallel worker's share of the run's worker counter: negative, it
         # stops Django's parent (ParallelTestSuite.run).
@@ -207,7 +198,7 @@ class StallWatch:
     @classmethod
     def from_environment(cls) -> StallWatch:
         value = os.environ.get(STALL_SECONDS, "").strip()
-        return cls(float(value) if value else DEFAULT_STALL_SECONDS, marks_folder=os.environ.get(MARKS) or None)
+        return cls(float(value) if value else DEFAULT_STALL_SECONDS)
 
     @property
     def enabled(self) -> bool:
@@ -272,19 +263,6 @@ class StallWatch:
             self._marks += 1
             self._ready.notify()
         self._backstop(self.seconds + self.grace)
-        if self.marks_folder:
-            self._write_mark(label)
-
-    def _write_mark(self, label: str) -> None:
-        """Leave ``label`` as this process's last mark for the measurer. By ``os`` calls alone, as a test
-        may have patched ``open``; a folder gone with its measurer leaves the test to run on."""
-
-        with contextlib.suppress(OSError):
-            mark = os.open(f"{self.marks_folder}/{os.getpid()}", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            try:
-                os.write(mark, label.encode(errors="replace"))
-            finally:
-                os.close(mark)
 
     @staticmethod
     def _backstop(seconds: float) -> None:
@@ -396,7 +374,7 @@ class StallWatch:
 
 stall_watch = StallWatch.from_environment()
 # Every test process, the run's and each worker's, imports this as it starts, so
-# each dumps every stack on SIGUSR1 for the measurer or a person
+# each dumps every stack on SIGUSR1 for a person
 # (`pkill -USR1 -f 'manage.py test'`) for the rest of its life, gate or not,
 # and on SIGTERM before it ends, so a run stopped from outside (a cancelled CI
 # job, a task's timeout) says where each process stood.

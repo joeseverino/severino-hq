@@ -19,7 +19,6 @@ CLASSES = (
     "ghost",
     "glyph",
     "help",
-    "inline",
     "key-col",
     "keyboard-only",
     "narrow-more",

@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -42,7 +41,7 @@ type Checker struct {
 	// FreeBytes is the free space a deploy needs on /, as Free reads it.
 	FreeBytes uint64
 	Free      func(path string) (uint64, error)
-	Command   func(ctx context.Context, name string, args ...string) *exec.Cmd
+	Command   func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// Units is this host's systemd (package systemd).
 	Units Units
 	Out   io.Writer

@@ -63,9 +63,7 @@ func TestEveryKindOfDriftIsNamed(t *testing.T) {
 
 func TestATreeFromAnotherImageIsDrift(t *testing.T) {
 	f := synced(t)
-	if err := os.WriteFile(filepath.Join(f.machine.Lib, ".source"), []byte("image sha256:other\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(f.machine.Lib, ".source"), "image sha256:other\n")
 
 	drift := f.verify(t)
 

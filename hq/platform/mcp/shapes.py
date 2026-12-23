@@ -221,8 +221,7 @@ def output_schema(success: Schema) -> Schema:
 class Budget:
     """The most bytes a tool's answer to its ``example_call`` may take on the
     standard data set, composed. A byte count does not move with load, so it
-    is held exactly (``test_answer_budgets``), and ``audit:mcp`` makes the
-    same call."""
+    is held exactly (``test_output_shapes``)."""
 
     bytes: int
 

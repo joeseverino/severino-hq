@@ -35,10 +35,10 @@ body {
    and sits flush, set once here; a part with an inset or a margin of its own
    sets it in its rule, which outranks this one. A list of prose
    (`.prose-list`) keeps the browser's markers. */
-:where(.step-list, .timeline-list, .cadence-strip,
+:where(.step-list, .cadence-strip,
   .check-ladder, .errorlist, .dropzone-files, .dot-list, .page-nav-list, .relation-list > ul,
   .relation-values, .link-chips, .stack-list, .messages,
-  .week-plan, .week-plan-notes, .list-rows, .address-list, .code-list, .bar-list) {
+  .week-plan, .week-plan-notes, .address-list, .code-list) {
   list-style: none; margin: 0; padding: 0;
 }
 a { color: var(--accent-2); text-decoration: none; }
@@ -74,7 +74,7 @@ a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline;
    external link keeps its class and its place among words; a bold link
    already stands out from them, and a link drawn as a chip is marked by its
    frame. A state's words in their tone (`.toned`) are words as well where
-   HQ found them among others (`.prose`, link_words); its pill and a mark
+   they stand among others (`.prose`); its pill and a mark
    standing alone keep their own form. */
 :where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip), :where(li:not(.prose)) > a),
 :where(.prose) a:where(.toned:not(.toned-alone)) {
@@ -177,7 +177,6 @@ pre ::selection { color: var(--code-ink); }
   margin: 0; padding: 0; background: none; color: inherit; overflow: visible;
 }
 :popover-open { padding: var(--space-2); color: inherit; background: var(--surface); }
-.inline { display: inline-flex; align-items: center; gap: var(--space-3); }
 
 /* ── Layout ─────────────────────────────────────────────────────── */
 

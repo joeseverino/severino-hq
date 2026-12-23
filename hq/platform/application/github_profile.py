@@ -88,7 +88,7 @@ def profile(login: str) -> dict[str, Any] | None:
     # The page lists the newest stars, so the newest leads whatever order a reading held.
     watched.sort(key=lambda repo: repo["starred"] or datetime.min.replace(tzinfo=UTC), reverse=True)
     return {
-        **dict(value),
+        **vars(value),
         "watched": watched,
         "since": value.created_at,
         "reading": freshness(KIND, snapshot.observed_at),
@@ -175,6 +175,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Refresh a GitHub profile",
             reached_from="watching",
             verb=CONTROLLER_REFRESH.words(),
+            tools=("github.profile",),
         ),
     )
 

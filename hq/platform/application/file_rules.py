@@ -138,21 +138,6 @@ def _unnonced(text: str) -> Iterator[tuple[int, str]]:
             yield _line(text, script.start()), _said(script.group())
 
 
-# A script only one page uses loads on that page, keyed by the attribute that
-# marks the element it binds, so a page drawing that element without it is
-# found here rather than as a control that does nothing.
-PAGE_SCRIPTS = {"js/topology.js": "data-topology"}
-# The cases' page script.
-_PAGE_SCRIPT, _HOOK = next(iter(PAGE_SCRIPTS.items()))
-
-
-def _unloaded_page_scripts(text: str) -> Iterator[tuple[int, str]]:
-    for script, hook in PAGE_SCRIPTS.items():
-        drawn = re.search(rf"\s{re.escape(hook)}(?![\w-])", text)
-        if drawn and script not in text:
-            yield _line(text, drawn.start()), f"{hook} without {script}"
-
-
 def _plot_literals(text: str) -> Iterator[tuple[int, str]]:
     from hq.platform.application.ui import PLOT_HEIGHT, PLOT_LEFT, PLOT_TOP, PLOT_WIDTH
 
@@ -373,16 +358,6 @@ RULES: dict[str, Rule] = {
         refuses=("<script {% csp_nonce_attr %}>go()</script>", '<button onclick="go()">Go</button>'),
         passes=("<script src=\"{% static 'js/app.js' %}\" defer {% csp_nonce_attr %}></script>",),
     ),
-    "page-script": Rule(
-        "Load the page's script where its element is drawn (PAGE_SCRIPTS): base.html loads none of them",
-        ("**/*.html",),
-        _unloaded_page_scripts,
-        refuses=(f'<div {_HOOK}="{{{{ graph }}}}"></div>',),
-        passes=(
-            f"<div {_HOOK}></div><script src=\"{{% static '{_PAGE_SCRIPT}' %}}\" defer></script>",
-            f"<div {_HOOK}-node></div>",
-        ),
-    ),
     "row-more-block": Rule(
         "Show a block in a row's detail as row-below, the line beneath the row at the table's width:"
         " row-more is one cell's word or list item",
@@ -453,14 +428,6 @@ RULES: dict[str, Rule] = {
         passes=('{% filter_bar search="Find" filtered=x clear=y shown=n total=m %}{% endfilter_bar %}',),
         # Its count is its pager's, which the list's table draws under it.
         skips=("partials/_table_toolbar.html",),
-    ),
-    "form-card": Rule(
-        'A page that is one form is {% extends "form_page.html" %}, whose frame draws its card',
-        ("**/*.html",),
-        matching(r'data_frame="form"', around=TEMPLATE_COMMENT),
-        refuses=('{% include "partials/_form_card.html" with data_frame="form" %}',),
-        passes=('{% extends "form_page.html" %}',),
-        skips=("form_page.html",),
     ),
     "document-footer": Rule(
         "A page that is one document extends document_page.html, the one template that empties the footer",

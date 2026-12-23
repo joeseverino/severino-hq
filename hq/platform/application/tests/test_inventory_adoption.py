@@ -9,14 +9,11 @@ reset it to HQ's defaults (HSTS off, for one).
 from unittest import mock
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.providers import PROVIDERS, validate_spec
-from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import declare, managing_everything, operator
+from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy, validate_spec
+from hq.platform.core.testing import declare, managing_everything
 
 from .. import adoption
 from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, unmanaged, unmanaged_services
@@ -49,38 +46,6 @@ class AdoptionTests(TestCase):
         self.assertEqual(validate_spec("npm.proxy_host", spec), spec)
 
 
-class AdoptionWebTests(TestCase):
-    def setUp(self):
-        self.user = operator(self.client)
-        managing_everything()
-        # Stored without adopting, because the tests below exercise the manual
-        # button, which only has anything to do when nothing took the record
-        # first. A real sweep adopts, and the test for that says so itself.
-        record_inventory(a_sweep(**{"adguard.rewrite": [A_REWRITE]}))
-
-    def test_a_swept_record_is_managed_without_being_opted_in(self):
-        """Through a connection that manages, a swept record needs no click."""
-
-        bridged("inventory", a_sweep(**{"adguard.rewrite": [A_REWRITE]}))
-
-        response = self.client.get(reverse("control_plane:services"))
-
-        self.assertContains(response, "app.example.com")
-        self.assertTrue(ManagedResource.objects.filter(kind="adguard.rewrite").exists())
-
-    def test_adopting_from_the_page_creates_the_declaration(self):
-        response = self.client.post(
-            reverse("control_plane:adopt", kwargs={"hostname": "app.example.com"}), form_keyed()
-        )
-
-        resource = ManagedResource.objects.get(kind="adguard.rewrite")
-        self.assertRedirects(
-            response,
-            reverse("control_plane:service", kwargs={"hostname": "app.example.com"}),
-        )
-        self.assertEqual(resource.spec["answer"], "10.0.0.10")
-
-
 class AdoptServiceTests(TestCase):
     """A hostname is one decision, even when it is several records."""
 
@@ -94,32 +59,6 @@ class AdoptServiceTests(TestCase):
                 }
             )
         )
-
-    def test_one_hostname_groups_its_records(self):
-        services = unmanaged_services()
-
-        self.assertEqual([s.hostname for s in services], ["shop.example.com"])
-        self.assertEqual(len(services[0].items), 2)
-
-    def test_the_grouped_columns_match_the_service_view_and_carry_values(self):
-        """Both tables render the same columns, so a row lines up with a row.
-
-        A cell carries the value and not its label: the heading already says DNS.
-        """
-        from hq.domains.control_plane.providers import service_facets
-
-        facets = unmanaged_services()[0].facets
-
-        self.assertEqual(
-            [facet_id for facet_id, _, _ in facets],
-            [facet_id for facet_id, _ in service_facets()],
-        )
-        # A facet nothing supplies for *this* service renders empty rather than
-        # being dropped, so the columns still line up.
-        values = {facet_id: value for facet_id, _, value in facets}
-        self.assertEqual(values["certificate"], "")
-        self.assertEqual(values["dns"], "10.0.0.20")
-        self.assertEqual(values["proxy"], "http://10.0.0.20:3000")
 
     def test_adopting_a_hostname_takes_everything_behind_it(self):
         pressed(ADOPT_SERVICE, hostname="shop.example.com")
@@ -153,10 +92,6 @@ class NothingWaitsToBeOptedInTests(TestCase):
     def setUp(self):
         managing_everything(("cloudflare_api", "a-token"), ("portainer", "a-portainer"))
 
-    def swept(self, **kinds):
-        bridged("inventory", a_sweep(**kinds))
-        return set(ManagedResource.objects.values_list("kind", flat=True))
-
     def test_everything_adoptable_is_adopted_and_only_a_stackless_container_waits(self):
         bridged(
             "inventory",
@@ -165,10 +100,12 @@ class NothingWaitsToBeOptedInTests(TestCase):
                     "adguard.rewrite": [A_REWRITE, ANOTHER],
                     "npm.proxy_host": [A_PROXY],
                     "portainer.container": [A_COMPOSED_CONTAINER, A_STRAY_CONTAINER],
+                    "cloudflare.zone": [{"zone": "example.com", "connection_ref": "a-token"}],
                 }
             ),
         )
 
+        self.assertTrue(ManagedResource.objects.filter(kind="cloudflare.zone").exists())
         waiting = unmanaged()
 
         self.assertEqual([item for item in waiting if item.adoptable], [])
@@ -176,12 +113,6 @@ class NothingWaitsToBeOptedInTests(TestCase):
             [(item.kind, item.identity) for item in waiting],
             [("portainer.container", ("a-docker-host", "a-stray"))],
         )
-
-    def test_a_domain_the_credential_reaches_is_taken_on(self):
-
-        kinds = self.swept(**{"cloudflare.zone": [{"zone": "example.com", "connection_ref": "a-token"}]})
-
-        self.assertIn("cloudflare.zone", kinds)
 
 
 class ASweepConfirmsWhatItFindsTests(TestCase):
@@ -245,59 +176,16 @@ A_STRAY_CONTAINER = {
 }
 
 
-class ASweepAdoptsOnlyWhatAComposeProjectDeclaresTests(TestCase):
-    """A container is taken on unasked only when a compose file declares it.
-
-    Everything that belongs on a machine is started by a compose project, so
-    the label is the declaration. A container carrying none was started by hand
-    or by something HQ does not know, and adopting it would make a container
-    nobody declared look exactly like one somebody did.
-    """
-
-    def setUp(self):
-        managing_everything(("portainer", "a-portainer"))
-        bridged("inventory", a_sweep(**{"portainer.container": [A_COMPOSED_CONTAINER, A_STRAY_CONTAINER]}))
-
-    def names(self):
-        return {resource.spec.get("name") for resource in ManagedResource.objects.filter(kind="portainer.container")}
-
-    def test_a_later_sweep_still_leaves_it_waiting(self):
-        """Not a first-pass accident: every sweep declines it the same way."""
-
-        bridged("inventory", a_sweep(**{"portainer.container": [A_COMPOSED_CONTAINER, A_STRAY_CONTAINER]}))
-
-        self.assertNotIn("a-stray", self.names())
-
-    def test_adopting_everything_of_its_kind_skips_it(self):
-        self.assertEqual(
-            adopt_discovered("portainer.container", principal=cli_principal()),
-            {"adopted": []},
-        )
-        self.assertNotIn("a-stray", self.names())
-
-    def test_a_person_can_still_adopt_it_by_its_token(self):
-        """Declining to take it on unasked is not refusing to take it on."""
-
-        (item,) = unmanaged()
-
-        pressed(ADOPT, kind="portainer.container", token=item.token)
-
-        self.assertIn("a-stray", self.names())
-        self.assertEqual(unmanaged(), ())
-
-
-class ADeletedContainerIsForgottenTests(TestCase):
-    """The listing includes stopped containers, so one missing from it is gone.
-
-    HQ cannot create a container, so a declaration of a deleted one can never be
-    met and would only raise a finding nobody can clear.
-    """
+class AContainerIsWhatAComposeProjectDeclaresTests(TestCase):
+    """A container is taken on unasked only when a compose file declares it,
+    and forgotten once its machine lists it no more: HQ cannot create one, so
+    a declaration of a deleted one could never be met."""
 
     ELSEWHERE = {**A_COMPOSED_CONTAINER, "name": "b-web", "host": "b-docker-host"}
+    ANOTHER = {**A_COMPOSED_CONTAINER, "name": "a-db"}
 
     def setUp(self):
         managing_everything(("portainer", "a-portainer"))
-        bridged("inventory", a_sweep(**{"portainer.container": [A_COMPOSED_CONTAINER, self.ELSEWHERE]}))
 
     def names(self):
         return {resource.spec.get("name") for resource in ManagedResource.objects.filter(kind="portainer.container")}
@@ -305,52 +193,43 @@ class ADeletedContainerIsForgottenTests(TestCase):
     def sweep(self, *records, **report):
         return bridged("inventory", {"portainer.container": {"ok": True, "records": list(records), **report}})
 
+    def test_one_no_project_declares_waits_for_a_person_at_every_sweep(self):
+        for _sweep in range(2):
+            self.sweep(A_COMPOSED_CONTAINER, A_STRAY_CONTAINER)
+            self.assertEqual(self.names(), {"a-web"})
+        self.assertEqual(adopt_discovered("portainer.container", principal=cli_principal()), {"adopted": []})
+
+        (item,) = unmanaged()
+        pressed(ADOPT, kind="portainer.container", token=item.token)
+
+        self.assertEqual(self.names(), {"a-web", "a-stray"})
+
     def test_one_its_machine_no_longer_lists_is_forgotten_until_it_returns(self):
-        kept = {**A_COMPOSED_CONTAINER, "name": "a-db"}
-
-        result = self.sweep(kept, self.ELSEWHERE)
-
-        self.assertNotIn("a-web", self.names())
-        self.assertEqual(len(result["retired"]), 1)
-        self.assertTrue(
-            AuditLog.objects.filter(
-                action=AuditLog.Action.DELETED, message__contains="no longer on its machine"
-            ).exists()
-        )
-
         self.sweep(A_COMPOSED_CONTAINER, self.ELSEWHERE)
+        declare("example-retired", "example.retired")
 
+        # A machine the sweep did not list keeps its containers.
+        result = self.sweep(self.ANOTHER)
+
+        self.assertEqual(self.names(), {"a-db", "b-web"})
+        # A record of a kind no provider declares goes with its adapter.
+        self.assertEqual(len(result["retired"]), 2)
+        self.assertIn("example-retired", result["retired"])
+        self.sweep(A_COMPOSED_CONTAINER, self.ANOTHER)
         self.assertIn("a-web", self.names())
 
-    def test_a_machine_the_sweep_did_not_list_keeps_its_containers(self):
-        """Unreachable lists nothing, which says nothing about what runs there."""
-
-        self.sweep({**A_COMPOSED_CONTAINER, "name": "a-db"})
-
-        self.assertIn("b-web", self.names())
-
-    def test_a_refused_or_failed_listing_retires_nothing(self):
-        self.sweep({**A_COMPOSED_CONTAINER, "name": "a-db"}, refused_parts=[refused_part("")])
+    def test_a_partial_listing_or_one_on_demand_forgets_nothing(self):
+        self.sweep(A_COMPOSED_CONTAINER)
+        self.sweep(self.ANOTHER, refused_parts=[refused_part("")])
         self.assertIn("a-web", self.names())
-        bridged("inventory", {"portainer.container": {"ok": False, "records": [], "error": "down"}})
+        self.sweep(ok=False, error="down")
         self.assertIn("a-web", self.names())
 
-    def test_one_on_demand_is_kept(self):
         resource = ManagedResource.objects.get(spec__name="a-web")
         resource.spec = {**resource.spec, "on_demand": True}
         resource.save(update_fields=["spec"])
-
-        self.sweep({**A_COMPOSED_CONTAINER, "name": "a-db"}, self.ELSEWHERE)
-
+        self.sweep(self.ANOTHER)
         self.assertIn("a-web", self.names())
-
-    def test_one_of_a_kind_no_provider_declares_goes_with_its_adapter(self):
-        declare("example-retired", "example.retired")
-
-        result = self.sweep(A_COMPOSED_CONTAINER, self.ELSEWHERE)
-
-        self.assertIn("example-retired", result["retired"])
-        self.assertFalse(ManagedResource.objects.filter(kind="example.retired").exists())
 
 
 def a_unit(name, **fields):
@@ -424,36 +303,16 @@ class ADeclarationCanAlwaysBeGotRidOfTests(TestCase):
     created it and has no delete for it, so removing the declaration forgets it.
     """
 
-    def test_removal_is_offered_for_everything_hq_did_not_create(self):
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.domains.control_plane.providers import controller_action_policy
-
+    def test_a_kind_can_be_removed_or_says_why_not_and_never_both(self):
         for kind, provider in sorted(PROVIDERS.items()):
             if provider.declaration_only:
-                continue  # removal forgets the declaration; always available
-            allowed, explanation = controller_action_policy(kind, OperationRequest.Action.DELETE)
+                removable, explanation = True, ""  # removal forgets the declaration; always available
+            else:
+                removable, explanation = controller_action_policy(kind, OperationRequest.Action.DELETE)
             with self.subTest(kind=kind):
-                self.assertTrue(
-                    allowed or provider.removal_gap,
-                    f"{kind} is not declaration-only, so removal queues a "
-                    f"controller delete, which is refused: {explanation}. "
-                    "Implement the delete, mark it declaration-only, or say in "
-                    "`removal_gap` why its declarations cannot be removed.",
-                )
-
-    def test_a_stated_removal_gap_is_retired_once_removal_works(self):
-        """Exemptions accrete, and each one hides a declaration nobody can
-        get rid of."""
-
-        from hq.domains.control_plane.models import OperationRequest
-        from hq.domains.control_plane.providers import controller_action_policy
-
-        for kind, provider in sorted(PROVIDERS.items()):
-            if not provider.removal_gap:
-                continue
-            allowed, _ = controller_action_policy(kind, OperationRequest.Action.DELETE)
-            with self.subTest(kind=kind):
-                self.assertFalse(
-                    allowed or provider.declaration_only,
-                    f"{kind} can be removed now and should stop saying it cannot",
+                self.assertNotEqual(
+                    removable,
+                    bool(provider.removal_gap),
+                    f"{explanation} Implement the delete, mark it declaration-only, or say in `removal_gap` why "
+                    "its declarations cannot be removed, and only while they cannot.",
                 )

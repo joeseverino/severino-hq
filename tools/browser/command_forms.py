@@ -21,7 +21,7 @@ from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from tools.browser.gate import BrowserGate
-from tools.browser.probes.settle import PAINTED
+from tools.browser.probes.settle import SETTLE
 
 # A settings form as an extension draws one: a table of rows in a section's
 # frame, each with a select in a control cell and a row's own posting button,
@@ -183,14 +183,14 @@ class CommandFormBrowserTests(BrowserGate):
             self.skipTest("this engine cannot tell a stuck row from one in its place")
         self.page.locator(self.css(SELECTORS["choice"])).first.select_option("Example")
         self.page.evaluate("window.scrollTo(0, 0)")
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
 
         self.assertTrue(
             self.page.evaluate(_GROUND_SHOWN, self.css(SELECTORS["save_bar"])),
             "a stuck row leaves what scrolls beneath it showing",
         )
         self.page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
         self.assertFalse(
             self.page.evaluate(_GROUND_SHOWN, self.css(SELECTORS["save_bar"])), "a row in its place paints its ground"
         )
@@ -200,7 +200,7 @@ class CommandFormBrowserTests(BrowserGate):
 
         with self.page.expect_request(lambda request: request.method == "POST"):
             self.page.get_by_role("button", name="Remove").first.click(no_wait_after=True)
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
 
         self.assertEqual(len(self.posted), 1)
         self.assertFalse(self.page.evaluate(_MARKED, self.css(SELECTORS["save_bar"])))

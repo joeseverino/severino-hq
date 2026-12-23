@@ -410,7 +410,7 @@ class APIProperties(InProcessAPITestCase):
             case.validate_response(response, excluded_checks=[positive_data_acceptance, ignored_auth])
             self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN, response.text)
             error = response.json()["error"]
-            self.assertEqual((error["code"], error["details"]), (Code.INSUFFICIENT_SCOPE, {"scope": lacked}))
+            self.assertEqual((error["code"], error["details"]["scope"]), (Code.INSUFFICIENT_SCOPE, lacked))
             (sent,) = response.headers["www-authenticate"]
             challenge = WWWAuthenticate.from_header(sent)
             self.assertEqual(challenge.type, "bearer")

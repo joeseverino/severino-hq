@@ -12,6 +12,7 @@ from typing import Any
 
 from django.utils.text import Truncator
 
+from hq.platform.application.labels import short_digests
 from hq.platform.application.payload_words import STEP, ChangeRow, path_words, value_words
 from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
@@ -68,7 +69,8 @@ def _rows(changes: dict[str, Any]) -> tuple[ChangeRow, ...]:
 
 
 def _row(field: str, pair: list[Any]) -> ChangeRow:
-    before, after = (str(value) for value in pair)
+    # The log keeps an image's digest whole; a row says its short form.
+    before, after = (short_digests(str(value)) for value in pair)
     if REDACTED in (before, after):
         return ChangeRow(label=field, before="", after="", change="changed", redacted=True)
     change = "added" if not before else "cleared" if not after else "changed"

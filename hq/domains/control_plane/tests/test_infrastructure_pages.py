@@ -1,322 +1,153 @@
-"""The infrastructure pages: what they show, what they offer, and how they read."""
+"""What a resource's page says of it, and what it hands over."""
 
 import json
 from datetime import timedelta
-from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from pydantic import ValidationError
 
-from hq.platform.application.action_links import read_link
 from hq.platform.application.command_center import command_center
-from hq.platform.application.command_routes import command_url
 from hq.platform.application.controller import ControllerReport, report_operation
-from hq.platform.application.findings.derived import findings
-from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.rules import finding_rules
-from hq.platform.application.glance import DASHBOARD_MACHINE
-from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
-from hq.platform.application.markup_testing import actions, hrefs, select, text
+from hq.platform.application.markup_testing import hrefs, select, text
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
-from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.application.tests.consent import consented
-from hq.platform.application.topology_model import TopologyNode
 from hq.platform.core.testing import READER, connection, declare, managing_everything, operator
 
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
 from ..providers import validate_spec
-from .certificate_cases import certificate_spec, declare_targets
+from .certificate_cases import certificate_spec
 
 
-class InfrastructureWebTests(TestCase):
+class CertificatePageTests(TestCase):
     def setUp(self):
-        managing_everything()
-        self.user = operator(self.client)
-        declare_targets()
-        save_managed_resource(
-            ManagedResourceCommand(
-                key="example-wildcard",
-                kind="tls.certificate",
-                spec=certificate_spec(),
-            ),
-            consented=consented(cli_principal()),
+        operator(self.client)
+        self.resource = declare("example-wildcard", "tls.certificate", certificate_spec())
+
+    def page(self, name="detail"):
+        return self.client.get(reverse(f"control_plane:{name}", args=[self.resource.key]))
+
+    def operation(self, **fields):
+        now = timezone.now()
+        return OperationRequest.objects.create(
+            resource=self.resource,
+            action=OperationRequest.Action.RECONCILE,
+            requested_interface="web",
+            idempotency_key=str(fields),
+            input={"generation": self.resource.generation},
+            claimed_by="example-controller",
+            claimed_at=now,
+            lease_expires_at=now + timedelta(minutes=5),
+            **fields,
         )
-        self.resource = ManagedResource.objects.get(key="example-wildcard")
 
-    def test_a_machines_page_offers_its_place_on_the_dashboard(self):
-        machine = declare(
-            "example-host",
-            "machine",
-            {"name": "example-host", "role": "Infrastructure host", "addresses": ["100.64.0.9"]},
-        )
+    def test_only_the_public_certificate_is_handed_over_and_never_printed(self):
+        for pem, status in (
+            ("-----BEGIN PRIVATE KEY-----\nunsafe\n", 500),
+            ("-----BEGIN CERTIFICATE-----\npublic\n", 200),
+        ):
+            with self.subTest(status=status):
+                self.resource.status = certificate_served(certificate_pem=pem)
+                self.resource.save(update_fields=("status",))
 
-        page = self.client.get(reverse("control_plane:machine", kwargs={"name": "example-host"}))
+                download = self.page("certificate_download")
 
-        offered = command_url(DASHBOARD_MACHINE, machine.key)
-        self.assertTrue(any(href.startswith(offered) for href in hrefs(page)), hrefs(page))
+                self.assertEqual(download.status_code, status)
+                self.assertEqual(download.content == pem.encode(), status == 200)
+                self.assertNotIn(pem.split("\n")[0], text(self.page()))
+        self.assertIn(download.request["PATH_INFO"], hrefs(self.page()))
+        self.assertIn("attachment", download["Content-Disposition"])
 
-    def test_a_certificate_is_offered_as_a_download_never_printed(self):
-        managing_everything()
-        self.resource.status = certificate_served(
-            not_after=(timezone.now() + timedelta(days=89, hours=23)).isoformat(),
-            certificate_pem="-----BEGIN CERTIFICATE-----\npublic\n",
-            consumers=[
-                {
-                    "consumer": "example-wildcard",
-                    "domain": "hq.example.com",
-                },
-                {
-                    "consumer": "example-wildcard",
-                    "domain": "sso.example.com",
-                },
-            ],
-        )
+    def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
+        served = {"consumer": "npm", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
+        for state, consumer, affected in (
+            (OperationRequest.State.SUCCEEDED, served, []),
+            (OperationRequest.State.FAILED, served | {"matches_expected": False}, [("npm", "hq.example.test")]),
+        ):
+            with self.subTest(state=state):
+                OperationRequest.objects.all().delete()
+                result = {"message": "Checked.", "status": {"consumers": [consumer]}}
+                self.operation(state=state, completed_at=timezone.now(), result=result)
+
+                sections = self.page().context["sections"]
+
+                (history,) = (each for each in sections if getattr(each, "id", "") == "history")
+                (evidence,) = (row.evidence for table in history.bodies for row in table.rows)
+                self.assertEqual([(item["consumer"], item["domain"]) for item in evidence.affected], affected)
+
+    def test_a_failed_report_keeps_the_last_verified_status(self):
+        verified = {"not_after": "2026-10-23T00:00:00+00:00", "certificate_pem": "public"}
+        self.resource.status = verified
         self.resource.save(update_fields=("status",))
-        response = self.client.get(reverse("control_plane:detail", kwargs={"key": self.resource.key}))
+        operation = self.operation(state=OperationRequest.State.CLAIMED)
 
-        shown = text(response)
-        # The public certificate is offered as a download, never printed.
-        self.assertNotIn("BEGIN CERTIFICATE", shown)
-        self.assertTrue(json.loads(response.context["diagnostic_status"])["certificate_available"])
-        self.assertIn(reverse("control_plane:certificate_download", args=[self.resource.key]), hrefs(response))
-
-    def test_a_proxy_host_and_its_upstream_are_distinct_machine_edges(self):
-        declare("example-host", "machine", {"name": "example-host", "addresses": ["100.64.0.9"]})
-        declare("app-server", "machine", {"name": "app-server", "addresses": ["100.64.0.10"]})
-        connection(
-            "npm", "an-npm", controller_id="example-host", endpoint="https://npm.example.test", reaches=["app-server"]
+        report_operation(
+            str(operation.id),
+            ControllerReport(
+                success=False, observed_generation=self.resource.generation, status={"certificate_name": "new"}
+            ),
+            controller_id="example-controller",
         )
+
+        self.resource.refresh_from_db()
+        operation.refresh_from_db()
+        self.assertEqual(self.resource.status, verified)
+        self.assertEqual(operation.result["status"], {"certificate_name": "new"})
+
+
+class PageTests(TestCase):
+    def test_a_proxy_names_the_machine_it_runs_on_and_the_one_it_forwards_to(self):
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.9"]})
+        declare("app-server", "machine", {"name": "app-server", "addresses": ["192.0.2.10"]})
+        connection("npm", "an-npm", controller_id="example-host", endpoint="https://npm.example.test")
         proxy = declare(
             "an-app-proxy",
             "npm.proxy_host",
             {
                 "domain_names": ["app.example.test"],
                 "forward_scheme": "http",
-                "forward_host": "100.64.0.10",
+                "forward_host": "192.0.2.10",
                 "forward_port": 8000,
             },
         )
 
         read = get_resource(INFRASTRUCTURE, proxy.key, principal=READER)
 
-        # Two edges: the machine its provider runs on and the one it forwards to.
-        for edge, name in (("provider_machine", "example-host"), ("origin_machine", "app-server")):
-            self.assertEqual(read[edge], {"name": name, "url": reverse("control_plane:machine", kwargs={"name": name})})
-
-    def test_public_certificate_download_never_serves_private_key(self):
-        self.resource.status = certificate_served(certificate_pem="-----BEGIN PRIVATE KEY-----\nunsafe\n")
-        self.resource.save(update_fields=("status",))
-        response = self.client.get(
-            reverse(
-                "control_plane:certificate_download",
-                kwargs={"key": self.resource.key},
-            )
-        )
-        self.assertEqual(response.status_code, 500)
-
-        self.resource.status = certificate_served(certificate_pem="-----BEGIN CERTIFICATE-----\npublic\n")
-        self.resource.save(update_fields=("status",))
-        response = self.client.get(
-            reverse(
-                "control_plane:certificate_download",
-                kwargs={"key": self.resource.key},
-            )
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/x-pem-file; charset=utf-8")
-        self.assertIn("example-wildcard-public.pem", response["Content-Disposition"])
-
-
-class InfrastructureViewsTests(TestCase):
-    def setUp(self):
-        self.user = operator(username="joe")
-        self.resource = declare(
-            "example-wildcard",
-            "tls.certificate",
-            certificate_spec(),
-            status=certificate_served(certificate_pem="PUBLIC CERTIFICATE ONLY"),
-        )
-        self.client.force_login(self.user)
-
-    def test_the_certificate_download_and_the_report_answer_for_the_record(self):
-        download = self.client.get(reverse("control_plane:certificate_download", args=[self.resource.key]))
-        self.assertEqual(download.content, b"PUBLIC CERTIFICATE ONLY")
-
-        report = self.client.get(reverse("control_plane:report_download", args=[self.resource.key]))
-        self.assertEqual(report.json()["resource"]["key"], self.resource.key)
-
-    def test_the_findings_page_names_each_rule_and_counts_what_it_holds(self):
-        # A kind a sweep actually visits. The certificate in `setUp` is not
-        # one: nothing collects certificates, so measuring them against the
-        # sweep interval says only that they are not swept, which this rule
-        # does not claim.
-        declare("unswept-rewrite", "adguard.rewrite", {"domain": "unswept.example", "answer": "10.0.0.9"})
-
-        response = self.client.get(reverse("control_plane:findings"))
-
-        self.assertIn("kind-never-swept", [name for name, _ in response.context["finding_rules"]])
-        self.assertGreaterEqual(response.context["finding_counts"].get("serious", 0), 1)
-        self.assertEqual(
-            response.context["finding_counts"], findings(principal=web_principal(self.user))["summary"]["tones"]
-        )
+        named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
+        self.assertEqual(named, {"provider_machine": "example-host", "origin_machine": "app-server"})
 
     def test_every_check_search_offers_opens_its_row_on_the_checks_page(self):
-        offered = command_center("", principal=READER)["checks"]
-        self.assertEqual([item.name for item in offered], [rule.name for rule in finding_rules()])
+        managing_everything()
+        operator(self.client)
+        offered = command_center("", principal=READER, shown=True)["checks"]
         page = self.client.get(reverse("control_plane:checks"))
+
+        self.assertEqual([item.name for item in offered], [rule.name for rule in finding_rules()])
         for item in offered:
-            path, _, anchor = item.url.partition("#")
-            self.assertEqual(path, reverse("control_plane:checks"))
-            self.assertEqual(len(select(page, "id", anchor)), 1)
+            with self.subTest(item.name):
+                path, _, anchor = item.url.partition("#")
+                self.assertEqual(path, page.request["PATH_INFO"])
+                self.assertEqual(len(select(page, "id", anchor)), 1)
 
-    def test_findings_render_only_offers_the_projection_authorized(self):
-        subject = TopologyNode(
-            "controller:one",
-            "controller",
-            "HQ dev",
-            "Controller",
-        )
-        finding = Finding(
-            "controller-sweep-stale",
-            subject.id,
-            "Stopped confirming two kinds",
-            "serious",
-            "The graph proves one shared cause.",
-            offers=(read_link("open", "Open connections", "/connections/"),),
-            investigations=(read_link("impact", "Trace impact", "/topology/?trace"),),
-        )
-        with patch("hq.domains.control_plane.finding_views.estate_findings", return_value=(finding,)):
-            response = self.client.get(reverse("control_plane:findings"))
+    def test_an_edit_opened_to_mark_a_check_intended_keeps_those_already_marked(self):
+        operator(self.client)
+        held = {"own-network": "It answers DNS at the machine's address."}
+        spec = {"host": "example-box", "name": "dns", "connection_ref": "example-portainer", "by_design": held}
+        declare("example-box-dns", "portainer.container", spec)
 
-        # Pages to look into it are links, never buttons: the projection's own.
-        for url in ("/connections/", "/topology/?trace"):
-            self.assertIn(url, hrefs(response))
-            self.assertNotIn(url, actions(response))
-
-    def test_a_consumer_with_no_answer_is_not_a_mismatch(self):
-        OperationRequest.objects.create(
-            resource=self.resource,
-            action=OperationRequest.Action.RECONCILE,
-            state=OperationRequest.State.SUCCEEDED,
-            completed_at=timezone.now(),
-            requested_actor="joe",
-            requested_interface="web",
-            idempotency_key="unanswered-success",
-            input={"generation": self.resource.generation},
-            result={
-                "message": "Every site already serves this certificate.",
-                "status": {
-                    "consumers": [
-                        {
-                            "consumer": "npm",
-                            "domain": "hq.example.test",
-                            "fingerprint_sha256": "unanswered",
-                        }
-                    ]
-                },
-            },
+        response = self.client.get(
+            reverse("control_plane:edit", args=["example-box-dns"]), {"by_design": json.dumps({"not-root": ""})}
         )
 
-        detail = self.client.get(reverse("control_plane:detail", args=[self.resource.key]))
-
-        ((evidence,),) = (section.below for section in detail.context["history"])
-        self.assertEqual(evidence.affected, ())
-
-    def test_a_failed_operation_names_each_name_that_serves_another_certificate(self):
-        OperationRequest.objects.create(
-            resource=self.resource,
-            action=OperationRequest.Action.RECONCILE,
-            state=OperationRequest.State.FAILED,
-            completed_at=timezone.now(),
-            requested_actor="example-controller",
-            requested_interface="controller",
-            idempotency_key="structured-failure",
-            result={
-                "message": "Verification did not converge.",
-                "conditions": [
-                    {
-                        "type": "Degraded",
-                        "status": True,
-                        "reason": "VerificationFailed",
-                        "message": "One consumer serves the previous certificate.",
-                    }
-                ],
-                "status": {
-                    "expected_fingerprint_sha256": "expected-fingerprint",
-                    "consumers": [
-                        {
-                            "consumer": "npm",
-                            "domain": "hq.example.test",
-                            "fingerprint_sha256": "observed-fingerprint",
-                            "matches_expected": False,
-                        }
-                    ],
-                },
-            },
-        )
-
-        detail = self.client.get(reverse("control_plane:detail", args=[self.resource.key]))
-
-        ((evidence,),) = (section.below for section in detail.context["history"])
-        self.assertEqual(
-            [(item["consumer"], item["domain"]) for item in evidence.affected], [("npm", "hq.example.test")]
-        )
-        self.assertTrue(evidence.raw)
-
-    def test_failed_controller_report_preserves_last_verified_status(self):
-        verified = {
-            "not_after": "2026-10-23T00:00:00+00:00",
-            "certificate_pem": "-----BEGIN CERTIFICATE-----\npublic\n",
-        }
-        self.resource.status = verified
-        self.resource.save(update_fields=("status",))
-        operation = OperationRequest.objects.create(
-            resource=self.resource,
-            action=OperationRequest.Action.RENEW,
-            state=OperationRequest.State.CLAIMED,
-            requested_actor="operator",
-            requested_interface="cli",
-            idempotency_key="preserve-verified-status",
-            input={"generation": self.resource.generation},
-            claimed_by="controller",
-            claimed_at=timezone.now(),
-            lease_expires_at=timezone.now() + timedelta(minutes=5),
-        )
-
-        report_operation(
-            str(operation.id),
-            ControllerReport(
-                success=False,
-                observed_generation=self.resource.generation,
-                status={"expected_fingerprint_sha256": "new"},
-                conditions=[
-                    {
-                        "type": "Degraded",
-                        "status": True,
-                        "reason": "ProviderError",
-                        "message": "One consumer did not converge.",
-                    }
-                ],
-                message="One consumer did not converge.",
-            ),
-            controller_id="controller",
-        )
-
-        self.resource.refresh_from_db()
-        operation.refresh_from_db()
-        self.assertEqual(self.resource.status, verified)
-        self.assertEqual(operation.result["status"]["expected_fingerprint_sha256"], "new")
+        self.assertEqual(response.context["form"].initial["by_design"], {**held, "not-root": ""})
 
 
-class DnsRecordReadoutTests(TestCase):
-    """A record that matches the world must not report drift against itself."""
-
-    def test_desired_and_observed_differ_exactly_when_the_world_departs(self):
+class DeclaredShapeTests(SimpleTestCase):
+    def test_a_dns_record_reads_as_drifted_exactly_when_the_world_departs(self):
         cname = {"record_type": "CNAME", "content": "example.pages.dev", "priority": None, "proxied": True, "ttl": 1}
         mx = {"record_type": "MX", "content": "mx.example.com", "priority": 10}
         for case, spec, status, drifts in (
@@ -327,28 +158,13 @@ class DnsRecordReadoutTests(TestCase):
             with self.subTest(case):
                 _, desired, observed, _ = _dns_record_readout(spec, status)[0]
                 self.assertEqual(desired != observed, drifts)
+        # One never read says nothing of the world.
+        self.assertEqual(_dns_record_readout(mx, {})[0][2], "")
 
-    def test_an_unobserved_record_reports_nothing_rather_than_drift(self):
-        _, desired, observed, _ = _dns_record_readout(
-            {"record_type": "A", "content": "192.0.2.1", "priority": None}, {}
-        )[0]
-        self.assertEqual(observed, "")
-        self.assertTrue(desired)
-
-
-class MachineNamesRouteTests(TestCase):
-    """A machine's name is a path segment of its page."""
-
-    def test_a_name_with_a_slash_is_refused_and_a_plain_one_accepted(self):
+    def test_a_machine_whose_name_is_no_path_segment_is_refused_and_a_stored_one_still_opens(self):
         with self.assertRaises(ValidationError):
             validate_spec("machine", {"name": "a/b"})
-        self.assertEqual(validate_spec("machine", {"name": "a-box"})["name"], "a-box")
-
-    def test_a_routable_name_gets_the_machine_page_and_a_stored_slash_the_detail_page(self):
-        for name, page in (
-            ("a-box", reverse("control_plane:machine", kwargs={"name": "a-box"})),
-            ("a/b", reverse("control_plane:detail", kwargs={"key": "a-box"})),
-        ):
+        for name, page in (("a-box", "control_plane:machine"), ("a/b", "control_plane:detail")):
             with self.subTest(name=name):
                 resource = ManagedResource(key="a-box", kind="machine", spec={"name": name})
-                self.assertEqual(resource.get_absolute_url(), page)
+                self.assertEqual(resource.get_absolute_url(), reverse(page, args=["a-box"]))

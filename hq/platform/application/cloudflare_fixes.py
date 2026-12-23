@@ -18,14 +18,15 @@ which reads first and sends only what differs, so asking again changes
 nothing. An agent's call waits for a person.
 """
 
-from collections.abc import Mapping
-from typing import Any
-
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
-lazy from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND, WorkerRecord
+lazy from hq.domains.control_plane.observations.cloudflare import (
+    ACCESS_APP_KIND,
+    WORKER_KIND,
+    AccessAppRecord,
+    WorkerRecord,
+)
 
 from .approval_subjects import Change, Declaration, Declares, every_call
 from .checks import Need, Reading
@@ -36,7 +37,7 @@ from .record_errors import PolicyError
 from .resource_operations import OperationCommand, declare
 from .security import Capability
 from .workers import WORKER
-lazy from .facts import inventory_records
+lazy from .facts import Joined, readings
 lazy from .paths import answers_at
 
 CLOSE_WORKERS_DEV = "infrastructure.worker.workers_dev.close"
@@ -70,16 +71,10 @@ def _off_workers_dev(worker: WorkerRecord) -> Change:
     )
 
 
-def _names_of(record: Mapping[str, Any]) -> list[str]:
-    """The names an Access application stands in front of, as its reading gives them."""
+def _naming(name: str) -> tuple[Joined[AccessAppRecord], ...]:
+    """The Access applications HQ reads that name ``name`` itself, by no wildcard."""
 
-    return sorted({normalized_hostname(host) for host in OBSERVATIONS[ACCESS_APP_KIND].hostnames(record)})
-
-
-def _naming(name: str) -> list[Mapping[str, Any]]:
-    """The Access applications HQ reads that name ``name``."""
-
-    return [record for _read, record in inventory_records(ACCESS_APP_KIND) if name in _names_of(record)]
+    return tuple(application for application in readings().of(AccessAppRecord) if name in application.keys.hostnames)
 
 
 def _named(sent: str | int) -> str | None:
@@ -99,8 +94,8 @@ def _without_name(name: str) -> Change:
     if answers_at(name):
         raise PolicyError("Something answers at that name, so its Access applications keep it.")
 
-    def kept_off(record: Mapping[str, Any]) -> Declaration:
-        application = {"account_id": record.get("account_id"), "app_id": record.get("id")}
+    def kept_off(joined: Joined[AccessAppRecord]) -> Declaration:
+        application = {"account_id": joined.record.account_id, "app_id": joined.record.id}
         held = ManagedResource.objects.filter(
             kind=ACCESS_NAMES_KIND, **{f"spec__{field}": value for field, value in application.items()}
         )
@@ -110,7 +105,7 @@ def _without_name(name: str) -> Change:
         return Declaration(spec={**application, "removed": removed})
 
     naming = _naming(name)
-    fronts = {str(record.get("name") or record.get("id", "")): _names_of(record) for record in naming}
+    fronts = {joined.record.name or joined.record.id: sorted(joined.keys.hostnames) for joined in naming}
     return Change(
         kind=ACCESS_APP_KIND,
         key=name,

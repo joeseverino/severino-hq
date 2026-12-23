@@ -1,7 +1,6 @@
 #!/bin/sh
 # Prove test:suite has coverage judge its own floor (pyproject.toml) on the one
-# report it reads the total from, and says that same total in the step summary;
-# and that the runner's classes reach var/gate.
+# report it reads the total from, and says that same total in the step summary.
 set -eu
 
 repo="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -25,9 +24,6 @@ args="$*"
 case "${args}" in
     "coverage run"*)
         echo "Ran 3 tests in 0.100s"
-        echo
-        echo "Slowest test classes:"
-        echo "      12.5s  example.tests.test_slow.SlowTests"
         echo "OK" ;;
     "coverage report"*)
         echo "${args}" >>"${TEST_REPORTS}"
@@ -47,7 +43,6 @@ judge() { # judge <total> <verdict>; prints the task's exit status
     status=0
     # Run as
     # mise runs a file task: in its config root, named by MISE_CONFIG_ROOT.
-    rm -rf "${fixture:?}/var"
     (cd "${fixture}" && CI=1 UV_PYTHON=3.99 PATH="${work}/bin:${PATH}" TEST_TOTAL="$1" TEST_VERDICT="$2" \
         TEST_REPORTS="${work}/reports" GITHUB_STEP_SUMMARY="${work}/summary" MISE_CONFIG_ROOT="${fixture}" \
         "./${task}") >"${work}/out" 2>&1 || status=$?
@@ -70,11 +65,6 @@ $(cat "${work}/reports")"
         grep -qF "Coverage failure: total of ${total} is less than fail-under=90" "${work}/out" ||
             fail "coverage ${total}%: coverage's verdict is not shown"
     fi
-    kept="${fixture}/var/gate/test-classes-3.99.txt"
-    { grep -q '^Slowest test classes' "${kept}" && grep -qF 'example.tests.test_slow.SlowTests' "${kept}" &&
-        ! grep -q '^OK' "${kept}"; } 2>/dev/null ||
-        fail "coverage ${total}%: var/gate does not keep the slowest classes, and only them
-$(cat "${kept}" 2>/dev/null)"
 done
 
 if [ "${failures}" -ne 0 ]; then

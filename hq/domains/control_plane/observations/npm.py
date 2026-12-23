@@ -6,9 +6,6 @@ material (a certificate's ``meta``) and access list passwords are never
 named, so the schema drops them.
 """
 
-from collections.abc import Mapping
-from typing import Any
-
 from hq.platform.core.network import is_address
 
 from ..certificate_authorities import npm_issuer
@@ -16,6 +13,7 @@ from ..names import normalized_hostname
 from ..permissions import NginxProxyManager
 from .cloudflare import redirect_target
 from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .join_keys import Address, Hostname, Upstream
 
 PROVIDER = "npm"
 
@@ -25,8 +23,8 @@ STREAM_KIND = "npm.stream"
 ACCESS_LIST_KIND = "npm.access_list"
 DEAD_HOST_KIND = "npm.dead_host"
 
-# The host lists that say which names a certificate serves, each a part of the
-# certificate reading, and the one that says which names an access list guards.
+# The lists that say what a certificate serves, each a part of the certificate
+# reading, and the one that says which names an access list guards.
 SERVING_PARTS = (
     ReadingPart("proxy_hosts", "Names served by proxy hosts", (NginxProxyManager.PROXY_HOSTS_VIEW,)),
     ReadingPart("redirection_hosts", "Names served by redirection hosts", (NginxProxyManager.REDIRECTION_HOSTS_VIEW,)),
@@ -34,15 +32,6 @@ SERVING_PARTS = (
     ReadingPart("streams", "Streams served", (NginxProxyManager.STREAMS_VIEW,)),
 )
 PROTECTED_HOSTS_PART = ReadingPart("proxy_hosts", "Proxy hosts behind it", (NginxProxyManager.PROXY_HOSTS_VIEW,))
-
-
-def _names(values: Any) -> tuple[str, ...]:
-    found: list[str] = []
-    for value in values or ():
-        name = normalized_hostname(value)
-        if name and name not in found:
-            found.append(name)
-    return tuple(found)
 
 
 class CertificateRecord(ObservationRecord):
@@ -54,7 +43,9 @@ class CertificateRecord(ObservationRecord):
     domains: tuple[str, ...] = ()
     expires_on: Stamp = None
     # The names NPM answers with this certificate: proxy, redirection and 404 hosts.
-    serves: tuple[str, ...] = ()
+    serves: tuple[Hostname, ...] = ()
+    # The ports NPM's streams answer with it.
+    stream_ports: tuple[int, ...] = ()
 
 
 class RedirectionHostRecord(ObservationRecord):
@@ -69,6 +60,12 @@ class RedirectionHostRecord(ObservationRecord):
     certificate: str = ""
     enabled: bool = True
 
+    @property
+    def answers(self) -> tuple[Hostname, ...]:
+        """The names it answers while it is on."""
+
+        return self.hostnames if self.enabled else ()
+
 
 class StreamRecord(ObservationRecord):
     connection_ref: str = ""
@@ -79,6 +76,17 @@ class StreamRecord(ObservationRecord):
     tcp: bool = False
     udp: bool = False
     enabled: bool = True
+
+    @property
+    def forwards_to_name(self) -> Hostname:
+        """The DNS name it forwards to; a bare word is a name only its own network knows."""
+
+        host = self.forwarding_host
+        return host if "." in normalized_hostname(host) and not is_address(host) else ""
+
+    @property
+    def forwards_to_address(self) -> Address:
+        return self.forwarding_host if is_address(self.forwarding_host) else ""
 
 
 class AccessRule(ObservationRecord):
@@ -98,7 +106,7 @@ class AccessListRecord(ObservationRecord):
     # Login names only; NPM never returns the passwords and none is kept.
     logins: tuple[str, ...] = ()
     # The proxy host names it guards.
-    protects: tuple[str, ...] = ()
+    protects: tuple[Hostname, ...] = ()
 
 
 class NPMAccessPolicy(ObservationRecord):
@@ -124,9 +132,10 @@ class NPMCertificateSummary(ObservationRecord):
 class ProxyHostRecord(ObservationRecord):
     """One proxy host, by the names NPM gives its settings."""
 
-    domain_names: tuple[str, ...]
+    connection_ref: str = ""
+    domain_names: tuple[Hostname, ...]
     forward_scheme: str
-    forward_host: str
+    forward_host: Upstream
     forward_port: int
     ssl_forced: bool = False
     http2_support: bool = False
@@ -155,38 +164,30 @@ class DeadHostRecord(ObservationRecord):
     ssl_forced: bool = False
     enabled: bool = True
 
+    @property
+    def answers(self) -> tuple[Hostname, ...]:
+        """The names it answers while it is on."""
 
-def _enabled_names(record: Mapping[str, Any]) -> tuple[str, ...]:
-    return _names(record.get("hostnames")) if record.get("enabled", True) else ()
+        return self.hostnames if self.enabled else ()
 
 
-def _stream_target(record: Mapping[str, Any]) -> str:
-    host = str(record.get("forwarding_host", "") or "")
-    port = record.get("forwarding_port")
+def _stream_target(record: StreamRecord) -> str:
+    host = record.forwarding_host
+    port = record.forwarding_port
     return f"{host}:{port}" if host and port else host
 
 
-def _stream_title(record: Mapping[str, Any]) -> str:
-    protocols = "/".join(name for name, on in (("TCP", record.get("tcp")), ("UDP", record.get("udp"))) if on)
-    return f"{protocols or 'Stream'} {record.get('incoming_port', '')} to {_stream_target(record)}"
+def _stream_title(record: StreamRecord) -> str:
+    protocols = "/".join(name for name, on in (("TCP", record.tcp), ("UDP", record.udp)) if on)
+    return f"{protocols or 'Stream'} {record.incoming_port} to {_stream_target(record)}"
 
 
-def _stream_hosts(record: Mapping[str, Any]) -> tuple[str, ...]:
-    name = normalized_hostname(record.get("forwarding_host"))
-    return (name,) if name and "." in name and not is_address(name) else ()
-
-
-def _stream_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
-    host = str(record.get("forwarding_host", "") or "")
-    return (host,) if is_address(host) else ()
-
-
-def stream_upstream(record: Mapping[str, Any], hostname: str = "") -> str:
+def stream_upstream(record: StreamRecord, hostname: str = "") -> str:
     del hostname
-    return _stream_target(record) if record.get("enabled", True) else ""
+    return _stream_target(record) if record.enabled else ""
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         CERTIFICATE_KIND,
         PROVIDER,
@@ -197,13 +198,12 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             *(name for part in SERVING_PARTS for name in part.requires),
         ),
         parts=SERVING_PARTS,
-        hostnames=lambda record: _names(record.get("serves")),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Served with certificate",
         facet="certificate",
         short_label="NPM",
-        expires=lambda record: str(record.get("expires_on", "")),
-        issuer=lambda record: npm_issuer(record.get("provider")),
+        expires=lambda record: record.expires_on,
+        issuer=lambda record: npm_issuer(record.provider),
     ),
     ObservationSpec(
         REDIRECT_KIND,
@@ -211,13 +211,13 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "NPM redirect",
         RedirectionHostRecord,
         requires=(NginxProxyManager.REDIRECTION_HOSTS_VIEW,),
-        hostnames=_enabled_names,
-        title=lambda record: str(record.get("target_host") or record.get("target") or ""),
+        title=lambda record: str(record.target_host or record.target or ""),
         relation="Redirects to",
         # Answered at the ingress on the machine, not at an edge.
         facet="proxy",
         names_services=True,
-        redirects_to=redirect_target,
+        redirects_to=lambda record: redirect_target(record.target_host, on=record.enabled),
+        redirect_status=lambda record: record.status_code,
     ),
     ObservationSpec(
         STREAM_KIND,
@@ -225,11 +225,10 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "NPM stream",
         StreamRecord,
         requires=(NginxProxyManager.STREAMS_VIEW,),
-        hostnames=_stream_hosts,
-        addresses=_stream_addresses,
         title=_stream_title,
         relation="Receives a forward through",
         upstream=stream_upstream,
+        listens_on=lambda record: record.incoming_port,
     ),
     ObservationSpec(
         ACCESS_LIST_KIND,
@@ -238,8 +237,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         AccessListRecord,
         requires=(NginxProxyManager.ACCESS_LISTS_VIEW, *PROTECTED_HOSTS_PART.requires),
         parts=(PROTECTED_HOSTS_PART,),
-        hostnames=lambda record: _names(record.get("protects")),
-        title=lambda record: str(record.get("name", "")),
+        title=lambda record: record.name,
         relation="Behind access list",
         restricts=True,
     ),
@@ -249,8 +247,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "NPM dead host",
         DeadHostRecord,
         requires=(NginxProxyManager.DEAD_HOSTS_VIEW,),
-        hostnames=_enabled_names,
-        title=lambda record: ", ".join(record.get("hostnames") or ()),
+        title=lambda record: ", ".join(record.hostnames),
         relation="Answers 404 through",
         facet="proxy",
         names_services=True,

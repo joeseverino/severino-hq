@@ -1,5 +1,6 @@
 """The controller's own page."""
 
+from functools import cached_property
 from typing import override
 
 from django.views.generic import TemplateView
@@ -7,15 +8,18 @@ from django.views.generic import TemplateView
 from hq.domains.control_plane.models import InboundSource
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.controller_page import ControllerPage, controller_page, controller_problems
+from hq.platform.application.findings.steps import ByHand, Why
 from hq.platform.application.hq_context.sight_part import sight
 from hq.platform.application.inbound_events import channel_standing, setup_guide
 from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.linked import Linked
 from hq.platform.application.moments import length, when
+from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Fact, Row, Said
+from hq.platform.application.tables import Cell, DataTable, Fact, Piece, Row, Said
 from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import ended
 
@@ -29,7 +33,6 @@ class ControllerView(PageMixin, TemplateView):
     its work and reports, and this page is what HQ knows of that.
     """
 
-    template_name = "control_plane/controller.html"
     page_title = "Controller"
 
     @override
@@ -39,19 +42,50 @@ class ControllerView(PageMixin, TemplateView):
             PageAction("Connections", reverse("control_plane:connections")),
         )
 
+    @cached_property
+    def controller(self) -> ControllerPage:
+        return controller_page()
+
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        controller = context["controller"] = controller_page()
-        context["problems"] = controller_problems(web_principal(self.request.user))
-        # How current the readings are, counted as HQ's own page counts them.
-        seen = context["sight"] = sight()
-        context["facts"] = _facts(controller, seen.said)
-        context["pending"] = DataTable(
-            "Pending", CHANGE_COLUMNS, tuple(Row(change_cells(run)) for run in controller.waiting)
+    def problems(self):
+        return controller_problems(web_principal(self.request.user))
+
+    @override
+    def body(self):
+        seen, known = sight(), self.controller.standing.known
+        return (
+            # How current the readings are, counted as HQ's own page counts them.
+            Section("Controller status", Band(_facts(self.controller, seen.said))),
+            None if known else _starting(),
+            self._pending(),
+            # Each reading's row is where a link to that reading leads (``sight_part.readings_url``).
+            Section("Readings", Empty(seen.absent) if seen.absent else seen.table, id=seen.anchor) if known else None,
         )
-        context["start_guide"] = docs_url("Install.md", "11-the-controllers-first-reading")
-        return context
+
+    def _pending(self) -> Section:
+        rows = tuple(Row(change_cells(run)) for run in self.controller.waiting)
+        table = DataTable("Pending", CHANGE_COLUMNS, rows, region={"empty": "Nothing pending."})
+        return Section("Pending", table, id="pending", follows="estate")
+
+    regions = frozendict({"pending": _pending})
+
+
+def _starting() -> Section:
+    """How to start the controller and see why it has not arrived, from the
+    unit HQ ships (deploy/systemd/severino-hq-controller.*)."""
+
+    guide = docs_url("Install.md", "11-the-controllers-first-reading")
+    steps = (
+        ByHand("Install it", "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host install", Why.SUDO),
+        ByHand("Start it", "sudo systemctl start severino-hq-controller.service", Why.SUDO),
+        ByHand("If nothing arrives", "sudo journalctl -u severino-hq-controller.service -n 50", Why.SUDO),
+    )
+    return Section(
+        "Start the controller",
+        Piece(Partial.OPERATOR_STEPS, {"steps": steps}, "Start the controller"),
+        lede="It holds your connections' credentials; HQ never does.",
+        aside=Linked("Install guide", guide) if guide else None,
+    )
 
 
 def _facts(controller: ControllerPage, current: Phrase) -> tuple[Fact, ...]:

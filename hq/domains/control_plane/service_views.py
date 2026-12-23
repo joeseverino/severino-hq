@@ -3,26 +3,31 @@
 from functools import cached_property
 from typing import override
 
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views import View
 from django.views.generic import TemplateView
 
+from hq.platform.application import references
 from hq.platform.application.absence import NOT_SET_UP
+from hq.platform.application.action_links import Press
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
 from hq.platform.application.command_routes import Runs
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.hq_self import hq_service
-from hq.platform.application.inventory import inventory_state, sweep_facts
-from hq.platform.application.labels import capfirst
+from hq.platform.application.inventory import inventory_state, sweeps_read
+from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.machines import machine_catalog
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
+from hq.platform.application.page_body import Band, Body, Form, Notice, Section, Way
+from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
+from hq.platform.application.path_model import Route
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
-from hq.platform.application.problems import problems_about
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import Kind
+from hq.platform.application.related import related
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
     resource_capabilities,
@@ -31,18 +36,18 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import (
     missing_facets,
-    page_parts,
+    part_rows,
+    routes_for,
     sections_for,
     service_badges,
 )
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
-from hq.platform.application.tables import Fact
-from hq.platform.application.ui import PageNavigation, PageSection, counted
-from hq.platform.application.visit_refresh import page_visit
+from hq.platform.application.tables import Cell, DataTable, Fact
+from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
-lazy from hq.platform.application.page_relations import for_service
+lazy from hq.platform.application.page_relations import for_service, relations
 
 from .forms import ServiceStartForm
 from .models import ManagedResource
@@ -72,9 +77,8 @@ def _arranged(items, reorderable: bool) -> list[tuple]:
 class ServiceListView(PageMixin, TemplateView):
     """The hostname view of the same declarations the resource list shows."""
 
-    template_name = "control_plane/service_list.html"
     page_title = "Services"
-    page_reads = ("cloudflare.dns_record", "npm.proxy_host", "adguard.rewrite", "caddy.route")
+    page_reads = ("cloudflare.dns_record", "npm.proxy_host", "adguard.rewrite", "caddy.route", "machine")
 
     @override
     def get_page_actions(self):
@@ -88,11 +92,12 @@ class ServiceListView(PageMixin, TemplateView):
         )
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        favorites = ordered(self.request.user, SERVICE)
+    def body(self):
+        return self._services(), self._unmanaged(), sweeps_read(inventory_state())
+
+    def _services(self) -> DataTable:
         # HQ's own name and observed names are rows like any other, marked.
-        found = listed_services(favorites)
+        found = listed_services(ordered(self.request.user, SERVICE))
         # One table, a group each: the few an operator keeps at the top answer
         # "is my stuff healthy", the rest "what else is out there", and
         # reordering only means anything within the first. One table is what
@@ -110,33 +115,38 @@ class ServiceListView(PageMixin, TemplateView):
         # columns come from the providers, so a provider that declares a new
         # facet gets a column without this page being touched, and a facet no
         # provider supplies yet gets none.
-        context["services"] = services_table(
+        return services_table(
             groups,
             [facet for facet in service_facets() if facet[0] != RUNTIME_FACET],
             projects=any(item.project for item in found),
             empty="No services yet.",
             start_url=reverse("control_plane:service_start"),
         )
-        # Everything the providers hold that no declaration accounts for. Shown
-        # beside the managed services rather than on a page of its own: a
-        # hostname HQ does not manage is still a hostname that is serving, and
-        # hiding it is how a console ends up describing only the tidy half of
-        # the estate.
-        context["unmanaged"] = unmanaged = unmanaged_services()
-        # A name read through a connection that manages can be taken under
-        # HQ's management from its row; one only observed cannot.
-        context["unmanaged_rows"] = [
+
+    def _unmanaged(self) -> Section:
+        """Every name the providers hold that no declaration accounts for: a
+        hostname HQ does not manage is still one that is serving. A sweep
+        adopts what a connection that manages reached, so what remains is read
+        through one that only observes, in a domain HQ does not manage, kept
+        out by an operator, or a spec HQ could not validate."""
+
+        rows = [
+            # A name read through a connection that manages can be taken under
+            # HQ's management from its row; one only observed cannot.
             (
                 service,
                 ()
                 if service.observed_only
-                else tuple(filter(None, (PageAction.command(ADOPT_SERVICE, service.hostname),))),
+                else tuple(filter(None, (PageAction.of(Press(ADOPT_SERVICE, service.hostname)),))),
             )
-            for service in unmanaged
+            for service in unmanaged_services()
         ]
-        context["unmanaged_table"] = unmanaged_table(context["unmanaged_rows"])
-        context["sweeps"] = sweep_facts(inventory_state())
-        return context
+        return Section(
+            "Unmanaged names",
+            unmanaged_table(rows),
+            folded=True,
+            lede="From a read-only connection, an unmanaged domain, or settings HQ could not read.",
+        )
 
 
 class ServiceDetailView(RecordPageMixin, TemplateView):
@@ -146,9 +156,9 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
     it is where publishing a service starts.
     """
 
-    template_name = "control_plane/service_detail.html"
     resource = "services"
-    context_object_name = "record"
+    visits = "service"
+    navigates = True
 
     @override
     def get(self, request, *args, **kwargs):
@@ -182,29 +192,11 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         return for_service(self.service, self.sections, principal=web_principal(self.request.user))
 
     @cached_property
-    def missing_facets(self) -> list:
-        return missing_facets(self.service)
-
-    @cached_property
     def sections(self):
-        # Everything else HQ holds about this name, gathered by the name. Only
-        # here: the board builds every service and needs none of it.
+        # All else HQ holds about this name. Only here: the board builds every service and needs none of it.
         return sections_for(self.service)
 
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
-
-    @override
-    def get_page_navigation(self):
-        return PageNavigation(
-            (
-                PageSection("overview", "Overview"),
-                PageSection("path", "Path"),
-                *((PageSection("parts", NOT_SET_UP.head),) if self.missing_facets else ()),
-                *(PageSection(section.id, section.label) for section in self.sections),
-                *((PageSection("relationships", "Relationships"),) if self.relationships.groups else ()),
-                *((PageSection("resources", "Other names"),) if self.record["alias_records"] else ()),
-            )
-        )
 
     @override
     def get_page_actions(self):
@@ -232,7 +224,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             )
         elif container:
             actions.append(
-                PageAction.command(ADOPT, {"kind": CONTAINER_KIND, "token": container.token}, variant=CONTAINER_KIND)
+                PageAction.of(Press(ADOPT, {"kind": CONTAINER_KIND, "token": container.token}, variant=CONTAINER_KIND))
             )
         if self.service.zone_key:
             actions.append(PageAction("Domain", page_url(Kind.ZONE, self.service.zone_key)))
@@ -240,74 +232,129 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["service"] = self.service
-        context["page_visit"] = page_visit("service", self.record["hostname"])
-        context["page_badges"] = service_badges(self.record["exposure"]["reach"], own=self.own is not None)
-        context.update(page_parts(self.service, self.request))
-        own = entity_link("machine", self.own.machine) if self.own and self.own.machine else None
-        aliases = self.record["aliases"]
-        context["summary"] = (
-            *map(summary_fact, self.record["summary"]),
-            Fact(
-                "Also at",
-                counted(len(aliases), "other name", "other names") if aliases else None,
-                tuple(map(Quoted, aliases)),
-                icon="globe",
+        badges = service_badges(self.record["exposure"]["reach"], own=self.own is not None)
+        return super().get_context_data(**kwargs) | {"page_badges": badges}
+
+    @override
+    def problems(self):
+        """Its faults where nothing is open about it, each as the finding it raises."""
+
+        found = self.record["faults"]
+        faults = fault_rows(self.record["hostname"], found, web_principal(self.request.user)) if found else ()
+        return super().problems() or faults
+
+    @override
+    def body(self):
+        """What it is, where it runs and whether it is healthy, its path, the
+        parts nothing declares, all else HQ holds about the name, then how it
+        relates and the records behind its other names."""
+
+        record, aliases = self.record, self.record["aliases"]
+        read_only = self.own is not None
+        machine = entity_link("machine", self.own.machine) if self.own and self.own.machine else None
+        missing = (missing_part(facet, read_only=read_only, own=machine) for facet in missing_facets(self.service))
+        named = references.referenced_by("service", record["hostname"], principal=web_principal(self.request.user))
+        also = counted(len(aliases), "other name", "other names") if aliases else None
+        return (
+            Section(
+                "Overview",
+                Band(
+                    (
+                        *map(summary_fact, record["summary"]),
+                        Fact("Also at", also, tuple(map(Quoted, aliases)), icon="globe"),
+                    )
+                ),
+            ),
+            self._path(read_only=read_only),
+            Section(NOT_SET_UP.head, Band(tuple(missing)), id="parts"),
+            *self.sections,
+            *related(*named),
+            *relations(self.relationships, mapped=True),
+            # Apart from the path: an alias's record there would read as a second one competing for this name.
+            Section(
+                "Other names",
+                aliases_table(record["alias_records"]),
+                id="resources",
+                folded=True,
+                aside=alias_summary(aliases) if record["alias_records"] else None,
             ),
         )
-        context["missing"] = tuple(
-            missing_part(facet, read_only=self.own is not None, own=own) for facet in self.missing_facets
+
+    def _path(self, *, read_only: bool) -> Section:
+        """Each route to it over the table of its parts; with none to walk, what is declared and what was read."""
+
+        exposure, service, here = self.record["exposure"], self.service, self.request.get_full_path()
+        gates = tuple(map(PageAction.of, gate_links(service))) if exposure["level"] == OPEN and not read_only else ()
+        routes = routes_for(service, self.request)
+        held: list[Body] = []
+        for route in routes:
+            way = Way(route, tabled=True)
+            # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
+            to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
+            held += (
+                Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way,
+                parts_table(part_rows(service, route), read_only=read_only, here=here),
+            )
+        if not routes:
+            held = [
+                parts_table(part_rows(service, Route("", ())), read_only=read_only, here=here),
+                Cell(muted=True, parts=Listed(*(Cell(capfirst(gap)) for gap in self.record["path"]["unread"]))),
+                *(self._read(hop) for hop in service.path.observed),
+            ]
+        gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
+        return Section(
+            "Path",
+            (
+                Notice("No sign-in", "Anyone on the internet can open this without signing in.", gates)
+                if gates
+                else Cell(),
+                *held,
+            ),
+            aside=Listed(
+                Cell.toned(exposure["label"], exposure["tone"]),
+                gated if exposure["path_gates"] else None,
+                f"via {routes[0].via_phrase}" if len(routes) == 1 else None,
+            ),
+            presses=(
+                PageAction("View on map", self.relationships.focus_url) if self.relationships.focus_url else None,
+            ),
         )
-        context["not_set_up"] = NOT_SET_UP
-        # The trace of this name in the topology, beside the path it draws.
-        context["topology_url"] = self.relationships.focus_url
-        context["container_kind"] = CONTAINER_KIND
-        context["sections"] = self.sections
-        context["relationships"] = self.relationships
-        context["read_only"] = read_only = self.own is not None
-        here = self.request.get_full_path()
-        context["route_tables"] = [
-            (route, parts_table(parts, read_only=read_only, here=here)) for route, parts in context["route_parts"]
-        ]
-        if "declared_parts" in context:
-            context["declared_table"] = parts_table(context["declared_parts"], read_only=read_only, here=here)
-        context["aliases"] = aliases_table(self.record["alias_records"])
-        # When anyone on the internet reaches it unasked, the gate HQ can put in front.
-        context["gate_fixes"] = gate_links(self.service) if self.record["exposure"]["level"] == OPEN else ()
-        reader = web_principal(self.request.user)
-        faults = fault_rows(self.record["hostname"], found, reader) if (found := self.record["faults"]) else ()
-        # The page's cut of the queue, its faults where nothing is open about it; its head's Refresh reads it again.
-        context["problems"] = problems_about(self.request.path, reader) or faults
-        context["alias_summary"] = alias_summary(self.record["aliases"])
-        return context
+
+    @staticmethod
+    def _read(hop) -> Cell:
+        """A reading of the name with no path to stand on, and where it was read."""
+
+        source = hop.source
+        said = (Cell(source.phrase), Cell.reading(at=source.observed_at) if source.observed_at else None)
+        return Cell(f"{hop.phrase}:", parts=Listed(Listed(Cell.of(hop.link), *said), join="spaced"))
 
 
-class ServiceStartView(View):
+class ServiceStartView(PageMixin, TemplateView):
     """Ask for a hostname, then stand on its page.
 
     The whole of "publish a service" is knowing the name. Everything after it
     is already offered, seeded, by the page that name leads to.
     """
 
-    def get(self, request):
+    page_title = "Publish a service"
+    page_trail = (("Services", reverse_lazy("control_plane:services")),)
+
+    @cached_property
+    def form(self) -> ServiceStartForm:
+        return ServiceStartForm(self.request.GET if "hostname" in self.request.GET else None)
+
+    @override
+    def get(self, request, *args, **kwargs):
         """The question, or with its answer the page that name leads to: a
         lookup, so its form is a GET and sending it writes nothing."""
 
-        if "hostname" not in request.GET:
-            return self._page(request, ServiceStartForm())
-        form = ServiceStartForm(request.GET)
-        if not form.is_valid():
-            return self._page(request, form, status=400)
-        return redirect(page_url(Kind.SERVICE, form.cleaned_data["hostname"]))
+        if self.form.is_valid():
+            return redirect(page_url(Kind.SERVICE, self.form.cleaned_data["hostname"]))
+        return self.render_to_response(self.get_context_data(**kwargs), status=400 if self.form.is_bound else 200)
 
-    def _page(self, request, form, status=200):
-        return render(
-            request,
-            "control_plane/service_start.html",
-            {**page_context("Publish a service"), "form": form},
-            status=status,
-        )
+    @override
+    def body(self):
+        return (Form(self.form, "Continue", cancel=reverse("control_plane:services"), method="get"),)
 
 
 class ServicePinView(CommandPress):

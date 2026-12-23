@@ -14,8 +14,6 @@ register = template.Library()
 # Each way a run of sections lays out, as layout.css draws it, and what it is for.
 KINDS = {
     "flow": "as many to a row as keep each at least 22rem wide: the sections that close a page, a run of cards",
-    "charts": "the flow at the width a chart keeps its scale, 30rem: a domain's charts",
-    "pair": "two columns at most, like beside like: a table beside a table, a chart beside a chart",
     "split": "a main and its companion, sized to what it holds, sharing a row while both keep a readable width",
     "row": "a line of small things (buttons, a name and its marks), wrapping where it is full",
 }
@@ -26,8 +24,6 @@ def layout_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
     css = {
         "flow": "section-flow",
-        "charts": "domain-charts",
-        "pair": "two-col",
         "split": "split",
         "row": "layout-row",
     }
@@ -44,7 +40,7 @@ LAYOUT = Part(
     A run of sibling sections or cards (the sections that close a thing's page, the connection panel's
     identity, link and route, a page's run of cards) is one `{% layout %}`, the flow. It lays as many
     to a row as keep each at least `--flow-basis` wide (22rem), and one to a row where that is the whole
-    width. Four to six of the sections that share rows (every one but the wide ones, below) are counted
+    width. Four to six sections are counted
     into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
     two over two or one to a row, five three over two or one to a row. A row's last ones share what it
     leaves, and each stands on a row as tall as the tallest, a
@@ -54,24 +50,20 @@ LAYOUT = Part(
     width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
     sections pair in a dialog and on a page. A part that needs more room before it shares a row sets a
     wider basis on itself (the connection panel's route), which stays its least width in a counted
-    row, and a flow holding a route counts its rows on the route's room; a run of charts is
-    `kind="charts"`, the flow
-    at the width a chart keeps its scale. A wide one (a table of four columns or more, a fold, anything
-    that is not a section or card) goes across the row.
+    row, and a flow holding a route, a chart or a table of two or three columns lays every member at
+    the width those need, 29rem. A wide one (a table of four columns or more, a fold) goes across the row.
 
     The flow paints its members in the order the markup holds them, so what is read aloud and where the
     keyboard goes is what is drawn (WCAG 1.3.2, 2.4.3): nothing reorders them. A page therefore writes
     its wide ones ahead of its short ones, which collect after them to share rows rather than one
-    standing beside the gap a wide one leaves. Registry sections say which they are
-    (`ServiceSection.spans_row`), and `partials/_page_sections.html` draws one kind per pass,
-    `spans_row=True` ahead of a page's short sections and `False` among them. *Gate:* `flows in reading
+    standing beside the gap a wide one leaves. A section a view declares says which it is
+    (`Section.spans_row`), so a page of them is laid out by `{% page_sections %}`. *Gate:* `flows in reading
     order` in the layout survey.
 
     Content with a narrower companion is `kind="split"`: the two share a row while both keep a readable
     width and wrap to a column when they cannot. A month as the main takes the room, its companion
     keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
-    under the main they pair up. A pair (`kind="pair"`) is two columns at most and pairs like with like:
-    a table beside a table, a chart beside a chart, so each row ends together.
+    under the main they pair up.
 
     A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
 
@@ -85,7 +77,7 @@ LAYOUT = Part(
         '{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}'
     ),
     states=layout.LAYOUT_STATES,
-    classes=("domain-charts", "layout-row", "section-flow", "split", "two-col"),
+    classes=("layout-row", "section-flow", "split"),
     partial="partials/_layout.html",
     about="A run of a page's sections, laid out as its kind says.",
     options={

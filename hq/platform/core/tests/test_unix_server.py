@@ -1,15 +1,18 @@
-"""The private Unix listener: who may bind it, who may call it, and what it leaves behind."""
+"""The private Unix listeners: who may bind one, who may call it, and what it leaves behind."""
 
 import contextlib
 import http.client
 import os
 import socket
 import stat
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
+import uvicorn
 from django.test import SimpleTestCase
 
+from hq.config import serve
 from hq.platform.core import unix_server
 from hq.platform.core.unix_server import SocketRefused, private_listener
 from hq_bridge import protocol
@@ -30,7 +33,7 @@ class PrivateListenerTests(SimpleTestCase):
         self.addCleanup(manager.__exit__, None, None, None)
         self.path = self.directory / "bridge.sock"
 
-    def bound(self, path: Path | None = None) -> socket.socket:
+    def bound(self, path: Path | str | None = None) -> socket.socket:
         listener, _ = private_listener(str(path or self.path))
         self.addCleanup(listener.close)
         return listener
@@ -42,50 +45,53 @@ class PrivateListenerTests(SimpleTestCase):
         self.assertEqual(stat.S_IMODE(held.st_mode), 0o600)
         self.assertEqual(held.st_uid, os.geteuid())
 
-    def test_a_directory_another_account_can_enter_is_refused(self):
-        for mode in (0o755, 0o750, 0o701, 0o720):
-            with self.subTest(mode=oct(mode)):
-                self.directory.chmod(mode)
-                with self.assertRaisesMessage(SocketRefused, "open to another account"):
-                    self.bound()
-                self.assertFalse(self.path.exists())
+    def test_a_path_another_account_could_reach_or_replace_is_refused(self):
+        def opened(mode):
+            return lambda: self.directory.chmod(mode)
 
-    def test_a_directory_that_is_another_accounts_is_refused(self):
+        def linked():
+            (self.directory / "link").symlink_to(self.enterContext(socket_directory()))
+
+        for case, arrange, path, said in (
+            ("a directory not there", lambda: None, "absent/bridge.sock", "does not exist"),
+            ("a linked directory", linked, "link/bridge.sock", "not a directory"),
+            ("a path with a dot", lambda: None, "./bridge.sock", "absolute, normal path"),
+            ("a path that climbs", lambda: None, "../x/bridge.sock", "absolute, normal path"),
+            *(
+                (oct(mode), opened(mode), "bridge.sock", "open to another account")
+                for mode in (0o755, 0o750, 0o701, 0o720)
+            ),
+        ):
+            with self.subTest(case):
+                arrange()
+                with self.assertRaisesMessage(SocketRefused, said):
+                    self.bound(f"{self.directory}/{path}")
+                self.assertFalse(self.path.exists())
+                self.directory.chmod(0o700)
+        with self.assertRaisesMessage(SocketRefused, "absolute, normal path"):
+            self.bound("bridge.sock")
         with (
             patch.object(unix_server.os, "geteuid", return_value=os.geteuid() + 1),
             self.assertRaisesMessage(SocketRefused, "belongs to another account"),
         ):
             self.bound()
 
-    def test_a_linked_directory_is_refused(self):
-        link = self.directory / "link"
-        with socket_directory() as real:
-            link.symlink_to(real)
-            with self.assertRaisesMessage(SocketRefused, "not a directory"):
-                self.bound(link / "bridge.sock")
-
-    def test_a_missing_directory_is_refused(self):
-        with self.assertRaisesMessage(SocketRefused, "does not exist"):
-            self.bound(self.directory / "absent" / "bridge.sock")
-
-    def test_a_path_that_is_not_absolute_and_normal_is_refused(self):
-        for path in ("bridge.sock", f"{self.directory}/./bridge.sock", f"{self.directory}/../x/bridge.sock"):
-            with self.subTest(path=path), self.assertRaisesMessage(SocketRefused, "absolute, normal path"):
-                private_listener(path)
-
     def test_something_else_at_the_path_is_refused_and_left_alone(self):
-        self.path.write_text("kept")
-        with self.assertRaisesMessage(SocketRefused, "not this account's socket"):
-            self.bound()
-        self.assertEqual(self.path.read_text(), "kept")
-
-    def test_a_link_at_the_path_is_refused_and_not_followed(self):
         target = self.directory / "elsewhere.sock"
         self.bound(target)
-        self.path.symlink_to(target)
-        with self.assertRaisesMessage(SocketRefused, "not this account's socket"):
-            self.bound()
-        self.assertTrue(self.path.is_symlink())
+        for case, put in (
+            ("a file", lambda: self.path.write_text("kept")),
+            ("a link to a socket", lambda: self.path.symlink_to(target)),
+        ):
+            with self.subTest(case):
+                put()
+                with self.assertRaisesMessage(SocketRefused, "not this account's socket"):
+                    self.bound()
+                self.assertEqual(
+                    self.path.read_text() if case == "a file" else self.path.readlink(),
+                    "kept" if case == "a file" else target,
+                )
+                self.path.unlink()
         self.assertTrue(target.exists())
 
     def test_a_socket_a_previous_run_left_is_replaced(self):
@@ -96,17 +102,15 @@ class PrivateListenerTests(SimpleTestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as caller:
             caller.connect(str(self.path))
 
-    def test_the_kernel_names_the_peer(self):
+    def test_the_kernel_names_the_peer_and_one_it_cannot_name_is_nobody(self):
         listener = self.bound()
         listener.setblocking(True)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as caller:
             caller.connect(str(self.path))
             accepted, _ = listener.accept()
             self.addCleanup(accepted.close)
-            self.assertEqual(peer_uid(accepted), os.geteuid())
-            self.assertEqual(peer_uid(caller), os.geteuid())
+            self.assertEqual((peer_uid(accepted), peer_uid(caller)), (os.geteuid(), os.geteuid()))
 
-    def test_a_peer_that_cannot_be_named_is_nobody(self):
         class Unreadable:
             def getsockopt(self, *args):
                 raise OSError("not a socket")
@@ -153,3 +157,59 @@ class ServingTests(SimpleTestCase):
         self.directory.chmod(0o755)
         with self.assertRaises(SocketRefused), served(hello, self.path):
             self.fail("served on a directory another account can enter")
+
+
+async def answering(scope, receive, send):
+    if scope["type"] == "lifespan":
+        while (await receive())["type"] != "lifespan.shutdown":
+            await send({"type": "lifespan.startup.complete"})
+        await send({"type": "lifespan.shutdown.complete"})
+        return
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
+
+
+class ImageServerTests(SimpleTestCase):
+    """The image's server takes its listener only from root."""
+
+    def test_a_listener_from_any_account_but_root_is_refused_unheard(self):
+        directory = self.enterContext(socket_directory())
+        handoff = directory / "listener.sock"
+        for patched in (
+            patch.object(uvicorn.Config, "configure_logging"),
+            patch.object(serve, "LISTENS_AT", ("127.0.0.1", 0)),
+            patch.object(serve, "PROBE_SOCKET", str(directory / "ready.sock")),
+            patch.object(serve, "HANDED_BY", os.geteuid() + 1),
+        ):
+            self.enterContext(patched)
+        listener = self.enterContext(socket.create_server(("127.0.0.1", 0)))
+        server = serve.Server(serve.config(answering), handoff=str(handoff))
+        started = threading.Event()
+        startup = server.startup
+
+        async def starting(sockets=None):
+            try:
+                await startup(sockets=sockets)
+            finally:
+                started.set()
+
+        server.startup = starting
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 30)
+        self.addCleanup(setattr, server, "should_exit", True)
+        self.assertTrue(started.wait(30), "the server never started")
+
+        with (
+            self.assertLogs("severino.serve", "WARNING") as logs,
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sender,
+        ):
+            sender.settimeout(30)
+            sender.connect(str(handoff))
+            # Refused unheard, the connection may close before it sends.
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                socket.send_fds(sender, [b"x"], [listener.fileno()])
+                sender.recv(1)
+
+        self.assertIn("handoff_refused", logs.output[0])
+        self.assertFalse([sock for each in server.servers for sock in each.sockets if sock.family == socket.AF_INET])

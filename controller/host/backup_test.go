@@ -38,15 +38,11 @@ func (f *fakeHost) volumes(t *testing.T) (map[string]string, *age.HybridIdentity
 	if out, err := exec.CommandContext(t.Context(), "sqlite3", database, sql).CombinedOutput(); err != nil {
 		t.Fatalf("sqlite3 is needed for the backup drill: %v %s", err, out)
 	}
-	if err := os.WriteFile(filepath.Join(volume("media"), "receipts", "receipt.txt"), []byte("receipt-proof\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(volume("media"), "receipts", "receipt.txt"), "receipt-proof\n")
 	if err := os.Symlink("receipt.txt", filepath.Join(volume("media"), "receipts", "latest")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(volume("exports"), "report.txt"), []byte("export-proof\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(volume("exports"), "report.txt"), "export-proof\n")
 	if err := os.MkdirAll(f.machine.Seal, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +210,7 @@ func TestABackupThatCannotBeWhatTheUnitAsksWritesNothing(t *testing.T) {
 			if _, statErr := os.Stat(f.machine.Backups); statErr == nil {
 				t.Errorf("wrote %v", archives(t, f.machine.Backups))
 			}
-			for _, call := range f.log {
+			for _, call := range f.Lines() {
 				if strings.HasPrefix(call, "sqlite3 ") {
 					t.Errorf("the database was snapshotted before the refusal: %s", call)
 				}
@@ -267,9 +263,7 @@ func TestRetentionRemovesOldArchivesAndNothingElse(t *testing.T) {
 	}
 	for name, age := range ages {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, "")
 		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
 			t.Fatal(err)
 		}
@@ -342,16 +336,10 @@ func archiveWhileWriting(t *testing.T, change func(path string)) (string, string
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(tree, Database), []byte("database"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(tree, Database), "database")
 	upload := filepath.Join(tree, "media", "upload.bin")
-	if err := os.WriteFile(upload, []byte("0123456789"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tree, "exports", "report.txt"), []byte("export-proof\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, upload, "0123456789")
+	put(t, filepath.Join(tree, "exports", "report.txt"), "export-proof\n")
 
 	var archive, warnings bytes.Buffer
 	building := &assembly{warn: &warnings, opened: func(path string) {

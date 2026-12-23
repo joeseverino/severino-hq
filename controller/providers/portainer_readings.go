@@ -2,7 +2,6 @@ package providers
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -38,21 +37,10 @@ func withUsage(record *runtime.PortainerRuntimeRecord, sample dockerStats) {
 	}
 }
 
-// portainerRefused names the read that failed and, for a refusal, what it needs.
-func portainerRefused(err error, what string) error {
-	switch failure, _, _ := runtime.Classify(err); failure {
-	case runtime.FailureClassCredential:
-		return &ProviderError{Message: what + ": credential refused", Failure: failure, Err: err}
-	case runtime.FailureClassPermission:
-		return &ProviderError{Message: what + " needs " + portainerNeeds, Failure: failure, Err: err}
-	}
-	return fmt.Errorf("%s: %w", what, err)
-}
-
 func (r *Registry) portainerListed(ctx context.Context, ref string) ([]PortainerEnvironment, error) {
 	environments, err := r.portainerEnvironments(ctx, ref)
 	if err != nil {
-		return nil, portainerRefused(err, "environment list")
+		return nil, readRefused(err, "environment list", portainerNeeds)
 	}
 	return environments, nil
 }
@@ -86,7 +74,7 @@ func portainerEach[T any](r *Registry, what string, build portainerBuild[T]) fun
 			return gather(reachable, "", func(item PortainerEnvironment) ([]T, error) {
 				records, err := build(ctx, portainerSite{ConnectionRef: ref, EnvironmentID: item.ID, Host: machineName(item, local), HostAddress: item.Address})
 				if err != nil {
-					err = portainerRefused(err, what)
+					err = readRefused(err, what, portainerNeeds)
 				}
 				return records, err
 			}, func(item PortainerEnvironment, err error) {

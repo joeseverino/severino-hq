@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // Machine is where an install or a deploy acts, and how it runs a command
@@ -45,7 +45,7 @@ type Machine struct {
 	// Units is this host's systemd (package systemd).
 	Units Units
 	// Command builds a command; a test substitutes its own.
-	Command func(ctx context.Context, name string, args ...string) *exec.Cmd
+	Command func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// Own makes a path in the tree root's; a test, run unprivileged, does not.
 	Own func(path string) error
 	// Owner gives name, beneath root, to the controller's account. Every path

@@ -136,7 +136,7 @@ class StatusRefusalTests(SimpleTestCase):
             "{% status a.b.label tone=a|t %}",
         ):
             with self.subTest(source):
-                Template(source.replace("|t", "|urgency_tone"))
+                Template(source.replace("|t", "|tone_class"))
 
     def test_a_word_that_is_no_tone_is_refused_wherever_a_tone_colors_words(self):
         """A misspelled tone fails where it is drawn, never drawn as neutral,
@@ -231,8 +231,8 @@ class TableRefusalTests(SimpleTestCase):
             distance_miles = forms.DecimalField()
 
         editor = RowEditor(Distance(), "example-01", "Correct", "/example/distance/", "Save", {"miles": "3.10"})
-        row = Row((Cell("example-01", name=True), Cell(editor=editor)))
-        table = DataTable("Example runs", (Field("Run"), Field("Fix", kind="control")), (row,))
+        row = Row((Cell("example-01", name=True),), editor=editor)
+        table = DataTable("Example runs", (Field("Run"),), (row,))
         request = RequestFactory().get("/example/runs/?edit=example-01")
         with self.assertRaisesMessage(TemplateSyntaxError, "miles"):
             drawn("{% data_table table %}", request, table=table)

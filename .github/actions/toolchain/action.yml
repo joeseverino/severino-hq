@@ -113,7 +113,7 @@ runs:
         MISE_LOCK: ${{ hashFiles('mise.lock') }}
         PYTHON: ${{ inputs.python || steps.read.outputs.oldest-python }}
         UV_LOCK: ${{ hashFiles('uv.lock') }}
-        GO_SUM: ${{ hashFiles('controller/go.sum') }}
+        GO_SUM: ${{ hashFiles('go.sum') }}
         NPM_LOCK: ${{ hashFiles('tools/*/package-lock.json', 'worker/package-lock.json') }}
         GO: ${{ inputs.go }}
         FALLBACK: ${{ inputs.save != 'true' }}

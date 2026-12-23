@@ -1,22 +1,10 @@
-"""A page answers one named part of itself, and "unchanged" when it is."""
+"""A part of a page asked for again is answered "unchanged" when it is."""
 
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
 from hq.platform.application import fragments
-from hq.platform.application.markup_testing import elements
-from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.testing import SignedInTestCase, operator
-
-
-class PagePartTests(SignedInTestCase):
-    def test_saving_the_links_is_answered_with_the_links(self):
-        response = self.client.post(
-            reverse("dashboard_links"), form_keyed({"keys": []}), headers={"X-Fragment": "links"}, follow=True
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(elements(response, "html"), [])
+from hq.platform.core.testing import operator
 
 
 class UnchangedPartTests(TestCase):

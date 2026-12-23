@@ -72,7 +72,8 @@ class Absent:
 class NotRead(Absent):
     """Never read yet: by what, and when it is read. ``read`` is its kind's
     cadence, or None for a thing read only when someone asks; ``due`` when
-    its first read comes in words ("in 40 minutes"), where that is known."""
+    its first read comes in words ("in 40 minutes"), where that is known.
+    ``by`` is "" where the install has nothing that reads it, and it says no more."""
 
     kind: ClassVar[str] = "not-read"
     # Its head, which a status that keys on it compares with.
@@ -88,6 +89,8 @@ class NotRead(Absent):
 
     @property
     def detail(self) -> str:
+        if not self.by:
+            return ""
         if self.due:
             return f"read by {self.by} {self.due}"
         said = "when asked" if self.read is None else "when its page opens" if self.read.on_open else self.read.said

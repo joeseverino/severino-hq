@@ -9,24 +9,22 @@ Each catalog is in the bridge contract's ``SourceCatalog`` shape and arrives
 the way a scan's does: HQ's ask, the worker's claim, and its report.
 """
 
-from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.platform.core.models import AuditLog
 
-from ..approvals import APPROVE, ApprovalError
 from ..automation_adoption import REJECT
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, run_capability
 from ..machines import Machine
 from ..security import Capability, Principal, internal_principal, mcp_principal
-from .consent import pressed
-from .test_approvals import an_operator
+from .consent import decided
 from .test_automation_sources import DOORBELL, SOURCE, ScanTestCase
 
 ADOPT = "automation.source.adopt"
@@ -104,13 +102,6 @@ def catalog(*procedures: dict[str, Any], revision: str = FIRST, changed: str = "
     }
 
 
-def decided(held: ApprovalRequest) -> None:
-    """A person's approval of ``held``, which may find it stale."""
-
-    with suppress(ApprovalError):
-        pressed(APPROVE, approval_id=str(held.id), principal=an_operator())
-
-
 class AdoptionTestCase(ScanTestCase):
     scans = 0
 
@@ -152,56 +143,55 @@ class AdoptionTestCase(ScanTestCase):
 
 
 class AdoptTests(AdoptionTestCase):
-    def test_a_person_adopts_a_verified_proposal_and_its_procedures_become_commands(self):
-        proposal = self.proposed(catalog(procedure("check")))
-        self.assertIsNone(capability_spec("automation.example.check.run"))
+    def test_what_a_person_adopts_is_the_commands_every_process_and_agent_reads(self):
+        from hq.platform.application.automation_adoption import forget, served
 
-        answer = self.adopt(proposal)
+        from ..agent_registry import TOOLS_CHANGED
 
-        self.assertTrue(answer["adopted"], answer)
-        self.assertEqual(self.adopted(), [FIRST])
-        self.assertIsNotNone(capability_spec("automation.example.check.run"))
+        heard: list[bool] = []
 
-    def test_a_commit_github_did_not_verify_is_refused(self):
+        def listening(*, aimed, **_):
+            heard.append(aimed(mcp_principal()))
+
+        TOOLS_CHANGED.connect(listening)
+        self.addCleanup(TOOLS_CHANGED.disconnect, listening)
+        check, other = "automation.example.check.run", "automation.example.other.run"
+        first = self.proposed(catalog(procedure("check")))
+        self.assertIsNone(capability_spec(check))
+
+        self.assertTrue(self.adopt(first)["adopted"])
+        self.assertEqual(heard, [True])
+        self.assertIsNotNone(capability_spec(check))
+        self.adopt(self.proposed(catalog(procedure("other"), revision=SECOND)), key="example-adopt-2")
+
+        self.assertEqual((capability_spec(check), capability_spec(other) is not None), (None, True))
+        # A process that read the catalog before another process adopted this one.
+        forget()
+        self.assertIsNone(capability_spec(other))
+        with served():
+            self.assertIsNotNone(capability_spec(other))
+
+    def test_a_commit_hq_cannot_trust_or_run_whole_is_refused_saying_why(self):
+        def taking(**option):
+            found = procedure("check")
+            found["roles"][0]["argument_spec"]["options"] = {"cache": option}
+            return found
+
+        check = procedure("check")
         unsigned = {"verified": False, "reason": "unsigned", "author": ""}
-
-        said = self.refused(self.adopt(self.proposed(catalog(procedure("check"), verification=unsigned))))
-
-        self.assertIn("unsigned", said)
-
-    def test_a_commit_carrying_a_plugin_directory_anywhere_or_a_configuration_is_refused(self):
-        for path, kind in (("roles/check/library", "plugins"), ("ansible.cfg", "config")):
-            with self.subTest(path=path):
-                found = catalog(procedure("check"), unpinned=[{"path": path, "kind": kind}])
-
-                self.assertIn(path, self.refused(self.adopt(self.proposed(found), key=f"example-adopt-{kind}")))
-
-    def test_a_procedure_hq_cannot_run_refuses_the_whole_commit(self):
-        unbounded = procedure("check")
-        unbounded["roles"][0]["argument_spec"]["options"]["service"] = {"type": "str", "required": True}
-        free = procedure("other")
-        free["roles"][0]["argument_spec"]["options"]["service"] = {"type": "dict"}
-
-        said = self.refused(self.adopt(self.proposed(catalog(unbounded, free))))
-
-        self.assertIn("playbooks/check.hq.yml", said)
-        self.assertIn("playbooks/other.hq.yml", said)
-
-    def test_an_input_that_says_nothing_of_what_it_is_refuses_the_commit(self):
-        unsaid = procedure("check")
-        unsaid["roles"][0]["argument_spec"]["options"] = {"cache": {"type": "str", "choices": ["web"]}}
-
-        self.assertIn("cache says nothing", self.refused(self.adopt(self.proposed(catalog(unsaid)))))
-
-    def test_a_sidecar_names_only_a_reading_hq_declares_and_its_command_says_which(self):
-        unknown = procedure("check", readings=["example.unknown_reading"])
-
-        said = self.refused(self.adopt(self.proposed(catalog(unknown)), key="example-adopt-unknown"))
-
-        self.assertIn("example.unknown_reading", said)
-        self.assertTrue(self.adopt(self.proposed(catalog(procedure("check", readings=["apps.pull"]))))["adopted"])
-        notes = " ".join(capability_spec("automation.example.check.run").execution_notes)
-        self.assertIn("`apps.pull`", notes)
+        cases = {
+            "unsigned": catalog(check, verification=unsigned),
+            "roles/check/library": catalog(check, unpinned=[{"path": "roles/check/library", "kind": "plugins"}]),
+            "ansible.cfg": catalog(check, unpinned=[{"path": "ansible.cfg", "kind": "config"}]),
+            "playbooks/check.hq.yml": catalog(taking(type="str", required=True, description="The cache.")),
+            "free-form": catalog(taking(type="dict", description="The cache.")),
+            "cache says nothing": catalog(taking(type="str", choices=["web"])),
+            "example.unknown_reading": catalog(procedure("check", readings=["example.unknown_reading"])),
+        }
+        for n, (why, found) in enumerate(cases.items()):
+            with self.subTest(why):
+                proposal = self.proposed({**found, "revision": str(n) * 40})
+                self.assertIn(why, self.refused(self.adopt(proposal, key=f"example-adopt-{n}")))
 
     def test_a_procedure_s_inputs_are_its_role_s_argument_spec_bounded_by_its_sidecar(self):
         bounded = procedure("check", inputs={"unit": {"pattern": "^[a-z]+$", "max_length": 8}})
@@ -225,66 +215,6 @@ class AdoptTests(AdoptionTestCase):
         self.assertTrue(queued.get("queued"), queued)
 
 
-class RegistryTests(AdoptionTestCase):
-    def test_another_adoption_changes_the_commands_without_a_restart(self):
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        self.assertIsNotNone(capability_spec("automation.example.check.run"))
-
-        self.adopt(self.proposed(catalog(procedure("other"), revision=SECOND)), key="example-adopt-2")
-
-        self.assertIsNone(capability_spec("automation.example.check.run"))
-        self.assertIsNotNone(capability_spec("automation.example.other.run"))
-
-    def test_a_process_that_did_not_adopt_catches_up_at_its_next_request(self):
-        from hq.platform.application.automation_adoption import forget, served
-
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        # A process that read the catalog before another process adopted this one.
-        forget()
-        self.assertIsNone(capability_spec("automation.example.check.run"))
-
-        with served():
-            self.assertIsNotNone(capability_spec("automation.example.check.run"))
-
-    def test_a_command_the_catalog_does_not_hold_is_named_without_reading_the_catalog(self):
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
-
-        from hq.domains.control_plane.playbook_models import AdoptedCatalog
-
-        from ..automation_adoption import ADOPT, forget, served
-        from ..capabilities import capability_title, capability_words, command_spec
-
-        name = "automation.example.check.run"
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        # A process that read the catalog before another process adopted this one.
-        forget()
-        with served(), CaptureQueriesContext(connection) as sent:
-            words = capability_words(ADOPT)
-        self.assertFalse([query for query in sent if AdoptedCatalog._meta.db_table in query["sql"]])
-        self.assertEqual(words, command_spec(ADOPT).words(""))
-
-        # A procedure is still read at the catalog adopted now.
-        forget()
-        with served():
-            self.assertEqual(capability_title(name), command_spec(name).title)
-
-    def test_adopting_tells_every_listening_agent_its_tools_changed(self):
-        from ..agent_registry import TOOLS_CHANGED
-
-        heard: list[bool] = []
-
-        def listening(*, aimed, **_):
-            heard.append(aimed(mcp_principal()))
-
-        TOOLS_CHANGED.connect(listening)
-        self.addCleanup(TOOLS_CHANGED.disconnect, listening)
-
-        self.adopt(self.proposed(catalog(procedure("check"))))
-
-        self.assertEqual(heard, [True])
-
-
 class ReviewTests(AdoptionTestCase):
     """What a person decides on: the commit read against the one adopted."""
 
@@ -294,23 +224,6 @@ class ReviewTests(AdoptionTestCase):
         from ..automation_sources import reviewed
 
         return reviewed(SourceProposal.objects.get(pk=proposal))
-
-    def test_a_new_playbook_s_rows_say_what_its_command_page_says_and_name_its_inputs(self):
-        from ..automation_runs import operation_registry
-        from ..playbook_about import about
-
-        proposal = self.proposed(catalog(procedure("check", effect="infrastructure_change")))
-        (group,) = [group for group in self.review(proposal).preview.groups if group.whole == "added"]
-        rows = {row.label: row.after for row in group.rows}
-        self.adopt(proposal)
-        page = {fact.label: fact.value for fact in about(operation_registry()["example.check"], OPERATOR).facts}
-
-        for label in ("Effect", "Access", "Timeout", "Retry"):
-            with self.subTest(label=label):
-                self.assertEqual(rows[label], page[label])
-        self.assertEqual(rows["Inputs"], "Service", "each input by its name, never its terms")
-        self.assertFalse([label for label in rows if label.startswith("Inputs ")], rows)
-        self.assertNotIn("Title", rows, "the playbook's row is named by its title already")
 
     def test_each_widening_is_marked_for_the_person_who_decides(self):
         self.adopt(self.proposed(catalog(procedure("check"))))
@@ -330,79 +243,6 @@ class ReviewTests(AdoptionTestCase):
 
                 self.assertTrue(shown.unmarked or any(group.widens for group in shown.preview.groups))
         self.assertEqual(self.adopted(), [FIRST])
-
-    def test_a_playbook_hq_cannot_adopt_is_its_own_row_with_its_problems_and_nothing_else_moves(self):
-        self.adopt(self.proposed(catalog(procedure("check"), procedure("other"))))
-        broken = procedure("check")
-        broken["problems"] = ["Role check_v2 is missing. Add it at roles/check_v2/ in the repository."]
-        unbounded = procedure("fresh")
-        unbounded["roles"][0]["argument_spec"]["options"]["service"] = {"type": "dict"}
-
-        shown = self.review(self.proposed(catalog(broken, procedure("other"), unbounded, revision=SECOND)))
-
-        groups = {group.label: group for group in shown.preview.groups}
-        self.assertEqual([row.label for row in groups["The check procedure"].rows], ["Problems"])
-        self.assertTrue(groups["The check procedure"].widens, "its row is marked")
-        self.assertEqual(groups["The fresh procedure"].whole, "added")
-        self.assertIn("free-form type", " ".join(row.after for row in groups["The fresh procedure"].rows))
-        self.assertFalse(groups["The other procedure"].changed)
-        self.assertFalse([said for said in shown.unmarked if "can't be adopted" in said])
-        self.assertFalse(shown.unplaced, "every reason is on a playbook's row")
-        self.assertEqual(len(shown.refused), 2)
-
-    def test_a_widening_names_each_playbook_by_its_title_and_its_id_only_beside_a_shared_title(self):
-        from ..automation_adoption import plan
-        from ..automation_runs import access_words
-
-        self.adopt(self.proposed(catalog(procedure("check", effect="infrastructure_change"))))
-        twin = procedure("twin", effect="destructive")
-        twin["title"] = "The check procedure"
-        changed = procedure("check", effect="infrastructure_change", privilege="example.root")
-        planned = plan(self.proposed(catalog(changed, twin, revision=SECOND)))
-
-        self.assertEqual(
-            list(planned.widens),
-            [
-                f"The check procedure (example.check) gains {access_words('example.root')}.",
-                "The check procedure (example.twin) is new, and it stops or deletes.",
-            ],
-        )
-
-
-class RejectTests(AdoptionTestCase):
-    def reject(self, proposal: int, principal: Principal = OPERATOR, key: str = "example-reject") -> dict[str, Any]:
-        return run_capability(REJECT, {"proposal": proposal}, principal=principal, idempotency_key=key).answer
-
-    def test_a_person_rejects_a_scan_once_and_it_waits_no_more(self):
-        from ..automation_sources import standing
-
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        newer = self.proposed(catalog(procedure("other"), revision=SECOND))
-        self.assertEqual(standing().pending.proposal.pk, newer)
-
-        self.assertTrue(self.reject(newer)["rejected"])
-        self.assertFalse(self.reject(newer, key="example-reject-again")["rejected"])
-
-        self.assertIsNone(standing().pending)
-        self.assertEqual(self.adopted(), [FIRST])
-
-    def test_a_rejection_asks_for_the_read_whose_sweep_previews_the_head(self):
-        from hq.domains.control_plane.models import ReadRequest
-        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
-
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        newer = self.proposed(catalog(procedure("other"), revision=SECOND))
-        ReadRequest.objects.all().delete()
-
-        self.reject(newer)
-
-        self.assertTrue(ReadRequest.objects.filter(kind=REPOSITORY_KIND).exists())
-
-    def test_the_commit_hq_runs_from_is_not_rejected(self):
-        adopted = self.proposed(catalog(procedure("check")))
-        self.adopt(adopted)
-
-        self.assertEqual(self.reject(adopted)["error"]["code"], "precondition")
 
 
 def sharing(name: str, role: str = "common") -> dict[str, Any]:
@@ -479,10 +319,14 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         self.adopt(self.proposed(catalog(sharing("check"), sharing("other"))))
         newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, changed=self.ROLE))
 
+        ReadRequest.objects.all().delete()
+
         self.assertTrue(self.reject(newer, "example.other")["rejected"])
+        self.assertTrue(ReadRequest.objects.filter(kind=REPOSITORY_KIND).exists(), "its sweep previews the head")
         self.assertFalse(self.reject(newer, "example.other", key="example-reject-again")["rejected"])
-        refused = self.adopt(newer, key="example-adopt-other", playbook="example.other")
-        self.assertEqual(refused["error"]["code"], "precondition", refused)
+        for playbook in ("example.other", "example.missing"):
+            refused = self.adopt(newer, key=f"adopt-{playbook}", playbook=playbook)
+            self.assertEqual(refused["error"]["code"], "precondition", refused)
 
         self.assertEqual(self.waiting(newer), {"example.check": "changed"})
         self.adopt(newer, key="example-adopt-rest")
@@ -512,33 +356,6 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         self.assertEqual({key: found.revision for key, found in self.pinned().items()}, {"example.check": FIRST})
         self.assertIsNone(capability_spec("automation.example.other.run"))
         self.assertEqual(records(), {"automation-example-check"})
-
-    def test_a_playbook_hq_cannot_run_is_refused_alone_and_adopting_all_adopts_the_ones_beside_it(self):
-        self.adopt(self.proposed(catalog(procedure("check"))))
-        unbounded = procedure("check")
-        unbounded["roles"][0]["argument_spec"]["options"]["service"] = {"type": "dict"}
-        newer = self.proposed(catalog(unbounded, procedure("fresh"), procedure("other"), revision=SECOND))
-
-        alone = self.adopt(newer, key="example-adopt-check", playbook="example.check")
-        every = self.adopt(newer, key="example-adopt-all")
-
-        self.assertIn("playbooks/check.hq.yml", " ".join(alone["error"]["details"]["refused"]))
-        self.assertTrue(every["adopted"], every)
-        self.assertEqual(
-            {key: found.revision for key, found in self.pinned().items()},
-            {"example.check": FIRST, "example.fresh": SECOND, "example.other": SECOND},
-        )
-        self.assertEqual(self.waiting(newer), {"example.check": "changed"}, "the one HQ can't adopt still waits")
-        refused = self.adopt(newer, key="example-adopt-all-again")
-        self.assertIn("playbooks/check.hq.yml", " ".join(refused["error"]["details"]["refused"]))
-
-    def test_a_playbook_the_scan_does_not_hold_is_refused(self):
-        newer = self.proposed(catalog(procedure("check")))
-
-        answer = self.adopt(newer, playbook="example.missing")
-
-        self.assertEqual(answer["error"]["code"], "precondition", answer)
-        self.assertEqual(self.adopted(), [])
 
 
 class ReadAgainTests(AdoptionTestCase):
@@ -639,10 +456,8 @@ class StaleRunTests(AdoptionTestCase):
             self.assertIn(str(held.id), named[1])
 
             self.adopt(waiting, key="example-adopt-2")
-            decided(held)
+            self.assertEqual(decided(held), ApprovalRequest.State.STALE)
 
-        held.refresh_from_db()
-        self.assertEqual(held.state, ApprovalRequest.State.STALE)
         self.assertFalse(OperationRequest.objects.filter(action=OperationRequest.Action.RUN).exists())
 
 

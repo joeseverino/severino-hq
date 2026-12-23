@@ -12,31 +12,26 @@ CHOICES_CUT_SHORT = (
     "([choice, vendored]) => {"
     + DESCRIBE
     + r"""
-  // What a line of `text` takes in `el`'s face, measured off the page's flow.
-  const oneLine = (el, text) => {
-    const style = getComputedStyle(el);
-    const line = document.createElement('span');
-    line.textContent = text;
-    for (const name of ['fontFamily', 'fontSize', 'fontStyle', 'fontWeight', 'fontStretch', 'fontVariant',
-      'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'textTransform']) line.style[name] = style[name];
-    Object.assign(line.style, {position: 'fixed', insetBlockStart: '0', insetInlineStart: '0', visibility: 'hidden', whiteSpace: 'pre'});
-    document.body.append(line);
-    const width = line.getBoundingClientRect().width;
-    line.remove();
-    return width;
-  };
-  const found = [];
+  const drawn = [];
   for (const el of document.querySelectorAll(choice)) {
     if (!el.checkVisibility() || el.closest(vendored) || el.multiple || el.size > 1) continue;
     const value = (el.selectedOptions[0]?.label ?? '').trim();
     if (!value) continue;
     const style = getComputedStyle(el);
-    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const needs = oneLine(el, value);
-    if (needs > room + 1) {
-      found.push(`${describe(el)} "${value.replace(/\s+/g, ' ').slice(0, 40)}" needs ${needs.toFixed(1)}px for its line, has ${room.toFixed(1)}px (${Math.round(box(el).width)}px wide)`);
-    }
+    // What a line of its value takes in its face, measured off the page's flow.
+    const line = document.createElement('span');
+    line.textContent = value;
+    for (const name of ['fontFamily', 'fontSize', 'fontStyle', 'fontWeight', 'fontStretch', 'fontVariant',
+      'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'textTransform']) line.style[name] = style[name];
+    Object.assign(line.style, {position: 'fixed', insetBlockStart: '0', insetInlineStart: '0', visibility: 'hidden', whiteSpace: 'pre'});
+    drawn.push([el, value, line, el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)]);
   }
+  // Every line is placed before any is read, so the page is laid out once for them all.
+  document.body.append(...drawn.map(([, , line]) => line));
+  const found = drawn.map(([el, value, line, room]) => [el, value, line.getBoundingClientRect().width, room])
+    .filter(([, , needs, room]) => needs > room + 1)
+    .map(([el, value, needs, room]) => `${describe(el)} "${value.replace(/\s+/g, ' ').slice(0, 40)}" needs ${needs.toFixed(1)}px for its line, has ${room.toFixed(1)}px (${Math.round(box(el).width)}px wide)`);
+  drawn.forEach(([, , line]) => line.remove());
   return found;
 }"""
 )

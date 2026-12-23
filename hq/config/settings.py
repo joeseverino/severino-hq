@@ -177,8 +177,8 @@ CSRF_COOKIE_SAMESITE = "Lax"
 # group allowlist in `core.oidc.verify_claims` runs at sign-in and nowhere
 # else, so disabling an account or revoking a passkey would change nothing for
 # a fortnight. Absolute rather than sliding: a write per request shows up in
-# the flat-query budgets, and SessionRefresh below is what re-checks the
-# provider.
+# the flat-query budgets, and HQSessionRenewal below is what asks the
+# provider again.
 SESSION_COOKIE_AGE = 12 * 60 * 60
 CSRF_COOKIE_HTTPONLY = False  # Django needs JS access for the token header
 # A stale form is answered on HQ's own refusal page, in the site's frame.
@@ -442,6 +442,7 @@ TEMPLATES = [
                 "hq.platform.core.templatetags.facts_tags",
                 "hq.platform.core.templatetags.list_tags",
                 "hq.platform.core.templatetags.layout_tags",
+                "hq.platform.core.templatetags.section_tags",
                 "hq.platform.core.templatetags.label_tags",
                 "hq.platform.core.templatetags.switch_tags",
                 "hq.platform.core.templatetags.select_tags",
@@ -570,7 +571,7 @@ if RUNNING_TESTS:
     # Django's own advice for a suite: a fast hasher first, since Argon2 is slow
     # and memory-hard by design and each test worker keeps what it took. Argon2
     # stays after it, so an argon2 hash a test stores still verifies;
-    # test_password_hashing holds production's list.
+    # test_settings_env holds production's list.
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher", *PASSWORD_HASHERS]
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -601,13 +602,13 @@ SEVERINO_CGROUP_DIR = "/sys/fs/cgroup"
 # Pocket ID / OIDC SSO is how a person signs in.
 SEVERINO_OIDC_ENABLED = env_bool("SEVERINO_OIDC_ENABLED")
 
-# Re-check a live session against Pocket ID once its ID token ages out, which
+# Renew a live session with Pocket ID as it ages, which
 # is what makes revoking somebody there take effect here. Inserted rather than
 # declared inline because the flag is read below the middleware list.
 if SEVERINO_OIDC_ENABLED:
     MIDDLEWARE.insert(
         MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1,
-        "hq.platform.core.oidc.HQSessionRefresh",
+        "hq.platform.core.oidc.HQSessionRenewal",
     )
 OIDC_RENEW_ID_TOKEN_EXPIRY_SECONDS = 15 * 60
 
@@ -682,9 +683,9 @@ if _sign_in.scheme in {"http", "https"} and _sign_in.netloc:
 # say why rather than going straight back to the provider in a loop.
 LOGIN_REDIRECT_URL_FAILURE = f"{LOGIN_URL}?sso_failed=1"
 OIDC_USE_PKCE = True
-# Signing in waits on the provider, and nothing waits without a bound: every
-# call the exchange makes (token, keys, userinfo) gives up after this long.
-OIDC_TIMEOUT = 10
+# Signing in and renewing wait on the provider, and nothing waits without a bound:
+# every call (token, keys, userinfo) gives up after this long.
+OIDC_TIMEOUT = 5
 OIDC_STORE_ACCESS_TOKEN = False
 # Kept in the session as the end-session request's `id_token_hint`; HQ takes
 # no ID token as a credential (docs/Security.md, "Sign out").

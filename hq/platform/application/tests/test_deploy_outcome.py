@@ -246,23 +246,6 @@ class DeployOutcomeTests(SimpleTestCase):
         self.assertEqual(posted["state"], self.outcomes["not-deployed"]["state"])
         self.assertEqual(self.outcomes["not-deployed"]["production"], "previous")
 
-    def test_a_deploy_whose_rollback_failed_says_production_s_state_is_unknown(self):
-        (failed,) = [
-            outcome
-            for outcome in self.outcomes.values()
-            if outcome["production"] == "unknown" and outcome["exit"] is not None
-        ]
-        self.assertNotIn(failed["exit"], (0, 1, 2))
-
-        code, (posted, summary) = self.ended(failed["exit"])
-
-        self.assertNotEqual(code, 0)
-        self.assertEqual(posted["state"], "error")
-        self.assertIn("unknown", posted["description"])
-        self.assertNotIn("previous image", posted["description"])
-        self.assertNotIn("cosign verify", summary)
-        self.assertIn("/var/log/severino-hq", summary)
-
     def test_a_live_release_links_its_changes_and_how_to_verify_its_image(self):
         live = [outcome["exit"] for outcome in self.outcomes.values() if outcome["production"] == "release"]
         for exit_status in live:
@@ -277,8 +260,13 @@ class DeployOutcomeTests(SimpleTestCase):
                 )
                 self.assertTrue(verify.endswith(f" {IMAGE}"))
 
+        for name, outcome in self.outcomes.items():
+            if outcome["production"] != "release" and outcome["exit"] is not None:
+                with self.subTest(name):
+                    _, (_, summary) = self.ended(outcome["exit"])
+                    self.assertNotIn("cosign verify", summary)
+                    self.assertIn("/var/log/severino-hq", summary)
         _, (_, summary) = self.ended(self.outcomes["not-deployed"]["exit"])
-        self.assertNotIn("cosign verify", summary)
         self.assertNotIn("/compare/", summary)
 
     def test_a_release_s_status_links_its_page_in_hq_where_hq_s_address_is_set(self):

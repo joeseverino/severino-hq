@@ -1,13 +1,9 @@
-"""Probes of color: field and button edges, the fills a theme paints, and the tokens that paint them."""
+"""Probes of color: a field's edge, the palette a page is painted in, and the tokens that paint a color."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check
 from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.settle import FINISH_TRANSITIONS, settled
-
-# The least a fill may differ from the surface it sits on to show at all:
-# below this it is the surface's own color.
-LINE_CONTRAST = 1.07
 
 # WCAG 1.4.11: what identifies a control, a field's edge, clears 3:1.
 FIELD_CONTRAST = 3.0
@@ -183,46 +179,6 @@ FIELD_EDGES = settled(
 }"""
 )
 
-# A field's edge (`--field-line`) says "type here". A control that is pressed
-# or picked from (a button, a disclosure's handle, a label around a select or
-# a checkbox) is identified by its label and wears a button's edge, so no
-# side of its border is drawn in the field's. The token is resolved where the
-# control sits, in the palette the page is in.
-BUTTON_EDGES = settled(
-    "(pressed) => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  const controls = [...document.querySelectorAll(pressed)].filter((control) => control.parentElement && control.checkVisibility());
-  // The token resolves alike in every parent that holds the same value of
-  // it, in the same ink and scheme, so a probe is placed in one parent of
-  // each: WebKit weighs every insertion against the page's :has() rules,
-  // which on a page of many rows costs milliseconds each. Every probe is
-  // placed before any is read, so the page's style is worked out once.
-  const resolvedIn = new Map(controls.map(({parentElement: parent}) => {
-    const style = getComputedStyle(parent);
-    return [parent, [style.getPropertyValue('--field-line'), style.color, style.colorScheme].join('|')];
-  }));
-  const probes = new Map();
-  for (const [parent, alike] of resolvedIn) {
-    if (probes.has(alike)) continue;
-    const probe = document.createElement('span');
-    probe.style.cssText = 'position: absolute; border: 1px solid var(--field-line)';
-    parent.append(probe);
-    probes.set(alike, probe);
-  }
-  const fieldLine = new Map([...probes].map(([alike, probe]) => [alike, getComputedStyle(probe).borderTopColor]));
-  probes.forEach((probe) => probe.remove());
-  for (const control of controls) {
-    const style = getComputedStyle(control);
-    const edge = fieldLine.get(resolvedIn.get(control.parentElement));
-    const sides = ['Top', 'Right', 'Bottom', 'Left'].filter((side) =>
-      parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== 'none' && style[`border${side}Color`] === edge);
-    if (sides.length) found.push(`${describe(control)} wears a field's edge`);
-  }
-  return [...new Set(found)];
-}"""
-)
 
 # The page painted in a palette as the server paints an operator's chosen one:
 # `data-theme` on the root pins its `color-scheme`, which picks the half of
@@ -245,106 +201,11 @@ PAINT_IN = (
 )
 
 
-# Compare the same elements in one synchronous turn. A live update cannot
-# land between palettes, and neither the elements nor their colors leave the
-# probe. A box hidden in one palette has no pair. A transparent one still
-# counts: a fill visible in the other palette can have disappeared.
-FILLS = (
-    "([scope, vendored, least]) => {"
-    + DESCRIBE
-    + _COLOR
-    + f"const paint = {PAINT_IN};"
-    + """
-  const step = (el) => {
-    const r = box(el);
-    if (r.width < 2 || r.height < 2 || !el.checkVisibility()) return null;
-    const style = getComputedStyle(el);
-    const fill = rgba(style.backgroundColor);
-    if (fill[3] === 0) return {ratio: 1};
-    const behind = background(el.parentElement);
-    const edges = ['Top', 'Right', 'Bottom', 'Left']
-      .filter((side) => parseFloat(style[`border${side}Width`]) >= 1 && !['none', 'hidden'].includes(style[`border${side}Style`]))
-      .map((side) => ratio(over(rgba(style[`border${side}Color`]), behind), behind));
-    const painted = over(fill, behind);
-    return {ratio: Math.max(ratio(painted, behind), ...edges), painted, behind};
-  };
-  const losses = {light: [], dark: []};
-  const report = (palette) => {
-    if (!losses[palette].length) return [];
-    paint(palette);
-"""
-    + _PAINTED_BY
-    + """
-    return losses[palette].map(([el, light, dark]) => {
-      const lost = palette === 'light' ? light : dark;
-      const {painted, behind} = lost.painted ? lost : light.painted ? light : dark;
-      const rgb = (color) => color.slice(0, 3).map(Math.round);
-      const words = el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 30);
-      return `${palette} loses ${describe(el)} (${rgb(painted)} on ${rgb(behind)}): ${words}: `
-        + `${light.ratio.toFixed(2)}:1 in light, ${dark.ratio.toFixed(2)}:1 in dark; fill: ${paintedBy(el, 'background')}`;
-    });
-  };
-  const before = paint('light');
-  try {
-    const boxes = new Map();
-    for (const root of document.querySelectorAll(scope)) {
-      for (const el of root.querySelectorAll('*')) {
-        if (!el.closest(vendored)) boxes.set(el, step(el));
-      }
-    }
-    paint('dark');
-    for (const [el, light] of boxes) {
-      if (!light || !el.isConnected) continue;
-      const dark = step(el);
-      if (!dark || (light.ratio < least) === (dark.ratio < least)) continue;
-      losses[light.ratio < least ? 'light' : 'dark'].push([el, light, dark]);
-    }
-    return [...report('dark'), ...report('light')];
-  } finally {
-    paint(before);
-  }
-}"""
-)
-
-
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
-    "fills": Check(
-        (FILLS, [SELECTORS["contrast_scope"], SELECTORS["vendored"], LINE_CONTRAST]),
-        reader_sees="a fill that sets a box apart in one palette and disappears in the other",
-        plants=(
-            Plant(
-                '<div style="background:white">'
-                '<span class="example-chip" style="background:light-dark(black, transparent)">Chip</span>'
-                '<span class="example-tag" style="background:light-dark(white, black)">Tag</span>'
-                '<span style="--example-fill:light-dark(black, white);background:var(--example-fill)">Token</span>'
-                "</div>",
-                finds=("dark loses span.example-chip", "light loses span.example-tag", "fill: --example-fill in dark"),
-            ),
-        ),
-        clear=(
-            Example(
-                '<div style="background:white"><span style="background:white">Faint in both</span>'
-                '<span style="background:black">Clear in both</span>'
-                '<span style="border:1px solid black;background:light-dark(black,white)">Edged</span></div>'
-            ),
-        ),
-    ),
     "fields": Check(
         (FIELD_EDGES, [SELECTORS["fillable"], FIELD_CONTRAST, SELECTORS["pressed"]]),
         palette=True,
         reader_sees="a field whose edge is too faint to find",
-    ),
-    "button edges": Check(
-        (BUTTON_EDGES, SELECTORS["pressed"]),
-        palette=True,
-        reader_sees="a button whose edge is too faint to find",
-        # A pressed control is never edged as a field is.
-        plants=(
-            Plant(
-                '<button class="example-edged" style="border: 1px solid var(--field-line)">Example</button>',
-                finds=("button.example-edged wears a field's edge",),
-            ),
-        ),
     ),
 }

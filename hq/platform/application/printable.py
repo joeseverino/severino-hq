@@ -74,14 +74,14 @@ def printed(value: Any) -> SafeString:
 # What ends one piece of a name (a hostname, an address, a path, a URL) with
 # another after it. No engine breaks a line there by itself. A dot ends one
 # only where another follows in its run, so a hostname keeps its last two
-# labels together and a file its extension.
-SEAM = re.compile(r"(?<=[^\s/.:])([/.:]*[/:]|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
+# labels together and a file its extension. A clock's colon ends nothing.
+SEAM = re.compile(r"(?<=[^\s/.:])([/.:]*[/:](?!\d\d(?::\d\d)?\s[AP]M)|\.(?=[^\s/.:]+\.[^\s/.:]))(?=[^\s/:])")
 
 
 def name_html(name: object) -> SafeString:
     """A name as a page prints it, with a place for a line to break
     (``<wbr>``) at each ``SEAM`` inside it. The shared
-    drawers of a name call it; no template does. Markup is left as it is."""
+    drawers of a name call it (a command's partial as ``|seamed``). Markup is left as it is."""
 
     said = printed(name)
     return said if hasattr(name, "__html__") else mark_safe(SEAM.sub(r"\1<wbr>", said))  # noqa: S308 - escaped above

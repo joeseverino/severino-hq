@@ -8,16 +8,16 @@ gathered, about the machine they are on. Nothing here calls a registry:
 """
 
 import shlex
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from django.conf import settings
 
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, image_title, short_id
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ImageRecord, image_title, short_id
 
 from .display_words import Code
 from .entity_links import container_link, entity_link
-from .facts import inventory_records
+from .facts import records_of
 from .findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
@@ -55,7 +55,7 @@ def reference_tag(reference: str) -> str:
     return text if ":" in text.rsplit("/", 1)[-1] else f"{text}:latest"
 
 
-def image_verdicts(records: Iterable[Mapping[str, Any]]) -> list[tuple[str, str, str, str, str, str]]:
+def image_verdicts(records: Iterable[ImageRecord]) -> list[tuple[str, str, str, str, str, str]]:
     """``(fact, container, reference, running id, tagged id, service)`` for each container
     on an image the machine's tag no longer names, or on an untagged image.
 
@@ -63,30 +63,30 @@ def image_verdicts(records: Iterable[Mapping[str, Any]]) -> list[tuple[str, str,
     """
 
     records = list(records)
-    tagged = {tag: str(record.get("id", "")) for record in records for tag in record.get("tags") or ()}
+    tagged = {tag: record.id for record in records for tag in record.tags}
     found = []
     for record in records:
-        image = str(record.get("id", ""))
-        for user in record.get("containers") or ():
-            container = str(user.get("container", ""))
-            reference = str(user.get("reference", ""))
-            service = str(user.get("service", ""))
+        image = record.id
+        for user in record.containers:
+            container = user.container
+            reference = user.reference
+            service = user.service
             # A pull moves the tag and leaves the old image untagged, so the
             # tag is asked first: that container is behind, not untagged.
             current = tagged.get(reference_tag(reference), "")
             if current and current != image:
                 found.append((IMAGE_BEHIND, container, reference, image, current, service))
-            elif not record.get("tags"):
+            elif not record.tags:
                 found.append((IMAGE_UNTAGGED, container, reference, image, "", service))
     return found
 
 
-def image_names(record: Mapping[str, Any]) -> frozenset[str]:
+def image_names(record: ImageRecord) -> frozenset[str]:
     """Every image name an image record is held under, by its tags and its digests."""
 
     return frozenset(
         parsed.name
-        for reference in (*(record.get("tags") or ()), *(record.get("digests") or ()))
+        for reference in (*(record.tags), *(record.digests))
         if (parsed := ImageRef.parse(str(reference))) is not None
     )
 
@@ -110,18 +110,18 @@ def release_pins() -> tuple[str, ...]:
     return tuple(pin.read_text().strip() for pin in pins if pin.is_file())
 
 
-def reclaimable(records: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
+def reclaimable(records: Iterable[ImageRecord]) -> tuple[ImageRecord, ...]:
     """The image records no container runs and HQ does not keep (``kept_names``)."""
 
     kept = kept_names()
-    return tuple(record for record in records if not record.get("containers") and not kept & image_names(record))
+    return tuple(record for record in records if not record.containers and not kept & image_names(record))
 
 
-def _removed_by(record: Mapping[str, Any]) -> tuple[str, ...]:
+def _removed_by(record: ImageRecord) -> tuple[str, ...]:
     """What ``docker image rm`` removes this image and nothing else by: its
     tags, else the digests it was pulled by, else its id."""
 
-    return tuple(record.get("tags") or record.get("digests") or (short_id(str(record.get("id", ""))),))
+    return tuple(record.tags or record.digests or (short_id(record.id),))
 
 
 # ----- Findings ------------------------------------------------------------------
@@ -172,22 +172,20 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _environments(estate: FindingEstate) -> Iterator[tuple[Any, str, list[Mapping[str, Any]]]]:
+def _environments(estate: FindingEstate) -> Iterator[tuple[Any, str, list[ImageRecord]]]:
     """``(node, host, records)``: each Docker environment's image records, on a
     machine of the estate."""
 
     nodes = {node.id: node for node in estate.nodes()}
     machine = machine_nodes()
-    by_environment: dict[tuple[str, Any], list[Mapping[str, Any]]] = {}
-    for _snapshot, record in inventory_records(IMAGE_KIND):
-        if record.get("id"):
-            by_environment.setdefault((str(record.get("connection_ref", "")), record.get("environment_id")), []).append(
-                record
-            )
+    by_environment: dict[tuple[str, int | None], list[ImageRecord]] = {}
+    for record in records_of(ImageRecord):
+        if record.id:
+            by_environment.setdefault((record.connection_ref, record.environment_id), []).append(record)
     for records in by_environment.values():
         first = records[0]
-        if (node := nodes.get(machine(first.get("host")) or machine(first.get("host_address")))) is not None:
-            yield node, str(first.get("host", "") or node.label), records
+        if (node := nodes.get(machine(first.host) or machine(first.host_address))) is not None:
+            yield node, str(first.host or node.label), records
 
 
 def _stated(estate: FindingEstate, key: str) -> Iterator[tuple[Any, ...]]:
@@ -207,7 +205,7 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for node, host, records in _environments(estate):
         if spare := sorted(reclaimable(records), key=image_title):
-            size = human_bytes(sum(record.get("size") or 0 for record in spare))
+            size = human_bytes(sum(record.size or 0 for record in spare))
             found.append(
                 Finding(
                     rule=IMAGES_UNUSED,
@@ -302,6 +300,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=CONTAINERS_CARD,
         bars={Tone.SERIOUS: "a container runs that no compose project started"},
+        tools=("portainer",),
     ),
     FindingRule(
         "container-image-behind",
@@ -315,6 +314,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an older image than its tag names now"},
+        tools=("portainer",),
     ),
     FindingRule(
         "container-image-untagged",
@@ -325,6 +325,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin tag"), CANNOT_EDIT_COMPOSE),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an image with no tag"},
+        tools=("portainer",),
     ),
     FindingRule(
         IMAGES_UNUSED,
@@ -338,5 +339,6 @@ RULES: tuple[FindingRule, ...] = (
         ),
         card=CONTAINERS_CARD,
         bars={Tone.NEUTRAL: "a machine has images no container runs and HQ does not keep"},
+        tools=("portainer",),
     ),
 )

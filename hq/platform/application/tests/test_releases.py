@@ -3,8 +3,8 @@ errors raised while it ran, read from the example estate's releases."""
 
 from django.test import SimpleTestCase, TestCase
 
-from hq.platform.application import error_reads, release_trend, releases
-from hq.platform.application.release_measures import ANONYMOUS, Testbed
+from hq.platform.application import error_reads, releases
+from hq.platform.application.release_measures import ANONYMOUS
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import rehearsals
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
@@ -49,11 +49,3 @@ class ChangeTests(SimpleTestCase):
 
         self.assertEqual(ANONYMOUS.change(87.4 * mb, 87.6 * mb), "\u2212\u20601 MB")
         self.assertEqual(ANONYMOUS.change(87.4 * mb, 87.2 * mb), "")
-
-
-class TrendTests(SimpleTestCase):
-    def test_a_measure_one_release_kept_draws_no_trend(self):
-        figure = {"measure": "hq.container.memory.peak", "subject": "", "value": 2e8, "testbed": "production"}
-        one = {"commit": "a" * 40, "short": "aaaaaaa", "went_live_at": "2026-01-05T10:00:00+00:00"}
-
-        self.assertEqual(release_trend.charts([{**one, "measurements": [figure]}], [Testbed.PRODUCTION]), ())

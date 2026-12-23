@@ -16,7 +16,9 @@ from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND, ContactSubmissionRecord
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
+from hq.platform.application.moments import moment
 from hq.platform.application.projection import projected
+from hq.platform.application.tables import Cell, Said
 from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import loaded, stored_snapshot
@@ -68,6 +70,7 @@ def _stored() -> ProviderInventory | None:
     return stored if stored is not None and stored.connected else None
 
 
+@projected
 def declaration() -> ManagedResource | None:
     # Its own row: the contact pages read no other declaration, so the read
     # of them all would cost them more than this one.
@@ -196,6 +199,13 @@ def unread() -> tuple[int, str]:
     if inbox.state == NOT_READ:
         return 0, "unknown"
     return inbox.counts.get("unread", 0), "ok" if inbox.state == OK else "unavailable"
+
+
+def line(row: dict[str, Any]) -> tuple[Said, ...]:
+    """A message on one line of a short list of them: who sent it, how it stands, and its day."""
+
+    sender = entity_link(Kind.MESSAGE, str(row["id"]), label=row.get("name", ""))
+    return Cell.of(sender).beside(row.get("status", "")), moment(row.get("created_at"))
 
 
 def recent() -> list[dict[str, Any]]:

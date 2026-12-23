@@ -24,11 +24,16 @@ from django.views.generic.detail import SingleObjectMixin
 from django.views.generic.edit import BaseCreateView, FormMixin, FormView, ModelFormMixin
 lazy from django.forms import BaseForm
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.command_routes import RouteNamed, Runs
 from hq.platform.application.contracts import route_url
-from hq.platform.application.labels import SAVE_CHANGES
+from hq.platform.application.labels import SAVE_CHANGES, Listed
+from hq.platform.application.page_body import Confirm, Form
+from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
+from hq.platform.application.tables import Cell
 from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.capabilities import capability_words, command_spec
@@ -38,7 +43,6 @@ lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.entity_links import page_of
 lazy from hq.platform.application.integration_specs import capability_schema
 lazy from hq.platform.application.integrations import held_graph
-lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.refusal_status import refusal_response
@@ -47,6 +51,8 @@ lazy from hq.platform.application.security import safe_next, web_principal
 if TYPE_CHECKING:
     from django.http import HttpRequest
     from django.utils.functional import _StrPromise
+
+    from hq.platform.application.page_body import Body
 
     # Django's own views take no type parameters at runtime.
     class _FormView(FormMixin[BaseForm]):
@@ -86,7 +92,17 @@ class PostedOnce(_FormView):
                 raise
             return self._replay(answer)
 
+    @cached_property
+    def form(self) -> Any:
+        """The form its page draws: the one refused, with why, else as it is first asked."""
+
+        return self.get_form()
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        return super().get_context_data(**{"form": self.form} | kwargs)
+
     def form_invalid(self, form: BaseForm) -> HttpResponse:
+        self.form = form
         if not getattr(self, "_refusing", False) and (answer := posted_answer(self.request)) is not None:
             return self._replay(answer)
         # A form sent with what it refuses is drawn again as a bad request.
@@ -236,14 +252,22 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
         return self._went_to(answer)
 
 
-class CapabilityDeleteMixin(RecordWrite):
-    """Delete a record through its capability (``deletes``), confirmed by its own identity.
+def deletes(name: str, rest: str) -> tuple[Cell]:
+    """What deleting one record does, in a sentence that stresses its name."""
+
+    return (Cell("Deletes", parts=Listed(Cell(Quoted(name), name=True), Cell(rest), join="spaced")),)
+
+
+class CapabilityDeleteMixin(RecordWrite, PageMixin):
+    """Delete a record through its capability (``deletes``), confirmed by its own identity
+    once its page has said what goes with it (``consequences``).
 
     For ``DeleteView``.
     """
 
     # The ``DeleteView`` it is mixed into names it.
     success_url: str | _StrPromise
+    kwargs: dict[str, Any]
 
     @property
     def deletes(self) -> str:
@@ -253,8 +277,15 @@ class CapabilityDeleteMixin(RecordWrite):
     def runs(self) -> Runs:
         return (self.deletes,)
 
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        return _confirmed(self, super().get_context_data(**kwargs))
+    def consequences(self) -> tuple[Body, ...]:
+        """What the delete takes with it, and what stays."""
+
+        raise NotImplementedError
+
+    @override
+    def body(self) -> tuple[Confirm]:
+        press = PageAction.of(Press(self.deletes, dict(self.kwargs), confirms=True))
+        return (Confirm(self.consequences(), press, page_of(self.object) or str(self.success_url)),)
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         identity = self.stored_identity()
@@ -270,39 +301,51 @@ class CapabilityDeleteMixin(RecordWrite):
         return _refused_delete(self, form, answer, super()._refuse)
 
 
-def _confirmed(view: Any, context: dict[str, Any]) -> dict[str, Any]:
-    """What confirm_page.html needs: the press that deletes the record, for
-    whoever may, and a way back to it."""
-
-    context["confirm"] = {
-        "action": PageAction.post(view.deletes, dict(view.kwargs), confirms=True),
-        "cancel_url": page_of(view.object) or view.success_url,
-    }
-    return context
-
-
 def _refused_delete(view: Any, form: BaseForm, answer: dict[str, Any], refuse: Callable[..., HttpResponse]):
     # The confirmation page draws no form of its own to carry an error.
     refused(view.request, answer)
     return refuse(form, answer)
 
 
-class CommandForm(CapabilityFormMixin):
+class CommandForm(CapabilityFormMixin, PageMixin):
     """A record's form, derived from the command its create sends, so each
     field says what that command says of it at every door.
 
     For ``CreateView`` and ``UpdateView``.
     ``field_order`` orders the fields where the command's order is not a
-    person's.
+    person's, ``form_fields`` names the template of ones that are more than the
+    form's own loop, and ``form_note`` says what saving does. It closes with
+    its create's words and Cancel to where its records are ``listed`` for a new
+    one, Save changes and Cancel to the record for an edit.
     """
 
-    template_name: str | None = "form_page.html"
     field_order: tuple[str, ...] = ()
+    form_fields = ""
+    form_note = ""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if "form_class" in vars(cls):
             raise ImproperlyConfigured(f"{cls.__name__} names a form; a record's form is built from its command.")
+
+    @property
+    def listed(self) -> str:
+        raise NotImplementedError
+
+    def get_form_verb(self) -> str:
+        """What makes a new one: its create command's words."""
+
+        return capability_words(self.creates)
+
+    @override
+    def body(self) -> tuple[Form]:
+        # The record as stored, which a refused edit's form does not hold.
+        verb, back = (
+            (self.get_form_verb(), self.listed)
+            if self.object is None
+            else (SAVE_CHANGES, self.object.get_absolute_url())
+        )
+        return (Form(self.form, verb, cancel=back, fields=self.form_fields, note=self.form_note),)
 
     def get_form_class(self) -> Any:
         return _command_form(self.request, self.creates, self.field_order)
@@ -328,7 +371,7 @@ class RecordFormMixin(CommandForm):
     """Create or update a plain record domain's record through the create and
     update capabilities its declaration derives. Its help, its verb and its
     way back come from the declaration too, so it reads as the command's page
-    does, and its page is the form page frame. A view names its ``model``.
+    does. A view names its ``model``.
     """
 
     @property
@@ -339,15 +382,10 @@ class RecordFormMixin(CommandForm):
     def updates(self) -> str:
         return f"{self.records.noun}.update"
 
-    def get_form_verb(self, form: Any) -> str:
-        """What makes a new one: its create command's words."""
-
-        return capability_words(self.creates)
-
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        listed = route_url(held_graph().resources[self.records.resource].web_route)
-        return {**context, **form_close(self.object, self.get_form_verb(context["form"]), listed)}
+    @property
+    @override
+    def listed(self) -> str:
+        return route_url(held_graph().resources[self.records.resource].web_route)
 
 
 class RecordDeleteMixin(CapabilityDeleteMixin):
@@ -363,17 +401,14 @@ class RecordDeleteMixin(CapabilityDeleteMixin):
 
 class CommandFormPage(CommandForm):
     """A record's form whose create goes through a named command (``creates``)
-    rather than its domain's declaration: it closes with that command's
-    words, or Save changes, and Cancel (``listed_route`` for a new one), on
-    the form page frame.
-    """
+    rather than its domain's declaration, its records listed at ``listed_route``."""
 
     listed_route = ""
 
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        adds = capability_words(self.creates)
-        return {**context, **form_close(self.object, adds, reverse(self.listed_route))}
+    @property
+    @override
+    def listed(self) -> str:
+        return reverse(self.listed_route)
 
 
 def _command_form(request: HttpRequest, name: str, drawn: tuple[str, ...] = (), *, pressed: bool = False) -> Any:
@@ -392,16 +427,6 @@ def _command_form(request: HttpRequest, name: str, drawn: tuple[str, ...] = (), 
         return command_form_class(spec, fields=drawn, confirms=False)
     offered = record_options(capability_schema(spec), principal=web_principal(request.user))
     return command_form_class(spec, fields=drawn, record_choices=offered)
-
-
-def form_close(stored: Any, adds: str, listed: str) -> dict[str, str]:
-    """What a record's form closes with (partials/_form_actions.html): ``adds``
-    and Cancel to ``listed`` for a new one, Save changes and Cancel back to
-    ``stored``, the record as stored, which a refused edit's form does not hold."""
-
-    if stored is None:
-        return {"form_verb": adds, "cancel_url": listed}
-    return {"form_verb": SAVE_CHANGES, "cancel_url": stored.get_absolute_url()}
 
 
 class CapabilityCommandMixin(PostedOnce):
@@ -524,6 +549,9 @@ class CommandPress(CapabilityCommandMixin, FormView):
 
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
+        if "data" not in kwargs:
+            # Its confirmation, which posts nothing yet.
+            return kwargs
         data = kwargs["data"].copy()
         # The record it runs on travels beside the fields, never as one of them.
         data.pop("__target", None)

@@ -2,7 +2,7 @@
 
 Joined from readings HQ already holds: the connection's endpoint, the addresses
 HQ's DNS readings see its name answering at, the machine catalog, and the
-tailnet peering the machine page shows (``Presence.peer_path``). Nothing is
+tailnet peering the machine page shows (``peer_path``). Nothing is
 probed and nothing is resolved live.
 """
 
@@ -11,11 +11,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.names import normalized_hostname
+lazy from hq.platform.core.network import host_of
 
 from ..entity_links import EntityLink, entity_link
 from ..reach import network_of
 lazy from .. import machines
-lazy from ..locate import Machines, host_of, machines_index, observed_answers
+lazy from ..locate import Machines, machines_index, observed_answers
 lazy from ..machines import Machine
 
 if TYPE_CHECKING:

@@ -66,13 +66,15 @@ def _plain(value: Any) -> bool:
 
 def looked_up(instance: Model, lookup: str) -> Any:
     """The value a lookup such as ``item__institution__name`` reaches from
-    ``instance``, each step a field of its model; None past an empty relation."""
+    ``instance``, each step a field of its model, a choice in its words;
+    None past an empty relation."""
 
     value: Any = instance
     for name in lookup.split("__"):
         if value is None:
             return None
-        value = getattr(value, value._meta.get_field(name).name)
+        field = value._meta.get_field(name)
+        value = getattr(value, f"get_{field.name}_display")() if field.choices else getattr(value, field.name)
     return value
 
 

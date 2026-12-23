@@ -17,9 +17,9 @@ from typing import Any
 from django.conf import settings
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.core.network import is_address
+from hq.platform.core.network import host_of, is_address
 
-from .locate import Machines, host_of
+from .locate import Machines
 from .projection import projected
 lazy from . import machines
 lazy from .containers.running import container_on

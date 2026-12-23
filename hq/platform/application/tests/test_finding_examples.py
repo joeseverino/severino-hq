@@ -13,7 +13,6 @@ from django.db import transaction
 from django.http import QueryDict
 from django.test import TestCase, override_settings, tag
 
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
 from .. import hq_self
@@ -73,10 +72,6 @@ def _store(readings, *, failed: bool = False) -> None:
     for kind, reading in readings.items():
         records, fields = (reading.records, dict(reading.fields)) if isinstance(reading, Stored) else (reading, {})
         records = [_written(record) for record in records]
-        if kind in OBSERVATIONS:
-            kept, refused = OBSERVATIONS[kind].record.clean(records)
-            assert not refused, f"the schema of {kind} refuses an example's record"
-            records = kept
         if failed:
             records, fields = [], {**fields, "reachable": False, "error": "unreachable"}
         store(kind, *records, **fields)

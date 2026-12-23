@@ -1,311 +1,164 @@
-"""Which operations may be asked for, and the order the controller claims them in."""
+"""Which operations are queued, by whom and for what, and the order the controller claims them in."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
-from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.resource_operations import (
-    OperationCommand,
-    request_certificate_renewal,
-    request_reconcile,
-    request_removal,
-)
+from hq.platform.application.resource_operations import OperationCommand, request_certificate_renewal, request_reconcile
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.testing import declare, managing_everything, operator
+from hq.platform.core.testing import declare, managing_everything
 
 from ..models import ManagedResource, OperationRequest
+from ..provider_inventory import ProviderInventory
 from . import bridge_client
 from .certificate_cases import certificate_spec, declare_targets
 
+PROXY = {
+    "domain_names": ["app.example.com"],
+    "forward_scheme": "http",
+    "forward_host": "192.0.2.10",
+    "forward_port": 8000,
+}
 
-class OperationPolicyTests(TestCase):
+
+class QueueTests(TestCase):
     def setUp(self):
         managing_everything()
         declare_targets()
-        save_managed_resource(
-            ManagedResourceCommand(key="example-wildcard", kind="tls.certificate", spec=certificate_spec()),
-            consented=consented(cli_principal()),
-        )
-        OperationRequest.objects.all().delete()  # applied, so the reconcile its save queued is done
-        self.resource = ManagedResource.objects.get(key="example-wildcard")
+        self.resource = declare("example-wildcard", "tls.certificate", certificate_spec())
 
-    def reconcile(self, key: str, retry: str) -> dict:
-        return execute_capability(
-            "infrastructure.resource.reconcile", {"idempotency_key": retry}, principal=cli_principal(), target=key
-        )
+    def served(self, *, days: int, behind: int = 0, read_at=None) -> None:
+        """The certificate as it stands: ``days`` from its expiry, ``behind`` its settings, last read ``read_at``."""
 
-    def test_a_verb_returns_to_the_page_that_offered_it(self):
-        """These forms sit on pages that show the fact the verb answers, and
-        they have been sending `next` all along while the view returned to the
-        resource record regardless."""
-
-        operator(self.client, "op")
-
-        response = self.client.post(
-            reverse("control_plane:reconcile", kwargs={"key": self.resource.key}),
-            form_keyed({"next": "/infrastructure/machines/a-host/"}),
-        )
-
-        self.assertRedirects(
-            response,
-            "/infrastructure/machines/a-host/",
-            fetch_redirect_response=False,
-        )
-
-    def test_a_destination_off_this_host_is_refused(self):
-        """`next` is operator input, so it goes through the shared check."""
-
-        operator(self.client, "op2")
-
-        response = self.client.post(
-            reverse("control_plane:reconcile", kwargs={"key": self.resource.key}),
-            form_keyed({"next": "https://example.test/somewhere"}),
-        )
-
-        self.assertRedirects(
-            response,
-            reverse("control_plane:detail", kwargs={"key": self.resource.key}),
-            fetch_redirect_response=False,
-        )
-
-    def test_controller_automatically_queues_what_is_due_as_itself(self):
         now = timezone.now()
         self.resource.conditions = [{"type": "Ready", "status": True, "reason": "Verified"}]
-        due = now - timedelta(hours=13)
-        for days, behind, read_at, queued in (
-            (29, 0, now, "renew"),
-            (89, 1, now, "reconcile"),
-            (89, 0, due, "reconcile"),
-            (89, 0, now, ""),
+        self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat())
+        self.resource.observed_generation = self.resource.generation - behind
+        self.resource.last_observed_at = read_at or now
+        self.resource.save()
+
+    def test_the_controller_queues_what_is_due_as_itself(self):
+        due = timezone.now() - timedelta(hours=13)
+        for standing, queued in (
+            ({"days": 29}, "renew"),
+            ({"days": 89, "behind": 1}, "reconcile"),
+            ({"days": 89, "read_at": due}, "reconcile"),
+            ({"days": 89}, ""),
         ):
-            with self.subTest(days=days, behind=behind, read_at=read_at):
+            with self.subTest(**standing):
                 OperationRequest.objects.all().delete()
-                self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat())
-                self.resource.observed_generation = self.resource.generation - behind
-                self.resource.last_observed_at = read_at
-                self.resource.save()
-                result = schedule_automatic_operations("a-docker-host")
+                self.served(**standing)
+                result = schedule_automatic_operations("example-controller")
                 operations = OperationRequest.objects.filter(action=queued, requested_interface="controller")
                 self.assertEqual(result["scheduled"], [str(operations.get().id)] if queued else [])
 
-    def test_failed_automatic_renewal_retries_once_on_the_next_day(self):
-        current = timezone.now()
-        self.resource.status = certificate_served(not_after=(current + timedelta(days=29)).isoformat())
-        self.resource.observed_generation = self.resource.generation
-        self.resource.save()
-
-        with frozen(current):
-            schedule_automatic_operations("a-docker-host")
-            operation = OperationRequest.objects.get()
-            operation.state = OperationRequest.State.FAILED
-            operation.completed_at = timezone.now()
-            operation.save(update_fields=("state", "completed_at", "updated_at"))
-            schedule_automatic_operations("a-docker-host")
-        self.assertEqual(OperationRequest.objects.count(), 1)
-
-        with frozen(current + timedelta(days=1)):
-            schedule_automatic_operations("a-docker-host")
-        self.assertEqual(OperationRequest.objects.count(), 2)
+    def test_a_failed_automatic_renewal_is_tried_again_only_the_next_day(self):
+        self.served(days=29)
+        now = timezone.now()
+        for later, queued in ((timedelta(), 1), (timedelta(hours=1), 1), (timedelta(days=1), 2)):
+            with self.subTest(later=later), frozen(now + later):
+                schedule_automatic_operations("example-controller")
+                self.assertEqual(OperationRequest.objects.count(), queued)
+            OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at=now)
 
     def test_an_automatic_reconcile_refused_for_a_limit_is_tried_again_the_next_round(self):
         """A refusal only for an allowance spent ends nothing: the work waits
         for the next round of reads and is claimed again then, under the key
         it was queued once for."""
 
-        from ..provider_inventory import ProviderInventory
-
-        current = timezone.now()
-        self.resource.status = certificate_served(not_after=(current + timedelta(days=89)).isoformat())
-        self.resource.observed_generation = self.resource.generation - 1
-        self.resource.save()
+        now = timezone.now()
+        self.served(days=89, behind=1)
         claim = {"controller_id": "example-controller", "capability": ["tls.certificate:reconcile"]}
-        with frozen(current):
+        limited = {
+            "success": False,
+            "observed_generation": self.resource.generation,
+            "message": "Rate limited until the next round, the last reading is kept.",
+            "limited": True,
+        }
+        with frozen(now):
             schedule_automatic_operations("example-controller")
-            queued = OperationRequest.objects.get()
-            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], str(queued.id))
-            bridge_client.call(
-                "report",
-                {
-                    "success": False,
-                    "observed_generation": self.resource.generation,
-                    "message": "Rate limited until the next round, the last reading is kept.",
-                    "limited": True,
-                },
-                controller_id="example-controller",
-                operation=str(queued.id),
-            )
+            queued = str(OperationRequest.objects.get().id)
+            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], queued)
+            bridge_client.call("report", limited, controller_id="example-controller", operation=queued)
             schedule_automatic_operations("example-controller")
             self.assertIsNone(bridge_client.call("claim", **claim)["operation"])
 
-        with frozen(current + timedelta(minutes=5)):
+        with frozen(now + timedelta(minutes=5)):
             ProviderInventory.objects.create(kind="adguard.rewrite")
-            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], str(queued.id))
+            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], queued)
         self.assertEqual(OperationRequest.objects.count(), 1)
-
-    def test_active_controller_capability_queues_renewal_work(self):
-        result = request_certificate_renewal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=self.resource,
-        )
-
-        self.assertTrue(result["queued"])
-        self.assertEqual(result["operation"]["action"], "renew")
 
     def test_a_renewal_asked_twice_is_queued_once(self):
-        first = request_certificate_renewal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=self.resource,
-        )
-        second = request_certificate_renewal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=self.resource,
-        )
-        self.assertTrue(first["queued"])
-        self.assertFalse(second["queued"])
+        asked = [
+            request_certificate_renewal(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
+            for _ in range(2)
+        ]
+        self.assertEqual([answer["queued"] for answer in asked], [True, False])
         self.assertEqual(OperationRequest.objects.count(), 1)
 
-    def test_a_finished_operations_key_replays_it_and_refuses_another_resource(self):
-        first = self.reconcile(self.resource.key, "finished-once")
-        OperationRequest.objects.filter(pk=first["operation"]["id"]).update(
-            state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now()
-        )
+    def test_work_hq_cannot_describe_fails_saying_why_and_lets_the_rest_through(self):
+        """The queue is ordered by age and a claim is atomic, so one that
+        cannot be built would stay at the head and stop every other."""
 
-        again = self.reconcile(self.resource.key, "finished-once")
-        self.assertEqual(again["operation"]["id"], first["operation"]["id"])
-
-        save_managed_resource(
-            ManagedResourceCommand(key="other-wildcard", kind="tls.certificate", spec=certificate_spec()),
-            consented=consented(cli_principal()),
-        )
-        OperationRequest.objects.filter(resource__key="other-wildcard").delete()  # applied, as above
-
-        other = self.reconcile("other-wildcard", "finished-once")
-        self.assertEqual(other["error"]["code"], "idempotency_conflict")
-        self.assertEqual(OperationRequest.objects.count(), 1)
-
-    def test_an_operation_answers_how_it_stands_as_every_ask_does(self):
-        from hq.platform.application.asks import Asked
-
-        answer = request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
-
-        asked = Asked.of(answer)
-        self.assertTrue(asked.standing.live)
-        self.assertEqual(answer["operation"]["state"], OperationRequest.State.QUEUED)
-        self.assertTrue(asked.message)
-
-    def test_controller_claim_and_report_updates_observed_state(self):
-        queued = request_reconcile(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=self.resource,
-        )
-        claim_payload = bridge_client.call(
-            "claim", controller_id="example-controller", capability=["tls.certificate:reconcile"]
-        )
-        self.assertEqual(claim_payload["operation"]["id"], queued["operation"]["id"])
-        self.assertEqual(
-            claim_payload["resource"]["spec"]["certificate_name"],
-            "example",
-        )
-
-        reported = bridge_client.call(
-            "report",
-            {
-                "success": True,
-                "observed_generation": self.resource.generation,
-                "status": certificate_served(not_after=(timezone.now() + timedelta(days=89)).isoformat()),
-                "conditions": [{"type": "Ready", "status": True, "reason": "Verified", "message": ""}],
-                "message": "All consumers verified.",
-            },
-            controller_id="example-controller",
-            operation=queued["operation"]["id"],
-        )
-        self.resource.refresh_from_db()
-        self.assertEqual(self.resource.observed_generation, self.resource.generation)
-        self.assertEqual(reported["operation"]["state"], "succeeded")
-
-
-class QueueHeadTests(TestCase):
-    """One resource HQ cannot describe must not stop every other one.
-
-    The queue is ordered by age and a claim is atomic, so an operation whose
-    contract cannot be built and whose claim rolls back stays at the head: every
-    later poll hits it, and nothing else is ever claimed.
-    """
-
-    def setUp(self):
-        self.claim = claim_next_operation
-        declare_targets()
-        self.certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
-        self.rewrite = declare("hq-dns", "adguard.rewrite", {"domain": "hq.example.com", "answer": "10.0.0.10"})
-
-    def queue(self, resource, key):
-        return OperationRequest.objects.create(
-            resource=resource,
-            action=OperationRequest.Action.RECONCILE,
-            state=OperationRequest.State.QUEUED,
-            requested_interface="cli",
-            idempotency_key=key,
-        )
-
-    def test_work_behind_an_unresolvable_resource_is_still_claimed(self):
-        broken = self.queue(self.certificate, "broken")
-        wanted = self.queue(self.rewrite, "wanted")
+        behind = declare("example-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
+        for resource in (self.resource, behind):
+            request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=resource)
         ManagedResource.objects.filter(kind="tls.delivery_target").delete()
 
-        claimed = self.claim(
-            "a-controller",
-            capabilities=(
-                ("adguard.rewrite", "reconcile"),
-                ("tls.certificate", "reconcile"),
-            ),
-        )
+        kinds = ("adguard.rewrite", "tls.certificate")
+        claimed = claim_next_operation("a-controller", capabilities=tuple((kind, "reconcile") for kind in kinds))
 
-        self.assertEqual(claimed["operation"]["id"], str(wanted.id))
-        broken.refresh_from_db()
+        self.assertEqual(claimed["operation"]["id"], str(OperationRequest.objects.get(resource=behind).id))
+        broken = OperationRequest.objects.get(resource=self.resource)
         self.assertEqual(broken.state, OperationRequest.State.FAILED)
-
-    def test_the_failure_says_what_could_not_be_resolved(self):
-        broken = self.queue(self.certificate, "broken")
-        ManagedResource.objects.filter(kind="tls.delivery_target").delete()
-
-        self.claim("a-controller", capabilities=(("tls.certificate", "reconcile"),))
-
-        broken.refresh_from_db()
         self.assertIn("is not a certificate target", broken.result["message"])
 
-    def test_a_resolvable_queue_is_untouched(self):
-        wanted = self.queue(self.certificate, "wanted")
 
-        claimed = self.claim("a-controller", capabilities=(("tls.certificate", "reconcile"),))
+class SaveAppliesTests(TestCase):
+    """``infrastructure.resource.update`` says HQ then applies the change, so the write queues the apply."""
 
-        self.assertEqual(claimed["operation"]["id"], str(wanted.id))
-        self.assertIn("resource", claimed)
+    def setUp(self):
+        managing_everything()
+        declare("example-proxy", "npm.proxy_host", dict(PROXY))
 
-    def test_removing_a_target_stops_the_certificate_reporting_itself_in_sync(self):
-        """Removing one is as much a change as editing one."""
+    def run_on_proxy(self, capability: str, payload: dict) -> dict:
+        with (
+            patch("hq.platform.application.cadence._ring") as self.doorbell,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            result = execute_capability(capability, payload, principal=cli_principal(), target="example-proxy")
+        self.assertTrue(result["ok"], result)
+        return result
 
-        self.certificate.desired_fingerprint = "settled"
-        self.certificate.observed_generation = self.certificate.generation
-        self.certificate.save()
+    def test_an_update_queues_the_reconcile_of_its_new_generation(self):
+        update = {"key": "example-proxy", "kind": "npm.proxy_host", "spec": {**PROXY, "forward_port": 8080}}
+        result = self.run_on_proxy("infrastructure.resource.update", update)
 
-        request_removal(
-            OperationCommand(),
-            consented=consented(cli_principal()),
-            current=managed().record("edge-certificate-target"),
-        )
+        resource = managed().record("example-proxy")
+        operation = OperationRequest.objects.get()
+        self.assertEqual((operation.resource, operation.action), (resource, OperationRequest.Action.RECONCILE))
+        self.assertEqual(operation.input["generation"], resource.generation)
+        self.assertEqual(result["applying"]["id"], str(operation.id))
+        self.doorbell.assert_called_once_with("controller")
 
-        self.certificate.refresh_from_db()
-        self.assertGreater(self.certificate.generation, self.certificate.observed_generation)
+    def test_a_write_that_leaves_nothing_to_apply_queues_nothing(self):
+        store("npm.proxy_host", {**PROXY, "forward_port": 8080})
+        self.run_on_proxy("infrastructure.resource.accept_observed", {"reason": "Kept the live port."})
+        self.assertEqual(managed().record("example-proxy").spec["forward_port"], 8080)
+
+        off = ManagedResourceCommand(key="example-proxy", kind="npm.proxy_host", spec=dict(PROXY), enabled=False)
+        save_managed_resource(off, consented=consented(cli_principal()), current=managed().record("example-proxy"))
+        # A kind applied only when someone asks.
+        zone = ManagedResourceCommand(key="a-domain", kind="cloudflare.zone", spec={"zone": "example.com"})
+        save_managed_resource(zone, consented=consented(cli_principal()))
+
+        self.assertFalse(OperationRequest.objects.exists())

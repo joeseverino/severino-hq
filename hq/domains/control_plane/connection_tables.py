@@ -9,6 +9,7 @@ from django.template import Context
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
+from hq.platform.application.connections.setup import ProviderSetup
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age
@@ -38,10 +39,10 @@ FIELD_COLUMNS = (
 )
 
 
-def setup_fields(setups: Iterable[Any]) -> dict[str, DataTable]:
-    """Each provider's 1Password item fields, by provider."""
+def setup_fields(setup: ProviderSetup) -> DataTable:
+    """A provider's 1Password item fields."""
 
-    return {setup.provider: DataTable.of(f"{setup.label} fields", FIELD_COLUMNS, setup.fields) for setup in setups}
+    return DataTable.of(f"{setup.label} fields", FIELD_COLUMNS, setup.fields)
 
 
 def connections_table(found: Any, request: Any) -> DataTable:
@@ -85,7 +86,8 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     # A way only to this page is its own state, and one its reader may not open is left out.
     actions = tuple(
         action
-        for action in map(PageAction.of, (*filter(None, (connection.recommended_action,)), *connection.row_actions))
+        for link in (*filter(None, (connection.recommended_action,)), *connection.row_actions)
+        for action in (PageAction.of(link),)
         if (action.method == "post" or not is_this_page(Context({"request": request}), action.url))
         and offered_now(action.url)
     )

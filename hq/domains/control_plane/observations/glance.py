@@ -35,7 +35,7 @@ class WeatherReading(ObservationRecord, Weather):
     read_at: Stamp = None
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     # A reading, not resource state: stored on the resource it made every
     # refresh a status change, and every status change an audit row. The
     # controller reads a machine through its host agent or its Docker
@@ -45,7 +45,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         None,
         "Machine figures",
         MachineReading,
-        title=lambda record: str(record.get("key", "")),
+        title=lambda record: record.key,
         relation="Load and memory of",
         every=GLANCE_EVERY,
         on_open="when the dashboard opens",
@@ -55,7 +55,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         NWS,
         "Weather forecast",
         WeatherReading,
-        title=lambda record: str(record.get("city") or record.get("point", "")),
+        title=lambda record: str(record.city or record.point),
         relation="Forecast for",
         every=GLANCE_EVERY,
         on_open="when the dashboard opens",

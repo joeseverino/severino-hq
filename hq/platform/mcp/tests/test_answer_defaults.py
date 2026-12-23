@@ -11,7 +11,7 @@ from unittest import mock
 
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase
-from pydantic import BaseModel
+from pydantic import create_model
 
 from hq.platform.application.json_schemas import Written
 
@@ -50,10 +50,6 @@ class ExampleAnswer(TypedDict):
     items: list[ExampleItem]
 
 
-class _NoArguments(BaseModel):
-    pass
-
-
 ITEM = {
     "label": "Example",
     "note": "",
@@ -65,55 +61,44 @@ ITEM = {
     "schema": {"type": "object", "additionalProperties": False, "required": [], "default": ""},
     "by_name": {"empty": ""},
 }
+# A part written from a dataclass is read by its type's own defaults, and what
+# the type leaves untyped is answered as it is.
+SAID = {name: ITEM[name] for name in ("label", "count", "schema", "by_name")} | {"link": {"url": "/example/"}}
 
 
 class AnswerDefaultTests(SimpleTestCase):
-    def test_the_names_of_a_map_are_self_contained_too(self):
-        schema = answer_schema(dict[ExampleKey, str])
-        self.assertEqual(schema["propertyNames"]["enum"], ["first", "last"])
-
-    def answered(self, result: Any, *, refused: bool = False) -> Any:
+    def answered(self, result: Any) -> Any:
         """``result``, returned by a tool answering ``ExampleAnswer``, as MCP
         and the operator's shell each answer it, held to be the same."""
 
-        tool = Tool(
-            "example_tool", "An example.", {"type": "object"}, {}, _NoArguments, lambda: result, answers=ExampleAnswer
-        )
+        tool = Tool("example_tool", "", {}, {}, create_model("NoArguments"), lambda: result, answers=ExampleAnswer)
         answer = _answer(result, tool)
         shell = io.StringIO()
+        refused = result.get("ok") is False
         with (
             mock.patch("hq.platform.core.management.commands.hq_call.mcp", ToolServer({tool.name: tool})),
             mock.patch("sys.stdin", io.StringIO(json.dumps({"tool": tool.name}))),
+            self.assertRaises(CommandError) if refused else mock.MagicMock(),
         ):
-            if refused:
-                with self.assertRaises(CommandError):
-                    call_command("hq_call", stdout=shell)
-            else:
-                call_command("hq_call", stdout=shell)
+            call_command("hq_call", stdout=shell)
 
         self.assertIs(answer.is_error, refused)
         self.assertEqual(json.loads(answer.content[0].text), answer.structured_content)
         self.assertEqual(json.loads(shell.getvalue()), answer.structured_content)
         return answer.structured_content
 
-    def test_a_field_at_its_default_is_left_out_and_a_zero_figure_is_said(self):
-        (item,) = self.answered({"items": [ITEM]})["items"]
-
-        self.assertEqual(set(item), {"label", "count", "link", "schema", "by_name"})
-        self.assertEqual(item["count"], 0)
-        # A part written from a dataclass is read by its type's own defaults.
-        self.assertEqual(item["link"], {"url": "/example/"})
-
-    def test_what_the_type_leaves_untyped_is_answered_as_it_is(self):
-        (item,) = self.answered({"items": [ITEM]})["items"]
-
-        self.assertEqual(item["schema"], ITEM["schema"])
-        self.assertEqual(item["by_name"], {"empty": ""})
-
-    def test_a_field_that_takes_null_keeps_its_empty_text(self):
-        (item,) = self.answered({"items": [{**ITEM, "parent": ""}]})["items"]
-
-        self.assertEqual(item["parent"], "")
+    def test_a_success_says_each_field_past_its_default_and_a_refusal_says_all(self):
+        refusal = {"ok": False, "error": {"code": "forbidden", "message": "Not yours."}}
+        held = {"ok": True, "status": "awaiting_approval", "approval": {"id": "example-approval"}}
+        for result, said in (
+            ({"items": [ITEM]}, {"items": [SAID]}),
+            # A field that takes null keeps its empty text.
+            ({"items": [{**ITEM, "parent": ""}]}, {"items": [SAID | {"parent": ""}]}),
+            (held | {"items": [ITEM]}, held | {"items": [SAID]}),
+            (refusal, refusal),
+        ):
+            with self.subTest(result):
+                self.assertEqual(self.answered(result), said)
 
     def test_the_listed_schema_states_each_default_and_requires_none_of_them(self):
         item = answer_schema(ExampleAnswer)["properties"]["items"]["items"]
@@ -125,15 +110,5 @@ class AnswerDefaultTests(SimpleTestCase):
         self.assertEqual(said, {"note": "", "hidden": False, "tags": [], "parent": None, "link": {}, "by_name": {}})
         self.assertNotIn("default", fields["count"])
 
-    def test_a_refusal_is_answered_whole(self):
-        refused = {"ok": False, "error": {"code": "forbidden", "message": "Not yours."}}
-
-        self.assertEqual(self.answered(refused, refused=True), refused)
-
-    def test_a_held_change_is_a_success_without_its_defaults(self):
-        held = {"ok": True, "status": "awaiting_approval", "approval": {"id": "example-approval"}, "items": [ITEM]}
-
-        answer = self.answered(held)
-
-        self.assertEqual(answer["status"], "awaiting_approval")
-        self.assertEqual(set(answer["items"][0]), {"label", "count", "link", "schema", "by_name"})
+    def test_the_names_of_a_map_are_self_contained_too(self):
+        self.assertEqual(answer_schema(dict[ExampleKey, str])["propertyNames"]["enum"], ["first", "last"])

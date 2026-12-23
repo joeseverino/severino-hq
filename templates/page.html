@@ -1,21 +1,38 @@
 {% extends "base.html" %}
 {% comment %}
-The frame every page shares. A view supplies `page` (application.pages); this
-draws its trail, head, actions, section navigation and the dialogs its actions
-open (`PageDialog`), and the page fills only `{% block page %}`. An
+The frame every page shares, and its body. A view supplies `page` and the
+`sections` its `body` returns (`application.pages.PageMixin`); this draws its
+trail, head, actions, section navigation, those sections and the dialogs its
+actions open (`PageDialog`). A page that reads itself again while its work runs
+(`view.follows`, `view.live`) is one region, its head with it, and a section
+that does is drawn again alone (`region`). A page a dialog shows too is one
+region of its own (`view.panel`), answered from its own address, so the
+readings it asks for when opened fill it wherever it stands. An
 extension's page that names the project it is built from as `built_from`
 (`hq_sdk.pages.built_from`) says so in its last line. A page about
 one thing names it as `page_visit` (`PageVisit`), and this asks for its
 readings when it is opened (partials/_visit_refresh.html).
 {% endcomment %}
-{% block title %}{{ page.title }}{% endblock %}
+{% block title %}{{ view.page_tab|default:page.title }}{% endblock %}
 {% block content %}
+{% if view.follows %}{% partial record %}{% else %}
 {% include "partials/_page_head.html" %}
 {% if page.navigation %}{% include "partials/_page_navigation.html" with navigation=page.navigation %}{% endif %}
-{% block page %}{% endblock %}
+{% block page %}{% if view.panel %}{% partial panel %}{% else %}{% page_sections sections problems=problems_here %}{% endif %}{% endblock %}
+{% endif %}
 {% if built_from %}<p class="section-foot">Built from {% entity built_from %}</p>{% endif %}
-{% for dialog in page.dialogs %}{% include "partials/_modal.html" with id=dialog.id title=dialog.title lede=dialog.lede body_template=dialog.body_template %}{% endfor %}
+{% for dialog in page.dialogs %}{% partial dialog %}{% endfor %}
 {% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
 {% endblock %}
 
-{% block print_footer %}{% endblock %}
+{% block print_footer %}{{ view.printed }}{% endblock %}
+{% partialdef dialog %}{% include "partials/_modal.html" with id=dialog.id title=dialog.title lede=dialog.lede bodies=dialog.body body_template=dialog.body_template %}{% endpartialdef %}
+{% partialdef panel %}<div data-panel data-fragment="{{ request.path }}" data-fragment-name="{{ view.panel }}">
+{% if panel_visit %}{% include "partials/_visit_refresh.html" with visit=panel_visit refresh="[data-panel]" %}{% endif %}
+{% page_sections sections problems=problems_here %}
+</div>{% endpartialdef %}
+{% partialdef region %}{% page_sections sections alone=True %}{% endpartialdef %}
+{% partialdef record %}<div{% live_region view.follows view.live at="" %} data-fragment-name="record">
+{% include "partials/_page_head.html" %}
+{% page_sections sections problems=problems_here %}
+</div>{% endpartialdef %}

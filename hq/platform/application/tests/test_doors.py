@@ -6,7 +6,14 @@ from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.jobs.runner import SCHEDULER
 
 from ..doors import Attribution
-from ..security import CONTROLLER_INTERFACE, INTERNAL_INTERFACE, JOB_INTERFACE, MCP_INTERFACE, internal_principal
+from ..security import (
+    CONTROLLER_INTERFACE,
+    INTERNAL_INTERFACE,
+    JOB_INTERFACE,
+    MCP_INTERFACE,
+    WEB_INTERFACE,
+    internal_principal,
+)
 
 
 class MachineryTests(SimpleTestCase):
@@ -21,20 +28,28 @@ class MachineryTests(SimpleTestCase):
 
 
 class AgentNameTests(SimpleTestCase):
-    """An agent reads by the name its metadata document gives it, a name it
-    chose itself, so who acted is still decided by the verified ids."""
+    """An agent reads by the name Pocket ID lists it by, which one named by its
+    metadata document chose itself, so who acted is still decided by the
+    verified ids."""
 
     DOCUMENT = "https://agent.example.com/oauth/client-metadata"
+    REGISTERED = "example-agent"
 
     def named(self, name, *args, **kwargs):
-        with mock.patch("hq.platform.application.doors.client_names", return_value={self.DOCUMENT: name}):
+        names = {self.DOCUMENT: name, self.REGISTERED: name}
+        with mock.patch("hq.platform.application.doors.client_names", return_value=names):
             return Attribution(*args, **kwargs).asker
 
-    def test_an_agent_reads_by_its_documents_name_alone_and_for_a_person(self):
-        self.assertEqual(self.named("Example Agent", self.DOCUMENT, MCP_INTERFACE), "Example Agent, over MCP")
-        self.assertEqual(
-            self.named("Example Agent", "joe", MCP_INTERFACE, through=self.DOCUMENT), "joe, through Example Agent"
-        )
+    def test_an_agent_reads_by_its_name_alone_and_for_a_person(self):
+        for client in (self.DOCUMENT, self.REGISTERED):
+            with self.subTest(client):
+                self.assertEqual(self.named("Example Agent", client, MCP_INTERFACE), "Example Agent, over MCP")
+                self.assertEqual(
+                    self.named("Example Agent", "joe", MCP_INTERFACE, through=client), "joe, through Example Agent"
+                )
+
+    def test_a_person_named_like_a_client_reads_by_their_own_name(self):
+        self.assertEqual(self.named("Example Agent", self.REGISTERED, WEB_INTERFACE), f"{self.REGISTERED}, on the web")
 
     def test_an_agent_named_after_its_person_still_reads_as_acting_through_itself(self):
         self.assertEqual(self.named("joe", "joe", MCP_INTERFACE, through=self.DOCUMENT), "joe, through joe")

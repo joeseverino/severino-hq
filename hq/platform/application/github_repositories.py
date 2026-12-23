@@ -18,32 +18,30 @@ it was read at.
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, TypedDict
 
 from django.utils import timezone
 
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     FULL_READ_EVERY,
     PROVIDER,
-    PULL_REQUEST_KIND,
-    REPOSITORY_KIND,
-    WORKFLOW_RUN_KIND,
     CheckRun,
     ComposeImage,
-    Deployment,
     HostBuild,
     JobFailure,
+    PullRequestRecord,
     ReleasePull,
+    RepositoryRecord,
+    WorkflowRunRecord,
 )
 from hq.platform.application.json_schemas import MESSAGE
 
-lazy from .facts import stored_snapshot
+lazy from .facts import last_held
 lazy from .inbound_events import told_of
-lazy from .moments import moment
+lazy from .projection import iso
 
 # The refs GitHub analyzes a pull request on.
 _PULL_REF = re.compile(r"refs/pull/(\d+)/(?:merge|head)")
@@ -68,25 +66,19 @@ def due(repository: str, read_at: datetime | None, now: datetime, every: timedel
     return (int(now.timestamp()) - phase) // period != (int(read_at.timestamp()) - phase) // period
 
 
-def _records(kind: str) -> dict[str, list[dict[str, Any]]]:
-    """The records HQ holds of one kind, by repository."""
+def _records[R: (RepositoryRecord, WorkflowRunRecord, PullRequestRecord)](shape: type[R]) -> dict[str, list[R]]:
+    """The records HQ holds of one class, by repository."""
 
-    stored = stored_snapshot(kind)
-    snapshot = stored.records if stored is not None else ()
-    found: dict[str, list[dict[str, Any]]] = {}
-    for record in snapshot or ():
-        found.setdefault(str(record.get("repository", "") or ""), []).append(record)
+    found: dict[str, list[R]] = {}
+    for _snapshot, record in last_held(shape):
+        found.setdefault(record.repository, []).append(record)
     return found
 
 
-def _failures(*holders: Any) -> list[dict[str, Any]]:
+def _failures(*holders: Mapping[str, JobFailure]) -> list[dict[str, Any]]:
     """Each failure a job's id names in these failures maps, once."""
 
-    found: dict[int, dict[str, Any]] = {}
-    for failures in holders:
-        for failure in (failures or {}).values():
-            if job := int(failure.get("job", 0) or 0):
-                found[job] = failure
+    found = {failure.job: failure.stored() for failures in holders for failure in failures.values() if failure.job}
     return list(found.values())
 
 
@@ -102,46 +94,46 @@ def _rescanned(read_at: Mapping[str, datetime | None]) -> dict[str, set[int] | N
     return found
 
 
-def _runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each completed run HQ holds, by its id and when GitHub last changed it."""
+def _runs(runs: Iterable[WorkflowRunRecord]) -> list[dict[str, Any]]:
+    """Each completed run HQ holds, by its id and when GitHub last changed it:
+    never one that timed out, which GitHub still says was cancelled, so the
+    controller reads its jobs each time to say it did (``github_failures.go``)."""
 
     return [
-        {"id": run["id"], "updated_at": run["updated_at"]}
+        {"id": run.id, "updated_at": iso(run.updated_at)}
         for run in runs
-        if run.get("status") == "completed" and run.get("id") and run.get("updated_at")
+        if run.status == "completed" and run.conclusion != "timed_out" and run.id and run.updated_at
     ]
 
 
-def _releases(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _releases(record: RepositoryRecord) -> list[dict[str, Any]]:
     """Each release HQ holds whose commit was read: only a release's carries a subject."""
 
     return [
         {
-            "sha": deployment.get("sha", ""),
-            "url": deployment.get("url", ""),
-            "approved_by": None
-            if Deployment.model_validate(deployment).awaiting
-            else deployment.get("approved_by", ""),
-            "subject": deployment["subject"],
-            "pull_request": deployment.get("pull_request"),
+            "sha": deployment.sha,
+            "url": deployment.url,
+            "approved_by": None if deployment.awaiting else deployment.approved_by,
+            "subject": deployment.subject,
+            "pull_request": deployment.pull_request.stored() if deployment.pull_request else None,
         }
-        for deployment in record.get("deployments") or ()
-        if deployment.get("subject")
+        for deployment in record.deployments
+        if deployment.subject
     ]
 
 
-def _apps(record: Mapping[str, Any]) -> dict[str, Any] | None:
+def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     """The Compose layout HQ holds and the head commit it was read at, None
     where none was read."""
 
-    head = str((record.get("head") or {}).get("sha", "") or "")
-    if not head or not record.get("compose"):
+    head = record.head.get("sha", "")
+    if not head or not record.compose:
         return None
     return {
         "head": head,
-        "compose": record["compose"],
-        "compose_images": record.get("compose_images") or [],
-        "builds": record.get("builds") or [],
+        "compose": record.compose,
+        "compose_images": record.compose_images,
+        "builds": record.builds,
     }
 
 
@@ -152,45 +144,44 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     read saw, read longest ago first, the order the controller reads due ones
     in.
 
-    A held record the reading's schema refuses was stored under an older
-    contract, so it is due at once: carried, it would stand as current.
+    A stored record the reading's schema refuses, one of an older contract,
+    is not held (``ProviderInventory.loaded``), so the controller reads that
+    repository in full.
     """
 
     now = now or timezone.now()
-    reading = OBSERVATIONS[REPOSITORY_KIND]
-    runs, pulls = _records(WORKFLOW_RUN_KIND), _records(PULL_REQUEST_KIND)
+    runs, pulls = _records(WorkflowRunRecord), _records(PullRequestRecord)
     # One App connection reads each repository, so one record holds it.
-    repositories = {name: records[0] for name, records in _records(REPOSITORY_KIND).items() if name}
-    rescanned = _rescanned({name: moment(record.get("read_at")) for name, record in repositories.items()})
+    repositories = {name: records[0] for name, records in _records(RepositoryRecord).items() if name}
+    rescanned = _rescanned({name: record.read_at for name, record in repositories.items()})
     held: list[dict[str, Any]] = []
     for name, record in repositories.items():
-        read_at = moment(record.get("read_at"))
         open_pulls = pulls.get(name, [])
         told = rescanned.get(name, set())
         held.append(
             {
                 "repository": name,
-                "fingerprint": str(record.get("fingerprint", "") or ""),
-                "due": due(name, read_at, now) or bool(reading.record.clean([record])[1]),
+                "fingerprint": record.fingerprint,
+                "due": due(name, record.read_at, now),
                 "failures": _failures(
-                    (record.get("checks") or {}).get("failures"),
-                    *(run.get("failures") for run in runs.get(name, [])),
-                    *((pull.get("checks") or {}).get("failures") for pull in open_pulls),
+                    record.checks.failures,
+                    *(run.failures for run in runs.get(name, [])),
+                    *(pull.checks.failures for pull in open_pulls if pull.checks),
                 ),
                 "pulls": [
                     {
-                        "number": pull["number"],
-                        "head": pull.get("head", ""),
-                        "check_runs": pull.get("check_runs", []),
-                        "code_scanning": pull["alerts"]["code_scanning"],
+                        "number": pull.number,
+                        "head": pull.head,
+                        "check_runs": [run.stored() for run in pull.check_runs],
+                        "code_scanning": pull.alerts["code_scanning"],
                     }
                     for pull in open_pulls
-                    if "code_scanning" in (pull.get("alerts") or {}) and told is not None and pull["number"] not in told
+                    if "code_scanning" in pull.alerts and told is not None and pull.number not in told
                 ],
                 "runs": _runs(runs.get(name, [])),
                 "releases": _releases(record),
                 "apps": _apps(record),
-                "read_at": read_at or datetime.min.replace(tzinfo=now.tzinfo),
+                "read_at": record.read_at or datetime.min.replace(tzinfo=now.tzinfo),
             }
         )
     held.sort(key=lambda entry: entry.pop("read_at"))

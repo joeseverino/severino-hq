@@ -27,7 +27,7 @@ A reading is declared once, in its source's module under
 ```python
 class WorkerRecord(ObservationRecord):
     name: str
-    domains: tuple[str, ...] = ()
+    domains: tuple[Hostname, ...] = ()
     subdomain: str = ""
 
 
@@ -37,7 +37,6 @@ ObservationSpec(
     "Worker",
     WorkerRecord,
     requires=(Cloudflare.WORKERS_SCRIPTS_READ, Cloudflare.ACCOUNT_ANALYTICS_READ),
-    hostnames=worker_addresses,
     title=lambda record: record.get("name", ""),
     relation="Runs on Worker",
 )
@@ -120,20 +119,25 @@ Rules:
   image) is refused as `unoffered`: a limit no permission lifts, so the kind
   still reads **Readable**, counts toward no connection's state, and says the
   part beneath it.
-- **Join keys are declared.** `hostnames`, `machines`, `addresses` and
-  `containers` are how a reading attaches to a machine, a service, a zone or a
-  container. Nothing else parses records to join them. `hostnames` are DNS
-  names and `machines` machine names, typed apart as a Kubernetes kind and
+- **A join key is a member's type.** A record attaches to a machine, a
+  service, a zone or a container through the members typed as what they name
+  (`hq/domains/control_plane/observations/join_keys.py`): `Hostname`,
+  `MachineName`, `Address`, `ContainerName`, `PublicKey`, `DeviceId`, and
+  `Upstream`, the host a record forwards to. Typing the member is the whole
+  declaration, for a reading and for a kind HQ declares alike, and nothing else
+  parses records to join them. A key that takes work to say (a redirect's names
+  only while it is on) is a property of the record whose answer is typed the
+  same way. A DNS name and a machine's name are apart, as a Kubernetes kind and
   name are: a reading about the DNS name `homebox` never joins the machine
-  `homebox`, nor the other way round.
+  `homebox`, nor the other way round. A tailnet device is its id, so two that
+  share a hostname stay two.
 - **A reading says what it is to its subject.** `relation` is a short
   present-tense phrase shown beside the record's title: "Served by Pages
-  project", "Behind Access". `address_relation` replaces it when the record
-  joined through `addresses` (a tunnel publishes a hostname; a machine at its
-  origin address runs its connector), and `container_relation` from a
-  container's side ("On network"). Blank falls back to `relation`, then to the
+  project", "Behind Access". `relations` replaces it for a join
+  through one kind of key: a tunnel publishes a hostname, and a machine at its
+  origin address runs its connector; a container is on a network. Blank falls back to `relation`, then to the
   label. Every registered reading sets one; a test enforces it. A reading
-  whose record is the container itself (`is_container`, a container's
+  whose record is the container it names (`ThisContainer`, a container's
   runtime) joins a declared container's node alone, since the machine already
   runs that container; one nothing declares stays on its machine.
 - **A reading can link out.** `console` builds the provider console page from
@@ -169,7 +173,7 @@ Rules:
   hands one hostname on (a tunnel's ingress service). `restricts` marks a gate
   in front of what it names (Cloudflare Access, an NPM access list).
 - **A reading no subject joins is shown on its connection.** One that declares
-  no join key (`ObservationSpec.joins` is false) reaches no other page, so the
+  no join key (`ObservationSpec.joins_by` is empty) reaches no other page, so the
   connection's row names its newest record on its open line, with its
   `describe` and when it happened: the latest by `at` (an upload, a run's end),
   or its one record. Such a reading words what its records found through
@@ -403,7 +407,7 @@ pages when the record names that release.
 reading to a subject calls it; nothing else parses a record to join it.
 
 ```python
-from hq.platform.application.facts import Subject, readings, inventory_about
+from hq.platform.application.facts import Subject, readings
 
 subject = Subject.of(hostnames=("app.example.com",))  # a service
 subject = Subject.of(machines=names, addresses=addrs)  # a machine (Machine.subject)
@@ -412,7 +416,7 @@ subject = Subject.of(zones=("example.com",))  # a domain: every name under it
 index = readings()  # every connected reading, indexed once per projection
 index.about(subject, facets=("certificate",))  # joined records: relation, title, expires, issuer, age
 index.unread(facets=("certificate",))  # refused kinds, with the reason and requires
-inventory_about("cloudflare.zone", subject)  # resource inventory, joined the same way
+index.records("cloudflare.zone", ZoneRecord, subject)  # one kind's typed records, joined the same way
 ```
 
 A hostname key joins exactly, a wildcard key one label below it, and a zone
@@ -511,8 +515,8 @@ says who it admits, worst first:
   it. HQ reads that the gate exists, not what its policy admits.
 - **private**: the answer is on the tailnet or the home network, or a proxy on
   the route admits only those. A private route says who it admits as its reach
-  (`reach.Reach`): tailnet only, or the home network and tailnet when any
-  answer is a local address. A proxy's access list whose rules HQ read narrows
+  (`reach.Reach`): tailnet only, or the home network when any answer is a
+  local address. A proxy's access list whose rules HQ read narrows
   that and never widens it (`reach.admitted_network`): a local or public answer
   behind a list admitting only tailnet ranges reads tailnet only, and the
   detail names the list. That wording is the one the service page's header,
@@ -618,8 +622,7 @@ answer as the machine page and the services list.
 Nothing in the topology names a provider to draw its edges. They follow from
 the declarations:
 
-- A reading joins its subject through the `hostnames`, `machines`,
-  `addresses`, `containers` and `keys` its spec declares. A machine's keys are
+- A reading joins its subject through the members its record types as keys. A machine's keys are
   its names, its addresses and its tailnet device's lock key (`Machine.subject`). The edge comes from the connection that read
   it, labeled with the reading's `relation` and carrying its kind, its age and
   each record as a linked entity; it exists only while the reading does. A
@@ -661,7 +664,7 @@ edge takes its phrase from the reading's `relation` and its rank from its facet
 facet (Access) last. Each item is a linked entity, with the connection that
 read it and when.
 
-A declared container is a subject keyed by `contract.container_key`, so every
+A declared container is a subject keyed by `join_keys.container_key`, so every
 Docker reading that names it (its networks, mounts, image, runtime and compose
 project) joins to it as it joins to its machine. The machine page's Docker
 bands (environment, compose projects, networks, where data lives, images) and
@@ -1118,7 +1121,7 @@ the App's registration where no installation grants them.
 What a machine does for the estate is derived from the tailnet readings by the
 rules in `hq.platform.application.machine_roles.ROLES`. An exit node has both
 default routes approved, read from its routes alone by
-`Presence.exit_node_approved`, which the machine page's Tailnet card and the
+`TailnetDeviceRecord.exit_node_approved`, which the machine page's Tailnet card and the
 tailnet findings read too. The tailnet DNS server holds an address the
 policy names as a nameserver. The machine list, the machine page's Serves card
 and search read `Machine.roles`.

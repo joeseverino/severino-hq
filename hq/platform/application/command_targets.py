@@ -6,6 +6,7 @@ from typing import Any
 
 lazy from django.apps import apps
 
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.errors import UpstreamUnavailable
 
 from .capabilities import CapabilitySpec
@@ -16,12 +17,14 @@ from .field_masks import WHOLE_RECORD
 from .integration_specs import ON_ITS_PAGE, ResourceSpec
 from .integrations import held_graph
 from .json_schemas import fields
+from .labels import any_of, one
 from .projection import MAX_PAGE_SIZE
 from .record_errors import RecordNotFound
 from .resources import ResourceError, get_resource, list_resource, resource_registry
 from .security import AuthorizationError, Capability, Principal
 lazy from . import references
 lazy from .domains import domain_navigation
+lazy from .page_reads import here
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +84,18 @@ def capability_target_options(
         principal=principal,
         query=dict(kind.query),
     )
+
+
+def as_here(spec: CapabilitySpec) -> CapabilitySpec:
+    """``spec`` in a page's words: its target called only by the kinds of it the install has."""
+
+    kinds = spec.target.kinds if spec.target else ()
+    held = tuple(kind for kind in kinds if here((kind,)))
+    if spec.target is None or held in ((), kinds):
+        return spec
+    noun = any_of(PROVIDERS[kind].label for kind in held)
+    label = spec.label.replace(one(spec.target.noun), one(noun))
+    return replace(spec, target=replace(spec.target, noun=noun), label=label)
 
 
 def starting_page(spec: CapabilitySpec) -> tuple[str, str] | None:
@@ -191,8 +206,8 @@ def resource_options(
             for option, (value, item) in zip(options, items.items(), strict=True)
         ]
     )
-    # By name, and those of one name in the order their list holds them.
-    named = sorted(zip(options, called, strict=True), key=lambda pair: pair[0].label.casefold())
+    # By type, then name, and those of one name in the order their list holds them.
+    named = sorted(zip(options, called, strict=True), key=lambda pair: (pair[0].group, pair[0].label.casefold()))
     return tuple(replace(option, label=label) for option, label in named)
 
 

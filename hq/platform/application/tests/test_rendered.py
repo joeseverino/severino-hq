@@ -30,7 +30,7 @@ from hq.platform.core import example_estate, revisions
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
-from ..pages import RecordListMixin, RecordPageMixin
+from ..record_pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
 from .addresses import address
 
@@ -197,16 +197,12 @@ def _onward(links, seen: set[str]):
         yield parts.path
 
 
-@tag("walk")
-class RenderedPageTests(SignedInTestCase):
-    # The failure is the list of what the pages got wrong, said whole.
-    maxDiff = None
+class Crawl:
+    """Every page the signed-in ``client`` reaches from the routes that take no argument."""
 
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        with throwaway_media():
-            example_estate.seed()
+    # What each page is read into, and whether it is asked over HTTPS.
+    page_type = _Page
+    secure = False
 
     def crawl(self, refused: list[str]):
         routes = set(_page_routes())
@@ -217,7 +213,7 @@ class RenderedPageTests(SignedInTestCase):
             if path in seen or SKIPPED.search(path):
                 continue
             seen.add(path)
-            response = self.client.get(path)
+            response = self.client.get(path, secure=self.secure)
             if response.status_code in {301, 302, 303, 307, 308}:
                 queue.append(urlsplit(response["Location"]).path)
                 continue
@@ -230,7 +226,7 @@ class RenderedPageTests(SignedInTestCase):
             if "text/html" not in response.get("Content-Type", ""):
                 continue
             html = response.content.decode()
-            page = _Page()
+            page = self.page_type()
             page.feed(html.replace("<wbr>", ""))  # a place a name may break parts no word
             if page.styled:
                 refused.append(f"{path}: writes a style the policy refuses: {', '.join(page.styled[:5])}")
@@ -244,6 +240,18 @@ class RenderedPageTests(SignedInTestCase):
         """Whether the crawl goes on from the page at ``at`` to the one it links at ``to``."""
 
         return True
+
+
+@tag("walk")
+class RenderedPageTests(Crawl, SignedInTestCase):
+    # The failure is the list of what the pages got wrong, said whole.
+    maxDiff = None
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        with throwaway_media():
+            example_estate.seed()
 
     def assert_reached(self, crawled: set[str]) -> None:
         # A page of each record kind, and each kind's list, is reached from the pages, not listed.

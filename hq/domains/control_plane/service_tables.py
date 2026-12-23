@@ -27,8 +27,6 @@ from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
 from hq.platform.core.templatetags.status_tags import drift_tip
 
-from .cells import run
-
 
 def services_table(
     groups: Sequence[tuple[str, Sequence[tuple[Any, RowMark | None, RowOrder | None]]]],
@@ -79,7 +77,7 @@ def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[
         *(_facet(service, by_id[facet_id]) if facet_id in by_id else Cell() for facet_id in facets),
         _runs_on(service),
         *((_project(service),) if projects else ()),
-        run(health),
+        Cell.saying(Listed(*health)),
     )
 
 
@@ -193,7 +191,7 @@ def parts_table(parts: Sequence[Any], *, read_only: bool, here: str) -> DataTabl
                 (
                     Cell(part.label),
                     _part_name(part),
-                    run(_part_states(part)),
+                    Cell.saying(Listed(*_part_states(part))),
                     Cell(part.consequence, muted=True),
                     _read_from(part),
                 ),

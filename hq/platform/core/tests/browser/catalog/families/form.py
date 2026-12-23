@@ -5,6 +5,7 @@ from typing import Any
 from django import forms
 
 from hq.platform.application.adoption import ONLY_READS, WriteGap
+from hq.platform.application.page_body import Form
 from hq.platform.core.part_examples.forms import TOGGLES, ExampleChoices, ExampleFiles, ExampleForm
 from hq.platform.core.template_parts import Example
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -66,26 +67,29 @@ class _ExampleNaming(forms.Form):
 
 
 ENTRIES = {
-    # The form page's card (form_page.html) with fields and what saving does,
-    # one with no fields, which is its closing row alone, and a form that asks
+    # A page that is one form, with fields and what saving does, and one with
+    # no fields, which is its closing row alone; a form that asks
     # (partials/_form.html method="get"), one question on its button's line,
     # once more with its help and an error under them; a new option of either
     # comes with an entry here.
     "form/page": Example(
-        '{% include "form_page.html#form_card" %}',
-        {
-            "form": ExampleForm(),
-            "form_verb": "Add example",
-            "cancel_url": "#",
-            "form_note": "An example note on what saving does, long enough to wrap on a phone.",
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Form(
+                    ExampleForm(),
+                    "Add example",
+                    cancel="#",
+                    note="An example note on what saving does, long enough to wrap on a phone.",
+                ),
+            )
         },
     ),
     "form/page-fieldless": Example(
-        '{% include "form_page.html#form_card" %}', {"form": _NoFields(), "form_verb": "Run example", "cancel_url": "#"}
+        "{% page_sections sections %}", lambda: {"sections": (Form(_NoFields(), "Run example", cancel="#"),)}
     ),
     "form/page-pairs": Example(
-        '{% include "form_page.html#form_card" %}',
-        {"form": _ExampleRange(), "form_verb": "Add example", "cancel_url": "#"},
+        "{% page_sections sections %}", lambda: {"sections": (Form(_ExampleRange(), "Add example", cancel="#"),)}
     ),
     # A form whose connection cannot make the change (`gap`): its verb drawn
     # unusable, with what it needs beside it.
@@ -205,12 +209,11 @@ ENTRIES = {
     # A file field that takes a drop: as it is first drawn, and sent with
     # nothing in it.
     "form/dropzone": Example(
-        '{% section "Example import" %}{% include "partials/_dropzone.html" with field=form.exports '
-        'title="Drop example exports here" hint="CSV or JSON, several at once" %}{% endsection %}',
+        '{% section "Example import" %}{{ form.exports.as_field_group }}{% endsection %}',
         {"form": ExampleFiles()},
     ),
     "form/dropzone-errors": Example(
-        '{% section "Example import 2" %}{% include "partials/_dropzone.html" with field=form.exports %}{% endsection %}',
+        '{% section "Example import 2" %}{{ form.exports.as_field_group }}{% endsection %}',
         {"form": ExampleFiles(data={})},
     ),
 }

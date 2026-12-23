@@ -326,8 +326,8 @@
      and two charts on one page stop matching. Bar and line charts draw their
      type as HTML over the plot, so they are exempt.
 
-     There is deliberately no matching floor: `.two-col` lays out at
-     `minmax(320px, 1fr)`, so a floor would only ever add a scrollbar. Label
+     There is deliberately no matching floor, which would only ever add a
+     scrollbar: a flow keeps a chart's card wide enough. Label
      collision is instead measured: `Chart.half_at` sums the width the labels
      need, and a container query asks how wide the card is. */
   --chart-max: 640px;

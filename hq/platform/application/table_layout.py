@@ -152,16 +152,17 @@ class TableFacts:
     levels: dict[int, int] = field(default_factory=dict)
 
 
-def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
+def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = ()) -> TableFacts:
     """What each cell says of itself that its heading cannot: whether it is
     blank and whether its whole column is, its kind and the width its
     column leaves at, and where a long one is clamped; a group's span; and
-    each row's open line."""
+    each row's open line. ``unheaded`` are the kinds of the columns of a table with
+    no headings to declare them."""
 
     table = TableFacts()
     heads = [row.cells for row in rows if row.section == "thead"]
     records = [row for row in rows if row.section == "tbody"]
-    kinds = _kinds(heads, records)
+    kinds = _kinds(heads, records, unheaded)
     # A table of row headers and no headings is a list of labels and
     # values: no column names its rows.
     named = -1 if not heads and kinds.get(0) == "status" else _kept_naming_column(heads)
@@ -171,7 +172,8 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     # (tables.css): its last row of headings, or with none its widest
     # row, less the columns with nothing in any row.
     counted = heads[-1] if heads else max((row.cells for row in records), key=len, default=[])
-    if (columns := min(COUNTED, sum(index not in empty for index in range(len(counted))))) > 1:
+    drawn = sum(index not in empty for index in range(len(counted)))
+    if (columns := min(COUNTED, drawn)) > 1:
         table.marks.append(f' data-columns="{columns}"')
     # Of those, the ones a narrow box does not draw (`wide-only`), and the
     # columns of a row's choices, which it stands each on a line of its own
@@ -240,7 +242,9 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
         named_by_identifier=kinds.get(named) == "identifier",
         apart=set(fielded) | wide | empty | does | set(_left(levels)),
     )
-    if columns > 1 and (narrow := min(columns - 1, len((wide | set(fielded) | set(lined)) - empty))):
+    # What stands of every column, taken off the count above, which stops at `COUNTED`.
+    stand = max(1, drawn - len((wide | set(fielded) | set(lined)) - empty))
+    if (narrow := columns - stand) > 0:
         table.marks.append(f' data-wide-columns="{narrow}"')
     # A table whose rows can hold anything back (a column that leaves, a
     # value a narrow box clamps, a part only the open line shows, a fold)
@@ -568,17 +572,17 @@ def _moved(cell: CellFacts, kind: str) -> list[Moved]:
     return [part for part in cell.moved if part.kind == kind]
 
 
-def _kinds(heads: list[list[CellFacts]], body: list[RowFacts]) -> dict[int, str]:
+def _kinds(heads: list[list[CellFacts]], body: list[RowFacts], unheaded: Sequence[str]) -> dict[int, str]:
     """Each column's kind, by place, from the heading that declares it. A
     column of a row's actions is its controls whatever its heading says, so
-    they keep one line. A table with no headings is read off its rows, where
-    a row's header is held to what it says."""
+    they keep one line. A table with no headings is read off its columns'
+    declarations and its rows, where a row's header is held to what it says."""
 
     actions = {place for row in body for place, cell in _placed(row) if "row-actions" in cell.classes}
     if heads:
         declared = {index: cell.kind for cells in heads for index, cell in enumerate(cells) if cell.kind}
         return declared | dict.fromkeys(actions, "control")
-    kinds: dict[int, str] = {}
+    kinds = {at: kind for at, kind in enumerate(unheaded) if at and kind != "prose"}
     for row in body:
         for index, cell in enumerate(row.cells):
             if "row-actions" in cell.classes or cell.kind == "control":
@@ -610,10 +614,9 @@ def _naming_column(heads: list[list[CellFacts]]) -> int:
 
 
 def _empty_columns(heads: list[list[CellFacts]], named: int, body: list[RowFacts]) -> set[int]:
-    """The columns with a heading and nothing in any row. Never the column that
-    names the row."""
+    """The columns with nothing in any row. Never the column that names the row."""
 
-    width = max((len(cells) for cells in heads), default=0)
+    width = max((len(cells) for cells in heads or [row.cells for row in body]), default=0)
     empty = set()
     for index in range(named + 1, width):
         cells = [row.cells[index] for row in body if index < len(row.cells)]

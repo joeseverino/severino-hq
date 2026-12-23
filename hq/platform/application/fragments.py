@@ -22,8 +22,8 @@ from django.utils.cache import patch_vary_headers
 
 HEADER = "X-Fragment"
 
-# A partial's name is a template identifier; anything else names no part.
-_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+# A partial's name is a template identifier, and a section's its id; anything else names no part.
+_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 # A validator: what the answer was derived from, then the second it stops holding.
 # Weak when it comes back, because the compressor weakens what it compresses.
@@ -158,6 +158,8 @@ if TYPE_CHECKING:
     # What the template view it is mixed into answers. Django's own mixin, taken as
     # a base, would leave a view that names a form view first no method order.
     class _TemplateView:
+        template_name: str | None
+
         def get_template_names(self) -> list[str]:
             raise NotImplementedError
 

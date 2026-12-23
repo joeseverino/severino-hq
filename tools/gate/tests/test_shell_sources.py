@@ -1,34 +1,27 @@
-"""The shell gate and fast recognize the same scripts and enforce the same contracts."""
+"""The shell scripts the gate checks, and what ShellCheck cannot tell of them."""
 
 import io
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest import mock
 
 from django.test import SimpleTestCase
 
-from tools.gate import chain, fast
 from tools.gate.shell_sources import main, violations
 from tools.gate.tests.base import fixture_git
 
 
 class ShellSourceTests(SimpleTestCase):
-    def test_changed_and_deleted_sources_include_only_a_shell_first_line(self):
+    def test_of_the_files_handed_it_lists_each_whose_first_line_is_a_shells(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        git = fixture_git(root)
-        git("init", "-q")
-        gone = root / "gone"
-        gone.write_bytes(b"#!/usr/bin/env bash\necho deleted\n")
-        git("add", "gone")
-        git("commit", "-qm", "base")
-        gone.unlink()
         (root / "-new script").write_bytes(b"#!/bin/dash -e\n")
         (root / "library").write_bytes(b"# shellcheck shell=sh\n")
         (root / "data").write_bytes(b"\xff\n#!/bin/sh\n")
-        with mock.patch.object(chain, "ROOT", root):
-            selected = fast.shell_files(["-new script", "data", "library", "gone", "missing"], "HEAD")
-        self.assertCountEqual(selected, ["-new script", "library", "gone"])
+        (root / "left out").write_bytes(b"#!/bin/sh\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["-new script", "data", "library", "gone"], root), 0)
+        self.assertCountEqual(out.getvalue().splitlines(), ["-new script", "library"])
 
     def test_lint_lists_new_scripts_reads_workflows_and_refuses_a_name_shellcheck_cannot_take(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -45,7 +38,7 @@ class ShellSourceTests(SimpleTestCase):
         (workflows / "ci.yml").write_bytes(b"jobs:\n  run: gh api repos/o/r/actions/runs/1/jobs\n")
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            listed = main(root)
+            listed = main(root=root)
         self.assertEqual(listed, 1)
         self.assertCountEqual(out.getvalue().split(), ["new", "tracked"])
         self.assertIn(".github/workflows/ci.yml:2", err.getvalue())
@@ -54,7 +47,7 @@ class ShellSourceTests(SimpleTestCase):
         (root / "two\nlines").write_bytes(b"#!/bin/sh\n")
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            listed = main(root)
+            listed = main(root=root)
         self.assertEqual(listed, 1)
         self.assertIn("ShellCheck needs one path per line. Rename 'two\\nlines'.", err.getvalue())
         self.assertCountEqual(out.getvalue().split(), ["new", "tracked"])

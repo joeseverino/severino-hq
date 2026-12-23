@@ -1,9 +1,8 @@
-"""A person's role comes from their identity provider's groups, resolved at each sign-in and renewal."""
+"""Whose account a sign-in reaches, and the role their groups give them: resolved at each sign-in and renewal."""
 
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import SuspiciousOperation
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -13,7 +12,7 @@ from hq.domains.control_plane.models import DashboardConfiguration
 from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.application import roles
 from hq.platform.application.appearance import theme_for
-from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.linked_accounts import SIGN_IN as SIGN_IN_ACCOUNT, bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, web_principal
@@ -21,7 +20,7 @@ from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog, PersonRole
 from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.test_runner import no_default_role
-from hq.platform.core.testing import person
+from hq.platform.core.testing import operator, person
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
 
 User = get_user_model()
@@ -36,18 +35,13 @@ SIGN_IN = override_settings(
 )
 
 
-def _backend() -> HQOIDCAuthenticationBackend:
-    """A backend partway through a sign-in, as ``authenticate()`` leaves it."""
+def _signed_in(subject, **claims):
+    """The user the backend signs ``subject`` in as, the provider's userinfo answering ``claims``."""
 
+    claims = {"sub": subject, "groups": ["admins"], **claims}
     backend = HQOIDCAuthenticationBackend()
+    # Partway through a sign-in, as ``authenticate()`` leaves it.
     backend.request = type("Request", (), {"session": {}})()
-    return backend
-
-
-def _signed_in(claims):
-    """The user the backend signs ``claims`` in as, the provider's userinfo answering ``claims``."""
-
-    backend = _backend()
     with patch.object(HQOIDCAuthenticationBackend, "get_userinfo", return_value=claims):
         return backend.get_or_create_user("access-token", "id-token", claims)
 
@@ -58,48 +52,76 @@ def _role(user) -> str:
 
 
 @SIGN_IN
-class ResolvedRoleTests(TestCase):
-    def test_each_group_gives_the_role_its_entry_names(self):
-        with no_default_role():
-            operator = _signed_in({"sub": "subject-1", "preferred_username": "joe", "groups": ["admins"]})
-            viewer = _signed_in({"sub": "subject-2", "preferred_username": "kim", "groups": ["family"]})
+class AccountTests(TestCase):
+    """The subject finds the account it signed in to before; until then, only an address the provider verified."""
 
-        self.assertEqual((_role(operator), _role(viewer)), ("operator", "viewer"))
-
-    def test_the_highest_role_among_a_persons_groups_wins(self):
-        with no_default_role():
-            user = _signed_in({"sub": "subject-1", "preferred_username": "joe", "groups": ["family", "admins"]})
-
-        self.assertEqual(_role(user), "operator")
-
-    def test_an_unknown_group_or_none_is_refused_and_writes_no_role(self):
-        backend = _backend()
-        for case, claims in (
-            ("an unknown group", {"groups": ["strangers"]}),
-            ("no groups claim", {}),
-            ("groups that is not a list", {"groups": "admins"}),
+    def test_only_a_verified_address_introduces_a_subject_and_then_the_subject_alone_decides(self):
+        joe = operator(username="joe", email="joe@example.com")
+        sam = operator(username="sam", email="sam@example.com")
+        named = {"preferred_username": "joe", "email": "JOE@example.com"}
+        verified = {"email_verified": True}
+        for case, subject, claims, reached in (
+            ("a matching name", "subject-1", {"preferred_username": "joe"}, None),
+            ("an address nobody verified", "subject-2", named, None),
+            ("an address said to be unverified", "subject-3", {**named, "email_verified": False}, None),
+            ("a verification that is no yes", "subject-4", {**named, "email_verified": "true"}, None),
+            ("a verified address", "subject-5", {"email": "Joe@Example.com", **verified}, joe),
+            # Renamed at the provider, to another person's name and address.
+            ("the subject again, renamed", "subject-5", {**named, "preferred_username": "sam"}, joe),
+            ("a stranger with a bound address", "subject-6", {**named, **verified}, None),
+            ("another account's verified address", "subject-7", {"email": "sam@example.com", **verified}, sam),
         ):
-            with self.subTest(case), no_default_role():
-                self.assertFalse(backend.verify_claims({"sub": "subject-1", "preferred_username": "joe", **claims}))
-                with self.assertRaises(SuspiciousOperation):
-                    _signed_in({"sub": "subject-1", "preferred_username": "joe", **claims})
-        self.assertFalse(User.objects.exists())
+            with self.subTest(case):
+                user = _signed_in(subject, **claims)
 
-    def test_a_changed_role_is_audited(self):
-        claims = {"sub": "subject-1", "preferred_username": "joe", "groups": ["admins"]}
-        with no_default_role():
-            user = _signed_in(claims)
-        _signed_in({**claims, "groups": ["family"]})
+                if reached is None:
+                    self.assertNotIn(user, (joe, sam))
+                else:
+                    self.assertEqual(user, reached)
+                account = user.linked_accounts.get(provider=SIGN_IN_ACCOUNT)
+                self.assertEqual(account.login, sign_in_subject(ISSUER, subject))
 
-        self.assertEqual(_role(user), "viewer")
-        changed = AuditLog.objects.get(object_type=audited_labels()[PersonRole], action=AuditLog.Action.UPDATED)
+    def test_an_address_is_kept_only_when_the_provider_verified_it(self):
+        for email, verified, kept in (
+            ("typed@example.com", False, ""),
+            ("sam@example.com", True, "sam@example.com"),
+            ("taken@example.com", False, "sam@example.com"),
+            ("new@example.com", True, "new@example.com"),
+        ):
+            with self.subTest(email=email):
+                user = _signed_in("subject-1", preferred_username="sam", email=email, email_verified=verified)
+                user.refresh_from_db()
+                self.assertEqual(user.email, kept)
+
+    def test_a_sign_in_links_the_accounts_it_claims_until_it_no_longer_does_and_never_another_persons(self):
+        sam = {"preferred_username": "sam", "github": "example-user"}
+        first = _signed_in("subject-1", **sam, tailscale_principal=" operator@passkey ")
+        with self.assertLogs("severino.auth", "WARNING"):
+            second = _signed_in("subject-2", **{**sam, "preferred_username": "kim"})
+
+        links = dict(first.linked_accounts.exclude(provider=SIGN_IN_ACCOUNT).values_list("provider", "login"))
+        self.assertEqual(links, {"github": "example-user", "tailscale": "operator@passkey"})
+        self.assertFalse(second.linked_accounts.exclude(provider=SIGN_IN_ACCOUNT).exists())
+
+        _signed_in("subject-1", **sam, tailscale_principal=["operator@passkey"])
+        self.assertFalse(first.linked_accounts.filter(provider="tailscale").exists())
+
+
+@SIGN_IN
+class ResolvedRoleTests(TestCase):
+    def test_a_persons_highest_group_gives_their_role_and_a_change_of_it_is_audited(self):
+        for groups, role in ((["family"], "viewer"), (["family", "admins"], "operator"), (["family"], "viewer")):
+            with self.subTest(groups=groups), no_default_role():
+                user = _signed_in("subject-1", preferred_username="joe", groups=groups)
+                self.assertEqual(_role(user), role)
+
+        changed = AuditLog.objects.filter(object_type=audited_labels()[PersonRole], action=AuditLog.Action.UPDATED)
         # The person is named in the row itself, so it outlives their account.
         self.assertEqual(
-            (changed.metadata["changes"]["role"], changed.metadata["actor"]), (["operator", "viewer"], "joe")
+            [(row.metadata["changes"]["role"], row.metadata["actor"]) for row in changed.order_by("pk")],
+            [(["viewer", "operator"], "joe"), (["operator", "viewer"], "joe")],
         )
 
-
-class RoleSettingTests(TestCase):
     def test_an_entry_without_a_known_role_stops_hq(self):
         for entries in (["admins"], ["admins=owner"], ["=operator"], ["admins=operator", "admins=viewer"]):
             with self.subTest(entries=entries), self.assertRaises(RuntimeError):
@@ -107,19 +129,17 @@ class RoleSettingTests(TestCase):
 
 
 class WebPrincipalTests(TestCase):
-    def test_a_person_with_no_role_holds_nothing(self):
-        user = person(username="example-person")
+    def test_a_role_permits_what_it_names_and_no_role_nothing(self):
+        nobody, viewer = person(username="example-person"), User.objects.create_user("example-viewer")
+        roles.assign(viewer, Role.VIEWER)
+        principal = web_principal(User.objects.get(pk=viewer.pk))
 
-        self.assertEqual(web_principal(user).capabilities, frozenset())
-
-    def test_a_viewer_reads_and_cannot_write(self):
-        user = User.objects.create_user("example-person")
-        roles.assign(user, Role.VIEWER)
-        principal = web_principal(User.objects.get(pk=user.pk))
-
+        self.assertEqual(web_principal(nobody).capabilities, frozenset())
         self.assertTrue(principal.permits(Capability.READ))
-        self.assertFalse(principal.permits(Capability.MANAGE_INFRASTRUCTURE))
-        self.assertFalse(principal.permits("write_projects"))
+        for write in (Capability.MANAGE_INFRASTRUCTURE, "write_projects"):
+            self.assertFalse(principal.permits(write))
+        with no_default_role():
+            self.assertEqual(_role(User.objects.create_superuser("example-admin")), "operator")
 
     def test_a_viewer_chooses_their_own_theme_and_not_the_dashboard_everyone_shares(self):
         user = User.objects.create_user("example-person")
@@ -131,12 +151,6 @@ class WebPrincipalTests(TestCase):
 
         self.assertEqual(theme_for(User.objects.get(pk=user.pk)), "dark")
         self.assertFalse(DashboardConfiguration.objects.filter(weather_label="Outside").exists())
-
-    def test_a_new_superuser_operates_hq(self):
-        with no_default_role():
-            user = User.objects.create_superuser("example-admin")
-
-        self.assertEqual(_role(user), "operator")
 
     def test_one_request_reads_the_role_at_most_once(self):
         user = User.objects.create_user("example-person")
@@ -165,90 +179,71 @@ class CallbackMixin:
                 "get_token",
                 return_value={"id_token": id_token or _id_token(sub=SUBJECT), "access_token": "example-access"},
             ),
-            patch.object(HQOIDCAuthenticationBackend, "get_userinfo", return_value=claims),
+            patch.object(HQOIDCAuthenticationBackend, "get_userinfo", return_value=claims) as self.userinfo,
         ):
             return self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": self.STATE})
 
 
 @SIGN_IN
-class RefusalReasonTests(CallbackMixin, TestCase):
+class RefusedSignInTests(CallbackMixin, TestCase):
     """A sign-in HQ refuses lands on the sign-in page saying why, and the audit holds the same reason."""
 
-    def _shown_reason(self, claims) -> str:
-        response = self._callback(claims)
-        page = self.client.get(response["Location"])
-        denied = AuditLog.objects.filter(object_type="Sign-in", action=AuditLog.Action.DENIED).latest("pk")
-        self.assertEqual(page.context["sso_failure"], denied.message)
-        self.assertNotIn("_auth_user_id", self.client.session)
-        return page.context["sso_failure"]
+    PERSON = {"sub": SUBJECT, "preferred_username": "example-person", "groups": ["admins"]}
 
-    def test_a_person_in_no_admitted_group_is_told_so(self):
-        reason = self._shown_reason({"sub": SUBJECT, "preferred_username": "example-person", "groups": ["strangers"]})
+    def test_each_refusal_signs_nobody_in_and_says_why_on_the_page_and_in_the_audit(self):
+        def without(*names, **changed):
+            return {**{name: value for name, value in self.PERSON.items() if name not in names}, **changed}
 
-        # Which groups exist is the operator's to say.
-        self.assertNotIn("strangers", reason)
+        for case, claims, admitted in (
+            ("an unknown group", without(groups=["strangers"]), ROLE_GROUPS),
+            ("no groups", without("groups"), ROLE_GROUPS),
+            ("groups that is not a list", without(groups="admins"), ROLE_GROUPS),
+            ("a host that admits nobody", self.PERSON, {}),
+            ("no name or address", without("preferred_username"), ROLE_GROUPS),
+            ("no subject", without("sub"), ROLE_GROUPS),
+        ):
+            with self.subTest(case), override_settings(SEVERINO_OIDC_ROLE_GROUPS=admitted):
+                response = self._callback(claims)
+                shown = self.client.get(response["Location"]).context["sso_failure"]
 
-    @override_settings(SEVERINO_OIDC_ROLE_GROUPS={})
-    def test_a_host_that_admits_nobody_says_its_settings_name_nobody(self):
-        self._shown_reason({"sub": SUBJECT, "preferred_username": "example-person", "groups": ["admins"]})
+                denied = AuditLog.objects.filter(object_type="Sign-in", action=AuditLog.Action.DENIED).latest("pk")
+                self.assertEqual(shown, denied.message)
+                # Which groups exist is the operator's to say.
+                self.assertNotIn("strangers", shown)
+                self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertFalse(User.objects.exists())
 
-    def test_an_answer_naming_no_account_says_so(self):
-        for case, claims in (
-            ("no name or address", {"sub": SUBJECT, "groups": ["admins"]}),
-            ("no subject", {"preferred_username": "example-person", "groups": ["admins"]}),
+    def test_a_refusal_while_signed_in_ends_the_session(self):
+        user = User.objects.create_user("example-person")
+        bind_sign_in(user, sign_in_subject(ISSUER, SUBJECT))
+        for case, claims, token in (
+            ("no admitted group", {**self.PERSON, "groups": ["strangers"]}, _id_token(sub=SUBJECT)),
+            ("a token for another client", self.PERSON, _id_token(sub=SUBJECT, aud="example-other")),
         ):
             with self.subTest(case):
-                self._shown_reason(claims)
+                self.client.force_login(user, backend=BACKEND)
+                response = self._callback(claims, id_token=token)
 
+                self.assertNotIn("_auth_user_id", self.client.session)
+                self.assertIn(SSO_FAILURE_SESSION_KEY, self.client.session)
+                self.assertIn("sso_failed", response["Location"])
+                self.assertEqual(_role(user), "operator")
+        # A token HQ refuses is never spent on asking the provider who it names.
+        self.userinfo.assert_not_called()
 
-@SIGN_IN
-class RenewalTests(CallbackMixin, TestCase):
-    """A renewal is a sign-in while signed in: it re-resolves the role, and a refusal ends the session."""
+    def test_an_answer_that_names_no_sign_in_of_this_session_ends_nothing(self):
+        user = User.objects.create_user("example-person")
+        self.client.force_login(user, backend=BACKEND)
+        callback = reverse("oidc_authentication_callback")
+        self.client.get(callback)
+        self.assertIn("_auth_user_id", self.client.session)
 
-    def setUp(self):
-        self.user = User.objects.create_user("example-person")
-        bind_sign_in(self.user, sign_in_subject(ISSUER, SUBJECT))
-        self.client.force_login(self.user, backend=BACKEND)
-
-    def _renew(self, *, groups, id_token=None):
-        claims = {"sub": SUBJECT, "preferred_username": "example-person", "groups": groups}
-        return self._callback(claims, id_token=id_token)
-
-    def _signed_in(self) -> bool:
-        return "_auth_user_id" in self.client.session
-
-    def test_a_renewal_in_a_lower_group_keeps_the_session_and_lowers_the_role(self):
-        self._renew(groups=["family"])
-
-        self.assertTrue(self._signed_in())
-        self.assertEqual(_role(self.user), "viewer")
-
-    def test_a_renewal_without_an_admitted_group_ends_the_session(self):
-        response = self._renew(groups=["strangers"])
-
-        self.assertFalse(self._signed_in())
-        self.assertEqual(_role(self.user), "operator")
-        self.assertIn("sso_failed", response["Location"])
-
-    def test_a_renewal_whose_token_is_refused_ends_the_session_and_says_why(self):
-        self._renew(groups=["admins"], id_token=_id_token(sub=SUBJECT, aud="example-other"))
-
-        self.assertFalse(self._signed_in())
-        self.assertIn(SSO_FAILURE_SESSION_KEY, self.client.session)
-
-    def test_a_link_to_the_callback_signs_nobody_out(self):
-        self.client.get(reverse("oidc_authentication_callback"))
-
-        self.assertTrue(self._signed_in())
-
-    def test_an_answer_whose_state_is_gone_asks_again_from_the_page_it_was_for(self):
-        # Two renewals side by side: the session kept the other one's state.
+        # Two sign-ins side by side: the session kept the other one's state.
         session = self.client.session
         session["oidc_states"] = {"example-other": {"nonce": NONCE, "code_verifier": None}}
         session["oidc_login_next"] = "/projects/"
         session.save()
-
-        response = self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": self.STATE})
+        response = self.client.get(callback, {"code": "example", "state": self.STATE})
 
         self.assertRedirects(response, "/projects/", fetch_redirect_response=False)
-        self.assertTrue(self._signed_in())
+        self.assertIn("_auth_user_id", self.client.session)

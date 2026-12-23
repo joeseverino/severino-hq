@@ -1,10 +1,12 @@
 """What a page costs over the bench estate: the same at any size, and nothing derived twice."""
 
 from collections import Counter
+from contextlib import closing
 from datetime import timedelta
+from http import HTTPStatus
 from itertools import count
 
-from django.test import TestCase, override_settings, tag
+from django.test import Client, TestCase, override_settings, tag
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application import readings
@@ -13,9 +15,10 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.tests.host_only import host_only
-from hq.platform.core import page_costs
+from hq.platform.core import page_costs, seeds
 from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.bench_requests import pages
+from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import ServerError
 
 from .estate_sizes import SMALL, at_both_sizes
@@ -30,7 +33,7 @@ class _Numbered(RuntimeError):
         return f"An example check raised, as call {next(self.raised)}."
 
 
-# The pages measured once their derivations are stored.
+# The pages whose cost is held once their derivations are stored; every listed one is held to no repeat.
 STORED_PAGES = (
     "action_item_count",
     "dashboard",
@@ -59,6 +62,22 @@ ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "attent
 READERS = 2
 
 
+def _twice(url: str, sent: list[Counter[str]]) -> dict[str, list[str]]:
+    """Each statement one request of a visit to ``url`` sent twice, by its address."""
+
+    twice = sorted(sql for each in sent for sql in page_costs.repeats(each))
+    return {url: twice} if twice else {}
+
+
+def _repeated(client: Client, urls: list[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for url in urls:
+        answer, sent = page_costs.visits(client, url)
+        assert answer.status_code == HTTPStatus.OK, url
+        found |= _twice(url, sent)
+    return found
+
+
 # Public DNS changes on, so the domain page draws every control its records offer.
 @tag("walk")
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
@@ -77,36 +96,37 @@ class StoredPageBudgetTests(TestCase):
 
     def _costs(
         self, seeded: Seeded
-    ) -> tuple[
-        dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict, tuple[dict[str, int], dict[str, int]]
-    ]:
+    ) -> tuple[dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict, tuple[dict, dict]]:
         # Each size starts as a process that has served no page.
         forget()
         self.client.force_login(seeded.user)
-        urls = pages(seeded)
+        named = pages(seeded)
+        urls = {name: named[name] for name in STORED_PAGES}
         with host_only(), frozen():
-            deriving = {}
+            listed = [url for url in page_costs.listed_pages() if url not in urls.values()]
+            deriving, found, again = {}, {}, Counter()
             with counting() as (first, _served):
-                for name in STORED_PAGES:
-                    with page_costs.sending() as sent:
-                        self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
-                    deriving[name] = page_costs.queries(sent)
-            found, again, repeated = {}, Counter(), {}
-            for name in STORED_PAGES:
-                with counting() as (ran, served), page_costs.sending() as sent:
-                    self.client.get(urls[name])
+                for name, url in urls.items():
+                    answer, sent = page_costs.visits(self.client, url)
+                    self.assertEqual(answer.status_code, 200, name)
+                    deriving[name] = page_costs.queries(*sent)
+            for url in listed:
+                page_costs.visits(self.client, url)
+            repeated = _repeated(self.client, listed)
+            for name, url in urls.items():
+                with counting() as (ran, served):
+                    sent = page_costs.visits(self.client, url)[1]
                 again.update(ran)
-                found[name] = (page_costs.queries(sent), sum(served.values()))
-                if twice := page_costs.repeats(sent):
-                    repeated[name] = sorted(twice)
-            # Each page as the release walk measures it, then with a read asked of every
-            # connection, and of each, that no pass has answered yet.
-            walked = {name: page_costs.cost(self.client, urls[name])["queries"] for name in STORED_PAGES}
+                found[name] = (page_costs.queries(*sent), sum(served.values()))
+                repeated |= _twice(url, sent)
+            # Once more, each now reading in one query what its last visit read, then with a
+            # read asked of every connection, and of each, that no pass has answered yet.
+            settled = {name: page_costs.queries(*page_costs.visits(self.client, url)[1]) for name, url in urls.items()}
             for ref in ProviderConnection.objects.values_list("connection_ref", flat=True).distinct():
                 ask(connection=ref)
             ask(every=True)
-            pending = {name: page_costs.cost(self.client, urls[name])["queries"] for name in STORED_PAGES}
-        return deriving, found, Counter(first), again, repeated, (pending, walked)
+            pending = {name: page_costs.cost(self.client, url)["queries"] for name, url in urls.items()}
+        return deriving, found, Counter(first), again, repeated, (pending, settled)
 
     def test_a_page_costs_the_same_at_any_size_asks_each_query_once_and_a_second_visit_derives_nothing(self):
         small, large = at_both_sizes(self._costs)
@@ -165,3 +185,23 @@ class StoredPageBudgetTests(TestCase):
 
         self.assertEqual(ServerError.objects.filter(exception=f"{__name__}._Numbered").count(), 1)
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
+
+
+@tag("walk")
+@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
+class ListedPageTests(TestCase):
+    """No visit to a page the navigation lists sends a statement twice over the example
+    estate, whose lists hold what the bench's leave out (agents, messages, events), nor
+    over an extension's demo where the suite is composed."""
+
+    # A failure names every statement sent twice.
+    maxDiff = None
+
+    def test_no_listed_page_sends_a_statement_twice(self):
+        # As a process that has just started and visited each page once.
+        forget()
+        with throwaway_media(), seeds.built("showcase"):
+            self.assertEqual(page_costs.visit_listed(), len(page_costs.listed_pages()))
+            with closing(page_costs.as_operator(page_costs.listed_pages())) as walked:
+                found = [_repeated(client, [url]) for url, client in walked]
+        self.assertEqual([each for each in found if each], [])

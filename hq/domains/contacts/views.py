@@ -15,23 +15,28 @@ from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.utils.text import Truncator
 from django.views.generic import FormView, TemplateView
 
 from hq.domains.contacts.services import DELETE, REVIEW, change_gap, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
+from hq.platform.application.action_links import Press
 from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.entity_links import page_url
+from hq.platform.application.freshness import never_read
 from hq.platform.application.labels import Listed, dotted
-from hq.platform.application.moments import moment, when
-from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
+from hq.platform.application.moments import moment, when, when_at
+from hq.platform.application.page_body import Choice, Confirm, Empty, Filters, Form, Notice, Section, Switch, Words
+from hq.platform.application.pages import PAGE, PageAction, page_context, runs_here
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
-from hq.platform.application.ui import counted
+from hq.platform.application.ui import counted, ended
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
@@ -97,8 +102,8 @@ def _page_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
 def _offered(submission: Mapping[str, Any], marks: list[str]) -> tuple[PageAction, ...]:
     pk = submission["id"]
     offered = (
-        *(PageAction.post(REVIEW, pk, sends={"status": mark}, variant=mark) for mark in marks),
-        PageAction.command(DELETE, pk),
+        *(PageAction.of(Press(REVIEW, str(pk), sends={"status": mark}, variant=mark)) for mark in marks),
+        PageAction.of(Press(DELETE, str(pk))),
     )
     return tuple(action for action in offered if action is not None)
 
@@ -137,9 +142,7 @@ class ContactListView(RecordListMixin, TemplateView):
     """Every message, under its status's tab and the search."""
 
     resource = "contact.submissions"
-    context_object_name = "submissions"
     required_capability = Capability.MANAGE_CONTACTS
-    template_name = "contacts/contact_list.html"
     page_title = "Messages"
     page_reads = ("cloudflare.contact_submission",)
 
@@ -153,72 +156,95 @@ class ContactListView(RecordListMixin, TemplateView):
         return {"status": self.selected_status or None, "query": self.request.GET.get("q", "").strip()}
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def body(self):
         current = inbox.current()
-        selected_status = self.selected_status
-        # Everything first, then each status; a value of None is the list with no
-        # status asked, and the one current is the one the page shows.
-        status_tabs = [
-            {"value": value, "label": label, "count": count, "current": (value or "") == selected_status}
-            for value, label, count in (
-                (None, "All", current.counts.total()),
-                *((value, label, current.counts.get(value, 0)) for value, label in SubmissionStatus.choices),
-            )
-        ]
-        gap = change_gap(current)
-        query = self.list_query()["query"]
-        messages_table = DataTable(
-            "Messages",
-            _MESSAGE_COLUMNS,
-            tuple(
-                Row(
-                    tuple(column.cell(each) for column in _MESSAGE_COLUMNS),
-                    actions=_row_actions(each),
-                    gap=gap,
-                    emphasized=each.get("status") == "unread",
-                )
-                for each in self.records
-            ),
-            region={"filtered": bool(selected_status or query), "clear": reverse("contacts:list")},
+        if current.state == inbox.NOT_READ:
+            return (Empty(never_read(self.page_reads[0])),)
+        aged = ended(f"Showing contacts as of {when_at(current.observed_at)}") if current.observed_at else None
+        waiting = _waiting_note(current)
+        return (
+            Notice("", Listed(current.problem, aged, join="spaced")) if current.problem else None,
+            Notice("", waiting, tone="info") if waiting else None,
+            *(self.listed(current) if current.counts.total() else (Empty("No messages yet."),)),
         )
-        return {
-            **context,
-            "not_read": current.state == inbox.NOT_READ,
-            "status_tabs": status_tabs,
-            "selected_status": selected_status,
-            "status_kept": {"status": selected_status},
-            "q": query,
-            # The search cleared, on the tab it was asked on.
-            "search_cleared": with_query(
-                reverse("contacts:list"), {"status": selected_status} if selected_status else None
-            ),
-            # What the search narrows: the messages of the tab it was asked on.
-            "status_total": next(tab["count"] for tab in status_tabs if tab["current"]),
-            "total_count": current.counts.total(),
-            "problem": current.problem,
-            "observed_at": current.observed_at,
-            "waiting_note": _waiting_note(current),
-            "message_table": messages_table,
+
+    def listed(self, current: inbox.Inbox) -> tuple[Switch, Filters, DataTable]:
+        """The messages of the tab chosen that the search leaves."""
+
+        chosen, query = self.selected_status, self.list_query()["query"]
+        everything = reverse("contacts:list")
+
+        def tab(value: str, *, searched: str = "") -> str:
+            return with_query(everything, {name: on for name, on in (("status", value), ("q", searched)) if on})
+
+        # Everything first, then each status.
+        tabs = {"": ("All", current.counts.total())} | {
+            value: (label, current.counts.get(value, 0)) for value, label in SubmissionStatus.choices
         }
+        gap = change_gap(current)
+        return (
+            Switch(
+                "Message status",
+                tuple(
+                    Choice(str(label), tab(value, searched=query), current=value == chosen, count=count)
+                    for value, (label, count) in tabs.items()
+                ),
+            ),
+            Filters(
+                search="Filter by name, email, or message",
+                query=query,
+                keep={"status": chosen},
+                filtered=bool(query),
+                # The search cleared, on the tab it was asked on, whose messages it narrows.
+                clear=tab(chosen),
+                shown=len(self.records),
+                total=tabs[chosen][1],
+            ),
+            DataTable(
+                "Messages",
+                _MESSAGE_COLUMNS,
+                tuple(
+                    Row(
+                        tuple(column.cell(each) for column in _MESSAGE_COLUMNS),
+                        actions=_row_actions(each),
+                        gap=gap,
+                        emphasized=each.get("status") == "unread",
+                    )
+                    for each in self.records
+                ),
+                region={"filtered": bool(chosen or query), "clear": everything},
+            ),
+        )
+
+
+# Where a message goes is one decision of several, each beside its number.
+_HEAD = {"page_beside": 4}
 
 
 class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
     """One message, and its review, which posts through the review's capability."""
 
     resource = "contact.submissions"
-    context_object_name = "submission"
     url_kwarg = "pk"
-    required_capability = Capability.MANAGE_CONTACTS
-    template_name = "contacts/contact_detail.html"
     page_trail = (("Messages", reverse_lazy("contacts:list")),)
     submits = REVIEW
     target_argument = "pk"
     success_url_name = "contacts:detail"
+    extra_context = _HEAD
 
     @override
     def get_form_class(self):
         return command_form_class(command_spec(REVIEW), fields=inbox.REVIEWED)
+
+    @cached_property
+    def review(self):
+        """The review's form, one a request, so a refused post is drawn as it was sent."""
+
+        return super().get_form()
+
+    @override
+    def get_form(self, form_class=None):
+        return self.review
 
     @override
     def get_initial(self):
@@ -240,32 +266,42 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_actions(self):
-        return (PageAction("Reply by email", self.reply),)
+        return (PageAction("Reply by email", self.reply), *(() if change_gap() else _page_actions(self.record)))
 
     @cached_property
     def reply(self) -> str:
         return reply_mailto(self.record.get("email", ""))
 
     @override
-    def get_context_data(self, **kwargs):
+    def body(self):
         submission = self.record
-        return super().get_context_data(
-            **kwargs,
-            state=submission_state(submission),
-            asker=(Fact("Email", submission.get("email"), url=self.reply),),
-            facts=(
-                Fact("Bot check", submission.get("turnstile")),
-                Fact("Updated", moment(submission.get("updated_at"))),
-                Fact("IP address", submission.get("ip_address")),
-                Fact("Browser", submission.get("browser")),
-                Fact("Device", submission.get("device")),
-                COUNTRY.fact(submission),
-                Fact("Sent from", Quoted(submission.get("source_url", "")), url=web_url(submission.get("source_url"))),
-                Fact("User agent", Cell(Quoted(submission.get("user_agent", "")), muted=True)),
+        return (
+            Section(
+                "Message",
+                ((Fact("Email", submission.get("email"), url=self.reply),), Words(submission.get("message") or "")),
+                aside=_status(submission),
             ),
-            gap=change_gap(),
-            offered=_page_actions(submission),
-            notes_kept=runs_here(REVIEW),
+            Section(
+                "Delivery",
+                (
+                    Fact("Bot check", submission.get("turnstile")),
+                    Fact("Updated", moment(submission.get("updated_at"))),
+                    Fact("IP address", submission.get("ip_address")),
+                    Fact("Browser", submission.get("browser")),
+                    Fact("Device", submission.get("device")),
+                    COUNTRY.fact(submission),
+                    Fact(
+                        "Sent from", Quoted(submission.get("source_url", "")), url=web_url(submission.get("source_url"))
+                    ),
+                    Fact("User agent", Cell(Quoted(submission.get("user_agent", "")), muted=True)),
+                ),
+            ),
+            Section(
+                "Your notes",
+                Form(self.review, "Save note", gap=change_gap()),
+            )
+            if runs_here(REVIEW)
+            else None,
         )
 
 
@@ -306,14 +342,16 @@ class ContactDeleteView(CommandPress):
             return redirect("contacts:list")
         return render(
             request,
-            "contacts/contact_confirm_delete.html",
+            PAGE,
             {
-                "submission": submission,
-                "confirm": {
-                    "action": PageAction.post(DELETE, pk, confirms=True),
-                    "cancel_url": page_url(Kind.MESSAGE, str(pk)),
-                    "gap": change_gap(),
-                },
+                "sections": (
+                    Confirm(
+                        (Cell(quoted=Truncator(submission.get("message", "")).chars(200), muted=True),),
+                        PageAction.of(Press(DELETE, str(pk), confirms=True)),
+                        page_url(Kind.MESSAGE, str(pk)),
+                        gap=change_gap(),
+                    ),
+                ),
                 **page_context(
                     f"Delete message #{pk}?",
                     str(dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})")),

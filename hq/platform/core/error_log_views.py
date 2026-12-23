@@ -14,10 +14,13 @@ from hq.platform.application.error_reads import (
     REQUEST_ID,
     SERVER_ERRORS,
     WHEN,
+    ServerErrorRecord,
 )
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.pages import RecordPageMixin
+from hq.platform.application.page_body import Readout, Section
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.security import Capability
+from hq.platform.application.tables import facts
 
 from .models import ServerError, exception_class
 
@@ -30,7 +33,6 @@ class ServerErrorListView(ListPageMixin, TemplateView):
     resource = SERVER_ERRORS
     # The rows are the read's; a kept error is what a derived page fills it with.
     model = ServerError
-    template_name = "list_page.html"
     page_title = "Errors"
     page_size = 50
     table_empty = "No errors kept."
@@ -41,13 +43,18 @@ class ServerErrorListView(ListPageMixin, TemplateView):
 class ServerErrorView(RecordPageMixin, TemplateView):
     """One error whole: where and for whom it failed, what was raised, and its traceback."""
 
-    required_capability = Capability.READ_AUDIT_LOG
     resource = SERVER_ERRORS
-    context_object_name = "error"
-    template_name = "core/server_error_detail.html"
-    record_facts = (REQUEST_ID, WHEN, REQUEST, RELEASE, BY, RAISED, MESSAGE)
+    record: ServerErrorRecord
     page_trail = (("Errors", reverse_lazy("errors:list")),)
 
     @override
     def get_page_title(self) -> str:
         return exception_class(self.record["exception"])
+
+    @override
+    def body(self) -> tuple[Section, ...]:
+        record = self.record
+        return (
+            Section("Error", facts(record, REQUEST_ID, WHEN, REQUEST, RELEASE, BY, RAISED, MESSAGE)),
+            Section("Traceback", Readout(record["traceback"])),
+        )

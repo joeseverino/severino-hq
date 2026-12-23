@@ -17,8 +17,7 @@ from tests.mise_tasks import ROOT, body, mise_tasks, named
 # mise's task sandbox holds each read: the audit template denies writes but to
 # its temporary and cache paths. These run outside it, each for its reason.
 UNSANDBOXED = {
-    "audit:mcp": "--base checks a ref out in a git worktree, a write to .git",
-    "audit:refusals": "it runs the suite, which takes a share of the heavy turn and makes its test databases",
+    "audit:refusals": "it runs the suite, which makes its test databases",
 }
 # What a sandboxed task may write beyond the template's paths, each a path it keeps its run in.
 ALSO_WRITES = {"audit:memory": ["var/perf"]}

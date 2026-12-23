@@ -2,11 +2,8 @@ package host
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,9 +67,7 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	}
 
 	// A public key gone or changed is put back as the seed's; the seed stays.
-	if err := os.WriteFile(l.controller.SealPublic, []byte("a key of someone else's\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, l.controller.SealPublic, "a key of someone else's\n")
 	l.run(t, Apply)
 	if !bytes.Equal(public(), key.PublicKey()) {
 		t.Error("a changed public key was left in place")
@@ -174,39 +169,9 @@ func TestHQIsGivenOnlyRootsPublicKey(t *testing.T) {
 	}
 }
 
-// A release on a host with no key yet makes one before it restarts HQ, which
-// is when HQ reads the public half: no deploy leaves HQ unable to seal.
-func TestAReleaseMakesTheKeyBeforeHQRestarts(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
-	d, _ := newDeployer(f)
-	program, restarts, keyed := f.machine.Command, 0, 0
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "systemctl" && slices.Equal(args, []string{"restart", hostcore.WebUnit}) {
-			restarts++
-			seeds, _ := filepath.Glob(filepath.Join(f.machine.Seal, "*.seed"))
-			if _, err := os.Stat(f.machine.SealPublic); err == nil && len(seeds) == 1 {
-				keyed++
-			}
-		}
-		return program(ctx, name, args...)
-	}
-
-	if err := d.Release(context.Background(), next); err != nil {
-		t.Fatalf("%v\n%s", err, f.out.String())
-	}
-	if restarts == 0 || keyed != restarts {
-		t.Errorf("HQ restarted %d times, %d of them with its key in place", restarts, keyed)
-	}
-}
-
 func writeKey(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte("a key\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, path, "a key\n")
 	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}

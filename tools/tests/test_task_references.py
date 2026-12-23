@@ -41,17 +41,6 @@ STAND_IN = re.compile(r"[$%<>{}\[\]]|^$")
 FIXTURE_TASKS = {
     # The dead reference this file's own test shows on its line.
     ("tools/tests/test_task_references.py", "of"),
-    # The throwaway repository the heavy turn's suite builds: a holder, a quick
-    # heavy task, one that runs it from inside, one that weighs its run, a
-    # measured run of tests, a file task that takes the turn in its header, and
-    # one that passes the gate first.
-    ("tests/shell/test-heavy.sh", "hold"),
-    ("tests/shell/test-heavy.sh", "gated"),
-    ("tests/shell/test-heavy.sh", "quick"),
-    ("tests/shell/test-heavy.sh", "outer"),
-    ("tests/shell/test-heavy.sh", "weighed"),
-    ("tests/shell/test-heavy.sh", "spend"),
-    ("tests/shell/test-heavy.sh", "fixed"),
 }
 # A word's quoting and the punctuation of the sentence around it.
 QUOTED = re.compile(r"^[('\"\\]+|[.,;:)'\"\\]+$")

@@ -8,13 +8,13 @@ playbooks (``automation_logins``), and each is tried by its key alone, with
 no command, shell or escalation, then closed.
 """
 
-from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any, Literal, get_args
+from typing import Literal, get_args
 
 from pydantic import Field
 
 from .contract import ObservationRecord, ObservationSpec, Stamp
+from .join_keys import MachineName
 
 LOGIN_KIND = "automation.login"
 
@@ -34,7 +34,7 @@ class AutomationLoginRecord(ObservationRecord):
     connection it tried, where it holds one."""
 
     connection_ref: str
-    machine: str = Field(max_length=253)
+    machine: MachineName = Field(max_length=253)
     profile: str = Field(max_length=160)
     outcome: LoginOutcome
     user: str = Field(default="", max_length=32)
@@ -46,21 +46,20 @@ class AutomationLoginRecord(ObservationRecord):
 _WORDS = {REACHED: "Lets it in", REFUSED: "Refuses its key", UNANSWERED: "Did not answer"}
 
 
-def _title(record: Mapping[str, Any]) -> str:
-    user, profile = str(record.get("user") or ""), str(record.get("profile") or "")
+def _title(record: AutomationLoginRecord) -> str:
+    user, profile = record.user, record.profile
     return f"{user} ({profile})" if user else profile
 
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         LOGIN_KIND,
         # Read through the worker's own SSH connection to the machine.
         "ssh",
         "Playbook logins",
         AutomationLoginRecord,
-        machines=lambda record: (str(record.get("machine") or ""),),
         title=_title,
-        describe=lambda record: _WORDS.get(str(record.get("outcome") or ""), ""),
+        describe=lambda record: _WORDS.get(record.outcome, ""),
         relation="Logged in to by",
         read_by="runner",
         # Once an hour: a key authorized since shows within the hour, and one

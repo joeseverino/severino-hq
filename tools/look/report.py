@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from itertools import groupby, zip_longest
+from pathlib import Path
 
 from hq.platform.core.verdicts import verdicts
 lazy from tools.browser.survey import declared, finding
@@ -16,6 +17,34 @@ lazy from tools.browser.survey import declared, finding
 type Found = dict[tuple[str, int], list[str]]
 # What a look measured, by page and width: `eval` and `probe`, as printed.
 type Measured = dict[tuple[str, int], dict[str, str]]
+
+
+def write_looked(path: Path, found: Found, measured: Measured, errors: Found) -> None:
+    """What a look found, measured and heard go wrong, kept at ``path`` for `read_looked`."""
+
+    pages = [
+        {
+            "page": name,
+            "width": width,
+            "found": said,
+            "measured": measured.get((name, width), {}),
+            "errors": errors.get((name, width), []),
+        }
+        for (name, width), said in found.items()
+    ]
+    path.write_text(json.dumps({"pages": pages}), encoding="utf-8")
+
+
+def read_looked(path: Path) -> tuple[Found, Measured, Found]:
+    """What `write_looked` kept at ``path``."""
+
+    found: Found = {}
+    measured: Measured = {}
+    errors: Found = {}
+    for page in json.loads(path.read_text(encoding="utf-8"))["pages"]:
+        at = page["page"], page["width"]
+        found[at], measured[at], errors[at] = page["found"], page["measured"], page["errors"]
+    return found, measured, errors
 
 
 def block(name: str, found: dict[int, list[str]], rule: str) -> str:

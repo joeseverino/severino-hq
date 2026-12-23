@@ -8,6 +8,7 @@ sweep holds for it, or nothing until the next sweep reads one.
 
 from django.db import migrations
 
+from hq.domains.control_plane.observations import admitted
 from hq.domains.control_plane.providers import observation, observed_by_sweep, record_spec
 from hq.platform.application.inventory import record_identity
 
@@ -16,7 +17,7 @@ def _observed(apps, schema_editor):
     ManagedResource = apps.get_model("control_plane", "ManagedResource")
     ProviderInventory = apps.get_model("control_plane", "ProviderInventory")
     swept = {
-        snapshot.kind: snapshot.records
+        snapshot.kind: admitted(snapshot.kind, snapshot.records)[0]
         for snapshot in ProviderInventory.objects.all()
         if observed_by_sweep(snapshot.kind)
     }
@@ -26,7 +27,7 @@ def _observed(apps, schema_editor):
         identity = record_identity(resource.kind, resource.spec)
         found = next(
             (
-                observation(resource.kind, spec, record)
+                observation(resource.kind, spec, record.stored())
                 for record in swept.get(resource.kind, ())
                 if identity
                 and (spec := record_spec(resource.kind, record)) is not None

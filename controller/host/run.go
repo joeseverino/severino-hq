@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,7 +26,7 @@ type WebRunner struct {
 	SecretDir       string
 	RootUID, WebUID int
 	// Docker builds a docker command; a test substitutes its own.
-	Docker func(ctx context.Context, args ...string) *exec.Cmd
+	Docker func(ctx context.Context, args ...string) *hostcore.Cmd
 	// Notify sends one sd_notify state.
 	Notify func(state string) error
 	// Poll is how often the environment and the health are looked at
@@ -112,13 +111,8 @@ func (r *WebRunner) Run(ctx context.Context) error {
 	if state != "ok" {
 		return fmt.Errorf("the release phase did not migrate: %s after %s", state, took.Round(time.Second))
 	}
-	container := r.Docker(context.WithoutCancel(ctx), web.Args()...)
-	container.Stdout, container.Stderr = r.Stdout, r.Stderr
-	if err := container.Start(); err != nil {
-		return fmt.Errorf("docker could not start the container: %w", err)
-	}
 	exited := make(chan error, 1)
-	go r.follow(context.WithoutCancel(ctx), container, exited)
+	go r.follow(context.WithoutCancel(ctx), web, exited)
 	r.Log.Info("HQ is starting.", slog.String("event", "host.web.starting"), slog.String("image", image))
 	return r.supervise(ctx, exited)
 }
@@ -130,24 +124,19 @@ func (r *WebRunner) Run(ctx context.Context) error {
 // ask Docker: while it cannot answer the ask is repeated, a container still
 // running gets a client attached again for its output, and one that is gone
 // or stopped is HQ stopping.
-func (r *WebRunner) follow(ctx context.Context, client *exec.Cmd, exited chan<- error) {
-	err := client.Wait()
-	for {
+func (r *WebRunner) follow(ctx context.Context, web Web, exited chan<- error) {
+	for client := r.Docker(ctx, web.Args()...); ; client = r.Docker(ctx, "attach", "--no-stdin", "--sig-proxy=false", hostcore.Container) {
+		client.Stdout, client.Stderr = r.Stdout, r.Stderr
+		err := client.Run()
 		state, read := r.containerState(ctx)
-		switch {
-		case !read:
+		for ; !read; state, read = r.containerState(ctx) {
 			_ = clock.Sleep(ctx, r.Poll)
-			continue
-		case state != "running":
+		}
+		if state != "running" {
 			exited <- err
 			return
 		}
 		r.Log.Info("HQ's container outlived its Docker client; attaching again.", slog.String("event", "host.web.reattached"))
-		client = r.Docker(ctx, "attach", "--no-stdin", "--sig-proxy=false", hostcore.Container)
-		client.Stdout, client.Stderr = r.Stdout, r.Stderr
-		if err = client.Start(); err == nil {
-			err = client.Wait()
-		}
 		// At most one client a poll, should attaching end at once.
 		_ = clock.Sleep(ctx, r.Poll)
 	}
@@ -192,7 +181,7 @@ func (r *WebRunner) supervise(ctx context.Context, exited <-chan error) error {
 			_ = r.Notify("STOPPING=1")
 			return r.stop(ctx, exited)
 		case <-ticker.C:
-			switch r.health(ctx) {
+			switch hostcore.Health(ctx, r.Docker, hostcore.Container) {
 			case "healthy":
 				if ready {
 					// A ping that is not delivered is a missed one, which
@@ -257,15 +246,18 @@ func (r *WebRunner) sealPublic() bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// tailnet is whether this host has one: tailscaled is enabled here. Read
-// from the unit's link rather than the socket, which is gone while the
-// daemon restarts; on a host with a tailnet HQ must never run unplaced.
-func (r *WebRunner) tailnet() bool {
-	if r.TailscaledUnit == "" || r.TailscaleRun == "" {
-		return false
-	}
-	_, err := os.Lstat(r.TailscaledUnit)
+// enabled is whether the unit whose link systemd keeps at link is enabled
+// here. The link stands while the unit is stopped or restarting, so a tool
+// that does not answer is told from one this host does not have.
+func enabled(link string) bool {
+	_, err := os.Lstat(link)
 	return err == nil
+}
+
+// tailnet is whether this host has one: tailscaled is enabled here. On a host
+// with a tailnet HQ must never run unplaced.
+func (r *WebRunner) tailnet() bool {
+	return r.TailscaleRun != "" && enabled(r.TailscaledUnit)
 }
 
 func (r *WebRunner) image() (string, error) {
@@ -296,8 +288,4 @@ func (r *WebRunner) awaitRendered(ctx context.Context) error {
 			return err
 		}
 	}
-}
-
-func (r *WebRunner) health(ctx context.Context) string {
-	return hostcore.Health(ctx, r.Docker, hostcore.Container)
 }

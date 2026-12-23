@@ -10,6 +10,7 @@ to the project, ``HQ_RUNNER_RECORD_SCAN=1 mise run test hq_runner.tests.test_cat
 writes it again.
 """
 
+import copy
 import json
 import os
 import tempfile
@@ -44,83 +45,35 @@ class ScanTestCase(unittest.TestCase):
         (self.root / "scratch").mkdir()
         self.project = procedures.Project(REPOSITORY, origin=self.remote.origin)
 
-    def scan(self, project: procedures.Project | None = None) -> dict:
+    def scan(self, *, role_spec=fakes.role_spec) -> dict:
         return catalog.scan(
-            project or self.project,
+            self.project,
             scratch=self.root / "scratch",
             token="",
-            role_spec=fakes.role_spec,
+            role_spec=role_spec,
             modules=fakes.modules,
             verify=fakes.verified,
             reaches=lambda: fakes.REACHES,
         )
 
-    def by_sidecar(self, scanned: dict) -> dict[str, dict]:
-        return {found["sidecar"]: found for found in scanned["procedures"]}
+    def problems(self, files: dict[str, str], sidecar: str) -> list[str]:
+        """What a scan finds wrong with the one playbook ``files`` hold, declared by ``sidecar``."""
+
+        # A repository of its own each time, so no file of an earlier case stays.
+        self.remote = Remote(Path(tempfile.mkdtemp(dir=self.root)) / "remote")
+        self.project = procedures.Project(REPOSITORY, origin=self.remote.origin)
+        self.remote.commit({"playbooks/check.hq.yml": sidecar, **files})
+        (found,) = self.scan(role_spec=lambda role, playbook_dir, project_dir: None)["procedures"]
+        return found["problems"]
 
 
 class ExampleProjectTests(ScanTestCase):
-    def setUp(self):
-        super().setUp()
-        self.revision = self.remote.commit(project_files())
-        self.scanned = self.scan()
-
     def test_the_catalog_is_the_one_recorded_for_the_example_project(self):
+        self.remote.commit(project_files())
+        scanned = self.scan()
         if os.environ.get("HQ_RUNNER_RECORD_SCAN"):
-            RECORDED.write_text(json.dumps(self.scanned, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        self.assertEqual(self.scanned, json.loads(RECORDED.read_text(encoding="utf-8")))
-
-    def test_it_reads_the_tip_of_the_default_branch(self):
-        self.assertEqual(self.scanned["branch"], "main")
-        self.assertEqual(self.scanned["revision"], self.revision)
-        self.assertEqual(
-            self.scanned["verification"], {"verified": True, "reason": "valid", "author": "example-author"}
-        )
-
-    def test_each_sidecar_is_a_procedure_read_from_the_playbook_beside_it_and_its_roles(self):
-        procedures_found = self.by_sidecar(self.scanned)
-
-        self.assertEqual(
-            set(procedures_found),
-            {"playbooks/host_health.hq.yml", "playbooks/service_restart.hq.yml", "playbooks/unfinished.hq.yml"},
-        )
-        health = procedures_found["playbooks/host_health.hq.yml"]
-        self.assertEqual(health["playbook"], "playbooks/host_health.yml")
-        self.assertEqual(health["declaration"]["id"], "example.host_health")
-        self.assertEqual(health["title"], "Check a service on the host")
-        self.assertEqual(health["preconditions"], ["The service to check is named"])
-        self.assertEqual(health["verification"], ["The check ran"])
-        ((role, spec),) = [(found["role"], found["argument_spec"]) for found in health["roles"]]
-        self.assertEqual(role, "health")
-        self.assertEqual(spec["options"]["service"]["choices"], ["web", "db"])
-        self.assertEqual(health["problems"], [])
-
-    def test_a_sidecar_with_no_playbook_beside_it_is_reported_with_that_problem(self):
-        unfinished = self.by_sidecar(self.scanned)["playbooks/unfinished.hq.yml"]
-
-        self.assertEqual(unfinished["playbook"], "")
-        self.assertEqual(unfinished["declaration"]["effect"], "sometimes")
-        self.assertTrue(any("playbooks/unfinished.yml" in problem for problem in unfinished["problems"]))
-
-    def test_a_configuration_plugins_and_shared_variables_are_reported_wherever_they_sit(self):
-        self.assertEqual(
-            {(found["path"], found["kind"]) for found in self.scanned["unpinned"]},
-            {
-                ("ansible.cfg", "config"),
-                ("callback_plugins", "plugins"),
-                ("collections", "plugins"),
-                ("roles/service/library", "plugins"),
-                ("group_vars", "variables"),
-            },
-        )
-
-    def test_every_file_is_listed_with_the_object_that_names_its_content(self):
-        files = {found["path"]: found["object"] for found in self.scanned["files"]}
-
-        self.assertEqual(set(files), set(project_files()))
-        self.assertEqual(
-            files["playbooks/host_health.yml"], self.remote.git("rev-parse", "HEAD:playbooks/host_health.yml")
-        )
+            RECORDED.write_text(json.dumps(scanned, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        self.assertEqual(scanned, json.loads(RECORDED.read_text(encoding="utf-8")))
 
 
 class UnreadableTests(ScanTestCase):
@@ -146,15 +99,7 @@ class UnreadableTests(ScanTestCase):
         play = "- name: Odd\n  hosts: all\n  roles:\n    - --version\n    - ../elsewhere\n    - health\n"
         self.remote.commit({"playbooks/odd.yml": play, "playbooks/odd.hq.yml": "id: example.odd\n"})
 
-        (odd,) = catalog.scan(
-            self.project,
-            scratch=self.root / "scratch",
-            token="",
-            role_spec=role_spec,
-            modules=fakes.modules,
-            verify=fakes.verified,
-            reaches=lambda: fakes.REACHES,
-        )["procedures"]
+        (odd,) = self.scan(role_spec=role_spec)["procedures"]
 
         self.assertEqual(asked, ["health"])
         self.assertEqual(len(odd["problems"]), 2)
@@ -191,19 +136,6 @@ CHANGE = "id: example.check\neffect: infrastructure_change\nprivilege: example.s
 class EscalationTests(ScanTestCase):
     """A read whose plays escalate anywhere is a problem of that procedure,
     naming the file that does; a change may escalate."""
-
-    def problems(self, sidecar: str, files: dict[str, str]) -> list[str]:
-        self.remote.commit({"playbooks/check.hq.yml": sidecar, **files})
-        (found,) = catalog.scan(
-            self.project,
-            scratch=self.root / "scratch",
-            token="",
-            role_spec=lambda role, playbook_dir, project_dir: None,
-            modules=fakes.modules,
-            verify=fakes.verified,
-            reaches=lambda: fakes.REACHES,
-        )["procedures"]
-        return found["problems"]
 
     def test_a_read_that_escalates_anywhere_its_plays_reach_is_a_problem_naming_the_file(self):
         task = "- name: Look\n  ansible.builtin.command: id -u\n"
@@ -242,7 +174,7 @@ class EscalationTests(ScanTestCase):
         for name, (escalating, files, body) in cases.items():
             with self.subTest(name):
                 play = f"- name: Check\n  hosts: all\n{body}"
-                problems = self.problems(READ, {"playbooks/check.yml": play, **files})
+                problems = self.problems({"playbooks/check.yml": play, **files}, READ)
 
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(escalating, problems[0])
@@ -251,8 +183,8 @@ class EscalationTests(ScanTestCase):
         off = "- name: Check\n  hosts: all\n  become: false\n  vars:\n    ansible_become: false\n  tasks: []\n"
         on = "- name: Check\n  hosts: all\n  become: true\n  tasks: []\n"
 
-        self.assertEqual(self.problems(READ, {"playbooks/check.yml": off}), [])
-        self.assertEqual(self.problems(CHANGE, {"playbooks/check.yml": on}), [])
+        self.assertEqual(self.problems({"playbooks/check.yml": off}, READ), [])
+        self.assertEqual(self.problems({"playbooks/check.yml": on}, CHANGE), [])
 
     def test_a_file_any_playbook_pulls_in_that_does_not_parse_is_a_problem_naming_it_and_its_line(self):
         unclosed = "- name: Say something\n  ansible.builtin.debug:\n    msg: [unclosed\n"
@@ -267,15 +199,14 @@ class EscalationTests(ScanTestCase):
                 "  tasks:\n    - ansible.builtin.import_tasks: tasks/broken.yml\n",
             ),
         }
-        for sidecar in (READ, CHANGE):
-            for name, (broken, body) in cases.items():
+        for sidecar, names in ((CHANGE, cases), (READ, ["a role it lists"])):
+            for name in names:
+                broken, body = cases[name]
                 with self.subTest(name, effect=sidecar.splitlines()[1]):
                     play = f"- name: Check\n  hosts: all\n{body}"
-                    problems = self.problems(sidecar, {"playbooks/check.yml": play, broken: unclosed})
-
-                    self.assertEqual(len(problems), 1, problems)
-                    self.assertIn(broken, problems[0])
-                    self.assertIn("line 4", problems[0])
+                    (problem,) = self.problems({"playbooks/check.yml": play, broken: unclosed}, sidecar)
+                    self.assertIn(broken, problem)
+                    self.assertIn("line 4", problem)
 
     def test_a_role_s_files_and_templates_need_not_be_yaml(self):
         files = {
@@ -285,37 +216,13 @@ class EscalationTests(ScanTestCase):
             "roles/deploy/files/notes.yml": "key: [unclosed\n",
         }
 
-        for sidecar in (READ, CHANGE):
-            with self.subTest(effect=sidecar.splitlines()[1]):
-                self.assertEqual(self.problems(sidecar, files), [])
-
-    def test_a_scan_says_each_machine_and_profile_the_worker_has_a_login_for(self):
-        self.remote.commit({"playbooks/check.hq.yml": READ, "playbooks/check.yml": "- name: Check\n  hosts: all\n"})
-
-        scanned = self.scan()
-
-        self.assertEqual({(found["machine"], found["profile"]) for found in scanned["reaches"]}, set(fakes.REACHES))
+        self.assertEqual(self.problems(files, READ), [])
 
 
 class ModuleTests(ScanTestCase):
     """A task whose module the worker does not ship is a problem of its
     procedure, naming the file, the task and the module, wherever the plays
     reach it; so nothing unshipped is ever offered for a run."""
-
-    def problems(self, files: dict[str, str], sidecar: str = CHANGE) -> list[str]:
-        # A repository of its own each time, so no file of an earlier case stays.
-        remote = Remote(Path(tempfile.mkdtemp(dir=self.root)) / "remote")
-        remote.commit({"playbooks/check.hq.yml": sidecar, **files})
-        (found,) = catalog.scan(
-            procedures.Project(REPOSITORY, origin=remote.origin),
-            scratch=self.root / "scratch",
-            token="",
-            role_spec=lambda role, playbook_dir, project_dir: None,
-            modules=fakes.modules,
-            verify=fakes.verified,
-            reaches=lambda: fakes.REACHES,
-        )["procedures"]
-        return found["problems"]
 
     def reached(self, task: str) -> dict[str, dict[str, str]]:
         """``task`` in each place a playbook's tasks may sit, by the file it is in."""
@@ -344,51 +251,40 @@ class ModuleTests(ScanTestCase):
             },
         }
 
-    def test_ansible_builtin_s_modules_and_each_shipped_collection_s_are_no_problem(self):
-        shipped = sorted(name for name in fakes.MODULES if ".".join(name.split(".")[:2]) in catalog.shipped())
-        builtin = sorted(name for name in fakes.MODULES if name.startswith("ansible.builtin."))
+    def test_the_one_module_the_worker_does_not_ship_is_a_problem_wherever_a_playbook_reaches_it(self):
+        shipped = [name for name in sorted(fakes.MODULES) if ".".join(name.split(".")[:2]) in catalog.shipped()]
         self.assertTrue(shipped)
-        for module in (*shipped, *builtin[:2]):
-            for where, files in self.reached(f"- name: Use it\n  {module}: {{}}\n").items():
-                with self.subTest(module, where=where):
-                    self.assertEqual(self.problems(files), [])
-
-    def test_a_module_from_a_collection_the_worker_does_not_ship_is_a_problem_wherever_it_is(self):
-        for where, files in self.reached("- name: Restart the stack\n  example.absent.restart: {}\n").items():
+        used = "".join(f"- name: Use it\n  {module}: {{}}\n" for module in (*shipped, "ansible.builtin.debug"))
+        for where, files in self.reached(f"{used}- name: Restart the stack\n  example.absent.restart: {{}}\n").items():
             with self.subTest(where):
-                problems = self.problems(files)
-
-                self.assertEqual(len(problems), 1, problems)
+                (problem,) = self.problems(files, CHANGE)
                 (path,) = [path for path in files if path != "playbooks/check.yml"] or ["playbooks/check.yml"]
                 for named in (path, "Restart the stack", "example.absent.restart"):
-                    self.assertIn(named, problems[0])
+                    self.assertIn(named, problem)
 
-    def test_a_module_named_by_anything_but_a_shipped_module_s_full_name_is_a_problem(self):
+    def test_a_module_named_by_anything_but_a_shipped_modules_full_name_is_a_problem(self):
         cases = {
-            "an unqualified name": "- name: Look\n  debug: {msg: hi}\n",
-            "an unqualified name a collections keyword would resolve": (
-                "- name: Look\n  collections: [community.docker]\n  docker_compose_v2: {project_src: /srv}\n"
+            "an unqualified name": "debug: {msg: hi}",
+            "one a collections keyword would resolve": (
+                "collections: [community.docker]\n  docker_compose_v2: {project_src: /srv}"
             ),
-            "ansible.legacy, found beside the playbook first": "- name: Look\n  ansible.legacy.debug: {}\n",
-            "a module ansible.builtin lacks": "- name: Look\n  ansible.builtin.absent: {}\n",
-            "a module a shipped collection lacks": "- name: Look\n  community.docker.absent: {}\n",
-            "a module a template computes": "- name: Look\n  '{{ module }}': {}\n",
-            "the action keyword": "- name: Look\n  action: debug msg=hi\n",
-            "the local_action keyword": "- name: Look\n  local_action:\n    module: example.absent.restart\n",
-            "no module at all": "- name: Look\n  register: nothing\n",
+            "ansible.legacy, found beside the playbook first": "ansible.legacy.debug: {}",
+            "a module ansible.builtin lacks": "ansible.builtin.absent: {}",
+            "a module a shipped collection lacks": "community.docker.absent: {}",
+            "a module a template computes": "'{{ module }}': {}",
+            "the action keyword": "action: debug msg=hi",
+            "the local_action keyword": "local_action:\n    module: example.absent.restart",
+            "no module at all": "register: nothing",
         }
-        for name, task in cases.items():
-            with self.subTest(name):
-                problems = self.problems(
-                    {
-                        "playbooks/check.yml": "- name: Check\n  hosts: all\n  roles: [look]\n",
-                        "roles/look/tasks/main.yml": task,
-                    }
-                )
+        tasks = "".join(f"- name: {name}\n  {task}\n" for name, task in cases.items())
+        play = "- name: Check\n  hosts: all\n  roles: [look]\n"
 
-                self.assertEqual(len(problems), 1, problems)
-                self.assertIn("roles/look/tasks/main.yml", problems[0])
-                self.assertIn("'Look'", problems[0])
+        problems = self.problems({"playbooks/check.yml": play, "roles/look/tasks/main.yml": tasks}, CHANGE)
+
+        self.assertEqual(len(problems), len(cases), problems)
+        for name, problem in zip(cases, problems, strict=True):
+            self.assertIn("roles/look/tasks/main.yml", problem)
+            self.assertIn(f"'{name}'", problem)
 
     def test_a_module_the_repository_carries_is_never_admitted_by_name_and_its_directory_is_reported(self):
         """Ansible finds a module in ``library/``, an action in
@@ -402,47 +298,39 @@ class ModuleTests(ScanTestCase):
             "roles/look/action_plugins/example_act.py": "\n",
             "playbooks/collections/ansible_collections/example/carried/plugins/modules/probe.py": "\n",
         }
-        uses = {
-            "library/": "example_probe",
-            "library/ through ansible.legacy": "ansible.legacy.example_probe",
-            "action_plugins/": "example_act",
-            "collections/": "example.carried.probe",
-        }
-        for name, module in uses.items():
-            with self.subTest(name):
-                self.remote.commit(
-                    {
-                        "playbooks/check.hq.yml": CHANGE,
-                        "playbooks/check.yml": f"- name: Check\n  hosts: all\n  tasks:\n    - name: Probe\n      {module}: {{}}\n",
-                        **carried,
-                    }
-                )
-                scanned = self.scan()
+        uses = (
+            "example_probe",
+            "ansible.legacy.example_probe",
+            "example_act",
+            "example.carried.probe",
+        )
+        tasks = "".join(f"    - name: Probe\n      {module}: {{}}\n" for module in uses)
+        play = f"- name: Check\n  hosts: all\n  tasks:\n{tasks}"
 
-                ((problem,),) = [found["problems"] for found in scanned["procedures"]]
-                self.assertIn(module, problem)
-                self.assertEqual(
-                    {(found["path"], found["kind"]) for found in scanned["unpinned"]},
-                    {
-                        ("playbooks/library", "plugins"),
-                        ("roles/look/action_plugins", "plugins"),
-                        ("playbooks/collections", "plugins"),
-                    },
-                )
+        problems = self.problems({"playbooks/check.yml": play, **carried}, CHANGE)
+
+        for module, problem in zip(uses, problems, strict=True):
+            self.assertIn(module, problem)
+        self.assertEqual(
+            {(found["path"], found["kind"]) for found in self.scan()["unpinned"]},
+            {
+                ("playbooks/library", "plugins"),
+                ("roles/look/action_plugins", "plugins"),
+                ("playbooks/collections", "plugins"),
+            },
+        )
 
 
 class VerificationTests(unittest.TestCase):
-    def test_github_s_answer_for_a_commit_says_whether_it_is_signed_and_who_wrote_it_never_github_s_merge(self):
-        self.assertEqual(
-            catalog.verification(fakes.GITHUB_COMMIT), {"verified": True, "reason": "valid", "author": "example-author"}
-        )
-
-    def test_an_unsigned_commit_by_no_github_account_is_unverified_with_no_author(self):
-        commit = json.loads(json.dumps(fakes.GITHUB_COMMIT))
-        commit["commit"]["verification"].update(verified=False, reason="unsigned", signature=None, payload=None)
-        commit["author"] = None
-
-        self.assertEqual(catalog.verification(commit), {"verified": False, "reason": "unsigned", "author": ""})
+    def test_githubs_answer_says_whether_a_commit_is_signed_and_who_wrote_it_never_githubs_merge(self):
+        unsigned = copy.deepcopy(fakes.GITHUB_COMMIT)
+        unsigned["commit"]["verification"].update(verified=False, reason="unsigned", signature=None, payload=None)
+        unsigned["author"] = None
+        for commit, said in (
+            (fakes.GITHUB_COMMIT, {"verified": True, "reason": "valid", "author": "example-author"}),
+            (unsigned, {"verified": False, "reason": "unsigned", "author": ""}),
+        ):
+            self.assertEqual(catalog.verification(commit), said)
 
     def test_an_answer_that_says_nothing_of_a_signature_is_refused(self):
         with self.assertRaises(Refused):

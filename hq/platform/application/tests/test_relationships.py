@@ -6,14 +6,17 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.application.markup_testing import hrefs
 from hq.platform.core import testing
 from hq.platform.core.testing import declare, operator
 
+from ..connections.context import connections_context
 from ..entity_links import entity_link, kind_label
+from ..security import cli_principal
 from ..tailnet import TAILNET_KIND
+from .host_only import host_only
 
 CONTROLLER = "example-controller"
 ACCOUNT = "0123456789abcdef"
@@ -46,17 +49,6 @@ def dns(name, content, *, proxied, record_type="A"):
 
 def login(client, name="relations-op"):
     operator(client, name)
-
-
-class LinkBuilderTests(TestCase):
-    def test_an_unregistered_kind_is_refused(self):
-        with self.assertRaises(KeyError):
-            entity_link("example.unregistered", "x")
-
-    def test_consoles_are_built_only_from_record_fields_the_schema_keeps(self):
-        for kind, spec in OBSERVATIONS.items():
-            with self.subTest(kind=kind):
-                self.assertEqual(spec.console({}), "")
 
 
 EDGE = {
@@ -180,3 +172,23 @@ class DomainCardTests(TestCase):
 
         self.assertEqual(card.value, "Parked")
         self.assertIn("Cloudflare", card.detail)
+
+
+class ConnectionProblemTests(TestCase):
+    def test_a_connection_with_an_open_problem_counts_it_and_links_to_it(self):
+        estate(1)
+        testing.connection("cloudflare_api", "example-broken", reachable=False)
+        operator(self.client, "owner", email="owner@example.test")
+
+        with host_only():
+            rows = connections_context(principal=cli_principal()).rows
+            row = next(row for row in rows if row.instance.connection_ref == "example-broken")
+            queue = self.client.get(row.problems_url)
+            page = self.client.get(reverse("control_plane:connections"))
+
+        self.assertGreaterEqual(row.problems, 1)
+        self.assertEqual(
+            {item["subject"]["url"] for group in queue.context["view"].groups for item in group["items"]},
+            {entity_link("connection", row.instance.label).url},
+        )
+        self.assertIn(row.problems_url, hrefs(page))

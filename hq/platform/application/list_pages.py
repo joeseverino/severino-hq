@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from math import ceil
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import BadRequest, ImproperlyConfigured
 from django.db.models import QuerySet
@@ -19,12 +19,15 @@ from .integration_specs import (
     reversed_sort,
 )
 from .moments import moment
-from .page_reads import Remedy
+from .page_reads import Remedy, here
 from .pages import DrawnPage
 from .tables import Cell, DataTable, Field, Row, typed
 from .ui import ended
 lazy from .resources import InvalidResourceInput, list_resource, resource_registry
 lazy from .security import web_principal
+
+if TYPE_CHECKING:
+    from .page_body import Part
 
 # What a page's address calls the search its list reads as ``query``.
 _SEARCH = "q"
@@ -57,8 +60,12 @@ class ListPageMixin(DrawnPage):
     read answer (``resources.list_resource``), searched, filtered, sorted and
     paged there, so a page and an agent's list agree row for row. The address
     is the list's query, its search as ``q``; its filters, toggles and sorts
-    are the list's own. The view declares how a row is drawn, never which rows."""
+    are the list's own. The view declares how a row is drawn, never which
+    rows; its ``body`` stands between the toolbar and the table, and what is
+    ``below`` under them."""
 
+    page_template = "list_page.html"
+    template_name: str | None = page_template
     # The ``ResourceSpec`` whose list read draws the page, by its name.
     resource = ""
     page_size = 25
@@ -82,6 +89,11 @@ class ListPageMixin(DrawnPage):
         super().__init_subclass__(**kwargs)
         if not cls.resource:
             raise ImproperlyConfigured(f"{cls.__name__} names the resource whose list it draws.")
+
+    def below(self) -> tuple[Part | None, ...]:
+        """What the page shows under its list."""
+
+        return ()
 
     @property
     def table_columns(self) -> tuple[Field[Any], ...]:
@@ -152,7 +164,13 @@ class ListPageMixin(DrawnPage):
         rows = self.rows(self.collection["items"])
         table = self.table()
         table["drawn"] = self.drawn(context["page"].title, table, rows)
-        return {**context, "object_list": rows, "table": table, "pages": self.pages()}
+        return {
+            **context,
+            "object_list": rows,
+            "table": table,
+            "pages": self.pages(),
+            "below": [each for each in self.below() if each is not None],
+        }
 
     def drawn(self, label: str, table: dict[str, Any], rows: list[Any]) -> DataTable:
         """The page's rows as its columns declare each cell, one page of the
@@ -181,6 +199,13 @@ class ListPageMixin(DrawnPage):
         where the page says so."""
 
         return Row(cells)
+
+    @property
+    def narrowed(self) -> bool:
+        """Whether a search, a filter or a toggle is on."""
+
+        filters, toggles = ({each.name for each in kind} for kind in (self.listing.filters, self.listing.toggles))
+        return not self.list_query().keys().isdisjoint({SEARCH_FIELD, SINCE_FIELD, BEFORE_FIELD} | filters | toggles)
 
     def rows(self, items: list[dict[str, Any]]) -> list[Any]:
         """The page's items as its rows draw them, each by ``row``: for a page
@@ -227,6 +252,7 @@ class ListPageMixin(DrawnPage):
                 {"value": value, "label": label, "selected": value in chosen}
                 for value, label in each.options()
                 if each.name not in scope or value in scope[each.name]
+                if value in chosen or here(each.tools.get(value, ()))
             ]
             # A filter with nothing to choose (a year before any record has
             # one, a page scoped to one value) is left out.

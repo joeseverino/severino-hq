@@ -30,7 +30,7 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED
+from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED, AutomationLoginRecord
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
 from .findings.model import FindingRule
@@ -46,7 +46,7 @@ lazy from .automation_adoption import playbook_titles
 lazy from .automation_runs import operation_registry, run_profile
 lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
-lazy from .facts import inventory_records
+lazy from .facts import records_of
 lazy from .inventory import keep
 lazy from .playbook_reach import login_profile, logins
 lazy from .resource_operations import asked_fields, enqueue
@@ -185,7 +185,7 @@ class LoginRow(ReadingRow):
 def _refusals() -> dict[tuple[str, str], LoginRow]:
     """Each login a machine refused, by its profile and the machine's name as the worker's login names it."""
 
-    rows = (LoginRow.record(dict(record), snapshot) for snapshot, record in inventory_records(LOGIN_KIND))
+    rows = (LoginRow.record(record, None) for record in records_of(AutomationLoginRecord))
     return {(row.profile, row.machine): row for row in rows if row.refused}
 
 
@@ -207,9 +207,9 @@ def refusing_machines() -> frozenset[str]:
 
     profiles = {login_profile(manifest) for manifest in operation_registry().values()}
     return frozenset(
-        str(record.get("machine") or "")
-        for _snapshot, record in inventory_records(LOGIN_KIND)
-        if record.get("outcome") == REFUSED and record.get("profile") in profiles
+        login.machine
+        for login in records_of(AutomationLoginRecord)
+        if login.outcome == REFUSED and login.profile in profiles
     )
 
 

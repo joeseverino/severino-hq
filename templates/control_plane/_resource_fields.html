@@ -1,7 +1,5 @@
-{% comment %}A resource form's fields (control_plane/resource_form.html), derived from its provider's model.{% endcomment %}
-{% include "partials/_form_errors.html" with form=spec %}
-
-{% for field in spec.primary %}{{ field.as_field_group }}{% endfor %}
+{% comment %}A resource form's fields, derived from its provider's model, which validates them too.{% endcomment %}
+{% for field in form.primary %}{{ field.as_field_group }}{% endfor %}
 
 {% comment %}
 Everything the model already has a good answer for sits one disclosure away.
@@ -15,9 +13,9 @@ The identity fields stay edit-only: a name HQ derives from the record itself,
 and a switch to pause something that does not exist yet, are not questions
 worth interrupting for.
 {% endcomment %}
-{% if spec.advanced or resource %}
-  {% section "Options" fold=True open=options_wrong %}
-    {% for field in spec.advanced %}{{ field.as_field_group }}{% endfor %}
-    {% for field in spec.identity %}{% if field.is_hidden %}{{ field }}{% else %}{{ field.as_field_group }}{% endif %}{% endfor %}
+{% if form.advanced or form.identity %}
+  {% section "Options" fold=True open=form.sent_back %}
+    {% for field in form.advanced %}{{ field.as_field_group }}{% endfor %}
+    {% for field in form.identity %}{% if field.is_hidden %}{{ field }}{% else %}{{ field.as_field_group }}{% endif %}{% endfor %}
   {% endsection %}
 {% endif %}

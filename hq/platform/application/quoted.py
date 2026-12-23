@@ -1,5 +1,9 @@
 """Text a person wrote outside HQ, typed so every page shows it as written."""
 
+from collections.abc import Iterable
+from html import escape
+from typing import Self
+
 
 class Quoted(str):
     """Text a person wrote outside HQ, read where HQ reads it (a playbook's
@@ -11,6 +15,25 @@ class Quoted(str):
     """
 
     __slots__ = ()
+
+
+class Found(Quoted):
+    """Where a search found a record: the record's own words, in runs, each
+    with whether it is the match, which a page marks."""
+
+    __slots__ = ("runs",)
+
+    runs: tuple[tuple[str, bool], ...]
+
+    def __new__(cls, runs: Iterable[tuple[str, bool]]) -> Self:
+        held = tuple(runs)
+        found = super().__new__(cls, "".join(text for text, _matched in held))
+        found.runs = held
+        return found
+
+    def __html__(self) -> str:
+        said = (f"<mark>{escape(text)}</mark>" if matched else escape(text) for text, matched in self.runs)
+        return f'<span class="found">{"".join(said)}</span>'
 
 
 # Where a sentence's own words leave out a text it quotes: no word, so the words either side never run together.

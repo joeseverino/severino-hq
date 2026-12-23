@@ -12,6 +12,8 @@ from django.utils import timezone
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule
+from hq.domains.control_plane.provider_spec import connection_fields
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
@@ -22,17 +24,21 @@ from hq.platform.core.testing import declare, managing_everything, operator
 from hq.platform.mcp.tasks import _held
 
 from ..adoption import unmanaged
-from ..approval_review import _CONTROL_FIELDS, asked, preview
+from ..approval_review import _CONTROL_FIELDS, asked, change_said, preview, title
 from ..approval_subjects import DECLARATIONS
 from ..approvals import APPROVE
 from ..capabilities import capability_registry, command_spec, execute_capability
-from ..infrastructure import ManagedResourceCommand, saved
+from ..command_targets import item_name
+from ..entity_links import record_name
+from ..infrastructure import AUTHORED_KINDS, ManagedResourceCommand, saved
 from ..integration_specs import capability_fields
 from ..inventory_testing import store
 from ..payload_words import field_words
+from ..resource_capabilities import CREATE_CAPABILITY
 from ..resource_operations import kept_live
 from ..resources import list_resource
 from ..security import mcp_principal, web_principal
+from ..sequences import named
 from .consent import pressed
 from .inventory_records import A_PROXY
 from .writers import keyed
@@ -64,43 +70,91 @@ def _sample(schema: dict[str, Any]) -> Any:
     return {"name": "example", "nested": {"value": 1}}
 
 
-class HeldSentenceTests(TestCase):
-    """What a held request wants done, said from what its command declares."""
+class NewRecordTests(TestCase):
+    """A request to make something says what it would make on the row it is decided from."""
 
-    def held(self, capability: str, payload: dict[str, Any], baseline: dict[str, Any] | None = None):
-        return ApprovalRequest(
-            capability=capability,
-            target="example-dns",
-            payload=payload,
-            baseline=baseline or {},
-            requested_actor="example-agent",
+    def told(self, held: ApprovalRequest) -> tuple[str, str]:
+        """The request's title, and the title with its row's phrase after it."""
+
+        name = str(title(held))
+        self.assertIn(name.partition(": ")[2], str(asked(held)))
+        return name, f"{name} {change_said(held)}"
+
+    def test_a_new_record_of_every_kind_is_named_and_says_what_it_holds(self):
+        for kind in AUTHORED_KINDS:
+            provider = PROVIDERS[kind]
+            fields = provider.schema()["properties"]
+            texts = {
+                name: f"example-{name}"
+                for name, field in fields.items()
+                if field.get("type") == "string" and not field.get("enum") and "default" not in field
+            }
+            spec = {**{name: _sample(field) for name, field in fields.items()}, **texts}
+            command = ManagedResourceCommand(key="example-key", kind=kind, spec=spec)
+            held = ApprovalRequest(
+                capability=CREATE_CAPABILITY,
+                payload={"key": "example-key", "kind": kind, "spec": spec},
+                resource_kind=kind,
+                resource_key="example-key",
+                baseline=saved(command, None).baseline,
+                created_at=timezone.now(),
+            )
+            name, row = self.told(held)
+            with self.subTest(kind=kind):
+                self.assertTrue(name.endswith(f": {record_name(kind, spec, 'example-key', leads=False)}"), name)
+                # Its kind, once: in the title and never in the phrase after it.
+                self.assertIn(provider.label.lower(), name.lower())
+                self.assertNotIn(f"Type: {provider.label}", row)
+                for field in set(texts) - connection_fields(provider.spec_type):
+                    self.assertIn(texts[field], row)
+
+    def test_a_held_change_s_step_opens_its_request_and_says_what_it_asks(self):
+        agent, client = mcp_principal(), Client()
+        person = operator(client)
+        CapabilityRule.objects.create(
+            subject=agent.actor, capability=CREATE_CAPABILITY, rule=CapabilityRule.Rule.APPROVE
         )
+        sent = {"key": "guests", "kind": "network", "spec": {"name": "Guests", "cidr": "192.0.2.0/24"}}
+        answer = execute_capability(CREATE_CAPABILITY, keyed(sent), principal=agent)
+        held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
+        opens = f'<strong><a href="{reverse("approvals:request", args=[held.pk])}"'
 
-    def test_a_switch_is_said_as_the_side_it_sets(self):
-        spec = command_spec(DEPENDENCY_UPDATES)
-        for value, variant in ((True, "on"), (False, "off")):
-            with self.subTest(value=value):
-                said = str(asked(self.held(DEPENDENCY_UPDATES, {"dependency_updates": value})))
-
-                self.assertIn(spec.words(variant).lower(), said)
-
-    def test_a_title_names_what_is_acted_on_and_never_a_sealed_value_or_a_new_record(self):
-        for capability, payload, named in (
-            ("container.hardening.apply", {"address": "app-01:files", "check": "user"}, " on app-01:files"),
-            ("calendar.subscription.create", {"name": "Terms", "address": "https://example.com/token"}, ""),
-            ("documentation.create", {"doc_id": "example-doc", "title": "Example"}, ""),
+        for settle in (
+            lambda: None,
+            lambda: pressed(APPROVE, approval_id=str(held.pk), principal=web_principal(person)),
         ):
-            with self.subTest(capability):
-                held = ApprovalRequest(capability=capability, payload=payload)
-                self.assertEqual(str(held), f"{command_spec(capability).title}{named}")
+            settle()
+            row = held.instance
+            drawn = client.get(named(row.workflow).url(row)).content.decode().partition("is-sequence")[2]
+            with self.subTest(state=ApprovalRequest.objects.get(pk=held.pk).state):
+                self.assertIn(opens, drawn)
+                self.assertIn("Range: 192.0.2.0/24", drawn)
+
+    def test_what_every_command_would_make_is_told_but_a_sealed_value_and_a_document(self):
+        for spec in capability_registry():
+            if spec.target or spec.shown or spec.subject_resource in (None, DECLARATIONS):
+                continue
+            fields = capability_fields(spec)
+            texts = {name: f"example-{name}" for name, field in fields.items() if field.get("type") == "string"}
+            held = ApprovalRequest(capability=spec.name, payload=texts, created_at=timezone.now())
+            name, row = self.told(held)
+            sealed = {field for field in texts if fields[field].get("writeOnly")}
+            if spec.subject_resource == "documentation":
+                sealed = set(texts)
+            with self.subTest(capability=spec.name):
+                self.assertEqual({field for field in sealed if texts[field] in row}, set())
+                called = item_name({field: value for field, value in texts.items() if field not in sealed})
+                self.assertIn(called, name)
 
 
 class HeldChangeTests(TestCase):
     """What approving writes is on the page it is approved from and on its queue row."""
 
-    def hold(self, payload: dict[str, Any], baseline: dict[str, Any]) -> ApprovalRequest:
+    def hold(
+        self, payload: dict[str, Any], baseline: dict[str, Any], capability: str = "asset.update"
+    ) -> ApprovalRequest:
         return ApprovalRequest(
-            capability="asset.update",
+            capability=capability,
             target="nas",
             payload=payload,
             baseline=baseline,
@@ -134,15 +188,13 @@ class HeldChangeTests(TestCase):
         asset.refresh_from_db()
         self.assertEqual((asset.notes, asset.business_use_percentage), ("", 0))
         self.assertContains(page, "Keep the spare")
-        shown = {row.label: (row.before, row.after, row.change) for row in page.context["approval"]["preview"].rows}
+        shown = {row.label: (row.before, row.after, row.change) for row in page.context["view"].review["preview"].rows}
         # A field sent as the record holds it, a cost in any form or the records it links, is no change.
         self.assertEqual(len(shown), 2, shown)
         self.assertEqual(shown["Notes"], ("Keep the spare", "", "cleared"))
         self.assertIn(("100", "0", "changed"), shown.values())
 
     def test_a_row_says_the_change_first_and_a_request_that_changes_nothing_says_so(self):
-        from ..approval_review import change_said
-
         unchanged = "No value changes"
         known = {"item_name": "NAS", "notes": "Keep the spare", "vendor": ""}
         for payload, said in (
@@ -162,10 +214,14 @@ class HeldChangeTests(TestCase):
                 # A value that ends up empty is never said to be set.
                 self.assertNotIn("sent", {row.change for row in preview(held).rows if not row.after})
 
-    def test_a_cleared_value_is_said_in_the_sentence(self):
-        said = str(asked(self.hold({"notes": ""}, {"notes": "Keep the spare", "name": "NAS"})))
+    def test_the_sentence_says_the_side_a_switch_sets_and_the_value_it_clears(self):
+        spec = command_spec(DEPENDENCY_UPDATES)
+        cleared = self.hold({"notes": ""}, {"notes": "Keep the spare", "name": "NAS"})
 
-        self.assertTrue(said.endswith("wants to clear the “Notes” of NAS"), said)
+        self.assertTrue(str(asked(cleared)).endswith("wants to clear the “Notes” of NAS"), asked(cleared))
+        for value, variant in ((True, "on"), (False, "off")):
+            switched = self.hold({"dependency_updates": value}, {}, DEPENDENCY_UPDATES)
+            self.assertIn(spec.words(variant).lower(), str(asked(switched)))
 
     def test_keeping_the_live_record_shows_what_is_declared_becoming_it(self):
         """No sweep reads which certificate HQ chose for a proxy, so it stays as declared."""

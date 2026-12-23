@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"net/netip"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -73,14 +72,14 @@ func TestAMissingNetworkIsMadeAndTheTableLoadedBeforeTheContainerRuns(t *testing
 	create := []string{"docker", "network", "create", "--driver", "bridge", "--ipv6=false",
 		"--subnet", "10.231.0.0/24", "--opt", "com.docker.network.bridge.name=hq-renovate0", "severino-hq-renovate"}
 	inspect := []string{"docker", "network", "inspect", "--format", "{{json .}}", "severino-hq-renovate"}
-	if len(v.calls) < 6 || !slices.Equal(v.calls[0], inspect) || !slices.Equal(v.calls[1], create) || !slices.Equal(v.calls[2], inspect) ||
-		!slices.Equal(v.calls[3], []string{"nft", "-f", "-"}) || !runsContainer(v.calls[5]) {
-		t.Fatalf("ran %q", v.calls)
+	if len(v.Calls()) < 6 || !slices.Equal(v.Calls()[0], inspect) || !slices.Equal(v.Calls()[1], create) || !slices.Equal(v.Calls()[2], inspect) ||
+		!slices.Equal(v.Calls()[3], []string{"nft", "-f", "-"}) || !runsContainer(v.Calls()[5]) {
+		t.Fatalf("ran %q", v.Calls())
 	}
-	if loaded, _ := os.ReadFile(v.loaded); string(loaded) != renovateEgress.load() {
-		t.Errorf("nft was given %q", loaded)
+	if v.loaded != renovateEgress.load() {
+		t.Errorf("nft was given %q", v.loaded)
 	}
-	run := v.calls[5]
+	run := v.Calls()[5]
 	if network := run[slices.Index(run, "--network")+1]; network != RenovateNetwork {
 		t.Errorf("the container runs on %s", network)
 	}
@@ -103,10 +102,10 @@ func TestANetworkThatIsNotTheConfinedOneIsNeverRunOn(t *testing.T) {
 			if err := v.r.Run(context.Background()); err == nil {
 				t.Fatal("ran on a network the table does not confine")
 			}
-			if slices.ContainsFunc(v.calls, func(call []string) bool {
+			if slices.ContainsFunc(v.Calls(), func(call []string) bool {
 				return runsContainer(call) || call[0] == "nft" || slices.Contains(call, "create")
 			}) {
-				t.Errorf("ran %q", v.calls)
+				t.Errorf("ran %q", v.Calls())
 			}
 			v.nothingLeft(t)
 		})
@@ -121,8 +120,8 @@ func TestARunWhoseTableCannotBeLoadedNeverStarts(t *testing.T) {
 	if err := v.r.Run(context.Background()); err == nil || !strings.Contains(err.Error(), EgressTable) {
 		t.Fatalf("Run returned %v", err)
 	}
-	if slices.ContainsFunc(v.calls, runsContainer) {
-		t.Errorf("a container ran without its egress table: %q", v.calls)
+	if slices.ContainsFunc(v.Calls(), runsContainer) {
+		t.Errorf("a container ran without its egress table: %q", v.Calls())
 	}
 	v.nothingLeft(t)
 }

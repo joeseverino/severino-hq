@@ -118,23 +118,3 @@ def matched(path: PurePath, sources: Sequence[str]) -> bool:
         if path.full_match(entry.removeprefix("!")):
             counted = not entry.startswith("!")
     return counted
-
-
-@functools.cache
-def run_files() -> frozenset[str]:
-    """Every file of this checkout a task's run names, from its root."""
-
-    return frozenset(path.relative_to(ROOT).as_posix() for task in mise_tasks().values() for path in runs(task))
-
-
-def locks(name: str) -> list[str]:
-    """The locks the task takes, as mise resolves them, templates applied."""
-
-    # Absent, false or true (the task's own name in its repository), or a list of names.
-    lock = mise_tasks()[name].get("lock")
-    return lock if isinstance(lock, list) else []
-
-
-# The machine's heavy turn, the lock tools/gate/turn.py names; hq's tests read
-# this module and may not import tools/.
-HEAVY_LOCK = "heavy"

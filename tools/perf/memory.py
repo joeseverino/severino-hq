@@ -211,7 +211,7 @@ def measure(env: dict[str, str], seed: str, paths: list[str]) -> tuple[dict[str,
         }
         _child(["-m", "tools.perf.memory", "prepare", str(work / "prepared.json")], env)
         plan = json.loads((work / "prepared.json").read_text(encoding="utf-8"))
-        served = env | dict(seeds.get(seed).settings) | {"DJANGO_DEBUG": "0"}
+        served = env | seeds.get(seed).environment | {"DJANGO_DEBUG": "0"}
         _child(["manage.py", "collectstatic", "--noinput", "--verbosity", "0"], served)
         asked = {
             "MEMORY_PAGES": " ".join(plan["pages"]),

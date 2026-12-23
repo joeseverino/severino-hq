@@ -10,12 +10,17 @@ Every pair on the operator's own tailnet is currently allowed (one owner, one
 admin group) so a refusal cannot be observed there and is built here.
 """
 
-from django.test import TestCase
+import json
+
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.tailscale import TailnetDeviceRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
-from ..tailnet import device_at, may_reach, proposed_grant
+from ..facts import readings
+from ..machines import machine
+from ..tailnet import device_at, may_reach, policy_allowing, proposed_grant
 
 
 def a_tailnet(*devices):
@@ -173,7 +178,7 @@ class AliasPrincipalTests(TestCase):
                 name="a-server",
                 user="",
                 addresses=("100.64.0.10",),
-                reach={443: ("laptop",)},
+                reach=({"port": 443, "who": ("laptop",)},),
             ),
         }
 
@@ -194,7 +199,7 @@ class AliasPrincipalTests(TestCase):
                 name="a-server",
                 user="",
                 addresses=("100.64.0.10",),
-                reach={443: ("laptop",)},
+                reach=({"port": 443, "who": ("laptop",)},),
             ),
         }
 
@@ -242,3 +247,65 @@ class StableIdTests(TestCase):
 
         self.assertIsNotNone(found)
         self.assertEqual(found.node_id, "nLAPTOP")
+
+    def test_two_devices_reporting_one_hostname_stay_two(self):
+        """Phones report "localhost", so each is told apart by the tailnet's own
+        name for it, and its page joins its own reading alone."""
+
+        a_tailnet(
+            *(
+                {
+                    **a_device("localhost"),
+                    "node_id": f"n-{number}",
+                    "dns_name": f"phone-{number}.example.ts.net",
+                    "addresses": [f"192.0.2.{number}"],
+                }
+                for number in (1, 2)
+            )
+        )
+
+        for number in (1, 2):
+            with self.subTest(number=number):
+                found = machine(f"phone-{number}")
+                self.assertEqual(found.addresses, (f"192.0.2.{number}",))
+                joined = readings().records(TailnetDeviceRecord, found.subject)
+                self.assertEqual([record.node_id for record in joined], [f"n-{number}"])
+
+
+class PolicyAllowingTests(SimpleTestCase):
+    """The policy amended to allow one path, and nothing beside it."""
+
+    def allowing(self, policy):
+        return json.loads(policy_allowing(json.dumps(policy), source="tag:watcher", target="tag:web", port=443))
+
+    def test_the_path_is_granted_to_the_port_alone_and_once(self):
+        def grant(source, *ports):
+            return {"src": [source], "dst": ["tag:web"], "ip": list(ports)}
+
+        other, mine = grant("tag:other", "tcp:443"), grant("tag:watcher", "tcp:443")
+        for held, amended in (
+            ([other], [other, mine]),
+            ([grant("tag:watcher", "tcp:22")], [grant("tag:watcher", "tcp:22", "tcp:443")]),
+            ([mine], [mine]),
+        ):
+            with self.subTest(held):
+                self.assertEqual(self.allowing({"grants": held})["grants"], amended)
+
+    def test_only_a_policy_test_that_denies_the_path_accepts_it_now(self):
+        watcher = {"src": "tag:watcher"}
+        unrelated = (
+            {"src": "tag:other", "deny": ["tag:web:443"]},
+            {**watcher, "proto": "udp", "deny": ["tag:web:443"]},
+            {**watcher, "deny": ["tag:web:22"]},
+        )
+        for held, amended in (
+            (
+                {**watcher, "deny": ["tag:web:443", "tag:db:5432"], "accept": ["tag:web:80"]},
+                {**watcher, "deny": ["tag:db:5432"], "accept": ["tag:web:80", "tag:web:443"]},
+            ),
+            # Left denying nothing, it loses its deny list.
+            ({**watcher, "deny": ["tag:web:443"], "accept": ["tag:web:443"]}, {**watcher, "accept": ["tag:web:443"]}),
+            *((test, test) for test in unrelated),
+        ):
+            with self.subTest(held):
+                self.assertEqual(self.allowing({"tests": [held]})["tests"], [amended])

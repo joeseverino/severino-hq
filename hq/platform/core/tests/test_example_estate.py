@@ -3,7 +3,7 @@ navigation offers has something on it, and its history is spread over that
 time by the people and machines that made it."""
 
 from datetime import timedelta
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from django.test import Client, TestCase, tag
 from django.urls import reverse
@@ -15,16 +15,21 @@ from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.join_keys import keys_of
 from hq.domains.control_plane.playbook_models import SourceProposal
+from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.providers import STORED_KINDS
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import approval_review, github_profile, held_answer
 from hq.platform.application.automation_adoption import ADOPT
+from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import findings
 from hq.platform.application.linked_accounts import GITHUB, linked_login
-from hq.platform.application.markup_testing import all_elements, elements, select, text, within
+from hq.platform.application.markup_testing import all_elements, elements, select, within
+from hq.platform.application.page_body import Section
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import WEB_INTERFACE, cli_principal, web_principal
 from hq.platform.application.topology import derive_topology
@@ -32,6 +37,7 @@ from hq.platform.core import seeds
 from hq.platform.core.audit import ANONYMOUS, audited_labels
 from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE
+from hq.platform.core.example_estate.names import MACHINE, SERVICES
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.tests.browser.estate_pages import (
@@ -80,6 +86,36 @@ class ExampleEstateTests(TestCase):
         held = set(ProviderInventory.objects.values_list("kind", flat=True))
 
         self.assertEqual(sorted(set(OBSERVATIONS) - held), [])
+
+    def test_a_stored_record_its_schema_refuses_is_named_and_stops_no_page(self):
+        """One an older contract wrote, beside the others of every kind."""
+
+        for row in ProviderInventory.objects.all():
+            ProviderInventory.objects.filter(pk=row.pk).update(records=[*row.records, "of an older contract"])
+        client = Client()
+        sign_in(client, self.user)
+
+        pages = landings(client.get, estate_pages())
+
+        self.assertEqual({page.status_code for page in pages.values()}, {200})
+        refused = {part.kind for part in part_refusals() if "not the shape HQ reads" in part.reason}
+        read = ProviderInventory.objects.filter(connected=True, reachable=True).values_list("kind", flat=True)
+        self.assertEqual(refused, set(read) & STORED_KINDS)
+        self.assertTrue([at for at, page in pages.items() if "not the shape HQ reads" in page.content.decode()])
+        # A record's keys alone put it on the page of each thing they name.
+        hostname, *_ = max(SERVICES, key=lambda service: len(service[0]))
+        for page, named in (
+            (reverse("control_plane:machine", args=[MACHINE]), lambda keys: MACHINE in keys.machines),
+            (reverse("control_plane:service", args=[hostname]), lambda keys: hostname in keys.hostnames),
+        ):
+            keyed = {
+                OBSERVATIONS[row.kind].label
+                for row in ProviderInventory.objects.filter(kind__in=OBSERVATIONS)
+                if any(named(keys_of(record)) for record in row.loaded)
+            }
+            with self.subTest(page=page):
+                self.assertTrue(keyed)
+                self.assertLessEqual(keyed, {fold.words for fold in all_elements(pages[page]) if fold.tag == "summary"})
 
     def test_the_map_says_a_change_waits_to_apply_exactly_where_the_api_does(self):
         """And says nothing of applying a record of a kind HQ applies nothing to."""
@@ -184,12 +220,15 @@ class ExampleEstateTests(TestCase):
         # An agent a viewer signed in: what of its grant is in force, and what is beyond their role.
         row = " ".join(element.words for element in within(page, "data-client", "calendar-reader"))
         self.assertTrue(within(page, "data-role", "viewer"))
-        self.assertIn("Permissions: read", row)
-        self.assertIn("beyond riley's role: write_calendar", row)
+        self.assertIn("beyond riley's role: Write calendar", row)
         # An agent whose last sign-in did not carry a permission HQ offers, named with its fix.
-        missing = within(page, "data-missing")
+        missing = select(page, "data-missing")
         self.assertTrue(missing, "an agent missing a permission")
-        self.assertIn(str(NOT_CARRIED), {element.words for element in missing if element.tag == "code"})
+        self.assertTrue([element for element in missing if in_words(NOT_CARRIED) in element.words])
+        # Where an agent stands from its registration on, and what Pocket ID holds for it past its grant.
+        stands = {row.attrs["data-admission"] for row in select(page, "data-admission")}
+        self.assertLessEqual({"not_granted", "ready", "granting", "device_waits", "allowed", "blocked"}, stands)
+        self.assertTrue(select(page, "data-undeclared"), "a permission given only in Pocket ID")
 
     def test_dev_look_signs_in_as_a_viewer_the_estate_holds(self):
         from hq.platform.application import roles
@@ -354,7 +393,6 @@ class WalkedStatesTests(TestCase):
         hostname = HAND_MADE["domain"]
         page = self.walked(reverse("control_plane:services"))
 
-        self.assertIn(hostname, [service.hostname for service, _actions in page.context["unmanaged_rows"]])
         self.assertTrue(select(page, "formaction", reverse("control_plane:adopt", args=[hostname])))
 
     def test_each_folded_part_a_walked_page_holds_is_walked_opened(self):
@@ -370,7 +408,7 @@ class WalkedStatesTests(TestCase):
         walked = {urlsplit(at).path for at in self.landed}
         folded = {page.geturl() for page in opened if page.query and page.path in walked}
 
-        self.assertIn(f"{reverse('agent_policy')}?endpoint=1", folded)
+        self.assertIn(f"{reverse('agent_policy')}?open=mcp_endpoint", folded)
         self.assertLessEqual(folded, set(self.landed))
 
     def test_every_part_a_walked_page_fetches_is_drawn_at_that_page_s_address(self):
@@ -386,7 +424,7 @@ class WalkedStatesTests(TestCase):
         for address, body in self.landed.items():
             fragments_of(self.client, address, body, parts, ask)
 
-        self.assertIn((f"{reverse('agent_policy')}?endpoint=1", "every_rule"), parts)
+        self.assertIn((f"{reverse('agent_policy')}?open=mcp_endpoint", "every_rule"), parts)
 
     def test_what_the_controller_reads_of_its_host_is_on_the_machine_it_runs_on(self):
         # Production's controller reports as its machine's hostname, so what it
@@ -404,7 +442,8 @@ class WalkedStatesTests(TestCase):
             for finding in findings(principal=principal)["findings"]
             if (finding["scope"] or "").startswith("host.")
         ]
-        page = text(self.walked(reverse("control_plane:machine", kwargs={"name": CONTROLLER})))
+        page = self.walked(reverse("control_plane:machine", kwargs={"name": CONTROLLER}))
+        raised = " ".join(unquote(row.attrs["data-origin"]) for row in select(page, "data-origin"))
 
         self.assertEqual([node.id for node in nodes if node.kind == "controller"], [])
         read = {finding["rule"] for finding in host if finding["subject"] == machine}
@@ -414,7 +453,7 @@ class WalkedStatesTests(TestCase):
                 self.assertIn(finding["subject"], machines)
         for rule in read:
             with self.subTest(rule=rule):
-                self.assertIn(f"finding:{rule}:{machine}", page)
+                self.assertIn(f"finding:{rule}:{machine}", raised)
 
     def test_the_unfiled_receipt_s_match_page_offers_its_expense_as_a_row(self):
         from hq.platform.core.example_estate.records import UNFILED, UNFILED_RECEIPT
@@ -423,7 +462,6 @@ class WalkedStatesTests(TestCase):
         expense = Expense.objects.get(vendor=vendor, item=item)
         page = self.walked(reverse("receipts:match", args=[UNFILED_RECEIPT]))
 
-        self.assertEqual(len(page.context["matches"].rows), 1)
         self.assertIn(str(expense.pk), [field.attrs.get("value") for field in select(page, "name", "related_expense")])
 
     def test_the_photographed_receipt_s_page_draws_its_picture(self):
@@ -431,9 +469,9 @@ class WalkedStatesTests(TestCase):
 
         page = self.walked(reverse("receipts:detail", args=[UNFILED_RECEIPT]))
 
-        (part,) = select(page, "data-receipt-file")
-        self.assertEqual(part.attrs["data-receipt-file"], "picture")
-        picture = self.client.get(reverse("receipts:picture", args=[UNFILED_RECEIPT]))
+        source = reverse("receipts:picture", args=[UNFILED_RECEIPT])
+        self.assertTrue(select(page, "src", source))
+        picture = self.client.get(source)
         self.assertEqual(picture["Content-Type"], "image/png")
         self.assertTrue(b"".join(picture.streaming_content).startswith(b"\x89PNG\r\n\x1a\n"))
 
@@ -442,15 +480,15 @@ class WalkedStatesTests(TestCase):
 
         page = self.walked(reverse("assets:detail", kwargs={"slug": SWITCH_ASSET}))
 
-        self.assertEqual(page.context["related"], ())
-        self.assertFalse(page.context["asset"]["notes"])
+        self.assertEqual(
+            [each.heading for each in page.context["sections"] if each.bodies], ["Asset", "Recent changes"]
+        )
 
     def test_each_reports_reading_has_rows(self):
         page = self.walked(reverse("reports:dashboard"))
 
-        for reading in ("status_groups", "assets_by_category"):
-            with self.subTest(reading=reading):
-                self.assertTrue(page.context[reading])
+        held = {each.heading for each in page.context["sections"] if isinstance(each, Section) and each.bodies}
+        self.assertLessEqual({"By status", "Assets by category"}, held)
 
     def test_a_name_one_reading_holds_twice_is_one_item_and_no_source_repeats_a_key(self):
         # The queue knows an item by its key; a source answering two under one
@@ -484,7 +522,7 @@ class WalkedStatesTests(TestCase):
         # and raised once: by the finding, which names it among what it serves.
         (item,) = [
             item
-            for group in page.context["action_groups"]
+            for group in page.context["view"].groups
             for item in group["items"]
             if held_twice in " ".join((item["label"], *(fact["value"] for fact in item["facts"])))
         ]

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net"
 	"slices"
@@ -50,16 +51,16 @@ func (r *Registry) admitHostReadings() {
 // then connects to those addresses from here on the ports its containers
 // publish and on SSH, which must answer only on the tailnet.
 func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRecord, error) {
-	found := []runtime.HostPerimeterRecord{}
-	for _, ref := range r.Supplied.RoleRefs(caddyRole) {
+	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.HostPerimeterRecord, error) {
+		var none runtime.HostPerimeterRecord
 		output, err := r.Commands.SSH(ctx, ref, "perimeter", nil)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		var reading perimeterReading
 		if len(output) > 0 {
 			if err := json.Unmarshal(output, &reading); err != nil {
-				return nil, &ProviderError{Message: "SSH perimeter for " + ref + ": decode reading", Err: err}
+				return none, &ProviderError{Message: "SSH perimeter for " + ref + ": decode reading", Err: err}
 			}
 		}
 		addresses := []string{}
@@ -70,16 +71,19 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRe
 		}
 		target, err := r.Supplied.SSH(ref)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		at := map[string]bool{target.Host: true}
 		for _, address := range addresses {
 			at[address] = true
 		}
-		ports := r.publishedPortsAt(ctx, ref, at)
+		ports, err := r.publishedPortsAt(ctx, ref, at)
+		if err != nil {
+			return none, err
+		}
 		ports[standardSSHPort], ports[target.Port] = true, true
 		checked := append([]int{}, slices.Sorted(maps.Keys(ports))...)
-		found = append(found, runtime.HostPerimeterRecord{
+		return runtime.HostPerimeterRecord{
 			Record:           "perimeter",
 			ConnectionRef:    ref,
 			FirewallUnit:     cmp.Or(reading.FirewallUnit, "unknown"),
@@ -87,19 +91,20 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRe
 			PortsChecked:     checked,
 			AnsweredPublicly: r.answered(ctx, addresses, checked),
 			ReadAt:           reading.ReadAt,
-		})
-	}
-	return found, nil
+		}, nil
+	}))
 }
 
 // publishedPortsAt is the ports containers on one machine publish. A container
 // is on it when its environment carries the connection's name or answers at
-// one of the machine's addresses. Nothing to check where nothing describes it.
-func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses map[string]bool) map[int]bool {
+// one of the machine's addresses. Nothing to check where nothing describes it;
+// containers that could not be listed are an error, since a port left out of
+// the check would read as shut.
+func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses map[string]bool) (map[int]bool, error) {
 	ports := map[int]bool{}
 	containers, err := r.PublishedContainers(ctx)
 	if err != nil {
-		return ports
+		return nil, fmt.Errorf("published ports of %s: %w", ref, err)
 	}
 	at := map[string]bool{ref: true}
 	for address := range addresses {
@@ -116,7 +121,7 @@ func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses m
 			}
 		}
 	}
-	return ports
+	return ports, nil
 }
 
 // answered is which ports accepted a TCP connection on any of the addresses.

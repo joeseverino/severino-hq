@@ -14,7 +14,7 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
+from hq.domains.control_plane.observations.host import UNIT_KIND, HostUnitRecord, SystemdName
 
 from ..action_links import ActionLink, Press
 from ..display_words import Code
@@ -114,7 +114,7 @@ class UnitState(ReadingRow):
     status: str = ""
 
     @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> UnitState:
+    def record(cls, record: HostUnitRecord, snapshot: Any) -> UnitState:
         return unit_state(record)
 
     @property
@@ -184,34 +184,31 @@ class UnitState(ReadingRow):
         return ""
 
 
-def unit_state(record: dict[str, Any]) -> UnitState:
+def unit_state(record: HostUnitRecord) -> UnitState:
     """One `host.unit` record as the rules read it."""
 
-    def said(name: str) -> str:
-        return str(record.get(name, "") or "")
-
     return UnitState(
-        unit=SystemdName(said("unit")),
-        load=said("load"),
-        file_state=said("file_state"),
-        active=said("active"),
-        sub=said("sub"),
-        result=said("result"),
-        main_status=said("main_status"),
-        started_at=said("started_at"),
-        ended_at=said("ended_at"),
-        condition=said("condition"),
-        condition_at=said("condition_at"),
-        last_trigger_at=said("last_trigger_at"),
-        next_elapse_at=said("next_elapse_at"),
-        activates=SystemdName(said("activates")),
-        read_at=said("read_at"),
-        title=said("title"),
-        restarts=said("restarts"),
-        active_at=said("active_at"),
-        foreign="yes" if record.get("foreign") else "",
-        requires=tuple(SystemdName(name) for name in record.get("requires") or ()),
-        status=said("status"),
+        unit=SystemdName(record.unit),
+        load=record.load,
+        file_state=record.file_state,
+        active=record.active,
+        sub=record.sub,
+        result=record.result,
+        main_status=str(record.main_status or ""),
+        started_at=record.started_at,
+        ended_at=record.ended_at,
+        condition=record.condition,
+        condition_at=record.condition_at,
+        last_trigger_at=record.last_trigger_at,
+        next_elapse_at=record.next_elapse_at,
+        activates=SystemdName(record.activates),
+        read_at=record.read_at,
+        title=record.title,
+        restarts=str(record.restarts or ""),
+        active_at=record.active_at,
+        foreign="yes" if record.foreign else "",
+        requires=tuple(SystemdName(name) for name in record.requires),
+        status=record.status,
     )
 
 

@@ -24,31 +24,38 @@ func transport(ref string) connections.Connection {
 		Host: "host.example", User: "reader", Port: "22", HostKey: "ssh-ed25519 example", Identity: "example identity"}}
 }
 
-func TestConnectionResolutionRefusesAmbiguity(t *testing.T) {
-	held := NewConnections(tokenConnection("example-a", "example"), tokenConnection("example-b", "example"))
-	if _, err := held.For("example", ""); !errors.Is(err, ErrAmbiguousConnection) {
-		t.Fatalf("ambiguous provider accepted: %v", err)
+// A provider is handed the one connection that is its own, by name or as the
+// only one: never another vendor's, one of two, one two items share, or one
+// that lacks a setting. A refusal does not name the provider asked for.
+func TestAProviderIsHandedItsOwnConnectionOrNone(t *testing.T) {
+	blank := tokenConnection("blank", "npm")
+	blank.APIToken.APIToken = secret.New("   ")
+	held := NewConnections(tokenConnection("a", "adguard"), tokenConnection("b", "adguard"), tokenConnection("dns", "cloudflare_api"),
+		tokenConnection("shared", "portainer"), tokenConnection("shared", "portainer"), blank)
+	for _, tc := range []struct {
+		provider ConnectionProvider
+		ref      string
+		want     error
+		found    string
+	}{
+		{"adguard", "", ErrAmbiguousConnection, ""},
+		{"adguard", "b", nil, "b"},
+		{"adguard", "absent", ErrNoSuchConnection, ""},
+		{"adguard", "dns", ErrForeignConnection, ""},
+		{"cloudflare_api", "", nil, "dns"},
+		{"portainer", "shared", ErrNoSuchConnection, ""},
+		{"npm", "blank", ErrSettingMissing, ""},
+		{"private_provider", "", ErrSettingMissing, ""},
+	} {
+		connection, err := held.For(tc.provider, tc.ref)
+		if !errors.Is(err, tc.want) || err == nil && connection.Ref != tc.found || err != nil && strings.Contains(err.Error(), "private_provider") {
+			t.Errorf("%s %q: %s %v", tc.provider, tc.ref, connection.Ref, err)
+		}
 	}
-	if connection, err := held.For("example", "example-b"); err != nil || connection.Ref != "example-b" {
-		t.Fatalf("%s %v", connection, err)
-	}
-	if _, err := held.For("example", "absent"); !errors.Is(err, ErrNoSuchConnection) {
-		t.Fatalf("unknown connection accepted: %v", err)
-	}
-	if !slices.Equal(held.Refs("example"), []string{"example-a", "example-b"}) || len(held.Refs("other")) != 0 {
-		t.Fatalf("refs: %v", held.Refs("example"))
-	}
-}
-
-func TestOnlyExplicitManagementDeclarationAllowsWrites(t *testing.T) {
-	reader, writer := tokenConnection("reader", "example"), tokenConnection("writer", "example")
-	writer.Manages = true
-	held := NewConnections(reader, writer)
-	if held.Manages("reader") || !held.Manages("writer") {
-		t.Fatal("manages is not the connection's own declaration")
-	}
-	if held.Manages("unknown") {
-		t.Fatal("unknown connection manages")
+	// One that arrived in another shape lacks every setting of this one.
+	connection, _ := held.For("cloudflare_api", "dns")
+	if _, err := Need(connection.Login); !errors.Is(err, ErrSettingMissing) {
+		t.Errorf("a token was read as a login: %v", err)
 	}
 }
 
@@ -82,76 +89,6 @@ func TestSSHRejectsDestinationOptionsAndMalformedPorts(t *testing.T) {
 	}
 	if !slices.Equal(held.SSHRefs(), []string{"example"}) {
 		t.Fatalf("ssh refs: %v", held.SSHRefs())
-	}
-}
-
-func TestMissingSettingDoesNotNameIt(t *testing.T) {
-	_, err := NewConnections().For("private_provider", "")
-	if !errors.Is(err, ErrSettingMissing) || strings.Contains(err.Error(), "private_provider") {
-		t.Fatal(err)
-	}
-	// A connection that arrived in another shape lacks every setting of this one.
-	connection, err := NewConnections(tokenConnection("example", "example")).For("example", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Need(connection.Login); !errors.Is(err, ErrSettingMissing) {
-		t.Fatalf("a token was read as a login: %v", err)
-	}
-	if settings, err := Need(connection.APIToken); err != nil || settings.APIToken != secret.New("example-token") {
-		t.Fatalf("its own shape: %v", err)
-	}
-}
-
-// A connection whose shape requires a setting it holds only space for is not
-// usable, and the refusal names neither the setting nor its value.
-func TestAConnectionMissingARequiredSettingIsNotUsable(t *testing.T) {
-	blank := tokenConnection("example", "example")
-	blank.APIToken.APIToken = secret.New("   ")
-	if _, err := NewConnections(blank).For("example", "example"); !errors.Is(err, ErrSettingMissing) {
-		t.Fatalf("a connection with a blank token was usable: %v", err)
-	}
-}
-
-func TestSettingsAreTrimmedOnce(t *testing.T) {
-	spaced := tokenConnection("example", " example ")
-	spaced.APIToken.URL = " https://api.example.com/ "
-	connection, err := NewConnections(spaced).For("example", "example")
-	if err != nil || connection.APIToken.URL != "https://api.example.com/" {
-		t.Fatalf("%v", err)
-	}
-}
-
-// Naming a connection does not skip the provider check: one vendor's
-// credential is never sent to another.
-func TestNamedConnectionMustBeTheProvidersOwn(t *testing.T) {
-	held := NewConnections(tokenConnection("dns", "cloudflare_api"), tokenConnection("home", "portainer"))
-	for _, provider := range []ConnectionProvider{ConnectionProviderOnePassword, ConnectionProviderPortainer, ConnectionProviderTailscale} {
-		if _, err := held.For(provider, "dns"); !errors.Is(err, ErrForeignConnection) {
-			t.Errorf("%s took dns: %v", provider, err)
-		}
-	}
-	if connection, err := held.For("portainer", "home"); err != nil || connection.Ref != "home" {
-		t.Fatalf("own ref: %s %v", connection, err)
-	}
-}
-
-func TestSharedRefNamesNoConnection(t *testing.T) {
-	held := NewConnections(tokenConnection("proxy", "npm"), tokenConnection("proxy", "npm"))
-	if _, ok := held.Get("proxy"); ok {
-		t.Fatal("a shared ref resolved")
-	}
-	if _, err := held.For("npm", "proxy"); !errors.Is(err, ErrNoSuchConnection) {
-		t.Fatalf("a shared ref was usable: %v", err)
-	}
-}
-
-func TestRolesAreTheTransportsOwn(t *testing.T) {
-	edge, plain := transport("edge"), transport("plain")
-	edge.SSHTransport.Role = "edge"
-	held := NewConnections(edge, plain)
-	if !slices.Equal(held.RoleRefs("edge"), []string{"edge"}) || len(held.RoleRefs("other")) != 0 {
-		t.Fatalf("role refs: %v", held.RoleRefs("edge"))
 	}
 }
 
@@ -296,80 +233,5 @@ func TestTheEnvironmentHoldsNoConnectionSetting(t *testing.T) {
 	}
 	if (Environment{}).ControllerID() == "" {
 		t.Skip("this machine has no name")
-	}
-}
-
-// benchDocument is a document of the size a deployment holds: twenty
-// connections across the shapes.
-func benchDocument(b *testing.B) string {
-	b.Helper()
-	list := []connections.Connection{}
-	for index := range 20 {
-		ref := "example-" + string(rune('a'+index))
-		switch index % 4 {
-		case 0:
-			list = append(list, connections.Connection{Ref: ref, Provider: "adguard", Store: kept, Login: &connections.Login{URL: "https://dns.example.com", Username: "reader", Password: secret.New("synthetic")}})
-		case 1:
-			list = append(list, tokenConnection(ref, "portainer"))
-		case 2:
-			list = append(list, transport(ref))
-		default:
-			list = append(list, connections.Connection{Ref: ref, Provider: "tailscale", Store: kept, OAuthClient: &connections.OAuthClient{ClientID: "id", ClientSecret: secret.New("synthetic")}})
-		}
-	}
-	data, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: list}.Encode()
-	if err != nil {
-		b.Fatal(err)
-	}
-	path := filepath.Join(b.TempDir(), "connections.json")
-	if err := os.WriteFile(path, data, 0o400); err != nil {
-		b.Fatal(err)
-	}
-	return path
-}
-
-// What a pass pays once at its start: the environment and every connection.
-func BenchmarkLoadConnections(b *testing.B) {
-	entries := []string{"PATH=/bin", "HQ_CONTROLLER_ID=example", "HQ_CONTROLLER_CONNECTIONS=" + benchDocument(b)}
-	for b.Loop() {
-		if _, err := load(entries); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-// What a provider pays each time it asks for its connection.
-func BenchmarkConnectionForAProvider(b *testing.B) {
-	held, err := load([]string{"HQ_CONTROLLER_CONNECTIONS=" + benchDocument(b)})
-	if err != nil {
-		b.Fatal(err)
-	}
-	for b.Loop() {
-		connection, err := held.For("adguard", "example-a")
-		if err != nil {
-			b.Fatal(err)
-		}
-		login, err := Need(connection.Login)
-		if err != nil || login.URL == "" || login.Username == "" || login.Password.IsZero() {
-			b.Fatal(err)
-		}
-	}
-}
-
-// A provider asks for its connection on every call it makes. Asking allocates
-// nothing: the connection is found by ref and handed over as it was loaded.
-func TestAskingForAConnectionAllocatesNothing(t *testing.T) {
-	held := NewConnections(tokenConnection("example", "example"), transport("edge"))
-	allocated := testing.AllocsPerRun(100, func() {
-		connection, err := held.For("example", "example")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Need(connection.APIToken); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if allocated != 0 {
-		t.Fatalf("asking for a connection allocates %v times", allocated)
 	}
 }

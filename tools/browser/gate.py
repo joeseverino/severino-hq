@@ -37,7 +37,6 @@ from tools.browser.probes.palette import PAINT_IN
 from tools.browser.probes.settle import (
     DEAF_WHILE_PROBED,
     FONTS_READY,
-    PAINTED,
     PUT_BACK,
     SETTLE,
     STAND_IN,
@@ -72,8 +71,8 @@ from tools.browser.watched import _HOLDS_THE_TEST, _Watched, failure_name, pickl
 ACTION_WITHIN = 30_000
 
 
-# A browser that never comes up fails its class rather than holding the heavy
-# turn for Playwright's own three minutes.
+# A browser that never comes up fails its class well before Playwright's own
+# three minutes.
 _LAUNCH_WITHIN = 30_000
 
 
@@ -456,7 +455,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
 
         if not self.runs_script:
             return
-        self.page.evaluate(PAINTED)
+        self.page.evaluate(SETTLE)
         self.page.wait_for_function(STILL)
 
     def holds(self, route):

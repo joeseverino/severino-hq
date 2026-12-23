@@ -43,33 +43,28 @@ switches and theme they set, and the places and verbs of their session.
     Demo changes what every number on the page means, and a thing that
     flips by following a link can be flipped by an image tag on another
     site. Agents is global, unlike Demo, and sends a state, not a toggle.
+    What the menu sets is one form, each button naming where it posts.
     {% endcomment %}
+    <form method="post">
+    {% write_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% url 'demo_mode' as demo %}{% url 'agent_access' as access %}{% url 'theme' as theme %}
     <div class="menu-settings">
-      <form action="{% url 'demo_mode' %}" method="post">
-        {% write_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        {% button "Demo data" submit=True css="menu-item menu-setting" checked=request.showing_demo %}
-      </form>
-      <form action="{% url 'agent_access' %}" method="post">
-        {% write_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input type="hidden" name="paused" value="{% if agents_paused %}0{% else %}1{% endif %}">
-        {% if agents_paused %}{% button "Agents allowed" submit=True css="menu-item menu-setting" checked=False %}{% else %}{% button "Agents allowed" submit=True css="menu-item menu-setting" checked=True %}{% endif %}
-      </form>
+      {% button "Demo data" submit=True formaction=demo css="menu-item menu-setting" checked=request.showing_demo %}
+      {% if agents_paused %}{% button "Agents allowed" submit=True formaction=access name="paused" value="0" css="menu-item menu-setting" checked=False %}{% else %}{% button "Agents allowed" submit=True formaction=access name="paused" value="1" css="menu-item menu-setting" checked=True %}{% endif %}
     </div>
     {% comment %}
     Three choices, so a set of buttons rather than a switch; each sends
     the choice it names. System follows the operating system.
     {% endcomment %}
-    <form action="{% url 'theme' %}" method="post" class="menu-theme">
-      {% write_token %}
-      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="menu-theme">
       <span class="menu-theme-label" id="menu-theme-label">Theme</span>
       <span class="menu-theme-options" role="group" aria-labelledby="menu-theme-label">
         {% for value, label, icon in THEME_CHOICES %}
-        {% if THEME == value %}{% button "" submit=True name="theme" value=value css="menu-item menu-theme-option" icon=icon title=label pressed=True %}{% else %}{% button "" submit=True name="theme" value=value css="menu-item menu-theme-option" icon=icon title=label pressed=False %}{% endif %}
+        {% if THEME == value %}{% button "" submit=True formaction=theme name="theme" value=value css="menu-item menu-theme-option" icon=icon title=label pressed=True %}{% else %}{% button "" submit=True formaction=theme name="theme" value=value css="menu-item menu-theme-option" icon=icon title=label pressed=False %}{% endif %}
         {% endfor %}
       </span>
+    </div>
     </form>
     {% comment %}
     Places to go, after the things to set. Connection is a real link to

@@ -5,32 +5,30 @@ the apply is held to the change approved: it runs only over a live record read
 since the approval as the copy the change replaced.
 """
 
+from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.platform.application.tests.consent import consented
-from hq.platform.core.testing import declare
+from hq.platform.core.models import AuditLog
 
-from ..approvals import APPROVE, REJECT
+from ..approval_review import preview
+from ..approvals import APPROVE, AUDIT_LABEL, REJECT, offers
 from ..capabilities import execute_capability
 from ..conditions import DRIFTED, holding
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..report_testing import bridged
 from ..security import mcp_principal
-from .consent import pressed
+from .consent import decided, pressed
 from .test_approvals import (
     GATED_KIND,
     POLICY_KEY,
     an_operator,
     declare_policy,
     policy_document,
-    update_payload,
+    reconcile_payload,
 )
 from .writers import keyed
 
-# A kind whose changes apply without a person's approval.
-UNGATED_KIND = "adguard.rewrite"
 CONTROLLER = "controller-example"
 
 
@@ -50,7 +48,7 @@ class ApprovedChangeAppliesTests(TestCase):
     def ask(self, document):
         answer = execute_capability(
             "infrastructure.resource.update",
-            keyed(update_payload(document)),
+            keyed({"spec": {"document": document}}),
             principal=mcp_principal(),
             target=POLICY_KEY,
         )
@@ -65,7 +63,7 @@ class ApprovedChangeAppliesTests(TestCase):
     def claim(self):
         return claim_next_operation(CONTROLLER, capabilities=((GATED_KIND, "reconcile"),))["operation"]
 
-    def test_an_approved_change_is_applied_live_without_a_second_request(self):
+    def test_an_approved_change_of_its_spec_alone_is_applied_live_without_a_second_request(self):
         wanted = policy_document("group:elsewhere")
         held = self.approved(wanted)
 
@@ -95,53 +93,53 @@ class ApprovedChangeAppliesTests(TestCase):
         self.live(wanted)
 
         self.resource.refresh_from_db()
-        self.assertEqual(self.resource.spec["document"], wanted)
+        # Sent its spec alone, it kept every field it was not sent.
+        self.assertEqual(
+            (self.resource.kind, self.resource.spec["document"], self.resource.enabled), (GATED_KIND, wanted, True)
+        )
         self.assertFalse(holding(self.resource.conditions, DRIFTED))
         operation.refresh_from_db()
         self.assertEqual(operation.state, OperationRequest.State.SUCCEEDED)
 
-    def test_a_live_change_after_the_approval_refuses_the_apply(self):
-        self.approved(policy_document("group:elsewhere"))
-        # Changed at the provider between the approval and the apply.
-        self.live(policy_document("group:changed-live"))
+    def test_a_live_record_unlike_the_copy_approved_over_is_never_overwritten(self):
+        """Changed at the provider since the approval, or already unlike HQ's copy as it was approved."""
 
-        self.assertIsNone(self.claim())
+        for case, read_first in (("since", policy_document()), ("already", policy_document("group:changed-live"))):
+            with self.subTest(case), transaction.atomic():
+                self.live(read_first)
+                self.approved(policy_document("group:elsewhere"))
+                self.live(policy_document("group:changed-live"))
 
-        operation = OperationRequest.objects.get()
-        self.assertEqual(operation.state, OperationRequest.State.FAILED)
-        self.assertEqual(operation.result["reason"], "Drifted")
+                self.assertIsNone(self.claim())
 
-    def test_a_live_record_already_unlike_hqs_copy_is_not_overwritten(self):
-        # The approval compared HQ's copy before and after, not the live policy.
-        self.live(policy_document("group:changed-live"))
-        self.approved(policy_document("group:elsewhere"))
-        self.live(policy_document("group:changed-live"))
+                operation = OperationRequest.objects.get()
+                self.assertEqual(
+                    (operation.state, operation.result["reason"]), (OperationRequest.State.FAILED, "Drifted")
+                )
+                transaction.set_rollback(True)
 
-        self.assertIsNone(self.claim())
-        self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.FAILED)
-
-    def test_a_rejected_change_applies_nothing(self):
-        held = self.ask(policy_document("group:elsewhere"))
-
-        pressed(REJECT, approval_id=str(held.id), principal=an_operator())
-
-        self.assertFalse(OperationRequest.objects.exists())
-        self.resource.refresh_from_db()
-        self.assertEqual(self.resource.spec["document"], policy_document())
-
-    def test_a_kind_the_controller_converges_is_applied_at_once(self):
-        declare("example-rewrite", UNGATED_KIND, {"domain": "example.test", "answer": "192.0.2.10"})
-
-        save_managed_resource(
-            ManagedResourceCommand(
-                key="example-rewrite",
-                kind=UNGATED_KIND,
-                spec={"domain": "example.test", "answer": "192.0.2.11"},
-            ),
-            consented=consented(an_operator()),
-            current=managed().record("example-rewrite"),
+    def test_an_apply_whose_live_record_moved_draws_its_approve_refused_and_goes_stale_when_pressed(self):
+        self.resource.status = {"document": policy_document("group:live")}
+        self.resource.save(update_fields=("status",))
+        asked = execute_capability(
+            "infrastructure.resource.reconcile", reconcile_payload(), principal=mcp_principal(), target=POLICY_KEY
         )
+        self.assertEqual(asked["status"], "awaiting_approval", asked)
+        held = ApprovalRequest.objects.get()
+        self.assertTrue(preview(held).rows, "the page shows the live record")
 
-        operation = OperationRequest.objects.get()
-        claimed = claim_next_operation(CONTROLLER, capabilities=((UNGATED_KIND, "reconcile"),))
-        self.assertEqual(claimed["operation"]["id"], str(operation.id))
+        reader = an_operator("reader")
+
+        def offered():
+            return {link.name: bool(link.refusal) for link in offers(reader, (held,))[held.pk].actions}
+
+        self.assertEqual(offered(), {APPROVE: False, REJECT: False})
+        self.resource.status = {"document": policy_document("group:elsewhere")}
+        self.resource.save(update_fields=("status",))
+
+        self.assertEqual(offered(), {APPROVE: True, REJECT: False})
+        held.refresh_from_db()
+        self.assertEqual(held.state, ApprovalRequest.State.PENDING, "a read settles nothing")
+        self.assertEqual(decided(held), ApprovalRequest.State.STALE)
+        said = AuditLog.objects.filter(object_type=AUDIT_LABEL, object_id=str(held.id))
+        self.assertTrue(said.exclude(action=AuditLog.Action.CREATED).exists(), "the settle is in the audit log")

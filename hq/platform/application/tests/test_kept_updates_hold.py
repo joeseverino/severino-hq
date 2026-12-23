@@ -106,13 +106,6 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
         # one that only reads and the update is asked of every kind.
         ProviderConnection.objects.update(manages=True)
 
-    def test_every_kept_update_is_held_over_a_record_the_showcase_holds(self):
-        specs = _kept_specs()
-        self.assertIn("infrastructure.resource.update", {spec.name for spec, _ in specs})
-        for spec, _kept in specs:
-            with self.subTest(spec.name):
-                self.assertTrue(_targets(spec), f"the showcase holds no record {spec.name} writes to")
-
     def test_a_kept_read_answers_every_field_of_the_command_but_those_always_sent(self):
         for spec, kept in _kept_specs():
             fields = set(command_schema(spec.command_type)["properties"]) - kept.always_sent
@@ -121,7 +114,9 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
                     self.assertEqual(set(_read(spec, target)), fields)
 
     def test_a_field_changed_after_the_read_and_not_sent_survives_the_update(self):
-        for spec, kept in _kept_specs():
+        specs = _kept_specs()
+        self.assertIn("infrastructure.resource.update", {spec.name for spec, _ in specs})
+        for spec, kept in specs:
             with self.subTest(spec.name):
                 missing = kept.always_sent - set(ALWAYS_SENT)
                 self.assertFalse(missing, f"ALWAYS_SENT gives {spec.name} nothing to send as {missing}")

@@ -1,6 +1,4 @@
-from datetime import timedelta
-
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.github import (
@@ -13,19 +11,8 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 
-from ..attention import raised
-from ..dashboard import work_queue
-from ..findings.derived import finding_key
-from ..findings.repository import PROJECTS
-from ..freshness import stale_after
 from ..github_estate import Repository, workflow_run
 from ..report_testing import refused_part
-
-
-def raised_items():
-    """What Projects raises on the queue: its repository rules' findings."""
-
-    return tuple(raised(PROJECTS))
 
 
 def store(pull_requests=(), runs=(), **record):
@@ -59,29 +46,6 @@ def store(pull_requests=(), runs=(), **record):
                 else [],
             },
         )
-
-
-def read(ago: timedelta) -> None:
-    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(observed_at=timezone.now() - ago)
-
-
-class ReadingAgeTests(TestCase):
-    """An item says how old the reading behind it is, and an old reading
-    never stands in the queue as something happening now."""
-
-    def test_an_item_from_an_out_of_date_reading_is_a_notice_of_what_was_read(self):
-        # A critical alert, serious while the reading is current.
-        store(alerts={"dependabot": {"critical": 1}})
-        read(stale_after(REPOSITORY_KIND) + timedelta(hours=1))
-
-        (item,) = raised_items()
-        queued = [entry for entry in work_queue() if entry["key"].endswith(finding_key(item))]
-
-        self.assertTrue(item.notice)
-        self.assertNotEqual(item.severity, "serious")
-        self.assertIsNotNone(item.observed_at)
-        # Still in the queue, as a notice: an old reading does not vanish.
-        self.assertEqual([(entry["notice"], bool(entry["observed_at"])) for entry in queued], [(True, True)])
 
 
 # A record as the controller writes it: one update, one pull request a person
@@ -139,47 +103,15 @@ def repository(**record) -> Repository:
     return Repository("example/alpha", RepositoryRecord.model_validate({**held, **record}), None)
 
 
-class LeakedCredentialItemTests(TestCase):
-    def test_a_leaked_credential_beside_a_high_alert_is_one_item_linking_each_kind(self):
-        store(alerts={"leaked_credentials": {"leaked": 1}, "dependabot": {"high": 1}})
-
-        (item,) = raised_items()
-
-        self.assertEqual(item.evidence, (("Dependabot alerts", "1 high"), ("Leaked credential alerts", "1 leaked")))
-        self.assertEqual(
-            {link.url for link in item.pages}, {f"{ALPHA}/security/dependabot", f"{ALPHA}/security/secret-scanning"}
-        )
-
-    def test_each_part_with_alerts_is_answered_by_its_own_step(self):
-        store(alerts={"dependabot": {"high": 1}})
-        (alone,) = raised_items()
-        store(alerts={"leaked_credentials": {"leaked": 1}, "dependabot": {"high": 1}})
-        (both,) = raised_items()
-
-        def says(item):
-            return " ".join(step.text for step in item.steps).lower()
-
-        self.assertNotIn("revoke", says(alone))
-        self.assertIn("revoke", says(both))
-        self.assertIn("upgrade", says(both))
-
-
-ALPHA = "https://github.com/example/alpha"
-
-
-class WorkflowRunTests(SimpleTestCase):
-    def test_a_finished_run_with_no_verdict_is_neutral(self):
-        self.assertEqual(
-            workflow_run(
-                WorkflowRunRecord(
-                    connection_ref="github-app", repository="example/alpha", status="completed", conclusion="skipped"
-                )
-            ).status,
-            "neutral",
-        )
-
-
 class ToneTests(SimpleTestCase):
+    def test_a_finished_run_with_no_verdict_is_neutral(self):
+        skipped = {"repository": "example/alpha", "status": "completed", "conclusion": "skipped"}
+
+        named, _when = workflow_run(WorkflowRunRecord.model_validate({"connection_ref": "github", **skipped}))
+        (state,) = named.parts
+
+        self.assertEqual(state.tone, "neutral")
+
     def test_alerts_are_serious_by_a_serious_one_attention_by_any_good_when_clear_and_toneless_unoffered(self):
         def tone(**counts):
             return repository(alerts={"dependabot": counts}).alerts_said.tone

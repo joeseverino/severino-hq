@@ -1,0 +1,4 @@
+{% comment %}
+What a new HQ still needs, given `steps` (`getting_started.steps`): each its
+mark, the way to it and why, or that it is done.
+{% endcomment %}{% steps %}{% for step in steps %}{% step icon=step.done|yesno:"check-circle,"|default:step.icon done=step.done %}{% if step.done %}<strong>{{ step.label }}</strong> {% muted %}Done.{% endmuted %}{% else %}<a href="{{ step.url }}">{{ step.label }}</a> {% muted %}{{ step.why }}{% endmuted %}{% endif %}{% endstep %}{% endfor %}{% endsteps %}

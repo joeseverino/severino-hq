@@ -8,8 +8,11 @@ A reading of a service outside HQ is an observation kind's, in the inventory
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import reduce
+from operator import or_
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 lazy from hq.platform.core.models import UpstreamReading
@@ -24,6 +27,13 @@ _HEARD = "readings.heard"
 
 def stored(key: str) -> UpstreamReading | None:
     return UpstreamReading.objects.filter(key=key).first()
+
+
+def observed(*prefixes: str) -> dict[str, datetime]:
+    """When each reading whose key starts with one of ``prefixes`` was true, by its key."""
+
+    named = reduce(or_, (Q(key__startswith=prefix) for prefix in prefixes))
+    return dict(UpstreamReading.objects.filter(named).values_list("key", "observed_at"))
 
 
 def record(key: str, value: Any, *, observed_at: datetime | None = None) -> None:

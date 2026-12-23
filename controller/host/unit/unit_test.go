@@ -7,10 +7,8 @@ import (
 	"errors"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 )
 
 // container is one container as docker would list it.
@@ -28,6 +27,7 @@ type container struct {
 // machine is a stand-in for docker and systemd on one host, answering in
 // the forms each prints.
 type machine struct {
+	hosttest.Programs
 	t          *testing.T
 	containers []container
 	// units holds each loaded unit as systemd states it.
@@ -36,7 +36,6 @@ type machine struct {
 	// prints for each set of project options.
 	projects map[string]string
 	fails    bool
-	calls    []string
 }
 
 // show is a loaded unit with these commands.
@@ -62,14 +61,10 @@ func (m *machine) Unit(_ context.Context, name string) (host.Unit, error) {
 
 func (*machine) Loaded(context.Context, string) ([]string, error) { return nil, nil }
 
-func answer(ctx context.Context, out string, code int) *exec.Cmd {
-	return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
-}
-
-func (m *machine) command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	m.calls = append(m.calls, strings.Join(append([]string{name}, args...), " "))
+func (m *machine) answer(c hosttest.Call) error {
+	args := c.Args[1:]
 	switch {
-	case name == "docker" && slices.Equal(args[:3], []string{"container", "ls", "--all"}):
+	case c.Is("docker container ls --all "):
 		filter := args[slices.Index(args, "--filter")+1]
 		format := args[slices.Index(args, "--format")+1]
 		var out strings.Builder
@@ -86,31 +81,31 @@ func (m *machine) command(ctx context.Context, name string, args ...string) *exe
 				out.WriteString("\n")
 			}
 		}
-		return answer(ctx, out.String(), 0)
-	case name == "docker" && args[0] == "compose" && slices.Equal(args[len(args)-3:], []string{"config", "--format", "json"}):
+		return c.Says(out.String())
+	case c.Is("docker compose ") && strings.HasSuffix(c.Line, " config --format json"):
 		if config, ok := m.projects[strings.Join(args[1:len(args)-3], " ")]; ok {
-			return answer(ctx, config, 0)
+			return c.Says(config)
 		}
-		return answer(ctx, "", 1)
-	case name == "systemctl" && slices.Contains(Verbs, args[0]):
+		return c.Fails("")
+	case c.Args[0] == "systemctl" && slices.Contains(Verbs, args[0]):
 		if m.fails {
-			return answer(ctx, "Job for hermes.service failed.", 1)
+			return c.Fails("Job for hermes.service failed.")
 		}
-		return answer(ctx, "", 0)
+		return nil
 	}
-	m.t.Errorf("ran %s %v", name, args)
-	return answer(ctx, "", 127)
+	m.t.Errorf("ran %s", c.Line)
+	return c.Exits(127, "", "")
 }
 
 // ask sends one request line as the euid given and reads the answer.
 func (m *machine) ask(euid int, line string) Result {
 	m.t.Helper()
-	runner := &Runner{EUID: euid, Units: m, Command: m.command}
+	runner := &Runner{EUID: euid, Units: m, Command: m.Command}
 	return runner.Serve(context.Background(), strings.NewReader(line))
 }
 
 func (m *machine) acted() bool {
-	return slices.ContainsFunc(m.calls, func(call string) bool {
+	return slices.ContainsFunc(m.Lines(), func(call string) bool {
 		return slices.ContainsFunc(Verbs, func(verb string) bool { return strings.HasPrefix(call, "systemctl "+verb+" ") })
 	})
 }
@@ -120,7 +115,7 @@ func (m *machine) acted() bool {
 // whose service names its container and one that leaves compose to, beside a
 // unit that has nothing to do with Docker.
 func estate(t *testing.T) *machine {
-	return &machine{
+	m := &machine{
 		t: t,
 		containers: []container{
 			{name: "hermes", unit: "hermes.service", workingDir: "/opt/apps/hermes"},
@@ -143,6 +138,8 @@ func estate(t *testing.T) *machine {
 			"ssh.service": show("ssh.service", "ExecStart /usr/sbin/sshd -D"),
 		},
 	}
+	m.Answer = m.answer
+	return m
 }
 
 func TestEachVerbActsOnALabeledUnitThatStartsItsContainers(t *testing.T) {
@@ -153,8 +150,8 @@ func TestEachVerbActsOnALabeledUnitThatStartsItsContainers(t *testing.T) {
 			if result.Outcome != Done || result.Unit != unit || result.Verb != verb {
 				t.Fatalf("%s %s: %+v", verb, unit, result)
 			}
-			if !slices.Contains(m.calls, "systemctl "+verb+" -- "+unit) {
-				t.Errorf("%s %s ran %v", verb, unit, m.calls)
+			if !slices.Contains(m.Lines(), "systemctl "+verb+" -- "+unit) {
+				t.Errorf("%s %s ran %v", verb, unit, m.Lines())
 			}
 		}
 	}
@@ -164,7 +161,7 @@ func TestAUnitNoContainerNamesIsRefused(t *testing.T) {
 	m := estate(t)
 	result := m.ask(0, "stop ssh.service\n")
 	if result.Outcome != Refused || m.acted() {
-		t.Fatalf("%+v, calls %v", result, m.calls)
+		t.Fatalf("%+v, calls %v", result, m.Lines())
 	}
 }
 
@@ -195,7 +192,7 @@ func TestALabelNamingAUnitThatDoesNotStartTheContainerIsRefused(t *testing.T) {
 			t.Errorf("%+v: %+v", planted, result)
 		}
 		if m.acted() {
-			t.Errorf("%+v: systemd was asked to act: %v", planted, m.calls)
+			t.Errorf("%+v: systemd was asked to act: %v", planted, m.Lines())
 		}
 	}
 }
@@ -207,7 +204,7 @@ func TestAnAliasCannotStandInForItsUnit(t *testing.T) {
 	m.units["alias.service"] = m.units["hermes.service"]
 	result := m.ask(0, "stop alias.service")
 	if result.Outcome != Refused || !strings.Contains(result.Reason, "not a loaded unit") || m.acted() {
-		t.Fatalf("%+v, calls %v", result, m.calls)
+		t.Fatalf("%+v, calls %v", result, m.Lines())
 	}
 }
 
@@ -230,8 +227,8 @@ func TestOnlyTheClosedGrammarIsRead(t *testing.T) {
 	} {
 		m := estate(t)
 		result := m.ask(0, line)
-		if result.Outcome != Refused || len(m.calls) != 0 {
-			t.Errorf("%q: %+v, calls %v", line, result, m.calls)
+		if result.Outcome != Refused || len(m.Lines()) != 0 {
+			t.Errorf("%q: %+v, calls %v", line, result, m.Lines())
 		}
 	}
 }
@@ -239,8 +236,8 @@ func TestOnlyTheClosedGrammarIsRead(t *testing.T) {
 func TestOnlyRootActs(t *testing.T) {
 	m := estate(t)
 	result := m.ask(1000, "stop hermes.service")
-	if result.Outcome != Refused || len(m.calls) != 0 {
-		t.Fatalf("%+v, calls %v", result, m.calls)
+	if result.Outcome != Refused || len(m.Lines()) != 0 {
+		t.Fatalf("%+v, calls %v", result, m.Lines())
 	}
 }
 
@@ -332,7 +329,7 @@ func TestAdmittingASocketLeavesItBlockingForTheRequest(t *testing.T) {
 	in := &firstRead{File: stdin, started: make(chan struct{})}
 	served := make(chan Result)
 	go func() {
-		runner := &Runner{EUID: 0, Units: m, Command: m.command}
+		runner := &Runner{EUID: 0, Units: m, Command: m.Command}
 		served <- runner.Serve(t.Context(), in)
 	}()
 	<-in.started
@@ -396,11 +393,11 @@ func FuzzRequest(f *testing.F) {
 			t.Fatalf("read %q from %q", line, data)
 		}
 		ran := false
-		runner := &Runner{EUID: 0, Command: func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+		programs := &hosttest.Programs{Answer: func(c hosttest.Call) error {
 			ran = true
-			// A program no PATH holds: Start fails before any process is made.
-			return exec.CommandContext(ctx, "hq-fuzz-no-such-program")
+			return c.Fails("")
 		}}
+		runner := &Runner{EUID: 0, Command: programs.Command}
 		verb, name, err := Parse(line)
 		result := runner.Run(t.Context(), line)
 		if err != nil {

@@ -93,10 +93,17 @@ class _Estate(TestCase):
 class EveryWriterIsAppliedTests(_Estate):
     """Each way a generation moves reaches the controller through `pass_due` alone."""
 
-    def test_an_update(self):
-        self.proxy()
-        self.settle()
+    def test_a_create_and_an_update(self):
+        result = execute_capability(
+            "infrastructure.resource.create",
+            {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
+            principal=cli_principal(),
+        )
+        self.assertTrue(result["ok"], result)
+        self.unqueue()
+        self.assert_applied("example-proxy")
 
+        self.settle()
         result = execute_capability(
             "infrastructure.resource.update",
             {"key": "example-proxy", "kind": "npm.proxy_host", "spec": {**PROXY, "forward_port": 8080}},
@@ -105,18 +112,6 @@ class EveryWriterIsAppliedTests(_Estate):
         )
         self.assertTrue(result["ok"], result)
         self.unqueue()
-
-        self.assert_applied("example-proxy")
-
-    def test_a_create(self):
-        result = execute_capability(
-            "infrastructure.resource.create",
-            {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
-            principal=cli_principal(),
-        )
-        self.assertTrue(result["ok"], result)
-        self.unqueue()
-
         self.assert_applied("example-proxy")
 
     def test_a_certificate_upload(self):

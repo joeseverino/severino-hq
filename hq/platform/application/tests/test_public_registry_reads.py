@@ -3,20 +3,12 @@ and advisories GitHub publishes for the repository an image is built from."""
 
 import httpx2
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 
 from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailable
-from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.inventory_testing import store
 
 from ..public_registry import read_upstream, wanted_images
 from .network import Response, answering
-
-
-def inventory(kind, records):
-    ProviderInventory.objects.update_or_create(
-        kind=kind,
-        defaults={"records": records, "reachable": True, "connected": True, "observed_at": timezone.now()},
-    )
 
 
 def container(name, image, host="example-box"):
@@ -34,9 +26,9 @@ def pulled(tags, *users, host="example-box"):
 
 class WantedImagesTests(TestCase):
     def test_each_image_running_is_wanted_by_the_references_it_runs_as(self):
-        inventory(
+        store(
             "portainer.container",
-            [
+            *[
                 container("web", "example/web:1.0.0"),
                 container("worker", "example/web:1.1.0"),
                 container("hub", "ghcr.io/example/hub:2"),
@@ -54,10 +46,10 @@ class WantedImagesTests(TestCase):
 
     def test_an_image_pinned_by_digest_alone_is_also_wanted_by_the_tag_it_was_pulled_as(self):
         digest = "example/web@sha256:" + "b" * 64
-        inventory("portainer.container", [container("web", digest), container("other", digest, host="example-other")])
-        inventory(
+        store("portainer.container", *[container("web", digest), container("other", digest, host="example-other")])
+        store(
             "portainer.image",
-            [
+            *[
                 pulled(("example/web:1.0.0", "example/web:latest", "example/other:3"), "web"),
                 pulled(("example/web:9.9.9",), "web", host="example-elsewhere"),
             ],

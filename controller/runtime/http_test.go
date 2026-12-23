@@ -51,94 +51,54 @@ func TestRedirectRefusesDifferentOriginAndAllWrites(t *testing.T) {
 		})
 	}
 }
-func TestProviderResponseFailures(t *testing.T) {
-	for _, tc := range []struct {
-		name, body string
-		failure    FailureClass
+
+// An answer is its JSON body whole or a refusal saying why, and both keep the
+// headers: the version read, and what a rate limit has left.
+func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
 		status     int
+		body, says string
+		failure    FailureClass
 	}{
-		{"credential", "", "credential", 401}, {"permission", "", "permission", 403},
-		{"html", "<html>login</html>", "address", 200}, {"malformed", "{", "", 200},
-		{"trailing", "{} {}", "", 200},
+		"read":              {200, `{"read": true}`, "", ""},
+		"empty":             {204, "", "", ""},
+		"a web page":        {200, "<html>login</html>", "a web page", FailureClassAddress},
+		"cut short":         {200, "{", "invalid JSON", ""},
+		"a second document": {200, `{"a": 1} trailing`, "invalid JSON", ""},
+		"over the limit":    {200, strings.Repeat("1", MaxResponseBytes+1), "over 32 MB", ""},
+		"refused":           {400, `{"errors":[{"message":"must be a valid IPv4 address"}]}`, "answered 400", ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("ETag", `"v1"`)
 				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.body))
+				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			_, err := (&HTTPClient{}).Request(t.Context(), server.URL, "GET", nil, nil)
-			var provider *ProviderError
-			if !errors.As(err, &provider) || provider.Failure != tc.failure {
-				t.Fatalf("%v", err)
+			answer, err := (&HTTPClient{}).Exchange(t.Context(), server.URL, "GET", nil, nil)
+			if tc.says == "" {
+				if err != nil || answer.Status != tc.status || string(answer.Body) != tc.body || answer.Header.Get("ETag") != `"v1"` {
+					t.Errorf("%+v %v", answer, err)
+				}
+				return
 			}
-			if want := map[bool]int{true: tc.status}[tc.status != 200]; provider.HTTPStatus != want {
-				t.Fatalf("status %d, want %d", provider.HTTPStatus, want)
+			refused, ok := errors.AsType[*ProviderError](err)
+			if !ok || refused.Failure != tc.failure || !strings.Contains(err.Error(), tc.says) || len(answer.Body) > 0 {
+				t.Fatalf("%+v %v", answer, err)
+			}
+			if tc.status != 200 && (refused.HTTPStatus != tc.status || string(refused.Body) != tc.body) {
+				t.Errorf("the refusal is %+v", refused)
+			}
+			if len(tc.body) < 1<<10 && answer.Header.Get("ETag") != `"v1"` {
+				t.Errorf("the refusal lost its headers: %v", answer.Header)
 			}
 		})
 	}
 }
-func TestExchangeReadsBodyAndHeadersFromOneAnswer(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/gone":
-			w.Header().Set("X-RateLimit-Remaining", "0")
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
-		case "/broken":
-			w.Header().Set("ETag", `"v2"`)
-			_, _ = w.Write([]byte(`{"a": 1} trailing`))
-			return
-		}
-		w.Header().Set("ETag", `"v1"`)
-		_, _ = w.Write([]byte(`{"read": true}`))
-	}))
-	defer server.Close()
-	answer, err := (&HTTPClient{}).Exchange(t.Context(), server.URL, "GET", nil, nil)
-	if err != nil || answer.Status != http.StatusOK || answer.Header.Get("etag") != `"v1"` || string(answer.Body) != `{"read": true}` {
-		t.Fatalf("%+v %v", answer, err)
-	}
-	// A body that fails its JSON check still says which version answered.
-	if answer, err := (&HTTPClient{}).Exchange(t.Context(), server.URL+"/broken", "GET", nil, nil); err == nil || answer.Header.Get("etag") != `"v2"` {
-		t.Fatalf("%+v %v", answer, err)
-	}
-	// A refusal keeps its headers: what a rate limit has left is said there.
-	var provider *ProviderError
-	if answer, err := (&HTTPClient{}).Exchange(t.Context(), server.URL+"/gone", "GET", nil, nil); !errors.As(err, &provider) || provider.HTTPStatus != 412 || answer.Header.Get("X-RateLimit-Remaining") != "0" {
-		t.Fatalf("%+v %v", answer, err)
-	}
-}
-func TestResponseSizeIsBounded(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		chunk := strings.Repeat("x", 1<<20)
-		for range 33 {
-			if _, err := w.Write([]byte(chunk)); err != nil {
-				return
-			}
-		}
-	}))
-	defer server.Close()
-	_, err := (&HTTPClient{}).Request(t.Context(), server.URL, "GET", nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "32 MB") {
-		t.Fatal(err)
-	}
-}
+
 func TestMissingCABundleFailsClosed(t *testing.T) {
 	if _, err := NewHTTPClient(t.TempDir() + "/missing.pem"); err == nil {
 		t.Fatal("missing CA accepted")
-	}
-}
-
-func TestRefusalKeepsItsBody(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"success":false,"errors":[{"message":"Content for A record must be a valid IPv4 address"}]}`))
-	}))
-	defer server.Close()
-	_, err := (&HTTPClient{Transport: server.Client().Transport}).Request(t.Context(), server.URL, "GET", nil, nil)
-	var refused *ProviderError
-	if !errors.As(err, &refused) || refused.HTTPStatus != 400 || !strings.Contains(string(refused.Body), "valid IPv4 address") {
-		t.Fatalf("refusal = %#v", err)
 	}
 }
 

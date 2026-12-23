@@ -184,6 +184,11 @@ _DEFAULT_SORT = re.compile(r'<select name="sort"[^>]*>.*?<option value="([^"]*)"
 _SORT_LINK = re.compile(r'<a class="table-sort-link"[^>]* href="([^"]+)"')
 _QUEUE_CHOICES = re.compile(r'<select name="(status|source)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]+)"')
+_PRESSED_TOGETHER = """(rows) => rows.slice(0, 2).map((row) => {
+  row.querySelector(".row-gutter").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+  return row.querySelector("[data-attention-title]").textContent;
+})"""
+_RAISED_BY = re.compile(r'\sdata-origin="([^"]+)"')
 _FIRST_ROW = re.compile(r"<tbody\b[^>]*>\s*<tr[^>]*>(.*?)</tr>", re.DOTALL)
 _CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.DOTALL)
 
@@ -263,6 +268,8 @@ class ExampleEstateControlTests(BrowserGate):
             for name, options in _QUEUE_CHOICES.findall(ask(queue)):
                 for value in _OPTION.findall(options):
                     ask(f"{queue}?{name}={value}")
+            for address in _RAISED_BY.findall(ask(queue)):
+                ask(unescape(address))
             transaction.set_rollback(True)
         return answers
 
@@ -471,9 +478,17 @@ class ExampleEstateControlTests(BrowserGate):
                     box = gutter.bounding_box()
                     # The cell's own far corner, clear of its title link.
                     gutter.click(modifiers=["ControlOrMeta"], position={"x": box["width"] - 4, "y": box["height"] - 4})
-                    panel = row.locator(".origin-panel")
-                    self.assertTrue(panel.evaluate("(panel) => panel.matches(':popover-open')"), place)
-                    panel.evaluate("(panel) => panel.hidePopover()")
+                    panel = self.page.locator(".origin-panel")
+                    panel.wait_for()
+                    # Its own item's key is in it as it shows.
+                    key = dict(parse_qsl(urlsplit(row.get_attribute("data-origin")).query))["key"]
+                    self.assertTrue(panel.get_by_text(key, exact=True).is_visible(), place)
+                    self.page.keyboard.press("Escape")
+                    self.assertTrue(panel.is_hidden(), place)
+                # Of two rows pressed before either is answered, the last one's panel opens.
+                titles = rows.evaluate_all(_PRESSED_TOGETHER)
+                panel.wait_for()
+                self.assertEqual(panel.locator("h2").text_content(), titles[1])
 
     def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
         for width in PRESSED_AT:

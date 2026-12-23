@@ -34,6 +34,6 @@ func (r *Registry) hostUnitActor(verb string) func(context.Context, runtime.Host
 			}
 		}
 		said := fmt.Sprintf("Asked systemd to %s %s.", verb, spec.Unit)
-		return result(apply, runtime.HostUnitStatus{Unit: spec.Unit}, "Asked", said, said), nil
+		return result(true, runtime.HostUnitStatus{Unit: spec.Unit}, "Asked", said, said), nil
 	}
 }

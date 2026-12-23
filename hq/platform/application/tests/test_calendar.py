@@ -359,11 +359,11 @@ class WriteTests(TestCase):
         principal = web_principal(user)
 
         chosen = execute_capability(
-            CHOOSE_SOURCE, keyed({"source": "history.deploys", "shown": True}), principal=principal
+            CHOOSE_SOURCE, keyed({"source": "history.changes", "shown": True}), principal=principal
         )
 
-        self.assertEqual(chosen["choices"], {"history.deploys": True})
-        self.assertEqual((calendar_choices(user), calendar_choices(other)), ({"history.deploys": True}, {}))
+        self.assertEqual(chosen["choices"], {"history.changes": True})
+        self.assertEqual((calendar_choices(user), calendar_choices(other)), ({"history.changes": True}, {}))
         unknown = execute_capability(CHOOSE_SOURCE, keyed({"source": "no.such", "shown": False}), principal=principal)
         self.assertEqual(unknown["error"]["code"], "not_found")
 

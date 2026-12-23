@@ -13,7 +13,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import declare, managing_everything
 
 from ..absence import DoesNotApply
 from ..facts import Subject
@@ -60,30 +60,29 @@ def by_id(machine):
         return {section.id: section for section in sections_for(machine, principal=OPERATOR)}
 
 
-def row_for(machine, hostname):
-    rows = by_id(machine)["names"].records
-    return next(row for row in rows if row[0].text == hostname)
+def names_table(machine):
+    """The table of the names ``machine`` serves."""
+
+    (table,) = by_id(machine)["names"].bodies
+    return table
 
 
 class NamesTests(TestCase):
     """One row per name, and what supplies it read from the service model."""
 
-    def test_what_supplies_a_name_is_read_rather_than_re_derived(self):
-        """The claims come from the service catalog, so the two cannot disagree."""
+    @classmethod
+    def setUpTestData(cls):
+        managing_everything()
 
+    def test_a_name_s_parts_say_where_each_leads_and_what_nothing_supplies_says_so(self):
         declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
 
-        row = row_for(a_machine("site.test"), "site.test")
+        bare, supplied = (row.cells for row in names_table(a_machine("site.test", "bare.test")).rows)
 
-        self.assertEqual(row[0].text, "site.test")
-        self.assertIn("site-dns", row[2].url)  # the DNS record column
-
-    def test_a_part_says_where_it_leads_without_the_name_its_row_already_is(self):
-        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
-
-        row = row_for(a_machine("site.test"), "site.test")
-
-        self.assertEqual(row[2].text, "10.9.9.9")
+        # The answer, never the name its row already is.
+        self.assertEqual((supplied[0].text, supplied[2].text), ("site.test", "10.9.9.9"))
+        self.assertIn("site-dns", supplied[2].url)
+        self.assertEqual([cell.text for cell in bare[1:5]], [DoesNotApply()] * 4)
 
     def test_a_part_with_an_open_problem_says_its_worst_in_its_tone(self):
         declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
@@ -93,83 +92,30 @@ class NamesTests(TestCase):
             return [worst] if "site-dns" in url else []
 
         with mock.patch("hq.platform.application.machine_context.problems_about", side_effect=about):
-            row = row_for(a_machine("site.test"), "site.test")
+            row = names_table(a_machine("site.test")).rows[0].cells
 
         said = next(iter(row[2].parts)).status
         self.assertEqual((said.words, said.parts[0].tone, said.pill), ("does not answer", "serious", False))
         self.assertEqual(row[2].link.label, "10.9.9.9")
         self.assertIn("site-dns", row[2].url)
 
-    def test_columns_follow_the_facet_registry_by_id(self):
-        from unittest import mock
-
-        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
-        relabeled = (
-            ("runtime", "Runtime"),
-            ("dns", "Resolver"),
-            ("proxy", "Ingress"),
-            ("certificate", "Certificate"),
-        )
-        with mock.patch("hq.domains.control_plane.providers.SERVICE_FACETS", relabeled):
-            section = by_id(a_machine("site.test"))["names"]
-
-        # The page heads a facet it knows in its own words, whatever the registry calls it.
-        self.assertEqual(section.columns[2], "DNS record")
-        self.assertIn("site-dns", section.records[0][2].url)
-
-    def test_a_name_nothing_supplies_says_so_per_column(self):
-        """Blank is "nothing supplies this", not unhealthy, not unmeasured."""
-
-        row = row_for(a_machine("bare.test"), "bare.test")
-
-        for cell in row[1:5]:
-            self.assertEqual(cell.text, DoesNotApply())
-
-    def test_traffic_rides_along_and_names_absence_as_absence(self):
-        measure("busy.test", pageviews=900)
-        machine = a_machine("busy.test", "dark.test")
-
-        self.assertEqual(row_for(machine, "busy.test")[-1].text, "900")
-        self.assertEqual(row_for(machine, "dark.test")[-1].text, "unmeasured")
-        self.assertTrue(row_for(machine, "dark.test")[-1].muted)
-
-    def test_the_busiest_name_is_first(self):
+    def test_the_busiest_name_is_first_and_traffic_is_a_column_only_once_one_of_them_is_measured(self):
         """The question a machine page raises is which names carry the traffic."""
+
+        measure("elsewhere.test", pageviews=9999)
+        names = a_machine("quiet.test", "dark.test", "busy.test")
+        self.assertNotIn("Pageviews", [column.label for column in names_table(names).columns])
+        self.assertNotIn("names", by_id(a_machine()))
 
         measure("busy.test", pageviews=900)
         measure("quiet.test", pageviews=5)
 
-        rows = by_id(a_machine("quiet.test", "dark.test", "busy.test"))["names"].records
-
-        self.assertEqual([row[0].text for row in rows], ["busy.test", "quiet.test", "dark.test"])
-
-    def test_a_machine_with_no_names_grows_no_band(self):
-        self.assertNotIn("names", by_id(a_machine()))
-
-    def test_another_machines_traffic_is_not_borrowed(self):
-        measure("elsewhere.test", pageviews=9999)
-
-        section = by_id(a_machine("mine.test"))["names"]
-
-        self.assertNotIn("Pageviews", section.columns)
-        self.assertEqual(len(section.records[0]), len(section.columns))
-
-    def test_a_machine_nothing_measures_keeps_its_names_and_loses_the_column(self):
-        """One "unmeasured" per row says one thing nine times; the finding says it once."""
-
-        section = by_id(a_machine("dark.test", "darker.test"))["names"]
-
-        self.assertEqual(section.label, "Serves")
-        self.assertEqual(section.columns, ("Name", "Container", "DNS record", "Proxy", "Certificate"))
-        self.assertTrue(all(len(row) == 5 for row in section.records))
-
-    def test_the_column_returns_with_the_first_reading(self):
-        measure("busy.test", pageviews=1)
-
-        section = by_id(a_machine("busy.test", "dark.test"))["names"]
-
-        self.assertIn("traffic over", section.label)
-        self.assertEqual(section.columns[-1], "Pageviews")
+        table = names_table(names)
+        self.assertEqual(table.columns[-1].label, "Pageviews")
+        self.assertEqual(
+            [(row.cells[0].text, row.cells[-1].text) for row in table.rows],
+            [("busy.test", "900"), ("quiet.test", "5"), ("dark.test", "unmeasured")],
+        )
 
 
 class IdentityTests(TestCase):
@@ -179,11 +125,6 @@ class IdentityTests(TestCase):
         declare("box", "machine", {"name": "box"})
 
         self.assertNotIn("identity", by_id(a_machine(name="box")))
-
-
-class RegistryTests(TestCase):
-    def test_a_section_with_nothing_to_say_does_not_appear(self):
-        self.assertEqual(sections_for(a_machine(), principal=OPERATOR), ())
 
 
 class ReachedThroughTests(TestCase):

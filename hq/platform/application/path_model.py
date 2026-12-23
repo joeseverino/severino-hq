@@ -272,6 +272,12 @@ class Hop:
         return replace(self.link, label=f"Open {lower_first(self.label)} {self.link.label}")
 
     @property
+    def marks(self) -> set[Standing]:
+        """What its checks mark it with: an unmet one marks it only where it is a fault."""
+
+        return {result.reading.standing for result in self.checks if result.enforced or result.state != Standing.UNMET}
+
+    @property
     def standing(self) -> str:
         """How the stop stands on a route: as its check does, else as the
         worst of its checks, unavailable where HQ could not read it, and ""
@@ -279,8 +285,7 @@ class Hop:
 
         if self.check is not None:
             return self.check.state
-        found = {result.reading.standing for result in self.checks}
-        if found:
+        if found := self.marks:
             return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
         if self.unread or (self.certificate is not None and self.certificate.unread):
             return Standing.UNAVAILABLE

@@ -5,15 +5,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.db.models import BigIntegerField, Model
+from django.db.models import FETCH_PEERS, BigIntegerField, Model
 
 from .command_fields import REGISTERED_CLIENT_ID
 from .labels import capfirst
+from .projection import projected
 from .record_errors import RecordNotFound, Sentence, worded
 lazy from .ui import ended
 
 if TYPE_CHECKING:
     from .security import Capability, Principal
+    from .tables import Fact
 
 # What every handler takes the record it acts on as.
 CURRENT = "current"
@@ -51,6 +53,9 @@ class Target[Record]:
     help, the records its form offers and the refusal of a name nothing has.
     The runner finds the record once the caller may run the command, and hands
     it to the handler, and to what measures a held call, as ``current``.
+
+    A press is judged on ``drawn``'s record, which says only how it is drawn:
+    the command reads its own by ``find``, and again under its lock.
     """
 
     noun: Sentence
@@ -66,9 +71,21 @@ class Target[Record]:
     # holds ``reads``, or may read HQ at all where it says none.
     names: Callable[[], Iterable[str]] | None = None
     reads: Capability | str | None = None
+    # What the command's page says beside the one it is opened for.
+    beside: Callable[[Record], tuple[Fact, ...]] | None = None
+    # ``find`` from a read the answer shares, for one that is not ``stored``'s and reads each name alone.
+    shared: Callable[[Any], Record | None] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "named_by", self.named_by or TARGET_KINDS[self.sent_as].words)
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """The kinds of declaration it takes, where it takes only some."""
+
+        return tuple(
+            str(asked) for name, asked in self.query if name in ("kind", "kinds") for asked in str(asked).split(",")
+        )
 
     @property
     def label(self) -> str:
@@ -77,6 +94,12 @@ class Target[Record]:
     @property
     def help(self) -> str:
         return ended(f"The {self.noun}, by its {self.named_by}")
+
+    def drawn(self, name: str | int) -> Record | None:
+        """The record a press names, from one read however many rows draw a press."""
+
+        find = self.find.among if isinstance(self.find, Stored) else self.find
+        return (self.shared or find)(name)
 
     def record(self, name: str | int) -> Record:
         """The record ``name`` names, refused as not found where there is none."""
@@ -109,14 +132,34 @@ class Addressed[Record]:
         return found
 
 
-def stored[Row: Model](model: type[Row], lookup: str = "pk", **only: Any) -> Callable[[str | int], Row | None]:
-    """A ``Target.find`` over ``model``'s rows, ``only`` those it says, by
-    ``lookup``; a name the column cannot hold names none."""
+@dataclass(frozen=True, slots=True)
+class Stored[Row: Model]:
+    """A ``Target.find`` over a model's rows (``stored``)."""
 
-    def find(name: str | int) -> Row | None:
+    model: type[Row]
+    lookup: str
+    only: Mapping[str, Any]
+
+    def __call__(self, name: str | int) -> Row | None:
         try:
-            return model._default_manager.get(**{**only, lookup: name})
+            return self.model._default_manager.get(**{**self.only, self.lookup: name})
         except ObjectDoesNotExist, ValidationError, ValueError:
             return None
 
-    return find
+    def among(self, name: str | int) -> Row | None:
+        """The row ``name`` names, from the one read of them all."""
+
+        return _rows(self).get(str(name))
+
+
+@projected
+def _rows[Row: Model](found_by: Stored[Row]) -> dict[str, Row]:
+    rows = found_by.model._default_manager.filter(**found_by.only).fetch_mode(FETCH_PEERS)
+    return {str(getattr(row, found_by.lookup)): row for row in rows}
+
+
+def stored[Row: Model](model: type[Row], lookup: str = "pk", **only: Any) -> Stored[Row]:
+    """A ``Target.find`` over ``model``'s rows, ``only`` those it says, by
+    ``lookup``; a name the column cannot hold names none."""
+
+    return Stored(model, lookup, frozendict(only))

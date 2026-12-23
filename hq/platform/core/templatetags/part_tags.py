@@ -7,6 +7,7 @@ renders the body before the function runs, so a nested section could not head
 itself a level down.
 """
 
+from collections.abc import Callable, Mapping
 from dataclasses import Field, fields
 from typing import Any, cast, override
 
@@ -110,8 +111,8 @@ def _section() -> Part:
 
         `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
         errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
-        a fold inside another part's line (a step's checks): its heading and aside the one summary line,
-        the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
+        a fold under another part's line (a step's checks): the disclosure mark alone, ending the line that
+        already says its heading, its body under it, with no heading element and no frame. What it holds sits on
         a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
         folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
         landmark that never pads itself, whatever `css` names: the frame holds the padding.
@@ -119,9 +120,7 @@ def _section() -> Part:
         A section draws its head inside its frame, over a rule, unless its body is one table region and
         nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
         surfaces.css decides; a page picks nothing). Frames that share a row start together, so in a
-        pair (`{% layout kind="pair" %}`) a table section beside a section whose body is anything else
-        takes its head inside its frame;
-        alone, or beside another table, it keeps its head above. A section's heading that follows a form,
+        flow (`{% layout %}`) a table section takes its head inside its frame; elsewhere it keeps its head above. A section's heading that follows a form,
         a table or a list in the same box starts a section of its own: `.section-head` clears what is
         above it by the stack gap, so it is never closer to what came before than to what it heads.
 
@@ -147,7 +146,7 @@ def _section() -> Part:
         `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
         content and never the spacing, the frame or the count's look.
         """,
-        classes=("section-arrow", "section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
+        classes=("section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
         marked_in=page_parts,
@@ -194,21 +193,33 @@ class SectionNode(TagHelperNode):
         # A name the context lacks resolves to "", which counts nothing.
         if options.get("counts") == "":
             options["counts"] = None
-        root = _kept(context)
-        level = root.get(_LEVEL, TOP_LEVEL)
-        part = SectionPart(heading=heading, level=level, data=data, **options)
-        root[_LEVEL] = min(level + 1, LAST_LEVEL)
-        try:
-            body, aside, empty, foot = (self._rendered(name, context) for name in SECTION.parts)
-        finally:
-            root[_LEVEL] = level
-        values = part.drawn(
-            body=body, aside=aside, empty=empty, foot=foot, heading_id=unique_id(context, part.heading_id)
+        return framed(
+            context,
+            heading,
+            lambda: {"body" if name == "content" else name: self._rendered(name, context) for name in SECTION.parts},
+            data=data,
+            **options,
         )
-        if values is None:
-            return ""
-        assert context.template is not None  # noqa: S101 - a node draws only inside its template
-        return context.template.engine.get_template(SECTION.partial).render(context.new(values)).strip()
+
+
+def framed(context: Context, heading: str, drawn: Callable[[], Mapping[str, str]], **options: Any) -> SafeString:
+    """A section drawn where ``context`` stands, headed a level under the one
+    it stands in, whose parts ``drawn`` answers, each headed a level under it."""
+
+    root = _kept(context)
+    level = root.get(_LEVEL, TOP_LEVEL)
+    part = SectionPart(heading=heading, level=level, **options)
+    root[_LEVEL] = min(level + 1, LAST_LEVEL)
+    try:
+        parts = drawn()
+    finally:
+        root[_LEVEL] = level
+    values = part.drawn(**parts, heading_id=unique_id(context, part.heading_id))
+    if values is None:
+        return SafeString("")
+    assert context.template is not None  # noqa: S101 - a section draws only inside its page's template
+    inside = context.new(values)
+    return mark_safe(context.template.engine.get_template(SECTION.partial).render(inside).strip())  # noqa: S308 - the part's own escaped output
 
 
 def _kept(context: Context) -> dict[str, Any]:

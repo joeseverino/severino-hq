@@ -13,6 +13,7 @@ from typing import Any
 from hq.domains.control_plane.names import certificate_covers, normalized_hostname
 from hq.domains.control_plane.provider_spec import NameContext, ProviderSpec
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.platform.core.network import join_endpoint, split_endpoint
 lazy from hq.domains.control_plane.models import ManagedResource
 
 from .infrastructure import (
@@ -21,7 +22,7 @@ from .infrastructure import (
     enabled_resources,
     resolved_spec,
 )
-from .locate import index_of, join_endpoint, split_endpoint
+from .locate import index_of
 from .projection import projected, projection_scope, read_once
 lazy from .connections.lifecycle import WORKING, connection_standing
 lazy from .connections.rows import connection_rows

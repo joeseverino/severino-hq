@@ -128,7 +128,7 @@ def identity_of(request, device: tailnet.Device | None, principal: Principal | N
         **_person(user),
         backends=backends,
         session_expires=expiry,
-        tailnet_user=device.user if device else "",
+        tailnet_user=(device.user or "") if device else "",
         signed_in_by=signed_in_by,
         # Who vouched for the person, taken from the endpoint HQ actually sends
         # them to rather than from a name written down beside it. A configured
@@ -148,7 +148,7 @@ def _agent(principal: Principal, device: tailnet.Device | None) -> Identity:
     record = agent_devices.record_of(principal) if standing is DeviceStanding.APPROVED else None
     approver = record.approved_by if record is not None else None
     return Identity(
-        tailnet_user=device.user if device else "",
+        tailnet_user=(device.user or "") if device else "",
         agent=principal.actor,
         device_standing=standing.value,
         approved_by=approver.get_username() if approver is not None else "",

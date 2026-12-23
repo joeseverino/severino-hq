@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,21 @@ func decodeAs[T any](raw []byte, message string) (T, error) {
 		return out, &ProviderError{Message: message, Err: err}
 	}
 	return out, nil
+}
+
+// readRefused is why what could not be read, by its class: the credential
+// refused, or the permission it needs. Any other failure keeps its own words.
+func readRefused(err error, what, needs string) error {
+	switch failure, _, _ := runtime.Classify(err); failure {
+	case runtime.FailureClassCredential:
+		return &ProviderError{Message: what + ": credential refused", Failure: failure, Err: err}
+	case runtime.FailureClassPermission:
+		return &ProviderError{Message: what + " needs " + needs, Failure: failure, Err: err}
+	}
+	if _, ok := errors.AsType[*ProviderError](err); ok {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return &ProviderError{Message: what, Err: err}
 }
 
 // recast is an answer as the contract's type that names the same JSON.

@@ -38,7 +38,7 @@ from .quoted import Quoted
 from .reach import is_documentation, is_public, network_of
 from .reasons import Reason
 from .security import Capability, Principal
-from .tables import Cell, DataTable, Fact
+from .tables import Cell, DataTable, Fact, codes
 lazy from .facts import kept_by
 lazy from .inventory import keep
 lazy from .public_registry import read_address
@@ -288,10 +288,10 @@ def _address_answer(command: AddressCommand) -> tuple[Any, AddressLookedUp | Non
             "hostnames": [],
             "note": _unrouted(str(parsed)),
         }
-    named = kept_by(REVERSE_DNS_KIND, "address", ReverseDnsRecord).get(str(parsed))
+    named = kept_by(ReverseDnsRecord, "address").get(str(parsed))
     if named is None:
         return parsed, None
-    return parsed, _answer(parsed, named, kept_by(ADDRESS_KIND, "address", AddressHolderRecord).get(str(parsed)))
+    return parsed, _answer(parsed, named, kept_by(AddressHolderRecord, "address").get(str(parsed)))
 
 
 def _answer(parsed: Any, named: ReverseDnsRecord, held: AddressHolderRecord | None) -> AddressLookedUp:
@@ -326,7 +326,7 @@ def address_facts(read: Mapping[str, Any]) -> tuple[Fact, ...]:
     prefixes = map(Code, held.get("prefixes") or ())
     return (
         Fact("Address", Listed(Code(read["address"]), Cell(f"IPv{read['version']}", muted=True), join="spaced")),
-        Fact("Reverse DNS", Listed(*map(Code, read.get("hostnames") or ()), join="spaced")),
+        Fact("Reverse DNS", codes(read.get("hostnames") or ())),
         Fact("Allocated to", Cell(Quoted(held.get("organization") or held.get("name") or ""), name=True)),
         Fact("Block", Listed(*prefixes, Cell(held.get("country") or "", muted=True), join="spaced")),
         Fact("Range", Quoted(held.get("range") or "")),
@@ -419,7 +419,7 @@ def look_up_address(
             read = read_address(address, allocations)
     except LookupUnavailable:
         # A failed read never replaces who the registry said holds it.
-        held = kept_by(ADDRESS_KIND, "address", AddressHolderRecord).get(address)
+        held = kept_by(AddressHolderRecord, "address").get(address)
     else:
         keep(ADDRESS_KIND, "address", read, read_at=observed_at)
         held = stored_record(ADDRESS_KIND, {**read, "read_at": iso(observed_at)}, AddressHolderRecord)

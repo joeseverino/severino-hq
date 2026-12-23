@@ -71,7 +71,6 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4036, host.SignProbeOf(host.SignWeb), "done")
 	signals <- jobRemovedSignal(4037, host.SignProbeOf(host.SignController), "failed")
 
-	events := arrivals(t, arrived(t, told))
 	want := []struct {
 		event        runtime.HostEvent
 		result, unit string
@@ -85,6 +84,7 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 		{"sign_in_key", "done", host.SignProbeOf(host.SignWeb)},
 		{"manager_key", "failed", host.SignProbeOf(host.SignController)},
 	}
+	events := arrivals(t, told, len(want))
 	if len(events) != len(want) {
 		t.Fatalf("told %+v, want each unit job's end, the dependency run's, each own run's that went wrong and each key probe's", events)
 	}

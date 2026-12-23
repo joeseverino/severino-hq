@@ -6,12 +6,12 @@ Nothing here is a verdict on intent: a socket proxy exists to hold the Docker
 socket, and the page says so as plainly as for anything else.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final
 
 from django.utils.text import get_text_list
 
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RuntimeMount, RuntimeRecord
 
 from ..checks import Check, Reading
 from ..findings.steps import Do
@@ -39,7 +39,7 @@ ROOT_USERS = frozenset({"", "0", "root", "0:0", "root:root"})
 _ANY_ADDRESS = frozenset({"", "0.0.0.0", "::"})  # noqa: S104 - addresses a binding is held against, never bound
 
 
-def _runtime(container: Any) -> Mapping[str, Any] | None:
+def _runtime(container: Any) -> RuntimeRecord | None:
     return container.runtime
 
 
@@ -84,23 +84,20 @@ def _socket_held(container: Any) -> Reading:
     if mounts is None:
         return Reading.unavailable(MOUNTS_UNREAD)
     return Reading.judged(
-        _no_socket([mount for mount in mounts if mount.get("type") == "bind"]) or holds_socket(container)
+        not any(mount.type == "bind" and mount.source in DOCKER_SOCKETS for mount in mounts) or holds_socket(container)
     )
 
 
-def _no_socket(binds) -> bool:
-    return not any(mount.get("source") in DOCKER_SOCKETS for mount in binds)
-
-
-def writable_system_binds(binds, *, docker_held: bool = False) -> tuple[Mapping[str, Any], ...]:
+def writable_system_binds(mounts: Iterable[RuntimeMount], *, docker_held: bool = False) -> tuple[RuntimeMount, ...]:
     """The bind mounts that let it write a system path."""
 
     return tuple(
         mount
-        for mount in binds
-        if (source := str(mount.get("source", ""))) not in DOCKER_SOCKETS
+        for mount in mounts
+        if mount.type == "bind"
+        and (source := mount.source) not in DOCKER_SOCKETS
         and system_path(source)
-        and not mount.get("read_only")
+        and not mount.read_only
         # Docker's own data is no more than its socket already reaches, for a
         # container declared to hold the socket (a management agent reads
         # volumes there). Any other system path still counts.
@@ -118,16 +115,15 @@ def _system_path_kept(container: Any) -> Reading:
     mounts = container.mounts
     if mounts is None:
         return Reading.unavailable(MOUNTS_UNREAD)
-    binds = [mount for mount in mounts if mount.get("type") == "bind"]
-    return Reading.judged(not writable_system_binds(binds, docker_held=holds_socket(container)))
+    return Reading.judged(not writable_system_binds(mounts, docker_held=holds_socket(container)))
 
 
-def _confined(runtime: Mapping[str, Any]) -> bool:
-    return not any(option.endswith(("=unconfined", ":unconfined")) for option in runtime.get("security_opt") or ())
+def _confined(runtime: RuntimeRecord) -> bool:
+    return not any(option.endswith(("=unconfined", ":unconfined")) for option in runtime.security_opt)
 
 
-def _no_powerful_capability(runtime: Mapping[str, Any]) -> bool:
-    return not (set(runtime.get("cap_add") or ()) & POWERFUL_CAPABILITIES)
+def _no_powerful_capability(runtime: RuntimeRecord) -> bool:
+    return POWERFUL_CAPABILITIES.isdisjoint(runtime.cap_add)
 
 
 def _health_checked(container: Any) -> Reading:
@@ -138,12 +134,12 @@ def _health_checked(container: Any) -> Reading:
     runtime = _runtime(container)
     if runtime is None:
         return Reading.unavailable(RUNTIME_UNREAD)
-    checked = runtime.get("healthcheck") or container.running.check
+    checked = runtime.healthcheck or container.running.check
     return Reading.judged(bool(checked or container.serves or container.calls))
 
 
-def _bound_to_an_address(runtime: Mapping[str, Any]) -> bool:
-    return not any(binding.get("host_ip", "") in _ANY_ADDRESS for binding in runtime.get("port_bindings") or ())
+def _bound_to_an_address(runtime: RuntimeRecord) -> bool:
+    return not any(binding.host_ip in _ANY_ADDRESS for binding in runtime.port_bindings)
 
 
 def _bind(source: str, *, read_only: bool = False) -> dict[str, Any]:
@@ -157,7 +153,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "not-privileged",
         "Not privileged",
-        _on(lambda runtime: not runtime.get("privileged")),
+        _on(lambda runtime: not runtime.privileged),
         "A privileged container is root on its machine: every device and every kernel capability.",
         Do("Remove privileged mode and add only the capability it needs.", label="Remove privileged mode"),
         serious=True,
@@ -182,7 +178,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "own-process-namespace",
         "Does not share the host's process list",
-        _on(lambda runtime: runtime.get("pid_mode") != "host"),
+        _on(lambda runtime: runtime.pid_mode != "host"),
         "Sharing the host's process namespace lets it see and signal every process on the machine.",
         Do("Remove the host PID mode.", label="Remove host PID"),
         serious=True,
@@ -234,7 +230,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "not-root",
         "Runs as a user other than root",
-        _on(lambda runtime: str(runtime.get("user", "")) not in ROOT_USERS),
+        _on(lambda runtime: runtime.user not in ROOT_USERS),
         "A process running as root inside a container becomes root on the machine if it escapes.",
         Do("Set a non-root user in the compose file, or use an image that runs as one.", label="Set non-root user"),
         unmet="Runs as root",
@@ -246,7 +242,7 @@ STANDARD: tuple[Check, ...] = (
         _on(
             lambda runtime: any(
                 option.startswith("no-new-privileges") and not option.endswith("false")
-                for option in runtime.get("security_opt") or ()
+                for option in runtime.security_opt
             )
         ),
         "Without it, a setuid program inside the container can gain more privileges.",
@@ -257,7 +253,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "no-devices",
         "No host devices",
-        _on(lambda runtime: not runtime.get("devices")),
+        _on(lambda runtime: not runtime.devices),
         "A passed-through device is direct access to that hardware.",
         Do("Remove the device unless the service cannot work without it.", label="Remove device"),
         unmet="Has a host device",
@@ -266,7 +262,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "own-network",
         "Not on the host network",
-        _on(lambda runtime: runtime.get("network_mode") != "host"),
+        _on(lambda runtime: runtime.network_mode != "host"),
         "On the host network, every port it opens is the machine's, on every interface.",
         Do("Give it a bridge network and publish only the ports it serves.", label="Use bridge network"),
         unmet="On the host network",
@@ -287,7 +283,7 @@ STANDARD: tuple[Check, ...] = (
     Check(
         "memory-limited",
         "Memory limited",
-        _on(lambda runtime: bool(runtime.get("memory_limit"))),
+        _on(lambda runtime: bool(runtime.memory_limit)),
         "Without a limit, one runaway container can take the machine's memory from every other.",
         Do("Set a memory limit in the compose file.", label="Set memory limit"),
         unmet="No memory limit",
@@ -338,8 +334,12 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
         if owned := [str(port) for port in role.ports if port in answered]:
             required["own-network"] = ended(f"{role.detail.removesuffix('.')} on port {get_text_list(owned, 'and')}")
             break
-    runtime = container.runtime or {}
-    if (ports := root_ports(container, waived="no-new-privileges" in declared)) and holds_root_posture(runtime):
+    runtime = _runtime(container)
+    if (
+        (ports := root_ports(container, waived="no-new-privileges" in declared))
+        and runtime
+        and holds_root_posture(runtime)
+    ):
         required["not-root"] = ended(
             f"It binds {get_text_list(ports, 'and')} on the host's network under no-new-privileges, which only "
             "root does, and holds no capability but NET_BIND_SERVICE"
@@ -378,8 +378,8 @@ def root_ports(container: Any, *, waived: bool) -> list[str]:
     return [] if waived else privileged_ports(container)
 
 
-def holds_root_posture(runtime: Mapping[str, Any]) -> bool:
-    return "ALL" in (runtime.get("cap_drop") or ()) and set(runtime.get("cap_add") or ()) <= {"NET_BIND_SERVICE"}
+def holds_root_posture(runtime: RuntimeRecord) -> bool:
+    return "ALL" in runtime.cap_drop and set(runtime.cap_add) <= {"NET_BIND_SERVICE"}
 
 
 CHECK_IDS = frozenset(check.id for check in STANDARD)

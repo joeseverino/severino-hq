@@ -43,7 +43,7 @@ def _read_parents(kind: str) -> frozenset[str] | None:
         if not snapshot.reachable:
             continue
         reachable = True
-        for record in snapshot.records:
+        for record in snapshot.loaded:
             found = read_record(kind, record, lambda spec: tuple(identity(spec)) if identity else ())
             names.update(normalized_hostname(name) for name in found or ())
     return frozenset(names) if reachable else None

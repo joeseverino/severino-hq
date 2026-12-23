@@ -24,6 +24,7 @@ from .derivations import as_of
 from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Yours
+from .freshness import record_age
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment
 from .projection import projected
@@ -164,6 +165,7 @@ RENEWALS = SequenceSpec(
     (ISSUED, RENEWAL),
     about=lambda certificate: f"Renewal of {certificate.name}",
     subject=lambda filed: Certificate(filed.record),
+    stands_on=lambda certificate: (record_age(certificate.record),),
     record=CERTIFICATE_KIND,
     finds=DUE,
     explains=frozenset({"ExpiringSoon"}),

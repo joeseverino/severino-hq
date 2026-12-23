@@ -3,9 +3,9 @@
 A command's words live on its declaration (``CapabilitySpec.label``, ``verb``
 and ``variants``, ``OutboundWork.label`` and ``verb``, the
 ``OperationRequest.Action`` choices). Every button, link, remedy and toast
-reads them, so the words cannot drift apart again: these tests fail on text a
-call site or a template writes for itself, and on a call site that names words
-the declaration does not have.
+reads them, so the words cannot drift apart: these tests fail on text a call
+site or a template writes for itself. A call that names words the declaration
+does not have raises where it is drawn.
 """
 
 import ast
@@ -18,18 +18,15 @@ from django.test import SimpleTestCase, tag
 
 from hq.domains.control_plane.models import OperationRequest
 
-from ..capabilities import capability_registry, capability_spec, command_spec
+from ..capabilities import capability_registry
 from ..outbound_work import declared_work
 from .facts import ROOT, grouped, scan
 from .source import template_files
 
 # Constructors of a control a person presses, and where their label sits.
 LABEL_POSITION = {"Ask": 0, "PageAction": 0, "ActionLink": 1, "TopologyAction": 1}
-# Calls that name a command and one of its declared variants.
-VARIANT_CALLS = ("capability_words", "Press")
-# What a control says (a constructor's label or intent, a confirmation's
-# button) and the calls that name a variant, found by ast-grep: each match is
-# read as the one expression it is.
+# What a control says (a constructor's label or intent), found by ast-grep: each
+# match is read as the one expression it is.
 RULES = {
     "says": {
         "any": [
@@ -41,12 +38,7 @@ RULES = {
                     "has": {"kind": "keyword_argument", "has": {"field": "name", "regex": "^intent$"}},
                 },
             },
-            {"kind": "dictionary", "has": {"kind": "pair", "has": {"field": "key", "regex": "^[\"']cancel_url[\"']$"}}},
         ]
-    },
-    "names-a-variant": {
-        "kind": "call",
-        "has": {"field": "function", "regex": rf"(^|\.)({'|'.join(VARIANT_CALLS)})$"},
     },
 }
 
@@ -84,22 +76,9 @@ def _label(node: ast.Call) -> ast.expr | None:
     return named if named is not None else (node.args[position] if len(node.args) > position else None)
 
 
-def _confirm_label(node: ast.Dict) -> ast.expr | None:
-    """The button of a confirmation page (``confirm_page.html``): the
-    ``label`` of a dict that also says where Cancel goes."""
-
-    keys = {
-        key.value: value for key, value in zip(node.keys, node.values, strict=True) if isinstance(key, ast.Constant)
-    }
-    return keys.get("label") if "cancel_url" in keys else None
-
-
 def _labels(node: ast.AST) -> list[ast.expr]:
-    """What a control built at ``node`` says: a constructor's label or intent,
-    or a confirmation's button."""
+    """What a control built at ``node`` says: a constructor's label or intent."""
 
-    if isinstance(node, ast.Dict):
-        return [label] if (label := _confirm_label(node)) is not None else []
     if not isinstance(node, ast.Call):
         return []
     said = [keyword.value for keyword in node.keywords if keyword.arg == "intent"]
@@ -114,18 +93,6 @@ def _restated(label: ast.expr, words: set[str]) -> list[str]:
         for part in ast.walk(label)
         if isinstance(part, ast.Constant) and isinstance(part.value, str) and part.value in words
     ]
-
-
-def _variant(node: ast.Call) -> tuple[str, str] | None:
-    """The command and the variant of its words a call names, when it names both."""
-
-    literals = [arg.value for arg in node.args if isinstance(arg, ast.Constant)]
-    name = next((value for value in literals if capability_spec(value)), None)
-    variant = next(
-        (getattr(keyword.value, "value", None) for keyword in node.keywords if keyword.arg == "variant"),
-        literals[1] if _called(node) == "capability_words" and len(literals) > 1 else None,
-    )
-    return (name, variant) if name and isinstance(variant, str) and variant else None
 
 
 def _declared_words() -> set[str]:
@@ -167,7 +134,6 @@ class CallSiteWordsTests(SimpleTestCase):
             planted.write_text(
                 'PageAction("Remove", url)\n'
                 'ActionLink("x", "Stop tracking in HQ" if forget else words, url)\n'
-                'confirm = {"url": url, "label": "Stop tracking in HQ" if forget else "Remove", "cancel_url": back}\n'
                 'row = {"label": "Remove", "value": 1}\n'
                 'PageAction(capability_words("infrastructure.resource.remove"), url)\n'
                 'Press("example.fix", subject, intent="Remove")\n',
@@ -180,9 +146,7 @@ class CallSiteWordsTests(SimpleTestCase):
                 for label in _labels(_expression(match.text))
                 for said in _restated(label, words)
             )
-        self.assertEqual(
-            found, [(1, "Remove"), (2, "Stop tracking in HQ"), (3, "Remove"), (3, "Stop tracking in HQ"), (6, "Remove")]
-        )
+        self.assertEqual(found, [(1, "Remove"), (2, "Stop tracking in HQ"), (5, "Remove")])
 
     def test_no_template_writes_a_declared_word_as_a_control(self):
         words = _declared_words()
@@ -218,22 +182,3 @@ class DeclaredWordsTests(SimpleTestCase):
             spec.name for spec in capability_registry() if spec.handler.__module__.startswith("hq.") and not spec.label
         ]
         self.assertEqual(unnamed, [])
-
-    def test_every_variant_a_call_site_names_is_declared(self):
-        """``words("all")`` on a command that declares no "all" is a KeyError
-        at the press; here it is a failure before it ships."""
-
-        asked = set()
-        for where, node in _found().get("names-a-variant", []):
-            assert isinstance(node, ast.Call)
-            if (named := _variant(node)) is not None:
-                asked.add((where.rpartition(":")[0], *named))
-        tag_use = re.compile(r'\{%\s*words\s+"([^"]+)"(?:\s+"([^"]+)")?\s*%\}')
-        for template, path in template_files():
-            for name, variant in tag_use.findall(path.read_text(encoding="utf-8")):
-                self.assertTrue(capability_spec(name), f"{template} names a command that is not declared")
-                if variant:
-                    asked.add((template, name, variant))
-        self.assertTrue(asked)
-        missing = [item for item in sorted(asked) if item[2] not in dict(command_spec(item[1]).variants)]
-        self.assertEqual(missing, [])

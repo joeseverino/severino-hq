@@ -3,8 +3,10 @@
 from datetime import date
 
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
+from hq.domains.assets.services import AssetCommand
+from hq.domains.calendars.services import EntryCommand
 from hq.domains.docs_index.services import SYNC, DocumentationSyncCommand, sync_documentation
 from hq.domains.expenses.models import Expense
 from hq.domains.expenses.services import ExpenseCommand, save_expense
@@ -12,6 +14,7 @@ from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import Project
 
 from ..capabilities import execute_capability
+from ..integration_specs import command_adapter
 from ..security import Capability, Principal, cli_principal
 
 
@@ -68,3 +71,14 @@ class ExpenseApplicationServiceTests(TestCase):
                 principal=cli_principal(),
             )
         self.assertEqual(Expense.objects.count(), 0)
+
+
+class StoredColumnTests(SimpleTestCase):
+    def test_a_command_field_whose_column_rule_the_save_satisfies_is_left_to_the_save(self):
+        # A slug left empty is derived from the name, and the weekdays are a list the save joins into text.
+        for command_type, payload in (
+            (AssetCommand, {"item_name": "x", "slug": ""}),
+            (EntryCommand, {"title": "x", "starts_on": "2026-07-01", "weekdays": [0, 2]}),
+        ):
+            with self.subTest(command_type.__name__):
+                command_adapter(command_type).validate_python(payload)

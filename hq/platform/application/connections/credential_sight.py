@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
-from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     PERMISSION_REFUSAL,
@@ -461,7 +461,7 @@ def _attributed(
         return None if part else said()
     if part:
         return said(parts=parts)
-    through = records_through(row.records, connection_ref)
+    through = records_through(row, ObservationRecord, connection_ref)
     emptied = emptied_through(read.kind, connection_ref)
     if row.records and not through and not emptied:
         return None

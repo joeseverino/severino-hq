@@ -30,16 +30,20 @@ from hq.domains.receipts.services import (
     served_type,
     stored_file,
 )
+from hq.platform.application.absence import NoneHeld, Unreadable
+from hq.platform.application.action_links import Press
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, dotted, dotted_html, human_bytes
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, stamp_day, when
 from hq.platform.application.money import money
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.page_body import Empty, Notice, Section, Words
+from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.printable import format_html
+from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, facts
-from hq.platform.application.url_query import with_query
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, facts
 from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, CommandPress, RecordDeleteMixin
 
 from .models import Receipt
@@ -72,7 +76,6 @@ PAID = (
 class ReceiptListView(ListPageMixin, TemplateView):
     resource = "receipts"
     table_empty = "No receipts yet."
-    template_name = "list_page.html"
     page_title = "Receipts"
     table_selectable = True
     table_columns = (
@@ -95,7 +98,7 @@ class ReceiptListView(ListPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return (PageAction.command(UPLOAD, primary=True),)
+        return (PageAction.of(Press(UPLOAD), primary=True),)
 
 
 class ReceiptPage(PageMixin):
@@ -110,9 +113,7 @@ class ReceiptPage(PageMixin):
 
 class ReceiptDetailView(RecordPageMixin, TemplateView):
     resource = "receipts"
-    context_object_name = "receipt"
     url_kwarg = "pk"
-    template_name = "receipts/receipt_detail.html"
 
     @override
     def get_page_title(self):
@@ -129,48 +130,55 @@ class ReceiptDetailView(RecordPageMixin, TemplateView):
         pk = record["id"]
         actions = []
         if not record["related_expense"] and not record["related_asset"]:
-            actions.append(PageAction.command(UPDATE, pk, variant="expense", primary=True))
+            actions.append(PageAction.of(Press(UPDATE, str(pk), variant="expense"), primary=True))
         stored = record["file"] == "stored"
         actions += [
             *([PageAction("Download file", reverse("receipts:file", args=[pk]))] if stored else []),
-            PageAction.command("receipt.update", pk),
-            PageAction.command("receipt.delete", pk),
+            PageAction.of(Press("receipt.update", str(pk))),
+            PageAction.of(Press("receipt.delete", str(pk))),
         ]
         return tuple(actions)
 
     @override
-    def get_context_data(self, **kwargs):
+    def body(self):
         record = self.record
+        pk, stored, named = record["id"], record["file"] == "stored", record["original_filename"]
+        pictured = stored and served_type(record["content_type"]) in PICTURE_CONTENT_TYPES
         size = record["size_bytes"]
-        file_picture = record["file"] == "stored" and served_type(record["content_type"]) in PICTURE_CONTENT_TYPES
         file_line = str(dotted(record["file_type_label"], human_bytes(size) if size else "")) or "Open"
         expense, asset = record["related_expense"], record["related_asset"]
-        return super().get_context_data(
-            **kwargs,
-            file_picture=file_picture,
-            file_line=file_line,
-            facts=(
-                *facts(record, *PAID),
-                Fact(
-                    "Expense",
-                    expense
-                    and Listed(
-                        entity_link("expense", expense, label=record["expense_label"]),
-                        Cell(moment=stamp_day(record["expense_date"]), form="day", muted=True),
-                        join="spaced",
-                    ),
-                ),
-                Fact("Asset", asset and entity_link("asset", asset, label=record["asset_name"])),
-                # Its name is the lede's, so a file that is no picture is its type and size, linked: the head's
-                # download can wait in its menu on a phone, behind the action that files the receipt.
-                Fact(
-                    "File",
-                    None
-                    if file_picture or record["file"] != "stored"
-                    else Cell(file_line, data={"receipt-file": "link"}),
-                    url=reverse("receipts:file", args=[record["id"]]),
+        said = (
+            *facts(record, *PAID),
+            Fact(
+                "Expense",
+                expense
+                and Listed(
+                    entity_link("expense", expense, label=record["expense_label"]),
+                    Cell(moment=stamp_day(record["expense_date"]), form="day", muted=True),
+                    join="spaced",
                 ),
             ),
+            Fact("Asset", asset and entity_link("asset", asset, label=record["asset_name"])),
+            # Its name is the lede's, so a file that is no picture is its type and size, linked: the head's
+            # download can wait in its menu on a phone, behind the action that files the receipt.
+            Fact("File", file_line if stored and not pictured else None, url=reverse("receipts:file", args=[pk])),
+        )
+        if pictured:
+            alt = f"The receipt, {named or 'as uploaded'}"
+            shown: Piece | Cell = Piece(
+                Partial.DOCUMENT_PICTURE, {"src": reverse("receipts:picture", args=[pk]), "alt": alt}, alt
+            )
+        elif stored:
+            shown = Cell()
+        else:
+            lost = record["file"] == "missing"
+            held = Unreadable("missing from storage") if lost else NoneHeld("file")
+            filled = Cell("Replace the file" if lost else "Add a file", reverse("receipts:edit", args=[pk]))
+            shown = Cell(held, parts=Listed(filled))
+        return (
+            Section("Receipt", said),
+            Section("Notes", Words(record["notes"])),
+            Section("File", shown, aside=file_line if pictured else None),
         )
 
 
@@ -185,7 +193,6 @@ _MATCH_COLUMNS = (
 class ReceiptMatchView(ReceiptPage, TemplateView):
     """Suggest potential Expense links for an unlinked receipt."""
 
-    template_name = "receipts/receipt_match.html"
     page_title = "Link receipt"
 
     @cached_property
@@ -210,23 +217,40 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
         return (PageAction("Cancel", self.receipt.get_absolute_url()),)
 
     @override
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        receipt = ctx["receipt"] = self.receipt
-        ctx["facts"] = (
-            Fact("Vendor", receipt.vendor),
-            Fact("Date", receipt.date),
-            Fact("Amount", receipt.amount),
-            Fact("Original file", receipt.original_filename),
+    def body(self):
+        receipt, expense, asset = self.receipt, self.receipt.related_expense, self.receipt.related_asset
+        facts = Section(
+            "Receipt",
+            (
+                Fact("Vendor", receipt.vendor),
+                Fact("Date", receipt.date),
+                Fact("Amount", receipt.amount),
+                Fact("Original file", receipt.original_filename),
+            ),
+        )
+        # Only suggest if it's currently unlinked.
+        if expense or asset:
+            linked = dotted(
+                entity_link("expense", str(expense.pk), label=expense.label) if expense else None,
+                entity_link("asset", asset.slug, label=asset.item_name) if asset else None,
+            )
+            return (Notice("Already linked to", linked, tone="info"), facts)
+        # With no match, a new expense starts from what the receipt says.
+        starts = {"vendor": receipt.vendor, "cost": str(receipt.amount)}
+        return (
+            facts,
+            Section(
+                "Matching expenses",
+                self.matches or Empty("None match.", remedy=PageAction.of(Press("expense.create", given=starts))),
+                lede="Expenses without a receipt that match this vendor or amount.",
+            ),
         )
 
-        # Only suggest if it's currently unlinked.
-        if receipt.related_expense or receipt.related_asset:
-            ctx["already_linked"] = True
-            return ctx
+    @property
+    def matches(self) -> DataTable | None:
+        """The expenses this receipt may be for, each with its one control, which links it."""
 
-        # With no match, a new expense starts from what the receipt says.
-        ctx["new_expense"] = with_query(reverse("expenses:create"), {"vendor": receipt.vendor, "cost": receipt.amount})
+        receipt = self.receipt
         # Find potential expenses with the same vendor or same amount.
         potential_expenses = Expense.objects.annotate(receipt_count=Count("receipts")).filter(receipt_count=0)
 
@@ -238,8 +262,9 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
         if not matches and receipt.vendor:
             matches = list(potential_expenses.filter(vendor__icontains=receipt.vendor))
 
-        # Each match with its one control, which links it to this receipt.
-        ctx["matches"] = DataTable(
+        if not matches:
+            return None
+        return DataTable(
             "Matching expenses",
             _MATCH_COLUMNS,
             tuple(
@@ -254,11 +279,13 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
                         filter(
                             None,
                             (
-                                PageAction.post(
-                                    UPDATE,
-                                    receipt.pk,
-                                    sends={"related_expense": str(expense.pk)},
-                                    variant="link",
+                                PageAction.of(
+                                    Press(
+                                        UPDATE,
+                                        str(receipt.pk),
+                                        sends={"related_expense": str(expense.pk)},
+                                        variant="link",
+                                    ),
                                     primary=True,
                                 ),
                             ),
@@ -268,7 +295,6 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
                 for expense in matches[:10]
             ),
         )
-        return ctx
 
 
 class ReceiptLinkView(CommandPress):
@@ -283,10 +309,6 @@ class ReceiptLinkView(CommandPress):
         return reverse("receipts:detail", kwargs=self.kwargs)
 
 
-# The fields its form page draws beyond the form's own loop.
-FORM_PAGE = {"form_fields": "receipts/_receipt_fields.html"}
-
-
 class ReceiptFormPage(CommandFormPage, ReceiptPage, CapabilityFormMixin):
     """A receipt's form, said as the upload command's page says it: a new file
     is the upload's or the replace capability's, details alone the record's update."""
@@ -294,7 +316,8 @@ class ReceiptFormPage(CommandFormPage, ReceiptPage, CapabilityFormMixin):
     creates = UPLOAD
     updates = UPDATE
     listed_route = "receipts:list"
-    extra_context = FORM_PAGE
+    # The file first: the rest is read off it.
+    field_order = ("file", "vendor", "date", "amount", "notes", "related_expense", "related_asset")
     model = Receipt
 
     @override
@@ -348,9 +371,11 @@ class _StoredFile:
 class ReceiptDeleteView(ReceiptPage, RecordDeleteMixin, DeleteView):
     page_title = "Delete receipt?"
     model = Receipt
-    template_name = "receipts/receipt_confirm_delete.html"
     success_url = reverse_lazy("receipts:list")
-    context_object_name = "receipt"
+
+    @override
+    def consequences(self):
+        return (Cell("Deletes this receipt and its file permanently."),)
 
 
 def _file_response(receipt: Receipt, path: Path, content_type: str, *, inline: bool) -> FileResponse:
@@ -360,7 +385,6 @@ def _file_response(receipt: Receipt, path: Path, content_type: str, *, inline: b
         as_attachment=not inline,
         filename=receipt.original_filename or path.name,
     )
-    response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response
 

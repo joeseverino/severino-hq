@@ -64,7 +64,7 @@ from hq.platform.application.lists import split_list
 from hq.platform.application.pages import page_refusal
 from hq.platform.application.projection import QueryRefusal
 from hq.platform.application.refusal_codes import Code, Door, answered_by
-from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, capability_doors, refusal_of
+from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, capability_doors, refusal_of, wants_scope
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.resources import (
     ResourceCatalog,
@@ -359,7 +359,9 @@ def _admit_token(request: HttpRequest) -> APIRequest | HttpResponse:
     source = client_ip(request)
     admitted = agent_admission.admit(_bearer(request), interface=API_INTERFACE, source=source)
     if isinstance(admitted, agent_admission.Unadmitted):
-        return _fail(admitted.reason, code=admitted.code, details={"scope": admitted.scope} if admitted.scope else None)
+        return _fail(
+            admitted.reason, code=admitted.code, details=wants_scope(admitted.scope) if admitted.scope else None
+        )
     refusal = agent_admission.refused(admitted, source=source)
     if refusal is not None:
         return _refused(refusal)

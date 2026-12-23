@@ -5,9 +5,10 @@ name: CI
 # passes only when every job did: the one check the ruleset requires. Lint,
 # Test and Browser run on a pull request only where its change reaches them
 # (Legs, below); a push to main runs them all, less the advisories a daily
-# run reads (advisories.yml). On main,
-# Release starts Compose once the gates pass; Deploy (deploy.yml) is never
-# reached from a pull request.
+# run reads (advisories.yml). A push to a trial/ branch runs those a pull
+# request into main would, before there is one. On main, Release starts
+# Compose once the gates pass; Deploy (deploy.yml) is never reached from a
+# pull request.
 #
 # The gates themselves are declared once, as mise tasks in their job's file
 # under mise-tasks/: each gate job below is named for the task it runs
@@ -17,9 +18,17 @@ name: CI
 # The file keeps its name: the host and worker images are signed by it, and
 # what verifies that signature (Compose, and the deploy script on the host)
 # pins this path.
+#
+# A trial run can write nothing: its jobs hold the read-only token below, read
+# no secret and restore caches without saving one, so all it leaves is its own
+# artifacts. Each job that builds, signs, publishes or saves names main or a
+# pull request in its `if`. A branch that edits this file still gives no image
+# production takes: a signature names the ref that ran, and
+# tools/pipeline/host-signature.sh and proven-on-pr.sh accept main's or a pull
+# request's.
 on:
   push:
-    branches: [main]
+    branches: [main, "trial/**"]
   # A pull request into an integration branch (pass/...) runs the same
   # graph over the one worker's change it carries, so a worker's browser
   # suite runs here, never on the Mac.
@@ -45,7 +54,7 @@ jobs:
   # less than proof (tools/pipeline/proven-on-pr.sh) and every gate runs.
   proven:
     name: Proven on its pull request
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # Unproven is the safe answer, so an error here runs every gate rather
@@ -93,19 +102,21 @@ jobs:
           fi
 
   # Which of Lint, Lint's audit, Test, Test's Go tests and Browser a pull
-  # request's change can affect. Each declares what it reads as the `sources` of the task it
-  # runs, and tools/pipeline/legs.py asks mise's --affected which of those the
-  # change touches; a changed path none declares runs every leg. A leg left out
-  # is skipped, which Ready passes. A push to main skips this job, and a job
-  # that fails here leaves its outputs empty: either way every leg runs.
+  # request's change, or a trial's, can affect, and the commit it is read from.
+  # Each declares what it reads as the `sources` of the task it runs, and
+  # tools/pipeline/legs.py asks mise's --affected which of those the change
+  # touches; a changed path none declares runs every leg. A leg left out is
+  # skipped, which Ready passes. A push to main skips this job, and a job that
+  # fails here leaves its outputs empty: either way every leg runs.
   legs:
     name: Legs
-    if: github.event_name == 'pull_request'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
+      base: ${{ steps.legs.outputs.base }}
       lint: ${{ steps.legs.outputs.lint }}
       audit: ${{ steps.legs.outputs.audit }}
       test: ${{ steps.legs.outputs.test }}
@@ -115,8 +126,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and its first parent, the base it merges into.
-          fetch-depth: 2
+          # A pull request's merge commit and its first parent, the base it
+          # merges into; a trial's whole history, down to where it left main.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       - name: Read the pinned mise
         id: mise
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
@@ -131,7 +143,12 @@ jobs:
           cache: false
       - name: The legs this change reaches
         id: legs
-        run: python3 -m tools.pipeline.legs HEAD^1 HEAD
+        env:
+          INTO: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+        run: |
+          base=$(git merge-base HEAD "$INTO")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          python3 -m tools.pipeline.legs "$base" HEAD
 
   lint:
     name: Lint
@@ -144,7 +161,7 @@ jobs:
     env:
       # An advisory is published on its own day, so it is read where a pull
       # request moves a lock and daily on main (advisories.yml), never on a push.
-      MISE_TASK_SKIP: ${{ (github.event_name == 'push' || needs.legs.outputs.audit == 'false') && 'lint:audit' || '' }}
+      MISE_TASK_SKIP: ${{ (github.ref == 'refs/heads/main' || needs.legs.outputs.audit == 'false') && 'lint:audit' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,13 +170,13 @@ jobs:
           # merge commit merges into, on main the commit before the squash.
           # lint:sdk-breaking compares hq_sdk with that one.
           fetch-depth: 2
-      # Into an integration branch, lint:sdk-breaking also reads the
-      # PLUGIN_API_VERSION main spoke where the branch left it
-      # (tools/gate/chain.py, released_fork), which takes main and the history
+      # On a trial and into an integration branch, lint:sdk-breaking also reads
+      # the PLUGIN_API_VERSION main spoke where the branch left it
+      # (tools/gate/forks.py, released_fork), which takes main and the history
       # down to their fork. Whole objects: a partial clone would fetch a
       # missing blob on read, which lint:source's read-only checkout refuses.
       - name: Fetch main to the fork
-        if: github.base_ref != '' && github.base_ref != 'main'
+        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
         run: git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
       - uses: ./.github/actions/toolchain
         with:
@@ -172,16 +189,19 @@ jobs:
         # Each runs to the end, and the last lines of this step name every one
         # that failed.
         env:
-          CHECK_BASE: HEAD^1
+          CHECK_BASE: ${{ needs.legs.outputs.base || 'HEAD^1' }}
         run: mise run lint
       - if: failure()
         uses: ./.github/actions/gate-verdict
       - name: Dependency review
-        if: github.event_name == 'pull_request'
+        if: github.ref != 'refs/heads/main'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         # The review is read in the job summary, so the job needs no write.
+        # A pull request's event names its two commits, and a push's does not.
         with:
           fail-on-severity: high
+          base-ref: ${{ github.event_name == 'push' && needs.legs.outputs.base || '' }}
+          head-ref: ${{ github.event_name == 'push' && github.sha || '' }}
 
   test:
     name: Test
@@ -217,21 +237,10 @@ jobs:
         if: needs.legs.outputs.controller != 'false'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nftables
       - name: Test
-        id: test
         # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/).
         run: mise run test
       - if: failure()
         uses: ./.github/actions/gate-verdict
-      # What each test module ran, which fast fetches by the tree it names
-      # (tools/gate/ran.py) to select a change's tests on a developer's machine.
-      - name: Test record
-        if: steps.test.outputs.record
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-record-${{ steps.test.outputs.record }}
-          path: var/test-record/record.json
-          retention-days: 30
-          overwrite: true
 
   # Real-browser layout invariants over synthetic example.* pages
   # (tools/browser/). Every request the page makes is answered in
@@ -307,14 +316,14 @@ jobs:
           path: var/browser-failures/
           if-no-files-found: ignore
 
-  # What a pull request draws differently from the branch it merges into
-  # (browser:changes). A report read before layout work is called done, never
+  # What a pull request, or a trial, draws differently from the branch it
+  # merges into (browser:changes). A report read before layout work is called done, never
   # a gate: nothing waits for it, and its own failure leaves the run passing,
   # which the push's proof reads (tools/pipeline/proven-on-pr.sh).
   browser-changes:
     name: Browser changes
     needs: legs
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.legs.outputs.browser != 'false' }}
+    if: ${{ !cancelled() && github.ref != 'refs/heads/main' && needs.legs.outputs.browser != 'false' }}
     continue-on-error: true
     runs-on: ubuntu-26.04
     # Every entry and page is shot twice, here and at the base.
@@ -327,15 +336,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and its first parent, the base it merges into.
-          fetch-depth: 2
+          # A pull request's merge commit and its first parent, the base it
+          # merges into; a trial's whole history, down to where it left main.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       - uses: ./.github/actions/toolchain
         with:
           npm: true
       - name: Browser changes
         env:
           GATE: browser:changes
-          CHECK_BASE: HEAD^1
+          CHECK_BASE: ${{ needs.legs.outputs.base || 'HEAD^1' }}
         run: mise run "$GATE"
       # Its pairs, each shot drawn differently before and after,
       # and its table in the job summary linking them.
@@ -444,7 +454,7 @@ jobs:
   # does not wait for it.
   caches:
     name: Caches
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Above the run's read, so a push saves here alone.
     cache-mode: write
     runs-on: ubuntu-26.04
@@ -525,6 +535,7 @@ jobs:
   # machine, the secret scan over the whole history.
   scan:
     name: Scan
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -905,7 +916,7 @@ jobs:
   release:
     name: Release
     needs: [proven, lint, test, browser, browser-macos, browser-verdict, build]
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

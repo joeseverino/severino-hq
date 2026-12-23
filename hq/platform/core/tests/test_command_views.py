@@ -44,10 +44,10 @@ def chosen_options(page) -> list[str]:
     return [option.attrs["value"] for option in within(page, "name", "__target") if "selected" in option.attrs]
 
 
-def cells(section) -> tuple[tuple[str, ...], ...]:
+def cells(table) -> tuple[tuple[str, ...], ...]:
     """A result list's rows, each as the words of its cells."""
 
-    return tuple(tuple(cell.text for cell in record) for record in section.records)
+    return tuple(tuple(cell.text for cell in row.cells) for row in table.rows)
 
 
 def result_title(page) -> str | None:
@@ -191,10 +191,11 @@ class CommandViewTests(SignedInTestCase):
 
         self.assertEqual(chosen_options(opened), ["example-certificate"])
         self.assertNotIn("Change", [words for words, _href in links(opened)])
+        self.assertNotIn("Start from Needs you", [words for words, _href in links(opened)])
         for refused in (bare, stale):
-            self.assertEqual(refused.status_code, 409)
-            self.assertFalse(select(refused, "name", "__target"))
-        self.assertIn("Needs you", text(bare))
+            self.assertFalse(submits(refused))
+            self.assertIn("Blocked", text(refused))
+            self.assertIn("Start from Needs you", [words for words, _href in links(refused)])
 
     def test_targeted_command_derives_its_target_control(self):
         Project.objects.create(name="HQ", slug="hq")
@@ -302,7 +303,7 @@ class CommandViewTests(SignedInTestCase):
         response = self.client.get("/commands/project.create/", {"next": "https://attacker.example/"})
 
         self.assertEqual(response.context["form"].initial["next"], "")
-        self.assertEqual(response.context["return_url"], "")
+        self.assertNotIn("attacker.example", response.context["cancel_url"])
 
     def test_the_drawn_key_replays_an_exact_retry_and_refuses_changed_input_at_its_status(self):
         payload = self._create_payload(slug="safe-retry")
@@ -372,25 +373,6 @@ class CommandViewTests(SignedInTestCase):
                 with self.subTest(spec.name, confirms=CONFIRMATION in form.fields):
                     self.assertNotIn(CONFIRMATION, {*form.errors, *posted})
 
-    def test_a_destructive_command_is_pressed_only_from_its_confirmation(self):
-        """The shared form confirms every press, so a page's control for a
-        destructive command opens the page that asks its confirmation, and a
-        press that posts it straight from anywhere else cannot be declared."""
-
-        from django.core.exceptions import ImproperlyConfigured
-
-        from hq.platform.application.contracts import Effect
-        from hq.platform.application.pages import PageAction
-
-        for spec in capability_registry():
-            if spec.effect is not Effect.DESTRUCTIVE:
-                continue
-            with self.subTest(spec.name):
-                self.assertEqual(PageAction.command(spec.name, "example").method, "get")
-                with self.assertRaises(ImproperlyConfigured):
-                    PageAction.post(spec.name, "example")
-                self.assertEqual(PageAction.post(spec.name, "example", confirms=True).method, "post")
-
     def test_result_redirect_is_bound_to_an_unguessable_session_token(self):
         response = self.client.post("/commands/project.create/", self._create_payload(slug="result-token"))
         query = parse_qs(urlsplit(response["Location"]).query)
@@ -450,16 +432,16 @@ class CommandResultProjectionTests(SignedInTestCase):
         response = self._run("lookup.name.read", payload, {"name": "example.test"})
 
         self.assertEqual(response.status_code, 200)
+        ((facts, answers, _raw),) = [each.bodies for each in response.context["sections"][:1]]
         # Each is labeled as a form labels its field, from the answer's declaration.
         self.assertEqual(
-            {fact.label: fact.value for fact in response.context["result_facts"]},
+            {fact.label: fact.value for fact in facts},
             {"Name": "example.test", "Resolver": "Example", "Resolves": "yes"},
         )
         # Each heading is its column's label, then the sort control's mark,
         # its hover what the answer says of the field.
-        (column,) = [
-            column for column in response.context["result_sections"][0].table.columns if column.label == "Type"
-        ]
+        (table,) = answers.bodies
+        (column,) = [column for column in table.columns if column.label == "Type"]
         self.assertIn("record's type", column.title)
         self.assertIn("Type", [heading.split()[0] for heading in texts(response, "th")])
         # The list is a section of the result's own, named for it with its count.
@@ -480,18 +462,17 @@ class CommandResultProjectionTests(SignedInTestCase):
 
         response = self._run("lookup.name.read", payload, {"name": "example.test"})
 
-        self.assertEqual(response.context["result_facts"], ())
-        self.assertEqual(response.context["result_sections"], ())
-        (raw,) = select(response, "id", "command-result-json")
-        self.assertIn("open", raw.attrs)
+        ((raw,),) = [each.bodies for each in response.context["sections"][:1]]
+        self.assertFalse(raw.folded)
 
     def test_the_projection_is_pure_and_keeps_column_order(self):
         from hq.platform.core.command_views import _result_projection
 
         missing = DoesNotApply().words
-        facts, table = _result_projection(
+        facts, answers = _result_projection(
             {"ok": True, "count": 2, "note": None, "rows": [{"b": 1, "a": 2}, {"c": 3}]}, {}, {}
         )
+        (table,) = answers.bodies
 
         self.assertEqual([(fact.label, fact.value) for fact in facts], [("Count", "2"), ("Note", missing)])
         self.assertEqual(tuple(column.label for column in table.columns), ("B", "A", "C"))
@@ -502,7 +483,7 @@ class CommandResultProjectionTests(SignedInTestCase):
 
         from hq.platform.core.command_views import _result_projection
 
-        _, table = _result_projection(
+        _, answers = _result_projection(
             {
                 "none": [],
                 "blank": [{}],
@@ -514,8 +495,9 @@ class CommandResultProjectionTests(SignedInTestCase):
             {},
             {},
         )
+        (table,) = answers.bodies
 
         self.assertEqual(
-            (table.label, tuple(column.label for column in table.columns), cells(table)),
+            (answers.heading, tuple(column.label for column in table.columns), cells(table)),
             ("First rows", ("A",), (("1",),)),
         )

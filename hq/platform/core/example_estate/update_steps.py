@@ -368,7 +368,6 @@ def opening(owner, at: str) -> None:
         DEPENDENCY_RUN_KIND,
         *ProviderInventory.objects.get(kind=DEPENDENCY_RUN_KIND).records,
         {
-            "connection_ref": GITHUB,
             "owner": "example",
             "repositories": [f"example/{APPS}"],
             "outcome": _RAN[at],

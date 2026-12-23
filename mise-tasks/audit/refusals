@@ -9,10 +9,6 @@
 # that answers refusals (refusal_status.py) measured to keep the run light.
 set -eu
 
-test_arguments="--noinput --parallel auto ${usage_arguments:-}"
-turn_bound=30m
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 
 root=hq/platform/application/refusal_status.py
 work="$(mktemp -d)"

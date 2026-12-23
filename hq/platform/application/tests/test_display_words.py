@@ -5,9 +5,11 @@ from copy import copy
 
 from django.test import SimpleTestCase, override_settings
 
+from ..card_items import Answer
 from ..display_words import in_words
 from ..findings.model import Finding
 from ..labels import as_later, capfirst, dotted, lower_first, prose, say
+from ..payload_words import changed_words, value_words
 from ..quoted import Quoted
 from ..service_context import Cell
 from ..tone import Phrase, Tone
@@ -71,3 +73,45 @@ class ConstructionTests(SimpleTestCase):
             Cell(value)
         with self.assertRaises(ValueError):
             Cell(None, readout=True)
+
+
+class ValueWordsTests(SimpleTestCase):
+    """A value read the way a person reads it, in a held request, an audit entry and a result."""
+
+    def test_each_shape_reads_as_words(self):
+        for value, schema, words in (
+            (True, None, "yes"),
+            (None, None, ""),
+            (["a.example", "b.example"], None, "a.example, b.example"),
+            (frozenset({"a.example"}), None, "a.example"),
+            ([{"enabled": True}, {"enabled": False}], None, "2 entries"),
+            ({"created": 3, "dns_name": "a.example"}, None, "created 3, DNS name a.example"),
+            ({"spec": {"a": 1}}, None, "1 field"),
+            ([{}, {}], {"items": {"title": "Runbook"}}, "2 runbooks"),
+            (({},), {"anyOf": [{"type": "null"}, {"items": {"title": "Zone"}}]}, "1 zone"),
+            # A title of several words names the list rather than one item of it.
+            ([{}, {}], {"items": {"title": "Runbook list"}}, "2 entries"),
+        ):
+            with self.subTest(value=value, schema=schema):
+                self.assertEqual(value_words(value, schema) if schema else value_words(value), words)
+
+    def test_a_name_that_holds_markup_is_shown_as_it_was_written(self):
+        name = "Switch <attic> two"
+        for held in (name, ["Router", name], {"name": name, "slug": "switch"}, [{"name": name}], {name: "switch"}):
+            with self.subTest(held=held):
+                rows = changed_words({"item": None}, {"item": held})
+                self.assertIn(name, " ".join(f"{row.label} {row.after}" for row in rows))
+
+
+class AnswerTests(SimpleTestCase):
+    def test_an_answer_is_a_short_phrase_led_by_what_asks_something(self):
+        for made in (lambda: Answer("Can't check: no package list"), lambda: Answer(Phrase("2 mounts", "attention"))):
+            with self.subTest(), self.assertRaises(ValueError):
+                made()
+        running, update = Phrase("3 of 3 running", "good"), Phrase("1 has an update", "attention")
+
+        said = Answer.of(running, update, Phrase("1 stopped", "serious"))
+        calm = Answer.of(running, Phrase("All up to date", "neutral"))
+
+        self.assertEqual((said.short, said.tone), ("1 stopped", "serious"))
+        self.assertEqual((calm.short, calm.tone), ("3 of 3 running", "good"))

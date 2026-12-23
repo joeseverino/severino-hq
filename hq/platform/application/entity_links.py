@@ -17,12 +17,14 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, registry_label
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
+lazy from hq.domains.control_plane.observations.contract import ObservationRecord
 lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
 from .derivations import derivation
 from .labels import capfirst, human_label
 from .projection import projected
+from .quoted import Quoted
 from .references import Kind
 from .web_addresses import link_url, web_url
 lazy from .agent_devices import device_anchor
@@ -54,6 +56,11 @@ class EntityLink:
             "Empty for a reading's record."
         ),
     ] = ""
+
+    def __post_init__(self) -> None:
+        # A thing's name is whoever named it's, shown as they wrote it.
+        if type(self.label) is str:
+            object.__setattr__(self, "label", Quoted(self.label))
 
     def __str__(self) -> str:
         return self.label
@@ -274,7 +281,7 @@ def entity_link(
     kind: str,
     identity: str,
     *,
-    record: Mapping[str, Any] | None = None,
+    record: ObservationRecord | None = None,
     label: str = "",
 ) -> EntityLink:
     """The link for one thing of ``kind``.
@@ -300,15 +307,14 @@ def entity_link(
         )
     spec = OBSERVATIONS.get(kind)
     if spec is not None:
-        record = record or {}
-        url = web_url(spec.console(record)) if record else ""
+        url = web_url(spec.console(record)) if record is not None else ""
         return EntityLink(
-            label=label or spec.title(record) or identity or spec.label,
+            label=label or (spec.title(record) if record is not None else "") or identity or spec.label,
             url=url,
             external=bool(url),
             kind=kind,
             kind_label=spec.label,
-            detail=spec.describe(record) if record else "",
+            detail=spec.describe(record) if record is not None else "",
         )
     provider = PROVIDERS.get(kind)
     if provider is not None:
@@ -324,7 +330,7 @@ def entity_link(
                 title=identity if named != identity else "",
                 identity=identity,
             )
-        url = web_url(provider.console(dict(record))) if provider.console else ""
+        url = web_url(provider.console(record.stored())) if provider.console else ""
         return EntityLink(
             label=label or identity,
             url=url,

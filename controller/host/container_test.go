@@ -3,13 +3,12 @@ package host
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
@@ -23,12 +22,7 @@ func containers(t *testing.T) map[string][]string {
 		l := newLaunch(t)
 		glanceDocument(t, l)
 		write := func(path string) {
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte("example\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			put(t, path, "example\n")
 		}
 		l.controller.LocalEvents, l.controller.LocalKeys = filepath.Join(l.f.root, "local", "listener.sock"), filepath.Join(l.f.root, "keys")
 		for _, path := range []string{l.controller.UnitSocket, l.controller.LocalEvents, filepath.Join(l.controller.LocalKeys, LocalEventsTokenName),
@@ -47,26 +41,21 @@ func containers(t *testing.T) map[string][]string {
 	if err := v.r.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	found["renovate"] = v.calls[slices.IndexFunc(v.calls, runsContainer)][1:]
+	found["renovate"] = v.Calls()[slices.IndexFunc(v.Calls(), runsContainer)][1:]
 
 	live := Web{Image: next, SealPublic: SealPublicKey, TailscaleRun: TailscaleRunDir, ClientKey: ClientKeyOf(Config{}, SignWebDir)}
 	found["web"], found["release phase"] = live.Args(), live.ReleaseArgs()
 
 	// A deploy makes the rest: the rehearsal's, the setup's, and the ones
 	// files are copied out of.
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
+	f := released(t)
 	d, _ := newDeployer(f)
-	f.rehearses(&rehearsal{})
-	program := f.machine.Command
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "docker" && (args[0] == "run" || args[0] == "create") {
-			found[deployed(t, args)] = args
+	f.Over(func(c hosttest.Call) (bool, error) {
+		if c.Is("docker run ", "docker create ") {
+			found[deployed(t, c.Args[1:])] = c.Args[1:]
 		}
-		return program(ctx, name, args...)
-	}
+		return false, nil
+	})
 	if err := d.Release(context.Background(), next); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}

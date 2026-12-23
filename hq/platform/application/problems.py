@@ -136,13 +136,13 @@ def problems_of(about: About, principal: Principal) -> tuple[QueueItem, ...]:
     return tuple(item for _part, item in problems_by_part({"": about}, principal))
 
 
-def grouped(found: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, tuple[Mapping[str, Any], ...]]:
-    """``problems_by_part``'s answer by part, as a page draws each under its part."""
+def grouped[R](found: Iterable[tuple[str, R]]) -> dict[str, tuple[R, ...]]:
+    """What stands under each name, in order, such as ``problems_by_part``'s answer by part."""
 
-    by_part: dict[str, list[Mapping[str, Any]]] = {}
-    for part, item in found:
-        by_part.setdefault(part, []).append(item)
-    return {part: tuple(items) for part, items in by_part.items()}
+    named: dict[str, list[R]] = {}
+    for name, each in found:
+        named.setdefault(name, []).append(each)
+    return {name: tuple(held) for name, held in named.items()}
 
 
 def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:

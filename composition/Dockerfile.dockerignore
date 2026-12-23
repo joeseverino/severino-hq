@@ -4,6 +4,6 @@
 *
 !build/composition/
 !build/candidate/
-!controller/go.mod
+!go.mod
 !mise.lock
 !mise.toml

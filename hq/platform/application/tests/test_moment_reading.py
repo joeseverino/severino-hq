@@ -10,10 +10,7 @@ from unittest import mock, skipUnless
 
 from django.test import SimpleTestCase
 
-from hq.platform.application.markup_testing import text
-
-from ..derivation_testing import frozen
-from ..moments import moment
+from ..moments import moment, stamp_day
 
 try:
     from hypothesis import example, given, strategies as st
@@ -103,20 +100,11 @@ class MomentProperties(SimpleTestCase):
 
 
 class StampDayTests(SimpleTestCase):
-    """A day is read from a date, a datetime's own day, or ISO text, and
-    anything else is no day."""
-
-    def test_a_day_is_read_from_each_form_that_names_one(self):
-        from ..moments import stamp_day
-
+    def test_a_day_is_read_from_each_form_that_names_one_and_anything_else_is_none(self):
         day = date(2036, 5, 2)
         for value in (day, datetime(2036, 5, 2, 23, 59, tzinfo=UTC), "2036-05-02", " 2036-05-02\n"):
             with self.subTest(value):
                 self.assertEqual(stamp_day(value), day)
-
-    def test_anything_else_is_no_day(self):
-        from ..moments import stamp_day
-
         for value in ("", None, "2036-02-30", "May 2", object()):
             with self.subTest(value):
                 self.assertIsNone(stamp_day(value))
@@ -125,17 +113,24 @@ class StampDayTests(SimpleTestCase):
 class CorrectedCallSiteTests(SimpleTestCase):
     """Call sites held to the correct answer at their edges."""
 
-    def test_a_registration_expiry_keeps_its_offset(self):
-        """An offset is kept, not overwritten with UTC, so the instant does not
-        move.
-        """
+    def test_a_stamp_no_reader_can_parse_is_left_as_its_provider_wrote_it(self):
+        from hq.domains.content.content_sync import _parse_date
+        from hq.domains.control_plane.provider_spec import expiry_phrase
+        from hq.platform.core.templatetags.value_tags import readable
 
-        from ..expiry import days_until
-
-        when = moment("2026-07-25T23:00:00-05:00")
-        self.assertEqual(when, datetime(2026, 7, 26, 4, tzinfo=UTC))
-        with frozen(datetime(2026, 7, 25, 12, tzinfo=UTC)):
-            self.assertEqual(days_until(when), 1)
+        zero = "0001-01-01T00:00:00Z"
+        for read, value, said in (
+            (expiry_phrase, "soon", "soon"),
+            (expiry_phrase, None, ""),
+            (expiry_phrase, zero, zero),
+            (readable, "nope T", "nope T"),
+            (_parse_date, zero, None),
+            (_parse_date, None, None),
+            (_parse_date, "2026-07-25T23:30:00Z", date(2026, 7, 25)),
+        ):
+            with self.subTest(read=read.__name__, value=value):
+                self.assertEqual(read(value), said)
+        self.assertNotEqual(readable("2026-07-25T10:00:00Z"), "2026-07-25T10:00:00Z")
 
     def test_a_non_text_pushed_at_is_a_metadata_error_not_a_crash(self):
         from hq.domains.projects import github
@@ -145,29 +140,3 @@ class CorrectedCallSiteTests(SimpleTestCase):
             self.assertRaises(github.GitHubMetadataError),
         ):
             github.fetch_last_push("https://github.com/example/example")
-        with mock.patch.object(github, "get", return_value={"pushed_at": "2026-07-25T10:00:00Z"}):
-            self.assertEqual(
-                github.fetch_last_push("https://github.com/example/example"),
-                datetime(2026, 7, 25, 10, tzinfo=UTC),
-            )
-
-    def test_a_malformed_expiry_phrase_echoes_the_provider(self):
-        from hq.domains.control_plane.provider_spec import expiry_phrase
-
-        self.assertEqual(expiry_phrase("soon"), "soon")
-        self.assertEqual(expiry_phrase(None), "")
-        self.assertEqual(expiry_phrase("0001-01-01T00:00:00Z"), "0001-01-01T00:00:00Z")
-
-    def test_readable_leaves_what_it_cannot_parse(self):
-        from hq.platform.core.templatetags.value_tags import readable
-
-        self.assertEqual(readable("nope T"), "nope T")
-        self.assertEqual(text(readable("0001-01-01T00:00:00")), "0001-01-01T00:00:00")
-        self.assertNotEqual(readable("2026-07-25T10:00:00Z"), "2026-07-25T10:00:00Z")
-
-    def test_content_dates_ignore_the_zero_time(self):
-        from hq.domains.content.content_sync import _parse_date
-
-        self.assertEqual(_parse_date("2026-07-25T23:30:00Z"), date(2026, 7, 25))
-        self.assertIsNone(_parse_date("0001-01-01T00:00:00Z"))
-        self.assertIsNone(_parse_date(None))

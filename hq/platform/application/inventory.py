@@ -9,21 +9,18 @@ second copy of AdGuard.
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Any
 
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
-from pydantic import Field
 
-from hq.domains.control_plane.bridge_names import FailureClass
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
-from hq.domains.control_plane.models import UNENDED, ManagedResource, ProviderConnection
+from hq.domains.control_plane.models import UNENDED, ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, admitted
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import (
     PROVIDERS,
@@ -36,16 +33,12 @@ from hq.domains.control_plane.providers import (
     reported_asks,
 )
 from hq.domains.control_plane.reading_parts import StoredPart, clean_refused_parts, refused_connections, refused_parts
-from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.attribution import continuing
-from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
+from hq.platform.core.audit import record_event, say_on_delete
 from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog, UpstreamReading
-lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
-from .connections.credential_mint import parse_expiry, store_references
-from .contracts import endpoint_has_private_parts
 from .labels import prose
 from .projection import projected
 from .tables import Cell, Fact
@@ -53,11 +46,11 @@ from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
-lazy from .entity_links import entity_link, record_name
-lazy from .facts import every_snapshot, inventory_records, stored_snapshot
+lazy from .entity_links import record_name
+lazy from .facts import every_snapshot, snapshots_of, stored_snapshot
+lazy from .page_body import Band, Section
 lazy from .payload_words import SAID_WHOLE, STEP, changed_words, path_words, value_words
 lazy from .projection import iso
-lazy from .references import Kind
 lazy from .resource_operations import read_since_change
 
 
@@ -92,7 +85,7 @@ def pass_began(controller_id: str) -> UpstreamReading | None:
     return readings.stored(_BEGUN + controller_id)
 
 
-def _read_at(controller_id: str) -> datetime:
+def read_at(controller_id: str) -> datetime:
     """When what ``controller_id`` reports now was read, at the latest: when
     its pass began, on HQ's clock, so no controller's clock is trusted. A report
     with no pass begun is read now."""
@@ -116,7 +109,7 @@ def record_inventory(
     creation context of the read that asked for the kind (``read_requests.askers``).
     """
 
-    observed_at = _read_at(controller_id)
+    observed_at = read_at(controller_id)
     stored = []
     summary: dict[str, dict[str, Any]] = {}
     # A reading since removed leaves its last snapshot, which every reader of
@@ -187,9 +180,10 @@ def keep(
     fields = (key,) if isinstance(key, str) else key
     subject = tuple(found[0].get(field) for field in fields)
     row = ProviderInventory.objects.filter(kind=kind).first()
+    stored: list[Any] = row.records if row else []
     if reading.from_last is not None:
-        found = reading.from_last(row.records if row else (), found)
-    others = [held for held in (row.records if row else ()) if tuple(held.get(field) for field in fields) != subject]
+        found = reading.from_last(stored, found)
+    others = [held for held in stored if tuple(held.get(field) for field in fields) != subject]
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)
     ProviderInventory.objects.update_or_create(
@@ -322,7 +316,7 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
 
     def canonical(records: list[Any]) -> set[str]:
         found = set()
-        for record in records or ():
+        for record in admitted(row.kind, records)[0]:
             spec = record_spec(row.kind, record)
             if spec is not None:
                 found.add(json.dumps(spec, sort_keys=True, default=str))
@@ -370,13 +364,14 @@ def confirm_observed(payload: dict[str, Any]) -> int:
     for kind, report in payload.items():
         if kind not in PROVIDERS or not report["ok"]:
             continue
-        live = _live_specs(kind, report["records"])
+        live = _live_specs(kind, admitted(kind, report["records"])[0])
         if not live:
             continue
         for resource in ManagedResource.objects.filter(kind=kind, enabled=True):
-            found, record = live.get(record_identity(kind, resource.spec), (None, None))
-            if found is None:
+            held = live.get(record_identity(kind, resource.spec))
+            if held is None:
                 continue
+            found, record = held
             # One whose observation changed is saved, so the change is audited
             # and indexed; the rest take the moment in one statement for the
             # whole sweep, with no save, no event and nothing to index.
@@ -401,15 +396,15 @@ def observe_last_read(resource: ManagedResource) -> None:
     """
 
     identity = record_identity(resource.kind, resource.spec)
-    for snapshot, record in inventory_records(resource.kind):
+    for read, record in _last_read(resource.kind):
         found = record_spec(resource.kind, record)
         if found is None or record_identity(resource.kind, found) != identity:
             continue
         last = resource.last_observed_at
-        seen_as_asked = last is not None and last >= snapshot.observed_at and not _differed(resource)
+        seen_as_asked = last is not None and last >= read and not _differed(resource)
         if (seen_as_asked and _differences(resource.kind, resource.spec, found)) or not read_since_change(resource):
             return
-        seen = max(last or snapshot.observed_at, snapshot.observed_at)
+        seen = max(last or read, read)
         if not _held_to(resource, found, record, seen)[1]:
             resource.last_observed_at = seen
             ManagedResource.objects.filter(pk=resource.pk).update(last_observed_at=seen)
@@ -422,11 +417,13 @@ def _differed(resource: ManagedResource) -> bool:
     return any(each["type"] == DRIFTED or each.get("reason") == REPORTED for each in holding(resource.conditions))
 
 
-def _held_to(resource: ManagedResource, found: dict[str, Any], record: Any, seen: datetime) -> tuple[bool, bool]:
+def _held_to(
+    resource: ManagedResource, found: dict[str, Any], record: ObservationRecord, seen: datetime
+) -> tuple[bool, bool]:
     """Record what one read found of a declaration: whether it matches, and
     whether the row was saved."""
 
-    observed = observation(resource.kind, found, record)
+    observed = observation(resource.kind, found, record.stored())
     if drift := _differences(resource.kind, resource.spec, found):
         _record_drift(resource, drift, observed)
         return False, False
@@ -437,7 +434,9 @@ def _held_to(resource: ManagedResource, found: dict[str, Any], record: Any, seen
 MATCHES = "Matches HQ's config."
 
 
-def _live_specs(kind: str, records: list[Any]) -> dict[tuple[str, ...], tuple[dict[str, Any], Any]]:
+def _live_specs(
+    kind: str, records: Iterable[ObservationRecord]
+) -> dict[tuple[str, ...], tuple[dict[str, Any], ObservationRecord]]:
     """Each live record, and the spec a declaration of it would hold, by identity."""
 
     live = {}
@@ -487,7 +486,7 @@ def _observe(resource: ManagedResource, status: dict[str, Any], seen: datetime) 
 @projected
 def _listed(kind: str) -> frozenset[tuple[str, ...]]:
     row = stored_snapshot(kind)
-    return frozenset(_live_specs(kind, row.records)) if row is not None else frozenset()
+    return frozenset(_live_specs(kind, row.loaded)) if row is not None else frozenset()
 
 
 def still_listed(resource: ManagedResource) -> bool:
@@ -521,13 +520,14 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
         part = provider.listed_whole
         if part is None or report is None or not report["ok"] or report.get("refused_parts") or not report["records"]:
             continue
-        specs = [record_spec(kind, record) for record in report["records"]]
-        if None in specs:
+        records, refused = admitted(kind, report["records"])
+        if refused:
             # A listing with a record HQ cannot read is not known to be
             # complete, and only a complete one may say a record is gone.
             continue
-        listed = {record_identity(kind, spec) for spec in specs if spec is not None}
-        parts = {part(spec) for spec in specs if spec is not None}
+        specs = [spec for record in records if (spec := record_spec(kind, record)) is not None]
+        listed = {record_identity(kind, spec) for spec in specs}
+        parts = {part(spec) for spec in specs}
         for resource in ManagedResource.objects.filter(kind=kind):
             # Only parts this sweep listed: an unreachable machine lists
             # nothing and retires nothing.
@@ -553,11 +553,19 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     return True
 
 
+def _last_read(kind: str) -> Iterator[tuple[datetime, ObservationRecord]]:
+    """Each record of ``kind`` its last read answered with, and when that was."""
+
+    for snapshot in snapshots_of(kind):
+        if snapshot.reachable and (read := snapshot.observed_at) is not None:
+            yield from ((read, record) for record in snapshot.loaded)
+
+
 def live_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any] | None:
     """What the last sweep found for the record ``spec`` declares, as a spec."""
 
     identity = record_identity(kind, spec)
-    for _snapshot, record in inventory_records(kind):
+    for _read, record in _last_read(kind):
         found = record_spec(kind, record)
         if found is not None and record_identity(kind, found) == identity:
             return found
@@ -616,8 +624,10 @@ def strike_removed(kind: str, spec: dict[str, Any]) -> None:
 
 
 def _is_record(kind: str, record: Any, identity: tuple[str, ...]) -> bool:
-    found = record_spec(kind, record) if isinstance(record, dict) else None
-    return found is not None and record_identity(kind, found) == identity
+    return any(
+        found is not None and record_identity(kind, found) == identity
+        for found in (record_spec(kind, item) for item in admitted(kind, (record,))[0])
+    )
 
 
 def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> tuple[tuple[str, Any, Any], ...]:
@@ -743,167 +753,6 @@ def _difference_phrase(field: str, asked: Any, live: Any, schema: Mapping[str, A
     return ended(f"{label} changed outside HQ: {', '.join(inside)}")
 
 
-@transaction.atomic
-def record_step_failures(payload: list[dict[str, Any]], *, admitted: Admitted) -> dict[str, Any]:
-    """Store the work one pass could not finish, against the connection it used.
-
-    Reported at the end of a pass and written onto the rows the sweep wrote at
-    the start of it, so a failure that happened after the sweep still lands on
-    the right connection.
-    """
-
-    controller_id = admission(admitted).controller_id
-    by_ref: dict[str, list[dict[str, str]]] = {}
-    for item in payload:
-        subject = item["subject"].strip()
-        step = item["step"].strip()
-        # A failure naming no connection or no step has no row to stand on.
-        if not subject or not step:
-            continue
-        by_ref.setdefault(subject, []).append({"step": step[:200], "reason": item["reason"][:120]})
-    updated = 0
-    # Every connection this controller carries is written, those with nothing
-    # to report included: a pass that cleared a failure has to be able to say
-    # so, or the last one would stand forever.
-    for connection in ProviderConnection.objects.filter(controller_id=controller_id):
-        failing = by_ref.get(connection.connection_ref, [])
-        if connection.failing_steps == failing:
-            continue
-        connection.failing_steps = failing
-        connection.save(update_fields=["failing_steps"])
-        updated += 1
-    return {"ok": True, "updated": updated}
-
-
-@transaction.atomic
-def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> dict[str, Any]:
-    """Store what one controller can currently reach, replacing its last answer.
-
-    Held as an observation rather than a list, so a credential revoked in
-    1Password stops being offered on the next sweep. Scoped to the controller
-    that reported it; a report that carries none marks the rows it held rather
-    than removing them (``ProviderConnection.unreported_at``). A connection of
-    a provider HQ declares none of is for nothing HQ does, so it is not kept.
-    """
-
-    controller_id = admission(admitted).controller_id
-    observed_at = _read_at(controller_id)
-    stored = []
-    for connection in payload:
-        connection_ref = connection["connection_ref"].strip()
-        if not connection_ref or connection["provider"] not in CONNECTION_KINDS:
-            continue
-        endpoint = connection["endpoint"][:500]
-        if endpoint and endpoint_has_private_parts(endpoint):
-            raise ValueError(f"Connection {connection_ref!r} endpoint contains private URL parts.")
-        if connection.get("carried"):
-            # Reported without being asked again, because HQ said its last
-            # answer was recent and good. The probe's result and time are kept,
-            # so the page says when it was last really checked; the report is
-            # this pass's. A connection HQ has never seen answer cannot be
-            # carried.
-            carried = ProviderConnection.objects.filter(
-                controller_id=controller_id, connection_ref=connection_ref
-            ).update(
-                provider=connection["provider"],
-                endpoint=endpoint,
-                manages=connection["manages"],
-                store=store_references(connection.get("store")),
-                reported_at=observed_at,
-                unreported_at=None,
-            )
-            if carried:
-                stored.append(connection_ref)
-                continue
-        before = (
-            ProviderConnection.objects.filter(controller_id=controller_id, connection_ref=connection_ref)
-            .values_list("reachable", "probed", "manages")
-            .first()
-        )
-        row, _ = ProviderConnection.objects.update_or_create(
-            controller_id=controller_id,
-            connection_ref=connection_ref,
-            defaults={
-                "provider": connection["provider"],
-                "endpoint": endpoint,
-                "reaches": [name for name in connection["reaches"] if name],
-                "reachable": connection["ok"],
-                "probed": connection["probed"],
-                "detail": connection["detail"][:500],
-                "cause": connection.get("cause", "")[:500],
-                # Why a probe failed is kept only for one that did.
-                "failure": "" if connection["ok"] else connection.get("failure", ""),
-                "manages": connection["manages"],
-                "expires_at": parse_expiry(connection.get("expires_at")),
-                "store": store_references(connection.get("store")),
-                "observed_at": observed_at,
-                "reported_at": observed_at,
-                "unreported_at": None,
-            },
-        )
-        # The row carries when it was last checked; the audit log carries changes.
-        if before is None or before[:2] != (row.reachable, row.probed):
-            _record_probe(row)
-        if (before[2] if before else False) != row.manages:
-            _record_manages(row)
-        stored.append(connection_ref)
-    held = ProviderConnection.objects.filter(controller_id=controller_id)
-    if stored:
-        held.exclude(connection_ref__in=stored).delete()
-    else:
-        # A report with nothing in it keeps what this controller held, marked,
-        # so the loss stays visible until a report carries a connection again.
-        # Dated by the first such report: later empty ones leave it alone.
-        held.filter(unreported_at__isnull=True).update(
-            unreported_at=observed_at,
-            reachable=False,
-            failure="",
-            detail="Not in HQ's last read.",
-            cause="",
-        )
-    return {
-        "ok": True,
-        "recorded": sorted(stored),
-        "observed_at": iso(observed_at),
-    }
-
-
-def _record_probe(row: ProviderConnection) -> None:
-    """A routine event for a connection first seen, or whose probe outcome changed."""
-
-    if not row.probed:
-        outcome = "not probed"
-    elif row.reachable:
-        outcome = "reachable"
-    else:
-        outcome = "unreachable"
-    record_event(
-        action=AuditLog.Action.OBSERVED,
-        obj=row,
-        type_label=CONNECTION_AUDIT_TYPE,
-        message=f"Probed, {outcome}",
-        metadata={"controller_id": row.controller_id, "provider": row.provider},
-        connection=row.connection_ref,
-        name=entity_link(Kind.CONNECTION, row.connection_ref).label,
-    )
-
-
-def _record_manages(row: ProviderConnection) -> None:
-    """Whether a connection may make records managed. Kept, never pruned."""
-
-    # A provider's own setting, as a read found it, which no row's signal writes.
-    # ast-grep-ignore: row-change-recorded-by-its-signal
-    record_event(
-        action=AuditLog.Action.SETTINGS_CHANGED,
-        obj=row,
-        type_label=CONNECTION_AUDIT_TYPE,
-        message="Allowed to manage its records" if row.manages else "Set to observe only",
-        metadata={"controller_id": row.controller_id, "provider": row.provider},
-        connection=row.connection_ref,
-        name=entity_link(Kind.CONNECTION, row.connection_ref).label,
-    )
-
-
 def service_hostnames(kind: str, spec: dict[str, Any]) -> tuple[str, ...]:
     """The hostnames a spec claims, normalized.
 
@@ -964,6 +813,13 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
     return tuple(found)
 
 
+def sweeps_read(sweeps: Iterable[Mapping[str, Any]]) -> Section:
+    """How old what a page shows of each provider is, since all of it is a claim about a
+    moment. Folded: it matters when something looks wrong."""
+
+    return Section("Last read", Band(sweep_facts(sweeps)), folded=True)
+
+
 def sweep_facts(sweeps: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
     """Each provider's last sweep (``inventory_state``): what it counted and how old that is, or how its read stands."""
 
@@ -979,35 +835,3 @@ def sweep_facts(sweeps: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
         else:
             found.append(Fact(sweep["label"], count, read, tip=sweep["tip"]))
     return tuple(found)
-
-
-@MESSAGE
-class ConnectionRecord(TypedDict):
-    """One connection the controller carries and what its probe found."""
-
-    connection_ref: str
-    provider: str
-    endpoint: str
-    manages: bool
-    probed: bool
-    ok: bool
-    detail: str
-    """What the probe found, or HQ's words for why it failed."""
-    cause: NotRequired[str]
-    """A failed probe's cause in its own text, kept apart from the detail; empty for none."""
-    reaches: list[str]
-    failure: NotRequired[FailureClass]
-    carried: NotRequired[bool]
-    expires_at: NotRequired[str]
-    """Credential expiry the probe read, when it read one."""
-    store: NotRequired[Annotated[Any, Field(json_schema_extra={"x-go-type": "any"})]]
-    """Where the connection's credentials are stored, as connection_env reports it."""
-
-
-@MESSAGE
-class StepFailure(TypedDict):
-    """Work one pass could not finish; subject is the connection ref it used."""
-
-    step: str
-    subject: str
-    reason: str

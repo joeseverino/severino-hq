@@ -13,6 +13,7 @@ catalog entry or seed's data happens to draw.
 """
 
 import re
+from collections import defaultdict
 from pathlib import Path
 
 from django.test import SimpleTestCase, tag
@@ -22,6 +23,7 @@ from hq.platform.core import included_parts
 from hq.platform.core.template_contract import FRAMES, parts
 from hq.platform.core.template_parts import Part
 from hq.platform.core.template_source import Source
+from hq.platform.core.templatetags import section_tags
 from hq.platform.core.tests.css_blocks import blocks_of, named
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -38,8 +40,12 @@ _DECLARING = (
     "hq/platform/core/part_examples/",
     "hq/platform/core/templatetags/",
 )
-# Cells several pages share, whose places are the modules that import it.
-_CELLS = "hq/domains/control_plane/cells.py"
+# What several pages draw through (cells they share, the drawer of their
+# sections), whose places are the modules that import what it draws.
+_SHARED = {
+    "hq/domains/control_plane/cells.py": re.compile(r"\bcells import\b"),
+    "hq/platform/core/templatetags/section_tags.py": re.compile(r"\bpage_body import\b"),
+}
 _EXTENDS = re.compile(r"\{%\s*extends\b.*?%\}", re.DOTALL)
 # What a frame draws, which every page extends, reaches every page, as does
 # what Django's form renderer draws for every form.
@@ -55,6 +61,21 @@ def _read(folder: Path, pattern: str, within: Path = ROOT) -> dict[str, str]:
     }
 
 
+def _references(files: dict[str, str], pattern: str) -> dict[str, set[str]]:
+    """The files that draw each reference. Scan each file once per spelling, independent of the part count."""
+
+    mentions: dict[str, set[str]] = defaultdict(set)
+    reference = re.compile(pattern)
+    for name, text in files.items():
+        for match in reference.findall(text):
+            mentions[match].add(name)
+    return mentions
+
+
+# Look ahead from each quote so adjacent strings and nested quotes can each name a partial.
+_QUOTED = r"""(?=["']([^"'#\n]+\.html)(?:#[\w-]+)?["'])"""
+
+
 def one_place_rules() -> list[str]:
     """Each rule of a part only one place draws, and each part that says it is
     a page's own drawing where that page is not its one place."""
@@ -66,6 +87,22 @@ def one_place_rules() -> list[str]:
     owner = {name: part for part in every for name in part.files()}
     # A module draws a part by its name too, as a cell's piece (`tables.Piece`).
     imported = {id(value): name for name, value in vars(included_parts).items() if isinstance(value, Part)}
+    # A page's body is made of the parts its sections draw, so each stands on any page.
+    bodies = {value.name for word in vars(section_tags) if isinstance(value := getattr(section_tags, word), Part)}
+    includes = _references(included, _QUOTED)
+    tags = _references(included, r"\{%\s*([\w-]+)")
+    views = {name: text for name, text in modules.items() if name in _SHARED or not name.startswith(_DECLARING)}
+    renders = _references(views, _QUOTED)
+    pieces = _references(views, r"\bPartial\.(\w+)")
+    imports = _references(views, r"from hq\.platform\.core\.included_\w+ import ([^\n]*)")
+    by_part: dict[str, set[str]] = defaultdict(set)
+    for names, users in imports.items():
+        for word in re.findall(r"\w+", names):
+            by_part[word].update(users)
+    by_file: dict[str, set[str]] = defaultdict(set)
+    for piece in Partial:
+        by_file[piece.partition("#")[0]].update(pieces[piece.name])
+    sharing = {key: {m for m, text in modules.items() if pattern.search(text)} for key, pattern in _SHARED.items()}
     seen: dict[str, set[str]] = {}
 
     def places(name: str) -> set[str]:
@@ -83,20 +120,16 @@ def one_place_rules() -> list[str]:
             seen[name] = {name}
         else:
             own = set(part.files()) if part else {name}
-            quoted = rf"[\"']{re.escape(part.partial.partition('#')[0] if part else name)}(?:#[\w-]+)?[\"']"
-            tagged = re.compile(quoted + (rf"|\{{%\s*{re.escape(part.name)}\b" if part and part.name else ""))
-            found = {other for other, text in included.items() if other not in own and tagged.search(text)}
+            partial = part.partial.partition("#")[0] if part else name
+            found = includes[partial] - own
+            if part and part.name:
+                found |= tags[part.name] - own
+            drawing = renders[partial].union(*(by_file[file] for file in own))
             if part and id(part) in imported:
-                quoted += rf"|from hq\.platform\.core\.included_\w+ import [^\n]*\b{imported[id(part)]}\b"
-            quoted += "".join(rf"|\bPartial\.{piece.name}\b" for piece in Partial if piece.partition("#")[0] in own)
-            drawing = {
-                module
-                for module, text in modules.items()
-                if not module.startswith(_DECLARING) and re.search(quoted, text)
-            }
-            if _CELLS in drawing:
-                shared_by = {module for module, text in modules.items() if re.search(r"\bcells import\b", text)}
-                drawing = drawing - {_CELLS} | shared_by
+                drawing |= by_part[imported[id(part)]]
+            for shares in drawing & sharing.keys():
+                drawing.remove(shares)
+                drawing |= sharing[shares]
             seen[name] = drawing.union(*(places(other) for other in found))
         return seen[name]
 
@@ -108,7 +141,7 @@ def one_place_rules() -> list[str]:
         reached = set().union(*(places(file) for file in part.files())) if part.partial else {_EVERY}
         if part.drawing_of and reached != {part.drawing_of}:
             faults.append(f"{name} is {part.drawing_of}'s own drawing, but is drawn by {', '.join(sorted(reached))}")
-        if part.public or len(reached) > 1 or _EVERY in reached or part.drawing_of:
+        if part.public or part.name in bodies or len(reached) > 1 or _EVERY in reached or part.drawing_of:
             shared |= part.owned()
             continue
         label = f"{name} (drawn by {', '.join(sorted(reached)) or 'nothing'})"

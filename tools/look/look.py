@@ -6,17 +6,14 @@ It runs only as `mise run dev:look`, whose flags say what each does
 to use it is in docs/Development.md, under "Browser layout".
 """
 
-import io
 import os
 import re
 import shlex
-import socket
 import subprocess
-import sys
-import tempfile
 import time
 import traceback
-from contextlib import ExitStack, redirect_stdout
+from concurrent.futures import Future
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -45,7 +42,7 @@ from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
 from tools.browser.survey import example_page, examples, survey_checks
 from tools.demo_pages import LANDED
-from tools.look import changed, shares
+from tools.look import changed
 from tools.look.asked import (
     _ASKED,
     _CLOCK,
@@ -71,12 +68,8 @@ from tools.look.base import (
     BaseUnfit,
     _commit,
     _its_own,
-    _why_it_ended,
-    changed_since,
     drawn_at_base,
     look_at,
-    tree_changed,
-    tree_of,
 )
 from tools.look.demo import demo_address, is_demo, site
 from tools.look.posts import Posted, is_post, posted
@@ -84,17 +77,18 @@ from tools.look.records import EstatePages
 from tools.look.reference import draw_whole_reference, render_reference
 from tools.look.report import (
     Found,
+    Measured,
+    beside,
     closing,
     defects,
     drawn_only_here,
     failed_pages,
     found_lines,
     looked,
+    write_looked,
 )
 from tools.look.states import VIEWER, States, _address, _shot
-from tools.look.tables import TABLES
-from tools.task import PREFIX, estate_name, estate_path, is_estate
-lazy from hq.platform.core.example_estate import REQUEST
+from tools.task import estate_name, estate_path, is_estate
 lazy from hq.platform.core.example_estate.agents import example_viewer
 lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 
@@ -104,8 +98,6 @@ lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 lazy from hq.platform.core.tests.browser import catalog
 
 # A composed look's base composes the set its commit can load, picked there.
-# A run the gate sent to its second machine is told so.
-lazy from tools.gate.chain import SENT
 
 # A run with a rule writes its whole report here, in its own folder, and prints
 # only its verdict and, against a base, its new findings, so a long report is
@@ -124,10 +116,6 @@ GATE_RERUN = "HQ_GATE_RERUN"
 
 # A rule's verdict when it judged no page at any width: none matched, or none drew.
 JUDGED_NOTHING = "{} judged no page: none matched, or none drew"
-
-
-# How many processes looked, each with a browser of its own (`shares`).
-LOOKED_IN = "Looked in {} {}"
 
 
 # The flags that change what a run draws or reads, named in what it says it judged.
@@ -221,47 +209,33 @@ class Look(States):
     # A rule's findings are what the look is read for, so each is written whole.
     maxDiff = None
 
-    # What the run was asked and the base it is held to, set once by `setUpClass`.
-    tree: str
+    # What the run was asked, set once by `setUpClass`, and the base it is held
+    # to, whose look draws beside this one and is read once both are done (`read_base`).
     clock_at: float
     asked: list[str]
     undrawn: tuple[str, ...] = ()
+    base_look: Future[tuple[Found, Measured, Found, list[str]]] | None = None
+    base: Found | None = None
+    base_measured: Measured
     base_errors: Found
     # The test files the base drew with its own copy of (`kept_own`).
     base_kept: list[str]
     # Why a base asked for was not looked at (`BASE_UNFIT`), or "".
     base_unfit = ""
-    # The pages the shares and a base are asked, shell-quoted, and how many
-    # catalog entries both trees draw alike and neither shoots (`unchanged_left_out`).
-    pages_asked: str
-    left_alike: int
-    tree_store: Path
+    # How many catalog entries both trees draw alike and neither shoots (`unchanged_left_out`).
+    left_alike = 0
     # Each estate page asked for by its address.
     addresses: dict[str, str]
     # Where the saved demo is served, when a demo page is asked.
     demo_origin: str
     estate_client: Client | None
-    # Every page asked, this process's share of them as (i, n), and the
-    # processes of the other shares it started (`shares`).
-    dealt: list[str]
-    share_at: tuple[int, int] = (1, 1)
-    shares: list[shares.Started]
-    # Why a page went unlooked when split (a share that ended early, a page
-    # no share or two looked at), and the pages it names.
-    unlooked: tuple[str, ...] = ()
-    unlooked_pages: tuple[str, ...] = ()
 
     @classmethod
     @override
     def setUpClass(cls):
-        # The tree the run draws from, held to the end (`changed_since`) in a store of its own.
-        store = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(store.cleanup)
-        cls.tree_store = Path(store.name)
-        cls.tree = tree_of(Path(settings.BASE_DIR), cls.tree_store)
         cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
-        # Django's clock starts where the browser's is held, so a base, its
-        # shares and this run draw the same moments.
+        # Django's clock starts where the browser's is held, so a base and
+        # this run draw the same moments.
         clock_from(datetime.fromtimestamp(cls.clock_at, UTC))
         # Every wait on a page is bounded by the action timeout, so a look idle
         # for twice that is stuck in a call that ignores it (a shot WebKit
@@ -283,54 +257,38 @@ class Look(States):
             asked.probe_source,
             asked.probe_arg,
         )
-        # Every page asked, and this process's share of them (`shares`).
-        cls.dealt = asked.pages
-        # What the shares are asked, which a base's narrowing replaces (`unchanged_left_out`).
-        cls.pages_asked, cls.left_alike = _asked().text(_ASKED), 0
-        cls.share_at = shares.this_share() or (1, shares.processes(len(asked.pages), shares.granted()))
-        cls.asked = shares.mine(asked.pages, cls.share_at)
-        # The base next, while nothing of this run's holds memory but Django.
-        cls.base, cls.base_measured, cls.base_errors, cls.base_kept, cls.base_unfit = None, {}, {}, [], ""
         if ref := _asked().text("base"):
+            narrow = cls.unchanged_left_out if _asked().switch("only_shots") else None
             try:
-                narrow = cls.unchanged_left_out if _asked().switch("only_shots") else None
-                cls.base, cls.base_measured, cls.base_errors, cls.base_kept = look_at(
-                    ref, cls.rule_asked(), cls.clock_at, narrow
-                )
+                cls.base_look = cls.enterClassContext(look_at(ref, cls.rule_asked(), cls.clock_at, narrow))
             except AssertionError as refused:
                 cls.refuse(str(refused))
             except BaseUnfit as unfit:
-                cls.base_unfit = BASE_UNFIT.format(ref, unfit)
-                print(cls.base_unfit, flush=True)
-        # The other shares start on the database as it stands, before any
-        # estate is committed to it, and look while this one does.
-        cls.shares = []
-        if not shares.this_share() and (total := cls.share_at[1]) > 1:
-            cls.shares = cls.enterClassContext(
-                shares.started(total, this_run(), shares.command(sys.argv), cls.share_env(), sys.stdout)
-            )
+                cls.go_without_base(unfit)
         super().setUpClass()
 
     @classmethod
-    def share_env(cls) -> dict[str, str]:
-        """The environment a share runs in: this run's, judged by the same rule
-        on the same clock and shooting as this run does, with no base, which
-        this run already looked at."""
+    def go_without_base(cls, unfit) -> None:
+        cls.base_unfit = BASE_UNFIT.format(_asked().text("base"), unfit)
+        print(cls.base_unfit, flush=True)
 
-        env = {name: value for name, value in os.environ.items() if name != f"{PREFIX}base"}
-        return env | {
-            f"{PREFIX}{_ASKED}": cls.pages_asked,
-            f"{PREFIX}rule": cls.rule_asked(),
-            PREFIX + _CLOCK: str(cls.clock_at),
-            f"{PREFIX}shots": "true" if _shooting(cls.rule_asked()) else "false",
-        }
+    def read_base(self) -> None:
+        """What the base's look came to, waited for: it has a stall watch of its own."""
+
+        if self.base_look is None:
+            return
+        try:
+            with stall_watch.paused():
+                self.base, self.base_measured, self.base_errors, self.base_kept = self.base_look.result()
+        except BaseUnfit as unfit:
+            self.go_without_base(unfit)
 
     @classmethod
     def unchanged_left_out(cls, tree, python, env, commit) -> str:
         """The pages both sides draw: those asked, less each catalog entry the
         two trees draw alike (`changed.unchanged`), which neither shoots."""
 
-        entries = [name for name in cls.dealt if name in catalog.CATALOG]
+        entries = [name for name in cls.asked if name in catalog.CATALOG]
         here_env = env | {"SEVERINO_DATABASE_PATH": str(tree.parent / "here.sqlite3")}
         # This checkout's catalog failing is this run's to fail, never the base's to be judged without.
         try:
@@ -341,12 +299,10 @@ class Look(States):
         there = changed.markup(entries, python, tree, env, cls.clock_at)
         alike = changed.unchanged(entries, here, there, tree, commit)
         cls.left_alike = len(alike)
-        cls.dealt = [name for name in cls.dealt if name not in alike]
-        cls.asked = shares.mine(cls.dealt, cls.share_at)
+        cls.asked = [name for name in cls.asked if name not in alike]
         # Beside the entries kept, each word asked that names none (estate/all), as asked.
         named = [word for word in _asked().repeated(_ASKED) if not entries_named(word)]
-        cls.pages_asked = shlex.join([*(name for name in cls.dealt if name in catalog.CATALOG), *named])
-        return cls.pages_asked
+        return shlex.join([*(name for name in cls.asked if name in catalog.CATALOG), *named])
 
     @classmethod
     def refuse(cls, said: str) -> NoReturn:
@@ -416,8 +372,8 @@ class Look(States):
         # request is answered.
         stack.enter_context(mock.patch.dict(os.environ, {"DJANGO_ALLOW_ASYNC_UNSAFE": "1"}))
         stack.enter_context(as_production())
-        client = Client()
         seed = _asked().text("seed")
+        client = Client(**seeds.get(seed).request())
         owner = stack.enter_context(seeds.built(seed))
         try:
             person = example_viewer() if _asked().text("as") == VIEWER else owner
@@ -483,7 +439,7 @@ class Look(States):
             else:
                 if _marked_a_guess(request):
                     headers["HTTP_SEC_PURPOSE"] = "prefetch"
-                response = self.estate_client.get(address, secure=True, follow=True, **{**headers, **REQUEST})
+                response = self.estate_client.get(address, secure=True, follow=True, **headers)
             self.answered[address] = (response.status_code, response.get("X-Speculation-Refused", ""))
             body = response.getvalue()
         route.fulfill(
@@ -555,36 +511,11 @@ class Look(States):
         self.judged_at = {}
         self.measured = {}
         found = self.look_at_every_page(rule)
-        looked = shares.Looked(
-            found, self.measured, self.errors, list(self.judged_at), self.printed, self.unanswered_pages
-        )
-        if (at := shares.this_share()) and (shared := shares.folder()):
-            looked.write(shares.record(shared, at[0]))
-            return
-        found = self.merge(looked)
         if into := _asked().text(_FINDINGS):
-            shares.Looked(drawn_at_base(found, self.unanswered_pages), self.measured, self.errors).write(Path(into))
+            write_looked(Path(into), drawn_at_base(found, self.unanswered_pages), self.measured, self.errors)
+        self.read_base()
         if failed := self.close(rule, found):
             self.fail("\n".join(failed))
-
-    def merge(self, looked) -> Found:
-        """What every share found, this one's included, as one look in the
-        order the pages were asked, each page's lines said in that order; each
-        share that ended without its findings, and each page no share or more
-        than one looked at, kept for the close to fail on."""
-
-        if not self.shares:
-            return looked.found
-        with stall_watch.paused():
-            theirs, failed = shares.collected(self.shares, this_run(), self.dealt, _why_it_ended)
-        whole, wrong = shares.merged(self.dealt, [looked, *theirs])
-        self.unlooked = (*failed, *wrong)
-        looked_at = {name for name, _width in whole.found}
-        self.unlooked_pages = tuple(name for name in self.dealt if name not in looked_at)
-        self.measured, self.errors, self.unanswered_pages = whole.measured, whole.errors, whole.unanswered
-        self.judged_at = dict.fromkeys(whole.judged)
-        shares.say(whole.printed)
-        return whole.found
 
     def close(self, rule, found) -> list[str]:
         """What the run found and heard said, each new one against a base on
@@ -624,22 +555,21 @@ class Look(States):
         base = f", the base's in {_shown(this_run() / BASE_OUT)}/" if self.base is not None else ""
         if self.base is not None and self.base_kept:
             base += f", {_its_own(self.base_kept)}"
-        # A run sent to the second machine draws its system faces (the monospace one above all), not this one's.
-        drawn = f", drawn on {socket.gethostname()} in its own system fonts" if os.environ.get(SENT) else ""
-        shots = f"Screenshots in {_shown(this_run())}/{base}{drawn}"
+        # Said as it was measured without a base, whose own stands beside it here.
+        measured = [
+            said if self.base is None else beside(ref, said, self.base_measured.get(at, {}).get(kind))
+            for at, kinds in (self.measured.items() if ref else ())
+            for kind, said in kinds.items()
+        ]
+        shots = f"Screenshots in {_shown(this_run())}/{base}"
         if not self.shooting:
             shots = f"Findings in {_shown(this_run())}/, no screenshots: --shots takes them"
         unfit = [self.base_unfit] if self.base_unfit else []
-        total = self.share_at[1]
-        processes = LOOKED_IN.format(total, "process" if total == 1 else "processes")
-        # Last, as it says which tree every line before it read.
-        moved = changed_since(self.tree, Path(settings.BASE_DIR), self.tree_store)
-        changed = [tree_changed(self.tree, moved)] if moved else []
-        print(*printed, *unanswered, *self.unlooked, *unfit, processes, shots, *changed, sep="\n", flush=True)
+        print(*measured, *printed, *unanswered, *unfit, shots, sep="\n", flush=True)
         if rule:
             again = [*failed_pages(found), *(name for (name, _), heard in self.errors.items() if heard)]
-            self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
-        return [*failed, *unanswered, *self.unlooked]
+            self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages])
+        return [*failed, *unanswered]
 
     def drew_differently(self, found, ref) -> list[str]:
         """A line for each shot drawn differently at ``ref``, then where the
@@ -706,29 +636,15 @@ class Look(States):
     def look_at_every_page(self, rule) -> Found:
         """Each page at each width, said as it starts, so a look that hangs
         names where, and once it has been looked at: its shots, its findings
-        (kept beside its screenshot) and every error and refusal it had. Split
-        among processes, each says only where it is as it starts, after its
-        share, and keeps the rest in ``printed``, said page by page once every
-        share is done."""
+        (kept beside its screenshot) and every error and refusal it had."""
 
         found: Found = {}
-        self.printed: dict[tuple[str, int], list[str]] = {}
-        index, total = self.share_at
-        # A share's own lines are said after its share by the run that started it.
-        progress = shares.said_by(index, total) if total > 1 and not shares.this_share() else ""
         for name in self.asked:
             for width in self.widths_of(name):
                 stall_watch.mark(f"dev:look {name} at {width}")
-                began = f"Looking at {name} at {width}"
-                if total == 1:
-                    print(began, flush=True)
-                    found[name, width], lines = self.look_once(name, width, rule)
-                    print(*lines, sep="\n", flush=True)
-                    continue
-                print(f"{progress}{name} at {width}", flush=True)
-                with redirect_stdout(heard := io.StringIO()):
-                    found[name, width], lines = self.look_once(name, width, rule)
-                self.printed[name, width] = [began, *heard.getvalue().splitlines(), *lines]
+                print(f"Looking at {name} at {width}", flush=True)
+                found[name, width], lines = self.look_once(name, width, rule)
+                print(*lines, sep="\n", flush=True)
         return found
 
     def look_once(self, name, width, rule) -> tuple[list[str], list[str]]:
@@ -809,18 +725,6 @@ class Look(States):
         found = findings_in("\n".join(said), rule)
         lines = [f"{check}: {line}" for check, lines in found.items() for line in lines] if found else said
         return [f"at every width: {line}" for line in lines]
-
-    def tables(self, name):
-        """What each table shows here, printed and kept beside the screenshot
-        (``.tables.txt``), so two runs can be compared line by line. Not a
-        check: it fails nothing."""
-
-        said = f"{name} at {self.width}{' expanded' if _asked().switch('expand') else ''}\n"
-        said += self.page.evaluate(TABLES) or "(no tables)"
-        suffix = "-expanded.tables.txt" if _asked().switch("expand") else ".tables.txt"
-        shot = _shot(name, self.width)
-        shot.with_name(shot.stem + suffix).write_text(said + "\n", encoding="utf-8")
-        print(said, flush=True)
 
     def survey(self, name):
         """Every check the layout gates hold, on any page at any width."""

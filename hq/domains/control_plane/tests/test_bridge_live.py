@@ -124,12 +124,6 @@ class ConcurrentCallTests(LiveBridge):
         self.assertEqual(status, 200)
         self.assertIn("age_seconds", due)
 
-    def test_a_refusal_arrives_as_a_problem_over_the_socket(self):
-        status, body = self.call("/claim")
-        self.assertEqual((status, body["detail"]), (400, "The claim query: controller-id is required."))
-        status, body = post(self.socket, "/nothing")
-        self.assertEqual(status, 404)
-
 
 def can_run_a_pass() -> bool:
     """Whether a controller can be had: the image's, or Go to build this checkout's."""

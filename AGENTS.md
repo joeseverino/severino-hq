@@ -22,23 +22,12 @@ mise prints the tasks live, so this file does not list them:
 
 What the listing does not say:
 
-- `fast` checks only the files a change touched and runs the tests it
-  reaches through imports, names and the paths and globs a module names, but
-  the walks (tests tagged `walk`, over every page, seed, rule or kind), which
-  are CI's unless the change edits what one is named for. A gate
-  that reads the whole tree whatever changed (the derived files, the
-  structural bar) is CI's and `check`'s, and the composed suite is the
-  pull request's Composition job's. A check that reads files and can be
-  handed the ones a change touched is an hk step with a glob and a `-whole`
-  twin (`hk.pkl`), which fast hands those files; a change to what the
-  extensions' contract check reads runs that check for the example extension
-  and each composed one (`fast:extensions`).
-- A fix is proven by the walk that holds its class: a Part's `example` or
-  `states`, a seed, the OpenAPI contract, a finding's or capability's
-  example. A test is written only where no walk reaches the class, proven to
-  fail without the fix by `mise run test --at <base> <labels>` (never a base
-  worktree, snapshot or checkout made by hand), and the change deletes every
-  test it makes redundant.
+- `fast` runs the quick gates on the files a change touched, the test modules
+  it edits, and for each changed module the one named for it in the same
+  package's tests (`test_foo.py` for `foo.py`). It infers nothing more, so GitHub's
+  run on the pushed branch proves a change and `fast` passing does not. A
+  test it does not name is run by label. A check that can be handed files is
+  an hk step with a glob and a `-whole` twin (`hk.pkl`).
 - In a worktree of your own, try a change on `dev:scratch`, a throwaway
   server, never on `dev`, the main checkout's server on real data.
 - Before changing how the estate's findings are derived, or what their read
@@ -67,6 +56,36 @@ image ships those files. It runs only in `lint:source` (`mise run lint:source
 suite runs in parallel on WAL SQLite through
 `hq/platform/core/file_clones.py`: read it before changing the test database. Adding a host domain: [New Domain](docs/New-Domain.md). How agents
 build and operate HQ: [AI and HQ](docs/AI.md).
+
+## Tests
+
+A guarantee is built once, in the shared piece that gives it, and one walk
+holds it over everything that uses the piece. So a new page, command, kind or
+API operation built on shared pieces usually needs no test of its own: its
+declaration, its example or a seed puts it on the walk.
+
+| Guarantee | Held by |
+| --- | --- |
+| what an API operation accepts, refuses and answers | the OpenAPI document, walked by Schemathesis (`tests/fuzz/api_properties.py`, and `api_links.py` along its links); `ContractClient` checks each answer a test asks for against it |
+| what every collection keeps (its count is its rows, each page follows the last) | the walk over every list (`test_list_paging`, `api_links.py`) |
+| the same promise through every door: a grant, a refusal, a retry, a mask, a hold | one case in `hq/platform/api/tests/`, driven through the API, MCP, `hq_call` and an extension by `doors.py` |
+| a command's words, page and held request | the walk over every command (`test_command_pages`) |
+| a shared part's drawing, states and refusals | the `Part`'s `example`, `states` and `rules`, drawn by the component catalog |
+| a page's markup, weight and cost | a seed that draws it (`test_rendered`, `test_page_budgets`, the browser survey) |
+| a rule one row keeps | the `Rule` in `Meta.constraints` (`test_rules`) |
+| a finding, its fix and its words | the rule's examples (`test_finding_examples`) |
+| a record's or a workflow's promises in any order of events | the state machines (`test_record_life`, `test_workflows`) |
+
+- A handwritten test names the one defect it alone catches: behavior of its
+  own domain that no type, constraint, contract or walk would catch. One that
+  cannot name it is not written, and is deleted where it stands.
+- A guarantee several callers share is added to the shared walk once, never
+  tested at each caller. A schema says a count is a number, and the walk over
+  collections says it is the number of rows: neither is said again for one
+  endpoint.
+- A change deletes every test it makes redundant. A new test is proven to fail
+  without its fix by `mise run test --at <base> <labels>`, never in a base
+  worktree, snapshot or checkout made by hand.
 
 ## Architecture in one minute
 
@@ -293,7 +312,7 @@ checks of the deploy host (`hq-host check`, [Deployment](docs/Deployment.md)). `
 exits 2, never 0, and so does a host whose release nothing verified; the check
 says how to verify it.
 
-- Each promise the change makes is held by a walk or a test: what it
+- Each promise the change makes is held where [Tests](#tests) says: what it
   accepts, what it refuses, and the class of the defect it fixes.
 - A change to templates or CSS is walked in a real browser through the
   workflow it serves, and the branch it lands on passes CI's browser suite.

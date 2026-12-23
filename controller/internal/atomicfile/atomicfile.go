@@ -10,6 +10,7 @@ package atomicfile
 
 import (
 	"crypto/rand"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func (f *File) Link() error {
 }
 
 func (f *File) commit(place func(temp, target string) error) error {
-	if err := f.Sync(); err != nil {
+	if err := flush(f.File); err != nil {
 		f.Discard()
 		return err
 	}
@@ -100,10 +101,11 @@ func (f *File) commit(place func(temp, target string) error) error {
 		f.remove()
 		return err
 	}
+	open := os.Open
 	if f.root != nil {
-		return syncIn(f.root, filepath.Dir(f.target))
+		open = f.root.Open
 	}
-	return SyncDir(filepath.Dir(f.target))
+	return syncDir(open, filepath.Dir(f.target))
 }
 
 // Discard closes and removes the file unless it was put in place.
@@ -152,20 +154,24 @@ func write(file *File, data []byte) error {
 
 // SyncDir makes the names in dir durable: a rename into it, or out of it,
 // survives a power cut once it returns.
-func SyncDir(dir string) error {
-	handle, err := os.Open(dir)
+func SyncDir(dir string) error { return syncDir(os.Open, dir) }
+
+func syncDir(open func(string) (*os.File, error), dir string) error {
+	handle, err := open(dir)
 	if err != nil {
 		return err
 	}
 	defer handle.Close()
-	return handle.Sync()
+	return flush(handle)
 }
 
-func syncIn(root *os.Root, dir string) error {
-	handle, err := root.Open(dir)
-	if err != nil {
-		return err
+// flush is fsync(2), all that File.Sync is on Linux, which every host runs. On
+// a Mac Sync also empties the drive's own cache, milliseconds for each file a
+// test writes.
+func flush(f *os.File) error {
+	err := syscall.Fsync(int(f.Fd()))
+	for errors.Is(err, syscall.EINTR) {
+		err = syscall.Fsync(int(f.Fd()))
 	}
-	defer handle.Close()
-	return handle.Sync()
+	return os.NewSyscallError("fsync", err)
 }

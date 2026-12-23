@@ -8,12 +8,12 @@ from pydantic import Field
 
 from hq.platform.application.command_fields import Checked, NonEmpty, Reason, RequiredText
 from hq.platform.application.describe import Describe
+from hq.platform.application.json_schemas import LABELS
 from hq.platform.application.ui import ended
 from hq.platform.core.network import split_host_port
 
 from ..certificate_authorities import npm_issuer
 from ..connection_shapes import LOGIN
-from ..names import normalized_hostname
 from ..observations import npm as readings
 from ..provider_spec import (
     ConnectionKind,
@@ -61,40 +61,30 @@ def _no_body_limit(value: str) -> str:
 FORWARDING_HEADERS = ("X-Real-IP", "X-Forwarded-Scheme")
 
 
-def _names(record: dict[str, Any]) -> tuple[str, ...]:
-    return tuple(name for name in (normalized_hostname(item) for item in record.get("domain_names") or ()) if name)
-
-
-def ingress_policy(record: dict[str, Any]) -> IngressPolicy:
+def ingress_policy(record: readings.ProxyHostRecord) -> IngressPolicy:
     """A proxy host record's access list, in provider-neutral terms."""
 
-    policy = record.get("access_policy")
-    if not isinstance(policy, dict):
-        return IngressPolicy(_names(record), bool(record.get("access_list_id")))
-    clients = policy.get("clients")
-    count = policy.get("authorization_count")
+    policy, restricted = record.access_policy, bool(record.access_list_id)
+    if policy is None:
+        return IngressPolicy(record.domain_names, restricted)
     return IngressPolicy(
-        hostnames=_names(record),
-        restricted=bool(record.get("access_list_id")),
-        rules=tuple(
-            (str(rule.get("directive", "")).lower(), str(rule.get("address", "")).lower())
-            for rule in (clients if isinstance(clients, list) else ())
-            if isinstance(rule, dict)
-        ),
-        implicit_deny=policy.get("implicit_deny") is True,
-        satisfy_any=policy.get("satisfy_any") is not False,
-        passes_auth=policy.get("pass_auth") is not False,
-        authorizations=count if isinstance(count, int) and not isinstance(count, bool) else None,
+        hostnames=record.domain_names,
+        restricted=restricted,
+        rules=tuple((rule.directive.lower(), rule.address.lower()) for rule in policy.clients),
+        implicit_deny=policy.implicit_deny,
+        satisfy_any=policy.satisfy_any,
+        passes_auth=policy.pass_auth,
+        authorizations=policy.authorization_count,
     )
 
 
-def served_certificate(record: dict[str, Any]) -> ServedCertificate | None:
+def served_certificate(record: readings.ProxyHostRecord) -> ServedCertificate | None:
     """The certificate a proxy host record serves its names with, when it names one."""
 
-    certificate = record.get("certificate") or {}
-    if not isinstance(certificate, dict) or not certificate.get("name"):
+    held = record.certificate
+    if held is None or not held.name:
         return None
-    return ServedCertificate(_names(record), certificate, issuer=npm_issuer(certificate.get("provider")))
+    return ServedCertificate(record.domain_names, held.name, held.expires_on, issuer=npm_issuer(held.provider))
 
 
 class NPMProxyHostSpec(ProviderModel):
@@ -151,6 +141,7 @@ class NPMProxyHostSpec(ProviderModel):
         le=2**63 - 1,
         title="Access list",
         description="An Nginx Proxy Manager access list id. 0 means none.",
+        json_schema_extra={LABELS: {"0": "none"}},
     )
     advanced_config: Annotated[
         str,
@@ -170,12 +161,17 @@ class NPMProxyHostSpec(ProviderModel):
         le=2**63 - 1,
         title="Largest request",
         description="In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
+        json_schema_extra={LABELS: {"0": "any size"}},
     )
-    hsts_enabled: Annotated[bool, Describe(api="Whether the proxy sends Strict-Transport-Security.")] = False
-    hsts_subdomains: Annotated[bool, Describe(api="Whether that header covers every subdomain.")] = False
+    hsts_enabled: Annotated[bool, Describe(api="Whether the proxy sends Strict-Transport-Security.")] = Field(
+        default=False, title="HSTS"
+    )
+    hsts_subdomains: Annotated[bool, Describe(api="Whether that header covers every subdomain.")] = Field(
+        default=False, title="HSTS on subdomains"
+    )
     trust_forwarded_proto: Annotated[
         bool, Describe(api="Whether the proxy trusts the X-Forwarded-Proto header sent to it.")
-    ] = False
+    ] = Field(default=False, title="Trust X-Forwarded-Proto")
     serving: Annotated[bool, Describe(api="Whether Nginx Proxy Manager has the host switched on.")] = True
 
 
@@ -216,25 +212,25 @@ def _forward(fields: dict[str, Any]) -> str:
     return f"{fields.get('forward_scheme', '')}://{fields.get('forward_host', '')}:{fields.get('forward_port', '')}"
 
 
-def _from_record(record: dict[str, Any]) -> dict[str, Any]:
+def _from_record(record: readings.ProxyHostRecord) -> dict[str, Any]:
     return {
-        "domain_names": list(record["domain_names"]),
-        "forward_scheme": record["forward_scheme"],
-        "forward_host": record["forward_host"],
-        "forward_port": record["forward_port"],
+        "domain_names": list(record.domain_names),
+        "forward_scheme": record.forward_scheme,
+        "forward_host": record.forward_host,
+        "forward_port": record.forward_port,
         "certificate_resource": "",
-        "force_ssl": bool(record.get("ssl_forced")),
-        "http2": bool(record.get("http2_support")),
-        "websocket": bool(record.get("allow_websocket_upgrade")),
-        "caching_enabled": bool(record.get("caching_enabled")),
-        "block_exploits": bool(record.get("block_exploits")),
-        "access_list_id": record.get("access_list_id") or 0,
-        "advanced_config": record.get("advanced_config") or "",
-        "client_max_body_size": record.get("client_max_body_size"),
-        "hsts_enabled": bool(record.get("hsts_enabled")),
-        "hsts_subdomains": bool(record.get("hsts_subdomains")),
-        "trust_forwarded_proto": bool(record.get("trust_forwarded_proto")),
-        "serving": bool(record.get("enabled", True)),
+        "force_ssl": record.ssl_forced,
+        "http2": record.http2_support,
+        "websocket": record.allow_websocket_upgrade,
+        "caching_enabled": record.caching_enabled,
+        "block_exploits": record.block_exploits,
+        "access_list_id": record.access_list_id,
+        "advanced_config": record.advanced_config,
+        "client_max_body_size": record.client_max_body_size,
+        "hsts_enabled": record.hsts_enabled,
+        "hsts_subdomains": record.hsts_subdomains,
+        "trust_forwarded_proto": record.trust_forwarded_proto,
+        "serving": record.enabled,
     }
 
 

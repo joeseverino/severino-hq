@@ -16,7 +16,6 @@ from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.labels import Listed
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.printable import format_html, name_html
-from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import Example, Option, Part, Purpose, enclosed, slotted
 from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
@@ -85,13 +84,12 @@ def list_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
 @register.filter
 def list_items(content: str) -> str:
-    """The items as the page wrote them, each an ``<li>``, one that sets a
-    link among its words drawn as words: words between them would join a run
-    with no dot, or stand outside every line."""
+    """The items as the page wrote them, each an ``<li>``: words between them
+    would join a run with no dot, or stand outside every line."""
 
     if not (content.startswith("<li") and content.endswith("</li>")):
         raise template.TemplateSyntaxError("a list's items are <li> elements")
-    return items_as_words(content)
+    return content
 
 
 def _title_line() -> dict[str, Any]:
@@ -143,9 +141,9 @@ LIST = Part(
     writes each `<li>` under its own test.
 
     A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-    Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
-    among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-    page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
+    Its `<li>`s each run their parts inline a small gap apart. An item that sets a link among its
+    words ("on example-host-01") is `<li class="prose">`, its link underlined as one of them; a link
+    alone in its item stays the whole of it, in a notice too. In a table's cell its items
     are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
     holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
     under that label.
@@ -165,7 +163,7 @@ LIST = Part(
     example=Example(
         "{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}"
         '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>'
-        '<li>on <a href="/example/">example-host-01</a></li>{% endlist %}'
+        '<li class="prose">on <a href="/example/">example-host-01</a></li>{% endlist %}'
         '{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}'
         '{% list kind="chips" %}<li><a href="/example/">Example page</a></li>'
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
@@ -179,7 +177,7 @@ LIST = Part(
         # Read down: a link among words beside a status, one alone beside a status, and a note.
         "down": Example(
             '{% section "Example advisories" %}{% list data_example="example" %}'
-            '<li>{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
+            '<li class="prose">{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
             "An example advisory long enough to wrap onto a second line on a phone.</li>"
             '<li>{% status low %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
             '<li class="muted">and 2 more on its page</li>'
@@ -190,7 +188,7 @@ LIST = Part(
         "in-a-notice": Example(
             '{% notice tone="warning" %}{% list kind="prose" %}'
             '<li><a href="/example/held/">example-agent wants to run “Upgrade packages” on example-host-01</a></li>'
-            '<li>Adopting ends the run on <a href="/example/host/">example-host-02</a>.</li>'
+            '<li class="prose">Adopting ends the run on <a href="/example/host/">example-host-02</a>.</li>'
             "{% endlist %}{% title %}Example held requests{% endnotice %}"
         ),
         # In a table: a row's notes under its name, and a list the open row shows under its label.

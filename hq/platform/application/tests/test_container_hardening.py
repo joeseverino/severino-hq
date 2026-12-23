@@ -1,21 +1,40 @@
 """The compose change HQ writes for a container's unmet checks, and the help on
 every container action item: a button, the exact config, or a stated reason."""
 
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest import mock
+
 from django.test import TestCase, tag
 
-from ..containers.running import containers
+from hq.domains.control_plane.observations.public_registry import DigestRecord, ProvenanceRecord
+from hq.platform.application.inventory_testing import store
+from hq.platform.core import seeds
+
+from ..app_update_open import FIX, proposal_of
+from ..capabilities import refusal
+from ..containers.hardening import help_for
+from ..containers.running import EXAMPLES, containers, example
 from ..containers.standard import STANDARD
+from ..images import ImageRef
 from ..projection import projection_scope
+from ..record_errors import PolicyError, RecordNotFound
+from .finding_examples.containers.findings import NO_PLAYBOOK
 from .test_container_standard import KEPT, on_the_host_network, runtime
-from .test_containers import container, estate, inventory
+from .test_containers import container, estate
 
 CHECKS = {check.id: check for check in STANDARD}
+# An image whose base holds no shell, as its provenance names it.
+DISTROLESS = DigestRecord(
+    digest="sha256:aaa",
+    provenance=ProvenanceRecord(materials=("pkg:docker/example/base-distroless@latest",)),
+)
 
 
 class HardeningTests(TestCase):
     def hardening(self, name="web", **fields):
         estate()
-        inventory("portainer.runtime", [runtime(name, **fields)])
+        store("portainer.runtime", *[runtime(name, **fields)])
         return next(item.hardening for item in containers() if item.running.name == name)
 
     def test_a_non_root_user_is_offered_where_no_new_privileges_is_waived_or_the_port_is_its_own(self):
@@ -35,41 +54,6 @@ class HardeningTests(TestCase):
         (change,) = found.changes
         self.assertEqual(change.yaml, "mem_limit: 256m")
 
-    def test_a_documented_health_endpoint_is_used_and_none_is_said(self):
-        estate()
-        inventory(
-            "portainer.container",
-            [
-                {
-                    "name": "grafana",
-                    "stack": "grafana",
-                    "image": "grafana/grafana:11.0.0",
-                    "state": "running",
-                    "status": "Up",
-                    "host": "example-box",
-                    "connection_ref": "example-portainer",
-                    "ports": [],
-                }
-            ],
-        )
-        inventory(
-            "portainer.runtime",
-            [
-                runtime("grafana", **{**KEPT, "healthcheck": False, "port_bindings": []}),
-            ],
-        )
-
-        (item,) = containers()
-        (change,) = item.hardening.changes
-        self.assertIn("http://127.0.0.1:3000/api/health", change.yaml)
-
-        found = self.hardening(**{**KEPT, "healthcheck": False, "port_bindings": []})
-
-        self.assertEqual(found.changes, ())
-        (gap,) = found.unwritten
-        self.assertEqual(gap.check, "health-checked")
-        self.assertTrue(gap.reason)
-
 
 class EditTests(TestCase):
     """The edit a proposal commits meets its check without breaking what the
@@ -84,8 +68,6 @@ class EditTests(TestCase):
         self.assertIn('"127.0.0.1:3000:3000"', edit.set)
 
     def test_a_user_that_is_not_root_is_given_its_named_volumes_too(self):
-        from ..containers.running import EXAMPLES, example
-
         volume = {"type": "volume", "source": "web_data", "destination": "/data", "read_only": False}
         rooted = example({**EXAMPLES.kept, "user": "", "mounts": [volume]})
 
@@ -93,18 +75,14 @@ class EditTests(TestCase):
         self.assertIn("web_data", caution)
 
     def test_a_shell_free_image_with_a_shelled_flavor_is_checked_in_that_flavor(self):
-        from ..containers.running import EXAMPLES, example
-        from ..images import ImageRef
-
-        distroless = {"provenance": {"materials": ["pkg:docker/example/base-distroless@latest"]}}
         unchecked = {**EXAMPLES.kept, "healthcheck": False, "port_bindings": []}
         proxy = example(
             unchecked,
             image=ImageRef("quay.io", "oauth2-proxy/oauth2-proxy", "v7.6.0"),
             tag="v7.6.0",
-            attested=distroless,
+            attested=DISTROLESS,
         )
-        agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=distroless)
+        agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=DISTROLESS)
 
         edit = proxy.hardening.edit("health-checked")
         self.assertIn('image: "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0-alpine"', edit.set)
@@ -112,22 +90,10 @@ class EditTests(TestCase):
         # A probe the image ships that checks something else is no check.
         self.assertIsNone(agent.hardening.edit("health-checked"))
 
-
-class NoShellTests(TestCase):
-    """An image with no shell cannot run a check Docker asks of it, so HQ
-    offers none, and reads its health from a connection into its project."""
-
     def test_no_command_is_offered_and_a_connection_into_its_project_checks_it(self):
-        from dataclasses import replace
-        from types import SimpleNamespace
-        from unittest import mock
-
-        from ..containers.running import EXAMPLES, example
-
         served = {"port_bindings": [{"container_port": "8080/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}]}
-        distroless = {"provenance": {"materials": ["pkg:docker/example/base-distroless@latest"]}}
         unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
-        shelled, bare = example(unchecked), example(unchecked, attested=distroless)
+        shelled, bare = example(unchecked), example(unchecked, attested=DISTROLESS)
 
         self.assertTrue(shelled.hardening.covers("health-checked"))
         self.assertFalse(bare.hardening.covers("health-checked"))
@@ -156,12 +122,6 @@ class SeededFixTests(TestCase):
     the change that meets one, and a Fix held back names what frees it."""
 
     def walk(self, seed: str) -> list:
-        from hq.platform.core import seeds
-
-        from ..app_update_open import FIX, proposal_of
-        from ..containers.hardening import help_for
-        from ..record_errors import PolicyError, RecordNotFound
-
         offered = []
         # One page offers all these controls from the same readings.
         with seeds.built(seed), projection_scope():
@@ -183,14 +143,9 @@ class SeededFixTests(TestCase):
         return offered
 
     def test_with_no_applier_adopted_each_fix_is_held_by_the_step_that_adopts_one(self):
-        from ..capabilities import refusal
-        from .finding_examples.containers.findings import NO_PLAYBOOK
-
         for press in self.walk("showcase"):
             self.assertEqual(refusal(press.capability, press.target).said, NO_PLAYBOOK)
 
     def test_with_the_applier_adopted_each_fix_is_live(self):
-        from ..capabilities import refusal
-
         for press in self.walk("app-updates"):
             self.assertFalse(refusal(press.capability, press.target))

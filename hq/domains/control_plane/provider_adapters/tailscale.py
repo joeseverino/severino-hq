@@ -150,7 +150,11 @@ def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tup
     )
 
 
-def _tailnet_device_from_record(record: dict[str, Any]) -> dict[str, Any]:
+def _scopes(client: readings.OAuthClientRecord) -> list[str] | None:
+    return client.scopes
+
+
+def _tailnet_device_from_record(record: readings.TailnetDeviceRecord) -> dict[str, Any]:
     """A tailnet device, as the declaration that would reproduce it.
 
     Key expiry is read back, since a quietly wrong expiry is what the reading
@@ -160,8 +164,8 @@ def _tailnet_device_from_record(record: dict[str, Any]) -> dict[str, Any]:
     """
 
     return {
-        "name": record.get("name", ""),
-        "key_expiry_disabled": not record.get("key_expires"),
+        "name": record.name,
+        "key_expiry_disabled": not record.key_expires,
     }
 
 
@@ -196,7 +200,7 @@ DEVICE = ProviderSpec(
     # The tailnet's name for the machine, which the machine catalog knows it by.
     stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     connection_providers=("tailscale",),
-    console=tailscale_machine,
+    console=lambda record: tailscale_machine(record.get("addresses") or ()),
     readout=_tailnet_device_readout,
     _from_record=_tailnet_device_from_record,
     # When its node key expires, which the readout says.
@@ -352,7 +356,7 @@ POLICY = ProviderSpec(
     created_from="tailnet",
     # Adopted from the sweep, so the declaration starts byte-identical to
     # the live policy and editing it is editing what is actually there.
-    _from_record=lambda record: {"document": record.get("document", "")},
+    _from_record=lambda record: {"document": record.document},
     record=readings.TailnetPolicyRecord,
     identity=lambda _spec: ("tailnet",),
     key_hint=lambda _spec: "tailnet-policy",
@@ -414,7 +418,7 @@ CONNECTIONS = {
         # A device's key expiry, the routes it advertises, and the tailnet policy.
         writes=(Tailscale.DEVICES_CORE, Tailscale.DEVICES_ROUTES, Tailscale.POLICY_FILE),
         gives="Your tailnet's devices, who may reach what, and its DNS.",
-        grants=listed(readings.OAUTH_CLIENT_KIND, "scopes", Tailscale),
+        grants=listed(readings.OAuthClientRecord, _scopes, Tailscale, tags=lambda client: client.tags),
         minter=Minter(
             task="mint:tailscale",
             stores=(("--store", "CLIENT_SECRET"), ("--store-id", "CLIENT_ID")),

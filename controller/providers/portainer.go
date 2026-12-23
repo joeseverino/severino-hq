@@ -61,9 +61,9 @@ type PortainerEnvironment struct {
 }
 
 func (r *Registry) admitPortainer() {
-	act(r, runtime.ActionPortainerContainerRestart, r.portainerCycler("restart"))
-	act(r, runtime.ActionPortainerContainerStart, r.portainerCycler("start"))
-	act(r, runtime.ActionPortainerContainerStop, r.portainerCycler("stop"))
+	act(r, runtime.ActionPortainerContainerRestart, r.portainerCycler("restart", "Restarted", "running"))
+	act(r, runtime.ActionPortainerContainerStart, r.portainerCycler("start", "Started", "running"))
+	act(r, runtime.ActionPortainerContainerStop, r.portainerCycler("stop", "Stopped", "exited"))
 	read(r, runtime.ResourceKindPortainerContainer, r.portainerContainerRecords)
 	read(r, runtime.ResourceKindPortainerEnvironment, r.portainerEnvironmentReading)
 	read(r, runtime.ResourceKindPortainerNetwork, portainerEach(r, "network list", r.portainerNetworks))
@@ -529,7 +529,7 @@ func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContaine
 
 // portainerCycler starts, stops or restarts one container and reports what it
 // did. Docker answers 304 for a container already in the state asked for.
-func (r *Registry) portainerCycler(verb string) func(context.Context, runtime.PortainerContainerSpec, struct{}, bool) (Result, error) {
+func (r *Registry) portainerCycler(verb, done, want string) func(context.Context, runtime.PortainerContainerSpec, struct{}, bool) (Result, error) {
 	return func(ctx context.Context, spec runtime.PortainerContainerSpec, _ struct{}, apply bool) (Result, error) {
 		container, environment, err := r.portainerContainer(ctx, spec)
 		if err != nil {
@@ -561,10 +561,6 @@ func (r *Registry) portainerCycler(verb string) func(context.Context, runtime.Po
 		if len(observed) > 0 {
 			state = observed[0].State
 		}
-		want := "running"
-		if verb == "stop" {
-			want = "exited"
-		}
 		kind := runtime.ConditionDegraded
 		if state == want {
 			kind = runtime.ConditionReady
@@ -575,7 +571,7 @@ func (r *Registry) portainerCycler(verb string) func(context.Context, runtime.Po
 		}
 		said := spec.Name + " is " + shown + "."
 		status := runtime.PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: state, Containers: observed}
-		return Result{Changed: apply, Status: status, Conditions: []Condition{condition(kind, strings.ToUpper(verb[:1])+verb[1:]+"ed", said)}, Message: said}, nil
+		return Result{Changed: true, Status: status, Conditions: []Condition{condition(kind, done, said)}, Message: said}, nil
 	}
 }
 

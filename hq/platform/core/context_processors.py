@@ -3,9 +3,11 @@ lazy from django.utils.functional import SimpleLazyObject
 
 from hq.platform.application.domains import domain_navigation
 from hq.platform.core import source
-lazy from hq.platform.application.agent_access import agents_paused
+lazy from hq.platform.application.agent_access import pause_drawn
 lazy from hq.platform.application.appearance import THEME_CHOICES, theme_for
+lazy from hq.platform.application.page_reads import page_here
 lazy from hq.platform.application.pages import offering_for
+lazy from hq.platform.application.posture import TAILNET_TOOLS, asked
 lazy from hq.platform.application.request.channel import channel_for_request
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.ui import button_classes
@@ -26,7 +28,8 @@ def nav(request):
     (``kind="group"``), so the bar stays a fixed handful of controls however
     many sections exist. The entries derive from ``application.domains``, where
     a section declares itself once; this decides only which is active, and
-    leaves out a section its reader may not open (``pages.offering_for``).
+    leaves out a section its reader may not open (``pages.offering_for``) or
+    that shows only what a tool the install lacks reads (``page_reads.page_here``).
     """
     match = request.resolver_match
     # None on a page no route answered.
@@ -39,7 +42,7 @@ def nav(request):
     exact = sectioned = ""
     offers = offering_for(request)
     for nav_item in domain_navigation():
-        if not offers.route(nav_item.route):
+        if not (offers.route(nav_item.route) and page_here(nav_item.route)):
             continue
         item = {
             "label": nav_item.label,
@@ -95,14 +98,20 @@ def auth_config(_request):
 def connection(request):
     """Which network this request came over, for the header badge.
 
-    Address arithmetic and the configured proxy ranges only: no query and no
-    inventory. The badge is on every page, so anything it costs is a cost every
+    Address arithmetic and the configured proxy ranges, then whether the
+    install has a tailnet, which the sections above already asked: no query of
+    its own. The badge is on every page, so anything it costs is a cost every
     page pays; the panel behind it does the expensive part, and only when
     somebody opens it. Applying the proxy rule here keeps an opaque chain from
     being mislabeled as a local caller before the panel opens.
     """
 
-    return {"CONNECTION_CHANNEL": channel_for_request(request)}
+    return {"CONNECTION_CHANNEL": SimpleLazyObject(lambda: _channel(request))}
+
+
+def _channel(request) -> dict[str, str]:
+    channel = channel_for_request(request)
+    return {"label": channel.label, "tone": channel.tone(tailnet_here=asked(TAILNET_TOOLS))}
 
 
 def agent_access(request):
@@ -111,7 +120,7 @@ def agent_access(request):
     if signed_in(request) is None:
         return {}
 
-    return {"agents_paused": SimpleLazyObject(agents_paused)}
+    return {"agents_paused": SimpleLazyObject(pause_drawn)}
 
 
 def appearance(request):

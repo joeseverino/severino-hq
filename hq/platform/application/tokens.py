@@ -68,10 +68,17 @@ class TokenError(ClientReason):
     code = Code.INVALID_TOKEN
 
 
+class KeyNotHeld(TokenError):
+    """No key HQ holds signed it, which a read of the key set may settle."""
+
+
 # Seconds between reads of the identity provider's key set, and the least
 # time between two reads, which a token naming an unknown key may ask for early.
 REFRESH_EVERY = 3600.0
 REFRESH_AT_MOST_EVERY = 60.0
+# How long the first read that left no key held is waited out before the next,
+# in seconds: twice as long after each, up to ``REFRESH_AT_MOST_EVERY``.
+RETRIES_AFTER = 1.0
 # How long stopping waits for a read in flight, in seconds.
 STOPS_WITHIN = 5.0
 
@@ -81,8 +88,8 @@ class SigningKeys:
 
     A request never fetches them (``hq.platform.core.outbound``): they are read
     when the application starts and again every ``REFRESH_EVERY`` on a thread
-    of their own (``keeping_keys``), and a token naming a key not held asks
-    that thread to read again instead of waiting for it.
+    of their own (``keeping_keys``), sooner while none is held, and a token
+    naming a key not held asks that thread to read again instead of waiting for it.
     """
 
     def __init__(self) -> None:
@@ -126,7 +133,7 @@ class SigningKeys:
                 "The identity provider's signing keys are not loaded, so no token can be verified yet.",
                 extra={"event": "api.keys.not_loaded"},
             )
-        raise TokenError("The access token was not accepted.")
+        raise KeyNotHeld("The access token was not accepted.")
 
 
 KEYS = SigningKeys()
@@ -146,12 +153,19 @@ def keeping_keys() -> Iterator[None]:
     stopping = threading.Event()
 
     def run() -> None:
+        retry = RETRIES_AFTER
         while True:
             try:
                 KEYS.load()
             except Exception:  # the keys held stay; the next read tries again
                 logger.exception("api.keys.load_failed")
             KEYS.wanted.clear()
+            if not KEYS.held:
+                # The provider may start after HQ, and every sign-in needs a key.
+                if stopping.wait(retry):
+                    return
+                retry = min(retry * 2, REFRESH_AT_MOST_EVERY)
+                continue
             if stopping.wait(REFRESH_AT_MOST_EVERY):
                 return
             KEYS.wanted.wait(REFRESH_EVERY - REFRESH_AT_MOST_EVERY)

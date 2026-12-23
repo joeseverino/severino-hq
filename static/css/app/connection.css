@@ -297,11 +297,4 @@ textarea.code {
 /* An empty table has nothing to head: the headings wait until there is. */
 .data-table:not(:has(tbody td:not([colspan]))) thead { display: none; }
 
-/* ----- Provider readings ------------------------------------------------ */
-
-/* Wants more air than the stack gives its siblings. Written against `.content`
-   because the rule it has to beat, `.content > * + *:not(dialog)`, is (0,1,1)
-   and a bare `.sweep` is (0,1,0). */
-.content > .sweep { margin-top: var(--space-12); }
-
 }

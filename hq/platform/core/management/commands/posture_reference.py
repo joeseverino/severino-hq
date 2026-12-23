@@ -10,7 +10,7 @@ lazy from hq.platform.application.request.standard import REQUEST_STANDARD
 HEAD = """# Posture
 
 Every HQ enforces the checks in the first table below. The second table is
-HQ's standard: shown on every HQ, on the connection panel and the Connections
+HQ's standard: shown on the connection panel and the Connections
 page, each with what it stops. Written by `manage.py posture_reference` from
 each check's declaration, a `standards.Check`; a test fails when this file
 falls behind.
@@ -24,6 +24,23 @@ enabled**, with a lock.
 Set `SEVERINO_POSTURE=advanced` in HQ's settings
 ([Deployment](Deployment.md#configuration)). HQ will not start on any other
 value.
+
+## Which checks apply
+
+A check names the tool it is about, and HQ judges an install by the tools it
+has. A tool is here when HQ holds a connection of it, or when something on the
+host answers for it, stopped or not.
+
+| The install | What HQ says |
+| --- | --- |
+| does not have the tool | Nothing: it is not a check of this install, and no count includes it. |
+| has the tool, and the reading is missing or failed | Not confirmed, whatever the setting. |
+| has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check of HQ's standard or one only a tailnet makes possible. |
+| sets `SEVERINO_POSTURE=advanced` | The whole standard, whatever the install runs, each unmet check a fault. |
+
+A connection a report leaves out still counts as here until a person forgets
+it, so a check never disappears because a read went wrong. This decides what
+HQ says and never who it lets in.
 
 ## Every HQ
 

@@ -10,22 +10,42 @@ lazy from django.contrib.messages import ERROR, INFO, SUCCESS, WARNING
 lazy from django.contrib.messages.storage.base import Message
 lazy from django.contrib.sessions.backends.base import SessionBase
 lazy from django.http import HttpRequest
-lazy from django.template import engines
 lazy from django.test import RequestFactory
 
-from hq.platform.core.part_examples import forms
+from hq.platform.core.part_examples import charts, forms
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.platform.application.absence import Unreadable
 lazy from hq.platform.application.appearance import THEME_CHOICES, Theme
 lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAITING, Ask, Standing
 lazy from hq.platform.application.command_center import DiscoveryItem
+lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
+lazy from hq.platform.application.labels import Listed
+lazy from hq.platform.application.linked import Linked
+lazy from hq.platform.application.page_body import (
+    Asked,
+    Band,
+    Choice,
+    Confirm,
+    Empty,
+    Filters,
+    Form,
+    Notice,
+    Part,
+    Readout,
+    Section,
+    Select,
+    Split,
+    Switch,
+    charted,
+    listed,
+)
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
-lazy from hq.platform.application.service_context import ServiceSection
 lazy from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row
+lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
 lazy from hq.platform.core import source
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
@@ -68,7 +88,7 @@ def _signed_in() -> dict[str, Any]:
         "bar_button": button_classes("bar"),
         "THEME": Theme.SYSTEM,
         "THEME_CHOICES": THEME_CHOICES,
-        "CONNECTION_CHANNEL": TAILNET_CHANNEL,
+        "CONNECTION_CHANNEL": {"label": TAILNET_CHANNEL.label, "tone": TAILNET_CHANNEL.tone(tailnet_here=True)},
         "agents_paused": False,
         "profile_action_count": 3,
         "show_action_count": True,
@@ -155,6 +175,20 @@ def _signed_in_hours_ago(hours: int) -> HttpRequest:
     return request
 
 
+def _stacked() -> tuple[Section, ...]:
+    return (
+        Section("Example one", Cell("An example line in the first section.")),
+        Section("Example two", Cell("An example line in the second section.")),
+    )
+
+
+def _refused() -> Ask:
+    return Ask("Update example", "/example/", refusal="Its connection is off.")
+
+
+PAGE_BODIES = Example("{% page_bodies body %}", lambda: {"body": _stacked()})
+
+
 MODAL = Example(
     '<a href="/example/" data-modal-open="example">Open</a>'
     '{% include "partials/_modal.html" with id="example" title="Example dialog" '
@@ -181,13 +215,8 @@ MODAL_STATES = {
     # Sections its body stacks, framed by the dialog alone, a stack gap apart.
     "sections": Example(
         '<a href="/example/" data-modal-open="example-sections">Open</a>'
-        '{% include "partials/_modal.html" with id="example-sections" title="Example dialog" body_template=body %}',
-        context=lambda: {
-            "body": engines["django"].from_string(
-                '{% section "Example one" %}<p>An example line in the first section.</p>{% endsection %}'
-                '{% section "Example two" %}<p>An example line in the second section.</p>{% endsection %}'
-            )
-        },
+        '{% include "partials/_modal.html" with id="example-sections" title="Example dialog" bodies=body %}',
+        context=lambda: {"body": _stacked()},
     ),
 }
 
@@ -223,12 +252,7 @@ PAGE_HEAD_STATES = {
                 ),
             ),
             "page_beside": MOST_BESIDE,
-            "page_aside": "control_plane/_playbooks_read.html",
-            "sources": {
-                "catalog": {"branch": "main", "author": "example-maintainer", "created_at": DRAWN_AT},
-                "revision": "0123456789ab",
-                "scan": True,
-            },
+            "page_status": ("Commit 0123456 on main by example-maintainer, adopted today",),
         },
         heads_the_page=True,
     ),
@@ -657,15 +681,13 @@ PAGE_NAVIGATION_STATES: dict[str, Example] = {
 }
 
 
-def _sections() -> dict[str, tuple[ServiceSection, ...]]:
-    """A detail page's bands: one wide table whose rows are the latest of
-    more, a short one, and a folded one of readouts."""
+def _sections() -> dict[str, tuple[Part, ...]]:
+    """A page's body: the facts it opens with, a table whose rows are the
+    latest of more, a short one, one folded readout, a notice with its press and a quiet line."""
 
-    runs = ServiceSection(
-        "example-runs",
-        "Example runs",
+    runs = listed(
         ("Run", "State", "Started", "Took", "Host", "Note"),
-        tuple(
+        (
             (
                 Cell(f"example-run-{at}", f"/example/runs/{at}/"),
                 Cell.state(JobState.SUCCEEDED),
@@ -676,25 +698,155 @@ def _sections() -> dict[str, tuple[ServiceSection, ...]]:
             )
             for at in range(1, 4)
         ),
-        more_label="All runs",
-        more_url="/example/runs/",
     )
-    ports = ServiceSection("example-ports", "Example ports", ("Port", "Open to"), ((Cell("443"), Cell("Everyone")),))
-    readouts = ServiceSection(
-        "example-config",
-        "Example configuration",
-        ("Name",),
-        ((Cell("example.conf"),),),
-        readouts=(("example.conf", "listen 443\nserver_name example.com"),),
-        folded=True,
-    )
-    return {"sections": (runs, ports, readouts)}
+    ports = listed(("Port", "Open to"), ((Cell("443"), Cell("Everyone")),))
+    review = PageAction("Review and decide", "/example/approvals/")
+    stop = PageAction("Stop example", "/example/stop/", boxed=True)
+    return {
+        "sections": (
+            Notice("Example change waiting for your approval", "Nothing is written yet.", (review,)),
+            Section("Example service", (Fact("Runs on", "example-host-01"), Fact("Version", Code("2.4.1")))),
+            Section("Installed on", (Fact("Example proxy", "example-host-01"),), presses=(review, stop)),
+            Section("Example runs", runs, more=Linked("All runs", "/example/runs/")),
+            Section("Example ports", ports),
+            Section("example.conf", Readout("listen 443\nserver_name example.com"), folded=True),
+            Cell("Kept for 30 days."),
+        )
+    }
 
 
-# A detail page's bands ({% include "partials/_page_sections.html" %}), the
-# wide ones drawn ahead of the short ones.
-PAGE_SECTIONS = Example(
-    '{% include "partials/_page_sections.html" with spans_row=True %}'
-    '{% include "partials/_page_sections.html" with spans_row=False %}',
-    _sections,
+PAGE_SECTIONS = Example("{% page_sections sections %}", _sections)
+PAGE_SECTIONS_STATES = {
+    # A page that is one table, which its title heads.
+    "table": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                listed(("Example host", "Role"), ((Cell("example-host-01"), Cell("Proxy")),)),
+                Cell("Read 5 minutes ago."),
+            )
+        },
+    ),
+    # A list something narrows.
+    "filters": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Filters(
+                    clear="/example/",
+                    filtered=True,
+                    shown=1,
+                    total=3,
+                    selects=(
+                        Select("role", (("proxy", "Proxy"), ("store", "Store")), "proxy", "Example role", "role"),
+                    ),
+                    search="Filter by name",
+                    says="1 needs attention.",
+                ),
+                listed(("Example host", "Role"), ((Cell("example-host-01"), Cell("Proxy")),)),
+            )
+        },
+    ),
+    # A fold whose body is read once it is opened, as it stands read.
+    "asked": Example(
+        "{% page_sections sections %}",
+        lambda: {"sections": (Section("Example server", Asked("example_server", Cell("Reached.")), folded=True),)},
+    ),
+    # A page that is one form, and a section that holds one.
+    "form": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Form(forms.ExampleForm(), "Save example", cancel="/example/", note="Saved for every example."),
+                Section("Example lookup", Form(forms.ExampleForm(), "Look up", method="get")),
+            )
+        },
+    ),
+    # Figures that lead on keep their heading; a line of counts and a run of charts name themselves.
+    "charts": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Section("Example week", Band((Fact("Hosts", 3),), size="lead"), more=Linked("All hosts", "/example/")),
+                Section("Example counts", Band((Fact("Updates", 3), Fact("Releases", 7)), size="line")),
+                *(charted(charts.readings(title, "", "Easy", "Hard")) for title in ("Example pace", "Example load")),
+            )
+        },
+    ),
+    # A choice of the page's view, over its headline figures, under a notice of several lines.
+    "switched": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Notice("Example runs ended badly", ("Failed: one example", "Stopped: another"), tone="error"),
+                Switch(
+                    "Example window",
+                    (Choice("7 days", "?days=7", current=True, count=12), Choice("28 days", "?days=28", count=0)),
+                ),
+                Section("Example traffic", Band((Fact("Views", 1234), Fact("Visits", 321)), size="large")),
+            )
+        },
+    ),
+    # What a press that cannot be taken back does, over it.
+    "confirm": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Confirm(
+                    (
+                        Cell(
+                            "Deletes",
+                            parts=Listed(Cell("example-host-01", name=True), Cell("permanently."), join="spaced"),
+                        ),
+                    ),
+                    PageAction("Delete example", "/example/", primary=True),
+                    "/example/",
+                ),
+            )
+        },
+    ),
+    # A main part with what stands beside it, a fold open from the start, and a notice whose press is refused.
+    "beside": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Notice("Example host is behind", "It is one release back.", (_refused(),)),
+                Split(
+                    Section("Example month", Cell("What the page is about."), moment=DRAWN_AT.date(), when="month"),
+                    (
+                        *_stacked(),
+                        Section("Example record", (Fact("Asked by", "example-agent"),), folded=True, opened=True),
+                    ),
+                ),
+            )
+        },
+    ),
+    # A page opened to ask what it lists: its search takes the keyboard and answers under it.
+    "asks": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": (
+                Filters(search="Search", query="example", asks=True, says="1 match"),
+                Section("Example results", listed(("Example host",), ((Cell("example-host-01"),),))),
+            )
+        },
+    ),
+    # A page with nothing to show, filled by its own way, and a section with nothing in it.
+    "empty": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "page": Page(title="Example hosts", actions=(PageAction("Add a host", "/example/add/", primary=True),)),
+            "sections": (Empty("No example hosts yet."), Section("Example grants", Empty("No example grants."))),
+        },
+    ),
+}
+STATUS_LINE = Example(
+    "{% status_line parts %}",
+    lambda: {
+        "parts": (
+            Cell.toned("Running", Tone.GOOD),
+            "An example role",
+            Listed(Cell("Tailnet", muted=True), Cell("192.0.2.10", readout=True), join="spaced"),
+        )
+    },
 )

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -170,26 +171,42 @@ func TestAnEventIsOneEventsCallFromTheWorkerSource(t *testing.T) {
 	}
 }
 
+// Events heard within the window the first one opens are one batch, told as it ends.
 func TestABurstOfEventsIsOneBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		burst, began := NewBurst(), time.Now()
+		for range 5 {
+			burst.Add(InboundArrival{})
+			time.Sleep(BurstWindow / 10)
+		}
+		<-burst.Due()
+		if waited, batch := time.Since(began), burst.Take(); waited != BurstWindow || len(batch) != 5 || burst.Held() {
+			t.Errorf("a burst of 5 was told as %d events after %s", len(batch), waited)
+		}
+	})
+}
+
+func TestOnlyEventsHQReadsArePosted(t *testing.T) {
 	bridge, batches := hq(t)
-	burst := make([][]byte, 0, 8)
-	for id := range 5 {
-		burst = append(burst, asLogged(id+1, pushEvent))
+	burst := [][]byte{
+		asLogged(1, pushEvent),
+		// Neither HQ's provider nor the contract's shape: dropped, never posted.
+		asLogged(2, strings.Replace(pushEvent, "github_app", "example", 1)),
+		asLogged(3, `{"body":{"commits":[]}}`),
+		asLogged(4, pushEvent),
 	}
-	// Neither HQ's provider nor the contract's shape: dropped, never posted.
-	burst = append(burst, asLogged(6, strings.Replace(pushEvent, "github_app", "example", 1)),
-		asLogged(7, `{"body":{"commits":[]}}`))
 	w := newHub(t, opened(unresumed, nil, burst...))
 	run(t, listenerFor(t, w, bridge))
 
 	next(t, batches, "batch on connecting")
-	if batch := next(t, batches, "batch of the burst"); len(batch.Events) != 5 {
-		t.Fatalf("a burst of 5 was posted as %d events", len(batch.Events))
+	var posted []InboundArrival
+	for len(posted) < 2 {
+		posted = append(posted, next(t, batches, "batch of the events").Events...)
 	}
-	select {
-	case batch := <-batches:
-		t.Errorf("a second batch was posted: %+v", batch)
-	case <-time.After(10 * BurstWindow):
+	for _, event := range posted {
+		if event.Provider != InboundProviderGitHubApp || event.Event != "push" {
+			t.Errorf("posted %+v, want only each push", event)
+		}
 	}
 }
 

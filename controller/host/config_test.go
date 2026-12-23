@@ -1,15 +1,17 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 const hostJSON = `{
@@ -55,9 +57,7 @@ func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string) string {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, text)
 		return path
 	}
 	for name, path := range map[string]string{
@@ -99,35 +99,44 @@ func TestAnAmbiguousHostConfigurationIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheVerifierIsThePinnedDigestOrNothing(t *testing.T) {
+// answers is a server in the test's own process, so a retry waits on the
+// bubble's clock.
+type answers func() (status int, body []byte)
+
+func (a answers) RoundTrip(*http.Request) (*http.Response, error) {
+	status, body := a()
+	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body))}, nil
+}
+
+func TestTheVerifierIsThePinnedDigestOrNothing(t *testing.T) { synctest.Test(t, verifierPinned) }
+
+func verifierPinned(t *testing.T) {
 	good := []byte("the pinned cosign")
 	sum := sha256.Sum256(good)
 	served, attempts := good, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	client, from := &http.Client{Transport: answers(func() (int, []byte) {
 		attempts++
 		if attempts == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
+			return http.StatusBadGateway, nil
 		}
-		_, _ = w.Write(served)
-	}))
-	defer server.Close()
+		return http.StatusOK, served
+	})}, "https://verifier.example.com"
 	target := filepath.Join(t.TempDir(), "verifier", "cosign")
 
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err != nil {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err != nil {
 		t.Fatalf("a good download after a failed attempt: %v", err)
 	}
 	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("not installed executable: %v %v", info, err)
 	}
 	attempts = 1
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err != nil || attempts != 1 {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err != nil || attempts != 1 {
 		t.Errorf("an installed verifier was fetched again (%d attempts, %v)", attempts, err)
 	}
 
 	os.Remove(target)
 	served = []byte("something else")
-	if err := installVerifier(context.Background(), server.Client(), server.URL, target, hex.EncodeToString(sum[:])); err == nil {
+	if err := installVerifier(context.Background(), client, from, target, hex.EncodeToString(sum[:])); err == nil {
 		t.Fatal("a download with the wrong digest was installed")
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(target)); len(entries) != 0 {

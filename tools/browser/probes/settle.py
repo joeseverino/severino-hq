@@ -30,7 +30,7 @@ KEPT_SELECTORS = """(directory) => {
 UNSUPPORTED = "(conditions) => conditions.filter((condition) => !CSS.supports(condition))"
 
 # A frame has been drawn and nothing is moving.
-PAINTED = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+SETTLE = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 # Every animation on the page, a specimen's shadow root (the Design page) included.
 _MOTIONS = """[document, ...[...document.querySelectorAll('*')].flatMap((el) => el.shadowRoot ?? [])]
@@ -42,8 +42,6 @@ _MOTIONS = """[document, ...[...document.querySelectorAll('*')].flatMap((el) => 
 STILL = f"""() => {_MOTIONS}
   .every((motion) => motion.playState !== 'running' || motion.timeline !== document.timeline
     || motion.effect?.getComputedTiming().iterations === Infinity)"""
-
-SETTLE = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 # Every face the page asked for has arrived (see _LATE_FACE).
 FONTS_READY = "() => document.fonts.ready.then(() => document.fonts.status)"

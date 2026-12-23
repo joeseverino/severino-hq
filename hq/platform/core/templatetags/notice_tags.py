@@ -45,11 +45,10 @@ def notice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-slotted(
-    Part(
-        purpose=Purpose.PROBLEMS,
-        name="notice",
-        rules="""
+NOTICE = Part(
+    purpose=Purpose.PROBLEMS,
+    name="notice",
+    rules="""
         `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` is every
         banner and message a page shows: a callout in its tone, for what needs saying before the content
         it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
@@ -65,53 +64,52 @@ slotted(
         this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
         nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
         """,
-        partial=NOTICE_PARTIAL,
-        about=(
-            "Every banner and message a page shows, in one of its tones; a message among the page's messages is "
-            "the same part in a toast's placement. Its title is its `{% title %}` part, after the body."
-        ),
-        parts=("content", "title"),
-        options={
-            "tone": Option(choices=tuple(TONES), about="Its tone, none for a neutral notice; an error is an alert."),
-            "css": Option(about="The classes of where it stands."),
-            "press": Option(
-                about="A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own."
-            ),
-        },
-        data=True,
-        public=True,
-        example='{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}',
-        states={
-            "neutral": Example(
-                '{% notice css="example" data_example="example" %}An example line that needs saying first, '
-                'with <a href="/example/">an example link</a>.{% endnotice %}'
-            ),
-            # A title the page composes around a value.
-            "composed": Example(
-                '{% notice tone="warning" %}<p>Pick another below.</p>'
-                "{% title %}{{ name }} cannot be used here{% endnotice %}",
-                {"name": "example-target.example.com"},
-            ),
-            # Holding a switch, as a trace's says what it shows: a link in its words is
-            # underlined, a choice's chip is not.
-            "switch": Example(
-                '{% notice tone="info" %}<p>An example line with <a href="/example/">a link</a>.</p>'
-                '{% switch label="Example direction" %}{% choice url="/example/in/" %}Example in{% endchoice %}'
-                '{% choice url="/example/both/" current=True %}Example both{% endchoice %}{% endswitch %}'
-                "{% title %}Showing example-host-01{% endnotice %}"
-            ),
-            # A press its words explain the refusal of, saying no reason of its own.
-            "held": Example(
-                "{% notice press=press %}An example reason the example update waits. "
-                '<a href="/example/guide/">Example guide</a>{% endnotice %}',
-                lambda: {"press": PageAction("Update example", "/example/update/", refusal="An example reason.")},
-            ),
-            "error": Example(
-                '{% notice tone="error" %}An example failure long enough to take more than one line on a phone, '
-                "so its wrapping is read too.{% endnotice %}"
-            ),
-        },
-        shape=notice_frame,
+    partial=NOTICE_PARTIAL,
+    about=(
+        "Every banner and message a page shows, in one of its tones; a message among the page's messages is "
+        "the same part in a toast's placement. Its title is its `{% title %}` part, after the body."
     ),
-    library=register,
+    parts=("content", "title"),
+    options={
+        "tone": Option(choices=tuple(TONES), about="Its tone, none for a neutral notice; an error is an alert."),
+        "css": Option(about="The classes of where it stands."),
+        "press": Option(
+            about="A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own."
+        ),
+    },
+    data=True,
+    public=True,
+    example='{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}',
+    states={
+        "neutral": Example(
+            '{% notice css="example" data_example="example" %}An example line that needs saying first, '
+            'with <a href="/example/">an example link</a>.{% endnotice %}'
+        ),
+        # A title the page composes around a value.
+        "composed": Example(
+            '{% notice tone="warning" %}<p>Pick another below.</p>'
+            "{% title %}{{ name }} cannot be used here{% endnotice %}",
+            {"name": "example-target.example.com"},
+        ),
+        # Holding a switch, as a trace's says what it shows: a link in its words is
+        # underlined, a choice's chip is not.
+        "switch": Example(
+            '{% notice tone="info" %}<p>An example line with <a href="/example/">a link</a>.</p>'
+            '{% switch label="Example direction" %}{% choice url="/example/in/" %}Example in{% endchoice %}'
+            '{% choice url="/example/both/" current=True %}Example both{% endchoice %}{% endswitch %}'
+            "{% title %}Showing example-host-01{% endnotice %}"
+        ),
+        # A press its words explain the refusal of, saying no reason of its own.
+        "held": Example(
+            "{% notice press=press %}An example reason the example update waits. "
+            '<a href="/example/guide/">Example guide</a>{% endnotice %}',
+            lambda: {"press": PageAction("Update example", "/example/update/", refusal="An example reason.")},
+        ),
+        "error": Example(
+            '{% notice tone="error" %}An example failure long enough to take more than one line on a phone, '
+            "so its wrapping is read too.{% endnotice %}"
+        ),
+    },
+    shape=notice_frame,
 )
+slotted(NOTICE, library=register)

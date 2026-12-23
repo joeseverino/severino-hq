@@ -6,7 +6,7 @@ read from the one record that holds it: the repository's reading for the
 first two, and for the rest the operation each press queued, filed under the
 update's identity."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any
@@ -45,6 +45,7 @@ from .card_items import Answer
 from .containers.running import Container, containers
 from .containers.state import ContainerState, HealthCheck
 from .facts import snapshots_of
+from .freshness import Freshness, freshness
 from .github_estate import NO_CAUSE, check_state, check_step, repositories
 from .instance_rows import Carried, Move, Place, Said, Weighed, carried
 from .labels import capfirst, dotted, lower_first, say
@@ -309,6 +310,17 @@ def _apply(state: UpdateState) -> Read | None:
     return Read(Standing(DONE, word="Done", url=run.url, ended=stands.ended), parts)
 
 
+def _stands_on(state: UpdateState) -> Iterator[Freshness]:
+    """How old the reading of each container it moves is, and, until its
+    apply is asked, that of the repository its pull request is in."""
+
+    for item in _scope(state).items:
+        yield freshness(CONTAINER_KIND, item.running.observed_at)
+    repository = repositories().get(state.managed.repository) if state.managed else None
+    if repository is not None and _asked(state).apply is None:
+        yield repository.reading
+
+
 @dataclass(frozen=True, slots=True)
 class _Scope:
     """What an update moves: each app by its pull request where that is
@@ -411,7 +423,9 @@ def _listed_since(apply: OperationRequest) -> bool:
     """Whether every machine's containers were read after ``apply`` ended."""
 
     ended = apply.completed_at
-    return ended is None or all(each.observed_at >= ended for each in snapshots_of(CONTAINER_KIND))
+    return ended is None or all(
+        each.observed_at is not None and each.observed_at >= ended for each in snapshots_of(CONTAINER_KIND)
+    )
 
 
 def again(state: UpdateState) -> OperationAsked | None:
@@ -495,7 +509,7 @@ def _released(update: AppUpdate) -> str:
     """The page of the release ``update`` moves its app to, "" where none is read."""
 
     plans = filter(None, map(plan_for, update.containers))
-    return next((str((plan.release or {}).get("url") or "") for plan in plans), "")
+    return next((plan.release.url for plan in plans if plan.release), "")
 
 
 def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
@@ -604,6 +618,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, MERGE, APPLY, HEALTH),
     about=_about,
     subject=_update,
+    stands_on=_stands_on,
     records=_waited_on,
     press=lambda state: Press(state.action.capability, state.action.target) if state.action else None,
     filed_as=lambda state: state.action.instance if state.action else "",

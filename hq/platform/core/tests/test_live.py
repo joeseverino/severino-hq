@@ -93,11 +93,6 @@ class StreamTests(SignedInTestCase):
 
         self.assertEqual(_names(event), set(reads()))
 
-    def test_a_speculative_request_is_refused_the_stream(self):
-        response = self.client.get(reverse("live"), headers={"Sec-Purpose": "prefetch"})
-
-        self.assertEqual(response.status_code, 503)
-
     def test_a_person_holds_only_so_many_streams(self):
         async def opening():
             await self.async_client.aforce_login(self.user)

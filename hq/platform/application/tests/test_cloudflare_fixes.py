@@ -5,13 +5,14 @@ from django.test import TestCase, override_settings
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
-from hq.platform.core.testing import managing_everything, operator
+from hq.platform.core.testing import managing_everything
 
 from ..approval_review import preview
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
+from ..controller import release_anchor
 from ..inventory_testing import store
-from ..security import cli_principal, mcp_principal, web_principal
+from ..security import cli_principal, mcp_principal
 from .consent import pressed
 
 DNS = ("cloudflare_api", "example-dns")
@@ -71,15 +72,7 @@ class CloseWorkersDevTests(TestCase):
 
     def test_a_worker_on_workers_dev_is_kept_off_it_and_applied(self):
         store(WORKER_KIND, worker(on=True))
-        asker = web_principal(operator())
-
-        def pressed(key: str) -> None:
-            answer = execute_capability(
-                CLOSE_WORKERS_DEV, {"idempotency_key": key}, principal=asker, target="example-worker"
-            )
-            self.assertTrue(answer["ok"], answer)
-
-        pressed("once")
+        self.assertTrue(pressed(CLOSE_WORKERS_DEV, "example-worker")["ok"])
 
         (declared,) = ManagedResource.objects.filter(kind=WORKERS_DEV_KIND)
         self.assertEqual(declared.spec, {"account_id": "example-account", "worker": "example-worker"})
@@ -87,7 +80,7 @@ class CloseWorkersDevTests(TestCase):
         # Pressed again once it is applied (the Worker redeployed onto
         # workers.dev), it is one declaration, applied again.
         OperationRequest.objects.update(state=OperationRequest.State.SUCCEEDED, completed_at=declared.updated_at)
-        pressed("again")
+        self.assertTrue(pressed(CLOSE_WORKERS_DEV, "example-worker")["ok"])
         self.assertEqual(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND).count(), 1)
         self.assertEqual(len(applied(WORKERS_DEV_KIND)), 2)
 
@@ -105,28 +98,18 @@ class RemoveAccessNameTests(TestCase):
                 ("Example", "gone.example.com, kept.example.com", "kept.example.com"),
             )
 
-    def test_the_name_is_kept_off_each_application_naming_it(self):
+    def test_the_name_is_taken_off_each_application_once_and_never_again_once_routed(self):
         self.assertTrue(pressed(REMOVE_ACCESS_NAME, "Gone.Example.com")["ok"])
 
         (declared,) = ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)
-        self.assertEqual(declared.spec["removed"], ["gone.example.com"])
-        self.assertEqual(declared.spec["app_id"], "example-app")
-        self.assertTrue(applied(ACCESS_NAMES_KIND))
+        self.assertEqual((declared.spec["app_id"], declared.spec["removed"]), ("example-app", ["gone.example.com"]))
+        (operation,) = OperationRequest.objects.filter(resource=declared)
 
-    def test_a_name_routed_again_after_its_removal_is_never_taken_off_again(self):
-        """The removal is spent once its apply ends, so nothing left standing
-        takes the name off the application it is put back on."""
+        # The removal is spent once its apply ends, so nothing left standing
+        # takes the name off the application it is put back on.
+        operation.state, operation.completed_at = OperationRequest.State.SUCCEEDED, operation.created_at
+        operation.save()
+        release_anchor(operation)
 
-        from ..controller import release_anchor
-
-        self.assertTrue(pressed(REMOVE_ACCESS_NAME, "gone.example.com")["ok"])
-        for operation in OperationRequest.objects.filter(resource__kind=ACCESS_NAMES_KIND):
-            ended = {"state": OperationRequest.State.SUCCEEDED, "completed_at": operation.created_at}
-            OperationRequest.objects.filter(pk=operation.pk).update(**ended)
-            operation.refresh_from_db()
-            release_anchor(operation)
-
-        standing = {
-            name for each in ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND) for name in each.spec["removed"]
-        }
-        self.assertNotIn("gone.example.com", standing)
+        standing = ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)
+        self.assertNotIn("gone.example.com", {name for each in standing for name in each.spec["removed"]})

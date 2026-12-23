@@ -9,13 +9,11 @@ failure) runs as it does in production.
 
 import json
 import socket
-import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from ipaddress import ip_address
 from typing import Any
-from unittest import TestCase, mock
+from unittest import mock
 
 import httpx2
 
@@ -60,26 +58,6 @@ def answering(answer: Answer) -> Iterator[None]:
 
     with mock.patch.object(httpx2.HTTPTransport, "handle_request", sent):
         yield
-
-
-def local_origin(test: TestCase, answer: Callable[[BaseHTTPRequestHandler], None]) -> str:
-    """An http origin on the loopback whose every GET is ``answer(handler)``,
-    stopped when ``test`` ends: the wire itself, for what a stand-in for the
-    client could not show."""
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            answer(self)
-
-        def log_message(self, *_args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    # A short poll, so stopping the server at cleanup does not wait out the default half second.
-    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-    test.addCleanup(server.server_close)
-    test.addCleanup(server.shutdown)
-    return f"http://127.0.0.1:{server.server_port}"
 
 
 @contextmanager

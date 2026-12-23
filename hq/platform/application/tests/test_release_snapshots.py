@@ -151,20 +151,32 @@ class SettleTests(TestCase):
         self.assertTrue(verdict["due"])
         self.assertIn(RUNTIME_KIND, verdict["read"]["kinds"])
 
-    def test_a_rehearsal_read_before_the_release_went_live_is_waited_for(self):
-        store(REHEARSAL_KIND, rehearsal(*EARLIER), age=UP_FOR)
-        self.assertIsNone(self.settle())
+    def test_a_rehearsal_not_yet_read_or_under_way_is_waited_for(self):
+        self.up(timezone.now() - timedelta(minutes=61), timezone.now())
+        for case, held, age in (
+            ("read before the release went live", rehearsal(*EARLIER), UP_FOR),
+            ("under way", rehearsal(result=REHEARSAL_RUNNING), timedelta(0)),
+        ):
+            with self.subTest(case):
+                store(REHEARSAL_KIND, held, age=age)
+                self.assertIsNone(self.settle())
 
         store(REHEARSAL_KIND, rehearsal())
 
         self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
-    def test_a_release_whose_rehearsal_a_read_since_it_went_live_lacks_is_kept_saying_so(self):
-        store(REHEARSAL_KIND, rehearsal(*EARLIER))
-        taken = self.settle()
-
-        self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
-        self.assertTrue(taken.pages_unread)
+    def test_a_release_whose_rehearsal_walked_no_page_is_kept_saying_so(self):
+        failed = [{"name": "migrate", "outcome": "failed,4", "held": False}]
+        for case, held in (
+            ("a read since it went live lacks it", rehearsal(*EARLIER)),
+            ("it failed before its walk", rehearsal(result=REHEARSAL_FAILED, checks=failed)),
+        ):
+            with self.subTest(case):
+                ReleaseSnapshot.objects.filter(commit=RUNNING).delete()
+                store(REHEARSAL_KIND, held)
+                taken = self.settle()
+                self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
+                self.assertTrue(taken.pages_unread)
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
         from ..inbound_testing import told
@@ -192,21 +204,6 @@ class SettleTests(TestCase):
         )
 
         self.assertEqual(self.settle().subject, rehearsals.RUNNING.subject)
-
-    def test_a_rehearsal_under_way_is_waited_for_and_kept_once_it_ended(self):
-        self.up(timezone.now() - timedelta(minutes=61), timezone.now())
-        store(REHEARSAL_KIND, rehearsal(result=REHEARSAL_RUNNING))
-        self.assertIsNone(self.settle())
-
-        store(REHEARSAL_KIND, rehearsal())
-
-        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
-
-    def test_a_rehearsal_that_failed_before_its_walk_is_kept_saying_why(self):
-        failed = [{"name": "migrate", "outcome": "failed,4", "held": False}]
-        store(REHEARSAL_KIND, rehearsal(result=REHEARSAL_FAILED, checks=failed))
-
-        self.assertTrue(self.settle().pages_unread)
 
     def test_a_commit_deployed_again_keeps_the_rehearsal_of_the_image_it_runs(self):
         store(REHEARSAL_KIND, rehearsal())

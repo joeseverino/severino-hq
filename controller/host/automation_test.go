@@ -8,16 +8,15 @@ import (
 	"maps"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 )
@@ -38,16 +37,18 @@ const change = "example.change"
 // nft: every call made, what nft was given, and what each container found
 // lent to it while it ran, by the profile it was told.
 type worker struct {
+	hosttest.Programs
 	a       *Automation
 	root    string
 	grant   Grant
-	docker  string
+	docker  func(hosttest.Call) error
 	mu      sync.Mutex
-	calls   [][]string
 	lent    map[string]map[string][]byte
 	owned   []string
 	stderr  bytes.Buffer
 	running func(args []string)
+	// loaded is the table nft was last given.
+	loaded string
 	// pulled is whether the host holds the pinned image, as a deploy leaves it.
 	pulled bool
 	// queued is what HQ answers the ask of which profiles have work, given
@@ -58,7 +59,7 @@ type worker struct {
 func newWorker(t *testing.T) *worker {
 	t.Helper()
 	root := t.TempDir()
-	w := &worker{root: root, docker: "exit 0", lent: map[string]map[string][]byte{}, pulled: true}
+	w := &worker{root: root, docker: func(hosttest.Call) error { return nil }, lent: map[string]map[string][]byte{}, pulled: true}
 	w.queued = func(asked []string) (string, int) { return waitingAnswer(asked), 0 }
 	secrets := filepath.Join(root, "secrets")
 	for _, dir := range []string{filepath.Join(secrets, "ssh"), filepath.Join(root, "journal"), filepath.Join(root, "lib", "deploy", "automation"), filepath.Join(root, "grant")} {
@@ -110,7 +111,7 @@ func newWorker(t *testing.T) *worker {
 		w.owned = append(w.owned, name)
 		return nil
 	}
-	machine.Command = w.command
+	w.Answer, machine.Command = w.answer, w.Command
 	w.a = &Automation{
 		Machine:   machine,
 		Source:    automationSource,
@@ -131,33 +132,28 @@ func newWorker(t *testing.T) *worker {
 	return w
 }
 
-func (w *worker) command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	w.mu.Lock()
-	w.calls = append(w.calls, append([]string{name}, args...))
-	w.mu.Unlock()
-	answer := func(out string, code int) *exec.Cmd {
-		return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
-	}
+func (w *worker) answer(c hosttest.Call) error {
 	switch {
-	case name == "docker" && args[0] == "run":
-		w.collect(args)
+	case c.Is("docker run "):
+		w.collect(c.Args[1:])
 		if w.running != nil {
-			w.running(args)
+			w.running(c.Args[1:])
 		}
-		return exec.CommandContext(ctx, "/bin/sh", "-c", w.docker)
-	case name == "docker" && slices.Equal(args[:2], []string{"image", "inspect"}):
+		return w.docker(c)
+	case c.Is("docker image inspect "):
 		if !w.pulled {
-			return answer("", 1)
+			return c.Fails("")
 		}
-		return answer("sha256:4567cdef\n", 0)
-	case name == "docker" && slices.Equal(args[:2], []string{"network", "inspect"}):
-		return answer(automationNetworkJSON, 0)
-	case name == "docker" && len(args) > 3 && slices.Equal(args[:4], []string{"exec", hostcore.Container, "hq-controller", "waiting"}):
-		return answer(w.queued(args[4:]))
-	case name == "nft":
-		return exec.CommandContext(ctx, "/bin/sh", "-c", `cat > "$1"`, "sh", filepath.Join(w.root, "loaded.nft"))
+		return c.Says("sha256:4567cdef\n")
+	case c.Is("docker network inspect "):
+		return c.Says(automationNetworkJSON)
+	case c.Is("docker exec " + hostcore.Container + " hq-controller waiting "):
+		out, code := w.queued(c.Args[5:])
+		return c.Exits(code, out, "")
+	case c.Is("nft "):
+		w.loaded = c.Given()
 	}
-	return answer("", 0)
+	return nil
 }
 
 // collect keeps every lent file a container would find, by its path in
@@ -203,13 +199,13 @@ func (w *worker) run(t *testing.T) [][]string {
 		t.Fatal(err)
 	}
 	var ran [][]string
-	for _, call := range w.calls {
+	for _, call := range w.Calls() {
 		if runsContainer(call) {
 			ran = append(ran, call[1:])
 		}
 	}
 	if len(ran) == 0 {
-		t.Fatalf("no container ran: %q", w.calls)
+		t.Fatalf("no container ran: %q", w.Calls())
 	}
 	return ran
 }
@@ -312,7 +308,7 @@ func TestAPassStartsOnlyTheWorkersHQHoldsWorkFor(t *testing.T) {
 				t.Fatal(err)
 			}
 			var ran []string
-			for _, call := range w.calls {
+			for _, call := range w.Calls() {
 				if runsContainer(call) {
 					ran = append(ran, environment(call)["HQ_AUTOMATION_PROFILE"])
 				}
@@ -335,20 +331,16 @@ func TestTheWorkerReachesOnlyItsConnectionsBeyondPublicAddresses(t *testing.T) {
 	ran := w.run(t)
 
 	var order []string
-	for _, call := range w.calls {
+	for _, call := range w.Calls() {
 		order = append(order, call[0]+" "+call[1])
 	}
 	if !slices.Equal(order, []string{"docker image", "docker exec", "docker network", "nft -f", "docker run", "docker run"}) {
-		t.Fatalf("ran %q", w.calls)
-	}
-	loaded, err := os.ReadFile(filepath.Join(w.root, "loaded.nft"))
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ran %q", w.Calls())
 	}
 	want := automationEgress
 	want.reach = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:22"), netip.MustParseAddrPort("198.51.100.7:7722")}
-	if string(loaded) != want.load() {
-		t.Errorf("nft was given\n%s", loaded)
+	if w.loaded != want.load() {
+		t.Errorf("nft was given\n%s", w.loaded)
 	}
 	for _, args := range ran {
 		if network := args[slices.Index(args, "--network")+1]; network != AutomationNetwork {
@@ -490,16 +482,16 @@ func TestTheWorkersTokenIsKeptCurrent(t *testing.T) {
 func TestAWorkerPastItsBoundIsRemoved(t *testing.T) {
 	w := newWorker(t)
 	w.a.Bound = 50 * time.Millisecond
-	w.docker = "exec sleep 60"
+	w.docker = hosttest.Call.Hangs
 
 	err := w.a.Run(context.Background())
 
 	if err == nil {
 		t.Fatal("a worker past its bound ended well")
 	}
-	last := w.calls[len(w.calls)-1]
-	if !slices.Equal(last, []string{"docker", "rm", "--force", "--volumes", w.calls[len(w.calls)-2][slices.Index(w.calls[len(w.calls)-2], "--name")+1]}) {
-		t.Errorf("the container was left: %q", w.calls)
+	last := w.Calls()[len(w.Calls())-1]
+	if !slices.Equal(last, []string{"docker", "rm", "--force", "--volumes", w.Calls()[len(w.Calls())-2][slices.Index(w.Calls()[len(w.Calls())-2], "--name")+1]}) {
+		t.Errorf("the container was left: %q", w.Calls())
 	}
 }
 
@@ -543,8 +535,8 @@ func TestNoWorkerStartsWithoutWhatItNeeds(t *testing.T) {
 			if fails != (err != nil) {
 				t.Errorf("Run returned %v", err)
 			}
-			if slices.ContainsFunc(w.calls, runsContainer) {
-				t.Errorf("a worker ran: %q", w.calls)
+			if slices.ContainsFunc(w.Calls(), runsContainer) {
+				t.Errorf("a worker ran: %q", w.Calls())
 			}
 		})
 	}

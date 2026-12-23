@@ -1,45 +1,96 @@
 """The analytics page. A delivery adapter and nothing else.
 
 Every number here is computed in ``services``; this chooses the
-window, asks once, and renders. Nothing is joined or summed in a template.
+window, asks once, and says what it answered.
 """
 
-from typing import override
+from datetime import timedelta
+from functools import cached_property
+from typing import Any, override
 
 from django.views.generic import TemplateView
 
-from hq.domains.analytics.services import DEFAULT_WINDOW_DAYS, overview
+from hq.domains.analytics.services import DEFAULT_WINDOW_DAYS, WINDOWS, overview
+from hq.platform.application.moments import Span, when_range
+from hq.platform.application.page_body import Band, Choice, Empty, Section, Switch
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.tables import Fact
+from hq.platform.application.short_lists import shares
+from hq.platform.application.tables import Cell, Fact
+from hq.platform.application.ui import counted
+from hq.platform.application.url_query import with_query
 
 # Each vital by the name a reader knows it by, its abbreviation after it.
 VITAL_NAMES = {"lcp": "Loading (LCP)", "inp": "Responsiveness (INP)", "cls": "Layout shift (CLS)"}
 
 
 class AnalyticsOverviewView(PageMixin, TemplateView):
-    template_name = "analytics/overview.html"
     page_title = "Analytics"
     # Visits are read by an action of the Cloudflare API connection, not a reading.
     page_reads = ("cloudflare_api",)
 
-    @override
-    def get_context_data(self, **kwargs):
+    @cached_property
+    def found(self) -> dict[str, Any]:
         try:
-            days = int(self.request.GET.get("days", DEFAULT_WINDOW_DAYS))
-        except TypeError, ValueError:
+            return overview(days=int(self.request.GET.get("days", DEFAULT_WINDOW_DAYS)))
+        except ValueError:
             # An unreadable window is the default window, not an error page.
             # The value comes from a link, and a mistyped one should still show
             # the operator their traffic.
-            days = DEFAULT_WINDOW_DAYS
-        context = super().get_context_data(**kwargs) | overview(days=days)
+            return overview()
+
+    @override
+    def status(self):
+        """The window the readings cover, how they were sampled and how old they are."""
+
+        found = self.found
+        if not found["latest"]:
+            return ()
+        totals, coverage, sampled = found["totals"], found["coverage"], found["totals"]["sample_interval"]
+        return (
+            when_range(totals["start"], totals["end"]),
+            f"estimated from 1 in {counted(sampled, 'visit')}" if sampled > 1 else None,
+            Cell.reading(reading=found["reading"]) if found["reading"].said else None,
+            f"{coverage['covered_days']} of {Span(timedelta(days=coverage['expected_days']))} read so far, the rest still loading"
+            if coverage["expected_days"] and not coverage["complete"]
+            else None,
+        )
+
+    @override
+    def body(self):
+        found = self.found
+        if not found["latest"]:
+            return (Empty("No visits recorded yet."),)
         # Page speed is three rates or, with no visit measured, one sentence.
-        vitals = context.get("vitals", {})
-        if any(metric["percent"] is not None for metric in vitals.values()):
-            context["speeds"] = [
-                Fact(VITAL_NAMES.get(key, key.upper()), metric["said"])
-                if metric["percent"] is not None
-                else Fact(VITAL_NAMES.get(key, key.upper()), "–", "Not enough visits to measure")
-                for key, metric in vitals.items()
-            ]
-        context["page_aside"] = "analytics/_window.html"
-        return context
+        measured = any(metric["percent"] is not None for metric in found["vitals"].values())
+        return (
+            Switch(
+                "Reporting window",
+                tuple(
+                    Choice(label, with_query("", {"days": days}), current=days == found["days"])
+                    for days, label in WINDOWS
+                ),
+            ),
+            Section("Traffic", Band(found["kpis"], size="large")),
+            *(
+                Section(
+                    each["label"],
+                    shares(each["label"], ((row["value"], row["pageviews"]) for row in each["rows"]))
+                    if each["rows"]
+                    else Empty("No visits in this window."),
+                    counted=False,
+                )
+                for each in found["breakdowns"]
+            ),
+            Section(
+                "Page speed",
+                Band(tuple(_speed(VITAL_NAMES[key], metric) for key, metric in found["vitals"].items()))
+                if measured
+                else Empty("Not enough visits to measure."),
+            ),
+        )
+
+
+def _speed(name: str, metric: dict[str, Any]) -> Fact:
+    if metric["percent"] is None:
+        return Fact(name, "–", "Not enough visits to measure")
+    return Fact(name, metric["said"])

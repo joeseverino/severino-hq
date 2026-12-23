@@ -24,10 +24,7 @@ func lockOf(ids ...string) string {
 // next carrying carries and declaring retired (nil: ships no declaration).
 func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, *handover, error) {
 	t.Helper()
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
+	f := released(t)
 	nextFiles := map[string]string{ExtensionLock: lockOf(carries...)}
 	if retired != nil {
 		data, _ := json.Marshal(retired)
@@ -116,10 +113,7 @@ func TestTheFirstReleaseHasNothingToKeep(t *testing.T) {
 }
 
 func TestAnImageWhoseExtensionsCannotBeReadIsRefused(t *testing.T) {
-	f := newFakeHost(t)
-	if err := f.machine.Record(running); err != nil {
-		t.Fatal(err)
-	}
+	f := released(t)
 	f.files = map[string]map[string]string{
 		running: {ExtensionLock: lockOf("example.alpha")},
 		next:    {ExtensionLock: `{"plugins": "not a list"}`},

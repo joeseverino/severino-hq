@@ -152,7 +152,7 @@ class RecordPageTests(TestCase):
                 tones = {
                     element.words: {tone for tone in element.classes if tone.startswith("tone-")}
                     for element in page
-                    if "toned" in element.classes and any(outer is line for outer in element.ancestors)
+                    if "toned" in element.classes and any(outer is line.ancestors[-1] for outer in element.ancestors)
                 }
 
                 self.assertTrue(status.detail)

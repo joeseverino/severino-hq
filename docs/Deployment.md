@@ -17,7 +17,7 @@ waits on a schedule.
 
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
-| **CI** (`ci.yml`) | every pull request and push to `main` | Lint, Test, Browser, Scan and Build (build, boot healthy, publish and sign the host image and the automation worker's image built beside it, and attest their SBOMs), each running the task of its name. On a pull request, Build verify and the composition run beside them, then **Ready**, which passes only when every job did. On `main`, **Release**, which starts Compose |
+| **CI** (`ci.yml`) | every pull request and push to `main`; a push to a `trial/` branch, for Lint, Test and Browser alone ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build, boot healthy, publish and sign the host image and the automation worker's image built beside it, and attest their SBOMs), each running the task of its name. On a pull request, Build verify and the composition run beside them, then **Ready**, which passes only when every job did. On `main`, **Release**, which starts Compose |
 | **Compose** (`compose.yml`) | CI on a pull request (verify only); CI's Release on `main`; an extension's admission; a person | the host image plus every admitted extension, verified as one application, pinning the worker image CI built beside the host image; on `main`, published and signed with that worker image, and both SBOMs attested |
 | **Check extensions** (`extensions.yml`) | Compose on a pull request; an extension pull request's dispatch | each extension's checks against the host, and the change's extension branches composed onto the host image as a verify-only candidate; for an extension pull request, every package its repository admits checked too, and the result as HQ's check on its head, which that merge's admission stands on ([Cordon admission](Plugins.md#cordon-admission)) |
 | **Deploy** (`deploy.yml`) | Compose, once it has published; a person, to redeploy or roll back | waits for approval in the `production` environment, then deploys on the self-hosted runner |
@@ -226,9 +226,9 @@ that reruns it and its failed tests or last lines
 appear as soon as the step ends, before its log can be read. A step shows ten,
 so past that the last one names the rest. `mise run audit:ci-timings RUN_ID` prints where a run's
 time went: each job's and step's seconds, the jobs on its critical path, and
-under each test job the CPU it drew, the share the host's other guests took
-(steal) and each heavy task's wall and CPU time, so a slow run reads as a
-slower machine, a contended one or more work.
+under each test job the CPU it drew and the share the host's other guests
+took (steal), so a slow run reads as a slower machine, a contended one or more
+work.
 
 Every log is public, so each failure is reported at two levels:
 
@@ -916,13 +916,11 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_TEST_MARKERS` | development | the directory a test run keeps the controller's doorbells in |
 | `SEVERINO_TEST_BUILDS` | development | the directory a test run builds programs into |
 | `SEVERINO_TEST_LEAK_LEDGER` | development | the file parallel test workers record leaked resources in |
-| `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off; a measured run of tests with no progress for twice it is stopped |
-| `HQ_TEST_MARKS` | development | the folder each test process leaves the test it last began in, for the measurer that stops a run with no progress; set by `tools/lib/measured` |
-| `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` or `firefox` |
+| `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off |
+| `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
-| `HQ_TEST_RECORD` | development | when set, a test run under coverage keeps each class's lines under its test module's name, the record fast selects tests by; set by the suite on GitHub (`mise-tasks/test/suite`) |
 | `HQ_TEST_PROFILES` | development | the folder each test process writes one profile per test class into, for the report `mise run test --profile` prints; set by the test runner |
 
 ## Network exposure

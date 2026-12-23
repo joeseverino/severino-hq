@@ -8,19 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // checkHost is a deploy host as the previous release left it, answering a
 // check the way systemd and sudo would.
 type checkHost struct {
+	hosttest.Programs
 	t       *testing.T
 	checker *Checker
 	out     bytes.Buffer
@@ -62,13 +62,12 @@ func newCheckHost(t *testing.T) *checkHost {
 		workerd: WorkerdReports}
 	lib := filepath.Join(root, "lib")
 	config := filepath.Join(root, "host.json")
-	if err := os.WriteFile(config, []byte(hostJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, config, hostJSON)
+	h.Answer = h.answer
 	h.checker = &Checker{
 		Lib: lib, RootUID: uint32(os.Getuid()),
 		FreeBytes: DeployFreeBytes, Free: func(string) (uint64, error) { return h.free, nil },
-		Command: h.command, Units: h, Out: &h.out,
+		Command: h.Command, Units: h, Out: &h.out,
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
@@ -129,38 +128,29 @@ func (h *checkHost) Unit(_ context.Context, name string) (Unit, error) {
 
 func (h *checkHost) Loaded(context.Context, string) ([]string, error) { return nil, nil }
 
-func (h *checkHost) command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	call := strings.Join(append([]string{name}, args...), " ")
-	answer := func(out string, code int) *exec.Cmd {
-		return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
-	}
+func (h *checkHost) answer(c hosttest.Call) error {
 	switch {
-	case name == "sudo" && args[0] != "-n":
-		h.t.Errorf("a sudo that could prompt: %s", call)
-	case name == h.checker.Workerd:
-		return answer(h.workerd+"\n", 0)
-	case strings.HasPrefix(call, "docker inspect --format "):
-		if h.webGone {
-			return answer("Error: No such object: severino-hq\n", 1)
-		}
-		return answer(h.web+"\n", 0)
-	case strings.HasPrefix(call, "sudo -n nft list") && h.nftDenied:
-		return answer("sudo: a password is required\n", 1)
-	case call == "sudo -n nft list tables":
-		return answer(h.tables, 0)
-	case call == "sudo -n nft list table inet "+EgressTable:
-		return answer(h.table, 0)
-	case strings.HasSuffix(call, "/deploy/bin/hq-host verify"):
-		switch {
-		case h.password:
-			return answer("sudo: a password is required\n", 1)
-		case h.verifyErr:
-			return answer(h.verify, 1)
-		}
-		return answer(h.verify, 0)
+	case c.Args[0] == "sudo" && c.Args[1] != "-n":
+		h.t.Errorf("a sudo that could prompt: %s", c.Line)
+	case c.Args[0] == h.checker.Workerd:
+		return c.Says(h.workerd + "\n")
+	case c.Is("docker inspect --format ") && h.webGone:
+		return c.Fails("Error: No such object: severino-hq\n")
+	case c.Is("docker inspect --format "):
+		return c.Says(h.web + "\n")
+	case c.Is("sudo -n nft list") && h.nftDenied, strings.HasSuffix(c.Line, "/deploy/bin/hq-host verify") && h.password:
+		return c.Fails("sudo: a password is required\n")
+	case c.Line == "sudo -n nft list tables":
+		return c.Says(h.tables)
+	case c.Line == "sudo -n nft list table inet "+EgressTable:
+		return c.Says(h.table)
+	case strings.HasSuffix(c.Line, "/deploy/bin/hq-host verify") && h.verifyErr:
+		return c.Exits(1, h.verify, "")
+	case strings.HasSuffix(c.Line, "/deploy/bin/hq-host verify"):
+		return c.Says(h.verify)
 	}
-	h.t.Errorf("ran %s", call)
-	return answer("", 127)
+	h.t.Errorf("ran %s", c.Line)
+	return c.Exits(127, "", "")
 }
 
 func (h *checkHost) check(want int) string {
@@ -400,9 +390,7 @@ func TestTheRunningWebHoldsItsKeyAsHostJSONNamesNow(t *testing.T) {
 	h.says(h.check(CheckFailed), "without the signer's socket")
 
 	withoutSigner, _, _ := strings.Cut(hostJSON, ",\n  \"signer\"")
-	if err := os.WriteFile(h.checker.HostConfig, []byte(withoutSigner+"\n}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, h.checker.HostConfig, withoutSigner+"\n}\n")
 	h.says(h.check(CheckFailed), restart)
 	h.web = ClientKeyEnv + "=" + ClientKeyInFile
 	h.check(CheckReady)
@@ -417,8 +405,6 @@ func TestTheRunningWebHoldsItsKeyAsHostJSONNamesNow(t *testing.T) {
 func TestAHostJSONThisReleaseDoesNotReadFailsTheCheck(t *testing.T) {
 	h := newCheckHost(t)
 	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
-	if err := os.WriteFile(h.checker.HostConfig, []byte(later), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, h.checker.HostConfig, later)
 	h.says(h.check(CheckFailed), "a_later_release")
 }

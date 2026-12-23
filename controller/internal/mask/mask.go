@@ -33,7 +33,9 @@ const Redacted = "[redacted]"
 const minimum = 4
 
 var (
-	mu      sync.Mutex
+	mu sync.Mutex
+	// values is each value learned, and learned every form of each.
+	values  = map[string]bool{}
 	learned = map[string]bool{}
 	// replacer strikes every form of every learned value; nil until one is.
 	replacer atomic.Pointer[strings.Replacer]
@@ -41,11 +43,16 @@ var (
 
 // Learn adds values to those struck from everything the process writes from
 // now on. An empty or short value is ignored.
-func Learn(values ...string) {
+func Learn(secrets ...string) {
 	mu.Lock()
 	defer mu.Unlock()
 	grew := false
-	for _, value := range values {
+	for _, value := range secrets {
+		// Every request learns the credential it carries, nearly always again.
+		if values[value] {
+			continue
+		}
+		values[value] = true
 		for _, form := range forms(value) {
 			if !learned[form] {
 				learned[form] = true

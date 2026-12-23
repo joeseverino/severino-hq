@@ -1,0 +1,18 @@
+#!/bin/sh
+#MISE description="Each shell file parses and passes shellcheck, and lists a run's jobs page by page: the files handed, or every one"
+#MISE hide=true
+#MISE tags=["fast"]
+#MISE sources=["**/*"]
+#MISE outputs=[]
+#USAGE arg "[files]..." var=#true help="Only the shell files among these, as fast hands it the files a change touched; none reads the whole tree"
+set -eu
+# mise hands the words over shell-quoted, one word each.
+eval "set -- ${usage_files:-}"
+# Through a file, so a failed listing fails the gate.
+sources="$(mktemp)"
+trap 'rm -f "${sources}"' EXIT
+failed=0
+uv run python -m tools.gate.shell_sources "$@" >"${sources}" || failed=1
+# A file that does not parse in the dialect its first line names fails shellcheck.
+[ ! -s "${sources}" ] || shellcheck -x --files-from="${sources}" || failed=1
+exit "${failed}"

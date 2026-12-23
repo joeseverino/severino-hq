@@ -1,6 +1,5 @@
 """A request is one trace under its own id, and with no endpoint nothing of OpenTelemetry loads."""
 
-import json
 import subprocess
 import sys
 from unittest import mock, skipUnless
@@ -11,7 +10,7 @@ from django.urls import reverse
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import operator
-from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
+from hq.platform.core.tests.test_settings_env import REPO_ROOT, answered, subprocess_env
 
 try:
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -36,16 +35,7 @@ print(json.dumps({"minted": minted, "inside": inside, "after": tracing.trace_id(
 
 class UntracedTests(SimpleTestCase):
     def test_with_no_endpoint_a_traced_request_loads_nothing_of_opentelemetry(self):
-        result = subprocess.run(
-            [sys.executable, "-c", UNTRACED],
-            cwd=REPO_ROOT,
-            env=subprocess_env(drop=(ENDPOINT,)),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        )
-        ran = json.loads(result.stdout)
+        ran = answered(UNTRACED, drop=(ENDPOINT,))
 
         self.assertEqual(ran["loaded"], [])
         self.assertEqual(ran["inside"], ran["minted"])

@@ -1,13 +1,21 @@
 """A data table is declared (``tables.DataTable``), so its shape is in the HTML on first paint."""
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 from django.template import Context, Template
 from django.test import SimpleTestCase, tag
+from django.utils import timezone
 
+from hq.platform.application.entity_links import EntityLink
+from hq.platform.application.labels import Listed
+from hq.platform.application.markup_testing import texts
+from hq.platform.application.moments import when
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
 from hq.platform.core.part_examples import table
 from hq.platform.core.stylesheets import stylesheet as whole_stylesheet
+from hq.platform.core.testing import render
 
 TEMPLATES = Path(__file__).resolve().parents[4] / "templates"
 
@@ -53,3 +61,22 @@ class TableTagTests(SimpleTestCase):
             runs = table("Runs", ("Name",), *rows, region={"remedy": remedy})
             Template("{% data_table runs %}").render(Context({"runs": runs}))
         self.assertEqual(asked, [True])
+
+
+class ValueOnItsLineTests(SimpleTestCase):
+    def test_a_moment_opens_its_line_with_a_capital_and_follows_words_without_one(self):
+        due = timezone.now() + timedelta(hours=11, minutes=30)
+        cells = Cell(moment=due), Cell(when(due)), Cell("Runs", parts=Listed(Cell(moment=due), join="spaced"))
+        said = ["In 11 hours", "In 11 hours", "Runs in 11 hours"]
+        shown = DataTable("Example runs", tuple(map(Field, "ABC")), (Row(cells),))
+        self.assertEqual(texts(render("{% data_table shown %}", shown=shown), "td")[:3], said)
+        facts = tuple(Fact("Due", cell) for cell in cells)
+        self.assertEqual(texts(render("{% facts items=facts %}", facts=facts), "dd"), said)
+
+    def test_a_dot_stands_between_the_things_a_cell_names(self):
+        from hq.platform.application.tables import links
+
+        things = links(EntityLink(name, f"/example/{name}/") for name in ("example-one", "example-two"))
+        shown = DataTable("Examples", (Field("A"),), (Row((things,)),))
+        drawn = " ".join(texts(render("{% data_table shown %}", shown=shown), "td")[0].split())
+        self.assertEqual(drawn, "example-one · example-two")

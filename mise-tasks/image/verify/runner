@@ -1,13 +1,10 @@
 #!/bin/sh
 #MISE description="The automation worker's image, RUNNER_IMAGE: it runs as the web account with a passwd entry, carries the ssh, git, ansible-runner and ansible-playbook a run needs and no package manager, its entry point refuses a missing setting by name, and smoke:runner's real playbook runs in it"
-#MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
 #MISE depends_post=["image:docker stop"]
 set -eu
-# shellcheck source=tools/lib/heavy-turn.sh
-. ./tools/lib/heavy-turn.sh
 
 # Its own variable, since every image:verify:* check reads IMAGE as the host
 # image. A host image handed over was built elsewhere, so a worker image left

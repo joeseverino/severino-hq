@@ -116,21 +116,12 @@ _SQUEEZE_WHAT_CHANGES = """() => new MutationObserver((changes) => changes.forEa
 })).observe(document.querySelector('main'), { childList: true, subtree: true })"""
 
 
-# A share row as analytics draws it, half full, added to the page for a shot.
-_A_SHARE_ROW = """() => {
-  const list = document.createElement('ol');
-  list.className = 'bar-list';
-  const row = document.createElement('li');
-  row.className = 'bar-row';
+# A share's bar, half full, added to the page for a shot.
+_A_SHARE = """() => {
   const meter = document.createElement('meter');
   meter.className = 'meter';
   Object.assign(meter, { min: 0, max: 100, value: 50 });
-  const label = document.createElement('span');
-  label.className = 'bar-label';
-  label.textContent = 'example';
-  row.append(meter, label);
-  list.append(row);
-  document.querySelector('main').prepend(list);
+  document.querySelector('main').prepend(meter);
 }"""
 
 
@@ -570,7 +561,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         in figures.css)."""
 
         self.open(next(iter(PAGES)), WIDE)
-        self.page.evaluate(_A_SHARE_ROW)
+        self.page.evaluate(_A_SHARE)
         # The page's own shot, which drops the style WebKit adds to take one.
         shot = self.page.screenshot(clip=self.page.locator(self.css(SELECTORS["share_bar"])).first.bounding_box())
         fill = self.page.evaluate(_FILL_ROWS, base64.b64encode(shot).decode())

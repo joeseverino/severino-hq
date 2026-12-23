@@ -27,7 +27,6 @@ from hq.domains.control_plane.providers import (
     record_spec,
     registry_label,
     reported_asks,
-    service_facets,
 )
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
@@ -45,7 +44,7 @@ from .security import Principal
 from .tone import Tone
 lazy from .connections.catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
 lazy from .connections.contracts import ConnectionAbility, ConnectionInstance
-lazy from .connections.rows import connection_rows
+lazy from .connections.rows import offered_rows
 lazy from .connections.setup import MANAGES_FIELD
 lazy from .entity_links import record_name
 lazy from .facts import every_snapshot
@@ -55,6 +54,7 @@ lazy from .infrastructure import (
 )
 lazy from .page_reads import setup_url
 lazy from .resource_operations import ResourceSaved
+lazy from .service_facets import facets_here
 lazy from .ui import ended
 
 # The capabilities that adopt, by name, for the pages that offer them.
@@ -121,7 +121,7 @@ class _Management:
 
     @cached_property
     def _by_provider(self) -> dict[str, list[tuple[str, bool]]]:
-        rows = connection_rows() if self._connections is None else self._connections
+        rows = offered_rows() if self._connections is None else self._connections
         found: dict[str, list[tuple[str, bool]]] = {}
         for row in rows:
             found.setdefault(row.provider, []).append((row.connection_ref, row.manages))
@@ -427,21 +427,21 @@ def unmanaged() -> tuple[Unmanaged, ...]:
             continue
         known = declared.get(snapshot.kind, set())
         ids = bound.get(snapshot.kind, set())
-        for record in snapshot.records:
+        for record in snapshot.loaded:
             spec = record_spec(snapshot.kind, record)
-            if spec is None or str(record.get(provider.provider_id) or "") in ids:
+            if spec is None or (provider.provider_id and str(vars(record).get(provider.provider_id) or "") in ids):
                 continue
             identity = record_identity(snapshot.kind, spec)
             if not identity or identity in known:
                 continue
-            connection_ref = str(record.get("connection_ref", "") or "")
+            connection_ref = record.through
             found.append(
                 Unmanaged(
                     kind=snapshot.kind,
                     identity=identity,
                     hostnames=service_hostnames(snapshot.kind, spec),
                     live=_live(snapshot.kind, spec),
-                    record=dict(record),
+                    record=record.stored(),
                     observed_at=snapshot.observed_at,
                     adoptable=not provider.adoption_gap and (provider.adopts is None or provider.adopts(record)),
                     connection_ref=connection_ref,
@@ -495,7 +495,7 @@ class UnmanagedService:
                 label,
                 by_facet[facet_id][0][1] if facet_id in by_facet else "",
             )
-            for facet_id, label in service_facets()
+            for facet_id, label in facets_here()
         )
 
 

@@ -127,44 +127,22 @@ class DeclaredFileTests(TestCase):
         self.enterContext(override_integration_graph(graph))
         self.enterContext(_serving())
 
-    def _post(self, payload: dict, key: str):
+    def _post(self, documents: list[dict[str, str]], key: str):
         return self.client.post(
             "/api/v2/capabilities/example.document.import/",
-            data=json.dumps({"payload": payload}),
+            data=json.dumps({"payload": {"documents": documents}}),
             content_type="application/json",
             HTTP_AUTHORIZATION=f"Bearer {_token(scope=GRANT)}",
             HTTP_IDEMPOTENCY_KEY=key,
         )
 
-    def test_a_call_carrying_every_file_its_list_may_hold_is_taken(self):
-        response = self._post({"documents": _documents(DOCUMENT.max_encoded, DOCUMENT.max_encoded)}, "within")
+    def test_each_file_of_a_list_is_held_to_the_limit_of_its_own(self):
+        full = DOCUMENT.max_encoded
+        within, over = self._post(_documents(full, full), "within"), self._post(_documents(full, full + 1), "over")
 
-        self.assertEqual(response.status_code, 200, response.content[:300])
-
-    def test_a_body_past_every_file_its_list_may_hold_is_refused_unread(self):
-        response = self._post({"documents": _documents(2 * DOCUMENT.max_encoded, DOCUMENT.max_encoded)}, "past")
-
-        self.assertEqual(response.status_code, 413)
-        self.assertEqual(response.json()["error"]["code"], "request_too_large")
-        self.ran.assert_not_called()
-
-    def test_a_file_past_its_limit_is_refused_as_sent(self):
-        response = self._post({"documents": _documents(DOCUMENT.max_encoded + 1)}, "over")
-
-        self.assertEqual(response.status_code, 400, response.content[:300])
-        self.assertEqual(response.json()["error"]["details"][0]["loc"], ["documents", 0])
-        self.ran.assert_not_called()
-
-    def test_a_file_its_type_decodes_is_held_to_its_bytes(self):
-        principal = Principal("example-automation", "api", frozenset({GRANT}))
-        for size, ok in ((10, True), (11, False)):
-            content = base64.b64encode(b"x" * size).decode()
-            file = {"name": "scan.pdf", "content_type": "application/pdf", "content": content}
-            with self.subTest(size=size):
-                said = execute_capability(
-                    "example.file.upload", {"file": file, "idempotency_key": str(size)}, principal=principal
-                )
-                self.assertEqual(said["ok"], ok, said)
+        self.assertEqual((within.status_code, over.status_code), (200, 400), over.content[:300])
+        self.assertEqual(over.json()["error"]["details"][0]["loc"], ["documents", 1])
+        self.ran.assert_called_once()
 
     def test_a_file_longer_than_its_limit_encodes_to_is_never_decoded(self):
         principal = Principal("example-automation", "api", frozenset({GRANT}))

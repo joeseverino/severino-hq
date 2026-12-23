@@ -7,8 +7,10 @@ import threading
 
 from asgiref.sync import sync_to_async
 from django.db import connection, connections
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
+from .. import outbound
+from ..outbound_allowed import allowed
 from ..outside_requests import thread_of_its_own
 
 
@@ -35,3 +37,10 @@ class ThreadOfItsOwnTests(TestCase):
         self.assertEqual(len({first, second, threading.get_ident()}), 3)
         self.assertIsNone(first_connection.connection)
         self.assertIsNone(second_connection.connection)
+
+
+class ReachTests(SimpleTestCase):
+    def test_a_request_waits_on_nothing_outside_but_by_an_exception_somebody_declared(self):
+        self.assertEqual(outbound.mode(), outbound.REFUSE)
+        with self.assertRaises(ValueError), allowed("because-i-say-so"):
+            pass

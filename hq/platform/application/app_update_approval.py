@@ -172,8 +172,8 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
                 for update in updates
                 for pin in update.pins
             ],
-            "fixes": sorted({str(each.get("id", "")) for update in updates for each in update.fixes}),
-            "brings": sorted({str(each.get("id", "")) for update in updates for each in update.brings}),
+            "fixes": sorted({each.id for update in updates for each in update.fixes}),
+            "brings": sorted({each.id for update in updates for each in update.brings}),
             "then": then,
         },
         again=True,
@@ -237,6 +237,11 @@ def _releases(before: Any, after: Any) -> tuple[str, str]:
 
 
 def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
+    """What ``manifest`` is run with: GitHub's commit ``revision``, refused
+    where it is none, since a playbook's own input may take any text."""
+
+    if not _COMMIT.fullmatch(revision):
+        raise PolicyError("GitHub reported no commit to apply, so nothing ran.")
     try:
         return manifest.input_type.model_validate({REVISION: revision}).model_dump(mode="json")
     except ValidationError as refused:
@@ -556,8 +561,6 @@ def apply_merged(merge: OperationRequest) -> dict[str, str]:
     cadence.ask(reads=REPOSITORY_KINDS, subject=named_by(merge).get("repository", ""))
     # GitHub's sha is the one value the approval did not fix.
     sha = _merge_commit(merge)
-    if not _COMMIT.fullmatch(sha):
-        raise PolicyError("GitHub reported no commit for the merge, so nothing was applied.")
     manifest, hosts = _approved_playbook(handed(merge))
     # The apply is its approver's while they may still run it.
     may_run(manifest, held_now(acting_for(merge)))
@@ -597,6 +600,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Approve update",
             verb="Approve",
             wants="merge and apply an app update",
+            tools=("github_app",),
         ),
         CapabilitySpec(
             APPLY,
@@ -619,6 +623,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Apply update",
             verb="Apply",
             wants="apply an app update",
+            tools=("github_app",),
         ),
     )
 

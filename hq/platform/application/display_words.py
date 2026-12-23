@@ -84,6 +84,12 @@ def _machine_text(text: str, *, label: bool = False) -> str:
     return "a field's name" if label and _KEY.fullmatch(text) else ""
 
 
+def reads_as_words(text: str) -> bool:
+    """Whether a page may show ``text`` as words of HQ's own."""
+
+    return not _machine_text(text)
+
+
 def in_words(text: str, where: str, *, label: bool = False) -> None:
     """Refuse ``text``, held at ``where``, when a machine wrote in it (``refused``)."""
 

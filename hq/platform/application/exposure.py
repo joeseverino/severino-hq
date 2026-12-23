@@ -13,7 +13,8 @@ from ipaddress import ip_address
 from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
+lazy from hq.domains.control_plane.observations.cloudflare import AccessAppRecord
+lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND, HostPerimeterRecord
 
 from .absence import NOT_CHECKED
 from .facts import Subject, readings
@@ -187,13 +188,16 @@ def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(
         # A gate that states no scope for the name (an access list on a proxy
         # host) covers the host it is attached to.
-        (f"{joined.relation}: {joined.title}".rstrip(": "), gated_paths(joined.record, hostname) or ())
+        (
+            f"{joined.relation}: {joined.title}".rstrip(": "),
+            (gated_paths(joined.record, hostname) if isinstance(joined.record, AccessAppRecord) else None) or (),
+        )
         for joined in readings().about(subject)
-        if joined.spec.restricts and joined.hostnames
+        if joined.spec.restricts and joined.on.hostnames
     )
 
 
-def gated_paths(record, hostname: str) -> tuple[str, ...] | None:
+def gated_paths(application: AccessAppRecord, hostname: str) -> tuple[str, ...] | None:
     """The paths a gate's scopes cover on ``hostname``, () when one covers all
     of it, or None when none names it.
 
@@ -203,16 +207,10 @@ def gated_paths(record, hostname: str) -> tuple[str, ...] | None:
     Cloudflare Access matches it, wildcards included.
     """
 
-    scopes = [str(item) for item in (record.get("domain"), *(record.get("domains") or ())) if item]
-    paths = []
-    for scope in scopes:
-        host, _, path = scope.partition("/")
-        if not access_covers(host, hostname):
-            continue
-        if path in ("", "*"):
-            return ()
-        paths.append(f"/{path}")
-    return tuple(paths) or None
+    host, _, path = application.domain.partition("/")
+    if not host or not access_covers(host, hostname):
+        return None
+    return () if path in ("", "*") else (f"/{path}",)
 
 
 def public_name(route: Route) -> bool:
@@ -304,10 +302,7 @@ def publicly_answering(addresses: Iterable[str]) -> frozenset[int]:
 
     subject = Subject.of(addresses=tuple(address for address in addresses if address))
     return frozenset(
-        int(port)
-        for joined in readings().about(subject, kinds=(PERIMETER_KIND,))
-        for port in joined.record.get("answered_publicly") or ()
-        if str(port).isdigit()
+        port for record in readings().records(HostPerimeterRecord, subject) for port in record.answered_publicly
     )
 
 
@@ -352,13 +347,11 @@ def listening_ports(item) -> tuple[int, ...]:
     if not _on_host_network(item):
         return item.running.ports
     taken = published_ports().get(item.machine.name, frozenset())
-    return tuple(
-        port for port in (int(port) for port in (item.runtime or {}).get("exposed_ports") or ()) if port not in taken
-    )
+    return tuple(port for port in item.runtime.exposed_ports if port not in taken) if item.runtime else ()
 
 
 def _on_host_network(item) -> bool:
-    return ((item.runtime or {}).get("network_mode") or item.running.network_mode) == "host"
+    return ((item.runtime and item.runtime.network_mode) or item.running.network_mode) == "host"
 
 
 def _binds_every_address(host_ip: str) -> bool:
@@ -386,10 +379,9 @@ def published_ports() -> dict[str, frozenset[int]]:
             item.running.ports
             if runtime is None
             else (
-                int(binding["host_port"])
-                for binding in runtime.get("port_bindings") or ()
-                if _binds_every_address(str(binding.get("host_ip", "") or ""))
-                and str(binding.get("host_port", "")).isdigit()
+                int(binding.host_port)
+                for binding in runtime.port_bindings
+                if _binds_every_address(binding.host_ip) and binding.host_port.isdigit()
             )
         )
         found.setdefault(item.machine.name, set()).update(ports)

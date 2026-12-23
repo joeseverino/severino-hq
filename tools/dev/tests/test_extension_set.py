@@ -194,15 +194,6 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.assertEqual(picked.sources, (str(chosen / "packages/alpha/src"),))
         self.assertNotIn("pass/x", picked.said)
 
-    def test_the_tree_a_gate_was_sent_composes_the_set_it_was_sent_with_as_it_stands(self):
-        # The second machine's copy: detached, beside the extension tree the sender picked, at another API.
-        self.git(self.host, "switch", "-q", "--detach", "pass/x")
-        self.environ["HQ_GATE_SENT"] = self.git(self.host, "rev-parse", "HEAD^{tree}")
-        picked = self.picked()
-        self.assertEqual(picked.sources, (str(self.extensions / "packages/alpha/src"),))
-        self.assertEqual(picked.plugins, ("example_alpha.plugin:plugin",))
-        self.assertEqual(picked.commits, (f"extensions at {self.git(self.extensions, 'rev-parse', 'HEAD')[:12]}",))
-
     def test_a_pushed_branch_composes_the_branch_of_its_own_name_or_the_default(self):
         # A pull request's head made from pass/x, so pass/x is the host branch it is nearest.
         self.git(self.host, "switch", "-q", "-c", "fix/y", "pass/x")

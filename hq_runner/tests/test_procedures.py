@@ -13,6 +13,9 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from hq_runner.claim import Refused
+from hq_runner.procedures import Project, resolver
+
 from .remote import REPOSITORY, Remote
 
 PLAY = "- hosts: all\n  gather_facts: false\n  tasks: []\n"
@@ -20,8 +23,6 @@ PLAY = "- hosts: all\n  gather_facts: false\n  tasks: []\n"
 
 class ResolverTestCase(unittest.TestCase):
     def setUp(self):
-        from hq_runner.procedures import Project
-
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.root = Path(root.name)
@@ -31,13 +32,9 @@ class ResolverTestCase(unittest.TestCase):
         self.project = Project(REPOSITORY, origin=self.remote.origin)
 
     def resolve(self, revision: str, playbook: str = "playbooks/check.yml", **options):
-        from hq_runner.procedures import resolver
-
         return resolver(self.project, self.scratch, **options)("example.check", revision, playbook)
 
     def refused(self, revision: str, playbook: str = "playbooks/check.yml") -> str:
-        from hq_runner.claim import Refused
-
         with self.assertRaises(Refused) as caught:
             self.resolve(revision, playbook)
         return caught.exception.reason
@@ -63,21 +60,18 @@ class FetchTests(ResolverTestCase):
         self.assertEqual(head, reviewed)
         self.assertTrue(procedure.project_dir.is_relative_to(self.scratch.resolve()))
 
-    def test_a_commit_the_repository_does_not_have_is_refused(self):
-        self.remote.commit({"playbooks/check.yml": PLAY})
-
-        self.assertEqual(self.refused("0123456789abcdef0123456789abcdef01234567"), "FetchFailed")
-
-    def test_an_id_that_names_a_tag_rather_than_its_commit_is_refused_as_another_tree(self):
-        self.remote.commit({"playbooks/check.yml": PLAY})
-        tag = self.remote.tag("v1")
-
-        self.assertEqual(self.refused(tag), "RevisionMismatch")
-
-    def test_a_commit_without_the_playbook_is_refused(self):
-        revision = self.remote.commit({"playbooks/other.yml": PLAY})
-
-        self.assertEqual(self.refused(revision), "NotInstalled")
+    def test_an_id_that_is_not_a_commit_of_the_repository_holding_the_playbook_is_refused(self):
+        without = self.remote.commit({"playbooks/other.yml": PLAY})
+        reviewed = self.remote.commit({"playbooks/check.yml": PLAY})
+        for case, revision, reason in (
+            ("one the repository lacks", "0123456789abcdef0123456789abcdef01234567", "FetchFailed"),
+            ("a tag rather than its commit", self.remote.tag("v1"), "RevisionMismatch"),
+            ("one without the playbook", without, "NotInstalled"),
+        ):
+            with self.subTest(case):
+                self.assertEqual(self.refused(revision), reason)
+        self.project = Project(REPOSITORY, origin="ssh://git@example.com")
+        self.assertEqual(self.refused(reviewed), "Unrunnable", "a repository reached by another transport")
 
     def test_the_token_reaches_git_through_its_environment_and_never_its_command_line(self):
         revision = self.remote.commit({"playbooks/check.yml": PLAY})
@@ -101,14 +95,6 @@ class FetchTests(ResolverTestCase):
             headers.append(settings["http.extraHeader"])
         self.assertTrue(headers)
         self.assertTrue(all(header.startswith("Authorization: Basic ") for header in headers))
-
-    def test_a_repository_reached_by_another_transport_is_refused(self):
-        from hq_runner.procedures import Project
-
-        revision = self.remote.commit({"playbooks/check.yml": PLAY})
-        self.project = Project(REPOSITORY, origin="ssh://git@example.com")
-
-        self.assertEqual(self.refused(revision), "Unrunnable")
 
 
 class PlaybookPathTests(ResolverTestCase):

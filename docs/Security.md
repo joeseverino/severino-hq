@@ -108,8 +108,7 @@ it. A viewer opens every page that declares nothing, which is most of HQ, and
 is refused the audit log (`read_audit_log`) and the calendar
 (`read_calendar`).
 
-- A view declares its capability as `required_capability`, a class's attribute
-  or a function view's `hq_sdk.web.capability_required`. A page that declares
+- A view class declares its capability as `required_capability`. A page that declares
   nothing reads under `read` alone, never under nothing, and one that declares it
   empty (`hq_sdk.web.CapabilityRequiredMixin` left as it comes) is never served.
 - The check is `LoginRequiredMiddleware`'s, before the view runs, so a refused
@@ -126,7 +125,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   route, and each of HQ's middleware, as writing nothing or under a named
   `Bound` (the sign-in throttle, the refused-credential coalescing, the
   handshake's session expiry, the arrivals reading, the policy-report cap).
-  `test_write_bounds.py` fails on one that declares nothing.
+  `test_security.py` fails on one that declares nothing.
 - A link to a page is offered only to a person who may open it: the nav, a
   page's head actions and trail, and a remedy each ask `pages.offered`, which
   asks the same rule. `test_offered_links.py` holds every nav item and every
@@ -336,17 +335,21 @@ is refused the audit log (`read_audit_log`) and the calendar
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
-- A session renews with the provider every 15 minutes, which re-resolves the
-  role. It is how a demotion that keeps HQ access takes effect, and how a
-  provider session that expires ends HQ's, since the provider sends no logout
-  for either. A renewal HQ refuses (no admitted group, a token that does not
-  verify) ends the session at once (`HQCallbackView`), rather than leaving it
-  to its 12-hour expiry. Only a page a person opens renews (`HQSessionRefresh`):
-  a background request is sent to its page and a prefetch is refused, so
-  side-by-side renewals cannot overwrite each other's state in a session
-  Django writes whole. An answer whose state the session does not hold uses
-  nothing in it and returns to the page it was for, which renews or signs in
-  again.
+- A session renews with the provider every 15 minutes, in whichever request
+  finds it due (`oidc.HQSessionRenewal`), with the refresh token its sign-in
+  was granted.
+  - Every check of a sign-in runs again (the token, the claims, the role, the
+    same person), which is how a demotion takes effect. Anything refused, by
+    the provider or by HQ, ends the session at once, as does having no
+    refresh token.
+  - HQ never asks for `offline_access`, so the token dies with the provider's
+    session. A provider that does not answer ends a session it has not
+    confirmed for an hour (`oidc.CONFIRMED_WITHIN`).
+  - One request renews, taken by a conditional update, so two never spend one
+    token. A prefetch renews nothing.
+  - The token is kept in a row that goes with its session (`SessionGrant`).
+    No log, page or API answer holds it, and it is no use without HQ's client
+    key.
 - Pocket ID's back-channel logout ends a person's HQ sessions the moment
   Pocket ID ends theirs: it posts the logout token to the events Worker on
   HQ's host, which forwards it whole ([The Worker on HQ's
@@ -408,8 +411,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   Pocket ID's form ranks above ES256; its ML-DSA algorithms are out, since
   PyJWT has none. An ID token for
   several parties is accepted only when HQ's client is its `azp`. Both read the
-  provider's signing keys from the one store HQ reads at start and hourly
-  (`KEYS`), never on a request. A token naming a key not held is refused and
+  provider's signing keys from the one store HQ reads at start and hourly,
+  sooner while it holds none (`KEYS`), never on a request. A token naming a key not held is refused and
   asks for a read, so a sign-in it stops succeeds when the person tries again.
   Pocket ID publishes a key only once it signs with it, so the first agent
   call after an apply changed the API's algorithm asks for a read too,
@@ -564,7 +567,7 @@ is refused the audit log (`read_audit_log`) and the calendar
     Pocket ID trusts a federated credential's issuer by its URL, and the
     subject is what names the client. It lives one minute and carries a random `jti`, which
     the credential's replay protection refuses a second time. A session's
-    silent renewal is a sign-in through the same exchange.
+    renewal proves the client the same way.
   - The provider pins the public half on the client, never a JWKS URL, so
     nothing HQ serves changes what it trusts. The public key reveals nothing
     secret, and `manage.py sign_in_key` prints it without a sign-in, with
@@ -622,8 +625,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   tools it may use.
 - A call refused only because the token lacks a permission its person holds,
   and an agent's token could carry (`agent_grantable`), is `insufficient_scope`,
-  with that permission in `error.details.scope` and a message saying to grant
-  it to the client in Pocket ID and sign in again. On MCP it stays the call's
+  with that permission in `error.details.scope`, the Agents page in
+  `error.details.grant_url`, and a message saying what to do there. On MCP it stays the call's
   tool error (a prompt's or resource's protocol error carries it in
   `data.details.scope`); the machine API answers a 403 whose
   `WWW-Authenticate` is `Bearer realm="Severino HQ",
@@ -652,7 +655,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   "on" never consents for another who signed the same client in, nobody
   replays another's keyed answer, one person's flood leaves another's
   allowance whole, and the Agents page shows a row per person
-  (`test_agent_subject.py`). An audit row names the client, so a client's
+  (`test_agent_access.py`). An audit row names the client, so a client's
   recent activity is the same on each of its rows.
 - Held requests are read by their client, interface and person together,
   including MCP tasks and the action queue. Queued operations keep the same
@@ -790,7 +793,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   `NEEDS_A_PERSON` capabilities in `security.py`) is that person's, found by
   the token's subject as `person_of` finds a device's, and its every act names
   its client. It is still an agent, so it is held where a hold applies and
-  never approves or governs agents (`test_delegated_tokens.py`).
+  never approves or governs agents (`test_token_claims.py`).
 - A machine's own token has no person, so it is refused those three whatever
   Pocket ID granted it, and the catalog lists no command needing one to it.
   `arrange_dashboard`, the dashboard's shared settings (its weather point,
@@ -852,7 +855,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   agent's client given `own_device` in its delegated grant stands as the
   person who signed it in, as their phone does. A device acts only for the
   person its token's subject names, never for anyone else
-  (`test_delegated_tokens.py`).
+  (`test_token_claims.py`).
 - A token's lifetime is the identity provider's to set. HQ requires `exp`,
   `iss` and `aud` and refuses an expired token, with
   `SEVERINO_API_LEEWAY_SECONDS` of clock skew, but sets no maximum lifetime
@@ -978,8 +981,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     past its denial.
   - Only a deployment with no tailnet (no socket: a developer's machine, a
     host without Tailscale) places nothing, and there the client is the finest
-    unit and the client's rules alone apply. The Agents page says which of the
-    two the deployment is (`data-placement`), naming the socket path.
+    unit and the client's rules alone apply. The Agents page's guide has no
+    step that approves a device there.
   - A person's own client (the `device` interface) needs no device
     approval: its standing is already the person's, granted in Pocket ID.
   - A device block refuses that client from that device alone, at once, while

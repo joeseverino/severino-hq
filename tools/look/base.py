@@ -1,30 +1,23 @@
 """A look against a base: the same run in a worktree of the ref with this
-checkout's lens laid over it, what it found read back, and what a page can
-read named as one tree, so a change made while a look draws is said."""
+checkout's lens laid over it, and what it found read back."""
 
 import functools
-import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
 from django.conf import settings
 
-from hq.platform.core.stalls import stall_watch
 from tools import task
 from tools.browser import probes
 from tools.look.asked import _ASKED, _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
-from tools.look.report import (
-    Found,
-    Measured,
-)
-from tools.look.shares import Looked
+from tools.look.report import Found, Measured, read_looked
 from tools.task import PREFIX
 
 # The catalog builds its entries from the shared parts' constructors as it is
@@ -32,8 +25,6 @@ from tools.task import PREFIX
 # looks at every other page: it is read only for a name nothing else is.
 # A composed look's base composes the set its commit can load, picked there.
 lazy from tools.dev import extension_set
-
-# A run the gate sent to its second machine is told so.
 
 # The base's shots, written by the run at the base into this run's folder, so
 # the two sides of a change are read together and outlive the base's worktree.
@@ -48,57 +39,8 @@ BASE_OUT = "base"
 LENS = (Path(probes.__file__).resolve().parent,)
 
 
-# What a page or this look can read, as git pathspecs, so a run names a change
-# to one while it draws (`changed_since`): the whole tree less what neither
-# reads, with the look's own Python and shell added back (`look_reads`). It
-# excludes rather than lists, since pages read files all over the tree (the
-# controller's JSON contracts, a systemd timer): a path an
-# exclusion misses costs a needless line, while one a list misses hides a
-# change to what was drawn. Out are the tests and the tools, lint and type
-# config (pyproject.toml, since uv.lock holds what a request imports), the
-# committed OpenAPI document, which only its drift gate reads (the served one
-# is built from the routes and registries), and the Go controller,
-# a separate program.
-SURVEY_INPUTS = (
-    ".",
-    ":(exclude)docs",
-    ":(exclude,glob)**/tests/**",
-    ":(exclude)tools",
-    ":(exclude)mise-tasks",
-    ":(exclude)mise.fast.toml",
-    ":(exclude)pyproject.toml",
-    ":(exclude)hq/platform/api/hq-api.openapi.json",
-    ":(exclude).github",
-    ":(exclude,glob)controller/**/*.go",
-    ":(exclude,glob)**/*.md",
-    ":(exclude)LICENSE",
-)
-
-
-# The task a look runs in, whose sourced shell files it reads too.
-LOOK_TASK = "mise-tasks/dev/look"
-
-
 # The look itself, which imports every other module of the package.
 LOOK = "tools.look.look"
-_LOOK = LOOK.replace(".", "/") + ".py"
-
-
-_SOURCED = re.compile(r"^\s*\.\s+\./(\S+)", re.MULTILINE)
-
-
-# What a run says last when a file a page reads changed while it ran. Its
-# findings still stand as found, and the gate keeps a verdict whose tree
-# changed under it as no tree's (tools/gate/verdict.py), so it is said rather
-# than failed, and the reader decides from the files named whether to look again.
-TREE_CHANGED = (
-    "the tree changed while dev:look ran ({}): its shots and findings read the tree it began on, {},"
-    " up to each change, so they hold for neither tree, and no survey of either is kept as a pass"
-)
-
-
-# How many of the files that changed it names.
-_CHANGED_NAMED = 5
 
 
 def _commit(ref: str) -> str:
@@ -112,129 +54,6 @@ def _commit(ref: str) -> str:
         changed = subprocess.run([*git, "status", "--porcelain"], capture_output=True, text=True, check=False).stdout
         said += " with uncommitted changes" if changed.strip() else ""
     return said
-
-
-def _snapshot_env(root: Path, store: Path) -> dict[str, str]:
-    """The environment git writes a snapshot of ``root`` in: an index and an
-    object store in ``store``, the checkout's objects read beside them, so the
-    checkout's index and objects are left as they were."""
-
-    objects = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "objects"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    Path(store, "objects").mkdir(parents=True, exist_ok=True)
-    return os.environ | {
-        "GIT_INDEX_FILE": str(Path(store, "index")),
-        "GIT_OBJECT_DIRECTORY": str(Path(store, "objects")),
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects,
-    }
-
-
-def look_reads(root: Path) -> list[str]:
-    """The files `SURVEY_INPUTS` leaves out that a page or this look still
-    runs: the Python this look and every kept module import, with each
-    package's ``__init__.py`` above them, as Ruff's import graph reads them,
-    and the shell files the look's task sources."""
-
-    listed = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *SURVEY_INPUTS],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split("\0")
-    graph = json.loads(
-        subprocess.run(
-            [sys.executable, "-m", "ruff", "analyze", "graph", "--quiet", "."],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    )
-    reached: set[str] = set()
-    todo = [_LOOK, *(p for p in listed if p.endswith(".py"))]
-    while todo:
-        if (path := todo.pop()) in reached:
-            continue
-        reached.add(path)
-        packages = [f"{parent.as_posix()}/__init__.py" for parent in Path(path).parents if parent != Path()]
-        todo += [p for p in (*graph.get(path, ()), *packages) if (root / p).is_file()]
-    shell, task = set(), [LOOK_TASK]
-    while task:
-        if (path := task.pop()) not in shell and (root / path).is_file():
-            shell.add(path)
-            task += _SOURCED.findall((root / path).read_text(encoding="utf-8"))
-    return sorted((reached | shell) - set(listed))
-
-
-def tree_of(root: Path, store: Path | None = None) -> str:
-    """The files a look can read in the checkout at ``root`` (`SURVEY_INPUTS`
-    and `look_reads`) as one git tree id, untracked ones too and none git
-    ignores, so two checkouts that differ in any of them name different trees.
-    It is written into ``store``, kept for `changed_since` to read, or a
-    folder of its own."""
-
-    with ExitStack() as stack:
-        folder = store or Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        env = _snapshot_env(root, folder)
-        git = ["git", "-C", str(root)]
-        subprocess.run([*git, "add", "--all", "--", *SURVEY_INPUTS], env=env, capture_output=True, check=True)
-        own = Path(folder, "look-reads")
-        own.write_text("".join(f":(literal){path}\0" for path in look_reads(root)), encoding="utf-8")
-        subprocess.run(
-            [*git, "add", "--all", f"--pathspec-from-file={own}", "--pathspec-file-nul"],
-            env=env,
-            capture_output=True,
-            check=True,
-        )
-        return subprocess.run([*git, "write-tree"], env=env, capture_output=True, text=True, check=True).stdout.strip()
-
-
-def changed_since(tree: str, root: Path, store: Path) -> list[str]:
-    """The files that differ between ``tree``, the one the run began on, kept in
-    ``store``, and the checkout at ``root`` now: none when it holds still."""
-
-    now = tree_of(root, store)
-    if now == tree:
-        return []
-    listed = subprocess.run(
-        ["git", "-C", str(root), "diff-tree", "-r", "-z", "--name-only", "--no-renames", tree, now],
-        env=_snapshot_env(root, store),
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return [path for path in listed.split("\0") if path]
-
-
-def tree_changed(tree: str, changed: list[str]) -> str:
-    """What a run whose files ``changed`` under it says last, naming the tree it began on."""
-
-    named = ", ".join(changed[:_CHANGED_NAMED]) + (
-        f" and {len(changed) - _CHANGED_NAMED} more" if len(changed) > _CHANGED_NAMED else ""
-    )
-    return TREE_CHANGED.format(named, tree[:12])
-
-
-def _relay(command: list[str], sink, ref: str, **options) -> None:
-    """Run ``command``, each line it writes kept in ``sink`` and said here as
-    it arrives, after ``ref``, so the base's pass reads apart from this one's
-    and a hang there names its page. The command is killed if this run ends
-    first."""
-
-    with subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **options
-    ) as run:
-        try:
-            for line in run.stdout or ():
-                sink.write(line)
-                print(f"{ref}: {line}", end="", flush=True)
-        except BaseException:
-            run.kill()
-            raise
 
 
 # Run at a base, each module named on its stdin imported and every name it
@@ -336,11 +155,12 @@ def kept_own(
     return sorted(kept)
 
 
+@contextmanager
 def look_at(
     ref: str, rule: str, clock_at: float, narrow: Callable[[Path, list[str], dict[str, str], str], str] | None = None
-) -> tuple[Found, Measured, Found, list[str]]:
-    """What this run finds, measures and hears go wrong, looked for at ``ref``: the same
-    task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
+) -> Iterator[Future[tuple[Found, Measured, Found, list[str]]]]:
+    """What this run finds, measures and hears go wrong, looked for at ``ref`` while
+    the block runs, whose end stops it: the same task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
     over it and this checkout's Playwright, so both are judged alike in one engine and the base
     draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
@@ -361,7 +181,7 @@ def look_at(
     try:
         with task.worktree(commit, checkout, lint_tools=True) as tree:
             task.overlay(tree, present, deleted, checkout)
-            found, log = tree.parent / "found.json", tree.parent / "look.log"
+            found = tree.parent / "found.json"
             # The kept test database is migrated for this checkout's code, so the base makes its own in its worktree.
             left = {f"{PREFIX}base", "VIRTUAL_ENV", "SEVERINO_TEST_DATABASE_PATH"}
             env = {name: value for name, value in os.environ.items() if name not in left}
@@ -388,15 +208,37 @@ def look_at(
                 print(f"{ref}: {_its_own(kept)}", flush=True)
             if narrow:
                 env[f"{PREFIX}{_ASKED}"] = narrow(tree, shell, env, commit)
-            print(f"Looking at {ref} first, in {tree}", flush=True)
-            # The run there is watched by its own stall watch.
-            with log.open("w", encoding="utf-8") as sink, stall_watch.paused():
+            print(f"Looking at {ref} beside this checkout, in {tree}", flush=True)
+            with (
                 # The command this run was started with, run there by its own environment.
-                _relay([*python, *sys.argv], sink, ref, cwd=tree, env=env)
-            if not found.is_file():
-                raise BaseUnfit(f"its look did not finish ({_why_it_ended(log.read_text(encoding='utf-8'))})")
-            looked = Looked.read(found)
-            return looked.found, looked.measured, looked.errors, kept
+                subprocess.Popen(
+                    [*python, *sys.argv],
+                    cwd=tree,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                ) as run,
+                ThreadPoolExecutor(1) as beside,
+            ):
+
+                def read() -> tuple[Found, Measured, Found, list[str]]:
+                    """Each line it writes said here as it arrives, after ``ref``, then what it found."""
+
+                    said = []
+                    for line in run.stdout or ():
+                        said.append(line)
+                        print(f"{ref}: {line}", end="", flush=True)
+                    if not found.is_file():
+                        raise BaseUnfit(f"its look did not finish ({_why_it_ended(said)})")
+                    return *read_looked(found), kept
+
+                try:
+                    yield beside.submit(read)
+                finally:
+                    # uv hands this on to the run it started, which a kill would leave going.
+                    run.terminate()
     except (task.RefError, RuntimeError, subprocess.CalledProcessError) as broke:
         raise BaseUnfit(f"its worktree could not be set up ({(str(broke).splitlines() or [''])[0]})") from None
 
@@ -405,10 +247,10 @@ def look_at(
 _ENDED = re.compile(r"^(?:[\w.]+(?:Error|Exception|Exit|Interrupt)\b.*|mise run dev:look: .*)$")
 
 
-def _why_it_ended(log: str) -> str:
-    """The last line in a look's ``log`` that says what ended it, or its last line."""
+def _why_it_ended(said: list[str]) -> str:
+    """The last line a look ``said`` of what ended it, or its last line."""
 
-    lines = [line.strip() for line in log.splitlines() if line.strip()]
+    lines = [line.strip() for line in said if line.strip()]
     return next((line for line in reversed(lines) if _ENDED.match(line)), lines[-1] if lines else "it said nothing")
 
 

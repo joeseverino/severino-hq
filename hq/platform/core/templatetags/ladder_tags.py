@@ -47,39 +47,36 @@ def rung_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-slotted(
-    Part(
-        purpose=Purpose.PROBLEMS,
-        name="check_ladder",
-        rules="""
-        **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
-        check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
-        tick and tone are the result's, its summary says the check and the evidence it was read from, a
-        few words, and it opens to why it stands so, what each count names, the rules behind it and what
-        would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
-        it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
-        part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
-        as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
-        draws its checks as rows of it.
+CHECK_LADDER = Part(
+    purpose=Purpose.PROBLEMS,
+    name="check_ladder",
+    rules="""
+    **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
+    check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
+    tick and tone are the result's, its summary says the check and the evidence it was read from, a
+    few words, and it opens to why it stands so, what each count names, the rules behind it and what
+    would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
+    it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
+    part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
+    as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
+    draws its checks as rows of it.
 
-        **A route reads in one direction.** A route is one surface, each stop on one line with its mark
-        on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
-        tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
-        and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
-        to the last one's, with any stop opened. A check names what it was read from right after its
-        statement, or under it where the line is full, and that evidence is shown at every width.
-        *Gate:* the survey's `summaries hiding`.
-        """,
-        example='{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}{% endcheck_ladder %}',
-        partial="partials/_check_ladder.html",
-        about="Checks read down one after another, each a `{% check_rung %}` opening to say why it stands as it does.",
-        options={
-            "route": Option(about="The stops of a route, from where a request starts to where it ends, on one line.")
-        },
-        states=tags.CHECK_LADDER_STATES,
-    ),
-    library=register,
+    **A route reads in one direction.** A route is one surface, each stop on one line with its mark
+    on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
+    tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
+    and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
+    to the last one's, with any stop opened. A check names what it was read from right after its
+    statement, or under it where the line is full, and that evidence is shown at every width.
+    """,
+    example='{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}{% endcheck_ladder %}',
+    partial="partials/_check_ladder.html",
+    about="Checks read down one after another, each a `{% check_rung %}` opening to say why it stands as it does.",
+    options={"route": Option(about="The stops of a route, from where a request starts to where it ends, on one line.")},
+    states=tags.CHECK_LADDER_STATES,
 )
+slotted(CHECK_LADDER, library=register)
+
+
 CHECK_RUNG = Part(
     purpose=Purpose.PROBLEMS,
     name="check_rung",

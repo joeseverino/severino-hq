@@ -23,7 +23,7 @@ files:
   - "tools/browser/**"
   - "tools/look/**"
 ignores:
-  - "hq/platform/application/tests/writers.py"
+  - "hq/platform/application/tests/write_graph.py"
   - "hq/platform/core/tests/django_printers.py"
 utils:
   walks-a-tree:

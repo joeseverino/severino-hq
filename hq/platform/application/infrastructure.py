@@ -36,7 +36,7 @@ lazy from hq.domains.control_plane.providers import last_reported
 from .adoption import Live, live_read, require_writable
 from .approval_subjects import DECLARATIONS, Change, Declaration
 from .checks import require
-from .command_fields import Checked, Choices, Describe, stored_in
+from .command_fields import AmongNow, Checked, Choices, Describe, stored_in
 from .command_target import Target
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import command_adapter
@@ -55,11 +55,12 @@ lazy from .cadence import ask, swept
 lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
-lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
+lazy from .freshness import OUT_OF_DATE, behind, cadence, never_read, record_age
 lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
+lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
@@ -124,11 +125,17 @@ def _declarations() -> TypeAdapter[Any]:
     return TypeAdapter(declared)
 
 
+def _kinds_offered() -> frozenset[str]:
+    """The kinds a record's form offers: those a tool of the install reads, and any HQ holds a record of."""
+
+    return frozenset(kind for kind in PROVIDERS if here((kind,))).union(each.kind for each in declared_resources())
+
+
 @stored_in(ManagedResource)
 @dataclass(frozen=True, slots=True)
 class ManagedResourceCommand:
     key: ManagedResourceKey
-    kind: Annotated[ManagedResourceKind, Field(title="Type")]
+    kind: Annotated[ManagedResourceKind, AmongNow(_kinds_offered), Field(title="Type")]
     spec: Annotated[ManagedResourceSpec, Field(title="Config")]
     enabled: Annotated[
         bool, Field(title="Managed by HQ"), Describe("Whether HQ keeps the live record as it expects.")
@@ -369,6 +376,8 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         going = way.of(subject, resource.key) if way is not None and subject is not None else None
         if going is not None and going.under_way and going.at is not None:
             reason = faults[0].get("reason", "")
+            if going.unread:
+                return _health(ResourceState.STALE, OUT_OF_DATE, reason, ended(going.at.said))
             return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))
         explained = way.explains if way is not None else frozenset()
         fault = next((each for each in faults if each.get("reason") not in explained), faults[0])
@@ -380,7 +389,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     if behind(read_at, kinds_read().get(resource.kind)):
         return _health(ResourceState.UNSEEN, "Not found lately", message="The others of its type have been read since.")
     if (ready := active.get(READY)) is not None:
-        if read_at is None or freshness(resource.kind, read_at).stale:
+        if read_at is None or record_age(resource).stale:
             said = f"HQ reads it every {Span(cadence(resource.kind).every)}."
             return _health(ResourceState.STALE, OUT_OF_DATE, ready.get("reason", ""), said)
         return _health(ResourceState.HEALTHY, "Working", ready.get("reason", ""), ready.get("message", ""))

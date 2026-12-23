@@ -10,11 +10,14 @@ from django.views.generic import TemplateView
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application import approval_review, approvals
-from hq.platform.application.history import ENTRIES, HistoryGroup, chain_url, chains_made
+from hq.platform.application.history import ENTRIES, chain_url, chains_made
+from hq.platform.application.page_body import History, Section, Split
 from hq.platform.application.pages import PageMixin
+from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.run_pages import workflow_for
 from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.tables import Piece
 from hq.platform.core.action_item_views import ActionItemsView
 from hq.platform.core.writes import CommandPress
 
@@ -31,7 +34,6 @@ class HeldRequestView(PageMixin, TemplateView):
     """
 
     required_capability = Capability.READ_AUDIT_LOG
-    template_name = "approvals/request.html"
     page_trail = (NEEDS_YOU,)
 
     held: ApprovalRequest
@@ -57,16 +59,29 @@ class HeldRequestView(PageMixin, TemplateView):
         leads = workflow_for(self.held, user=self.request.user)
         return (*self.page_trail, *(((leads.label, leads.url),) if leads else ()))
 
+    @property
     @override
-    def get_context_data(self, **kwargs):
+    def follows(self) -> str:
+        return "run"
+
+    @property
+    @override
+    def live(self) -> bool:
+        """While the work its approval queued moves."""
+
+        work = self.review["work"]
+        return work is not None and work.live
+
+    @override
+    def body(self):
         steps = chains_made(self.held)
-        return {
-            **super().get_context_data(**kwargs),
-            "approval": self.review,
-            "entries": (HistoryGroup(steps),) if steps else (),
-            "entries_heading": ENTRIES,
-            "entries_url": chain_url(steps[0].events[0].trace) if steps else "",
-        }
+        whole = chain_url(steps[0].events[0].trace) if steps else ""
+        return (
+            Split(
+                Piece(Partial.APPROVAL_CARD, {"entry": self.review}, words=self.get_page_title()),
+                (Section(ENTRIES, History(steps, whole=whole), folded=True),),
+            ),
+        )
 
 
 class ApprovalDecisionView(CommandPress):

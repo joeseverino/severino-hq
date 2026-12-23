@@ -1,9 +1,6 @@
 """The scratch server's sign-in link: routed there alone, for its throwaway account alone, once, briefly."""
 
 import importlib
-import json
-import subprocess
-import sys
 import time
 from unittest import mock
 
@@ -13,7 +10,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import Resolver404, clear_url_caches, resolve, reverse
 
 from hq.config import urls
-from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
+from hq.platform.core.tests.test_settings_env import answered
 
 ACCOUNT = "operator"
 SIGN_IN = "/dev/sign-in/token/"
@@ -36,38 +33,24 @@ print(json.dumps(routed))
 
 
 def routed_under(**env: str) -> bool:
-    result = subprocess.run(
-        [sys.executable, "-c", PROBE],
-        cwd=REPO_ROOT,
-        env=subprocess_env(
-            drop=("HQ_DEV_PROFILE", "HQ_DEV_ACCOUNT", "UVICORN_HOST", "DJANGO_DEBUG"),
-            DJANGO_SECRET_KEY="sign-in-probe-key-0123456789abcdef0123456789abcdef",
-            **env,
-        ),
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
+    return answered(
+        PROBE,
+        drop=("HQ_DEV_PROFILE", "HQ_DEV_ACCOUNT", "UVICORN_HOST", "DJANGO_DEBUG"),
+        DJANGO_SECRET_KEY="sign-in-probe-key-0123456789abcdef0123456789abcdef",
+        **env,
     )
-    if result.returncode != 0:
-        raise AssertionError(result.stderr)
-    return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 class RoutedTests(SimpleTestCase):
-    def test_a_scratch_server_on_loopback_routes_it(self):
-        self.assertTrue(routed_under(**SCRATCH))
-
-    def test_no_other_server_routes_it(self):
-        for name, env in {
-            "dev": {**SCRATCH, "HQ_DEV_PROFILE": "secure", "DJANGO_DEBUG": "0"},
-            "production": {"DJANGO_DEBUG": "0", "HQ_DEV_ACCOUNT": ACCOUNT},
-            "a wide bind": {**SCRATCH, "UVICORN_HOST": "0.0.0.0"},
-        }.items():
+    def test_a_scratch_server_on_loopback_routes_it_and_no_other_does(self):
+        for name, env, routed in (
+            ("scratch", SCRATCH, True),
+            ("dev", {**SCRATCH, "HQ_DEV_PROFILE": "secure", "DJANGO_DEBUG": "0"}, False),
+            ("production", {"DJANGO_DEBUG": "0", "HQ_DEV_ACCOUNT": ACCOUNT}, False),
+            ("a wide bind", {**SCRATCH, "UVICORN_HOST": "0.0.0.0"}, False),
+        ):
             with self.subTest(name):
-                self.assertFalse(routed_under(**env))
-
-    def test_the_suite_does_not_route_it(self):
+                self.assertEqual(routed_under(**env), routed)
         with self.assertRaises(Resolver404):
             resolve(SIGN_IN)
 
@@ -106,78 +89,20 @@ class SignInLinkTests(TestCase):
         self.account = users.create_user(ACCOUNT)
         self.other = users.create_user("someone-else")
 
+    def addressed(self, token: str) -> str:
+        return reverse("scratch_sign_in", args=[token])
+
     def link(self, user=None) -> str:
         from hq.platform.core.dev_sign_in import mint
 
-        return reverse("scratch_sign_in", args=[mint(user or self.account)])
+        return self.addressed(mint(user or self.account))
 
     def assert_signed_out(self):
         response = self.client.get(reverse("dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertFalse(response.wsgi_request.user.is_authenticated)
 
-    def test_the_link_signs_the_account_in_and_lands_on_the_dashboard(self):
-        response = self.client.get(self.link())
-
-        self.assertRedirects(response, reverse("dashboard"))
-        self.assertEqual(response.wsgi_request.user, self.account)
-
-    def test_it_works_once(self):
-        link = self.link()
-        self.client.get(link)
-        self.client.logout()
-
-        self.assertEqual(self.client.get(link).status_code, 403)
-        self.assert_signed_out()
-
-    def test_it_expires(self):
-        from hq.platform.core.dev_sign_in import LIFETIME
-
-        made = time.time() - LIFETIME.total_seconds() - 1
-        with mock.patch("django.core.signing.time.time", return_value=made):
-            link = self.link()
-
-        self.assertEqual(self.client.get(link).status_code, 403)
-        self.assert_signed_out()
-
-    def test_it_signs_in_the_scratch_account_alone(self):
-        self.assertEqual(self.client.get(self.link(self.other)).status_code, 403)
-        self.assert_signed_out()
-
-    def test_a_token_not_made_for_it_signs_nobody_in(self):
-        for name, token in {
-            "garbage": "token",
-            "another salt": signing.dumps([self.account.pk, ""], salt="example.other", compress=False),
-            "another key": signing.dumps(
-                [self.account.pk, ""], key="example-other-key", salt="hq.platform.core.dev_sign_in", compress=False
-            ),
-        }.items():
-            with self.subTest(name):
-                self.assertEqual(self.client.get(reverse("scratch_sign_in", args=[token])).status_code, 403)
-                self.assert_signed_out()
-
-    def test_only_a_caller_on_loopback_is_answered(self):
-        link = self.link()
-
-        # A tailnet caller, whom every other page answers.
-        self.assertEqual(self.client.get(link, REMOTE_ADDR="100.64.0.1").status_code, 404)
-        self.assertRedirects(self.client.get(link), reverse("dashboard"))
-
-    def test_a_speculative_request_spends_nothing(self):
-        link = self.link()
-
-        self.assertEqual(self.client.get(link, headers={"Sec-Purpose": "prefetch"}).status_code, 503)
-        self.assertRedirects(self.client.get(link), reverse("dashboard"))
-
-    def test_it_declares_what_it_writes_without_a_session(self):
-        from hq.platform.core.speculation import sessionless_views
-        from hq.platform.core.write_bounds import declared
-
-        views = dict(sessionless_views())
-        self.assertIn(SIGN_IN.replace("token", "*"), views)
-        self.assertTrue(declared(views[SIGN_IN.replace("token", "*")]))
-
-    def test_the_printed_link_names_the_servers_address_and_signs_in(self):
+    def test_the_printed_link_signs_the_account_in_once(self):
         from hq.config.dev_asgi import sign_in_link
 
         with mock.patch.dict("os.environ", {"UVICORN_PORT": "8123"}):
@@ -186,4 +111,42 @@ class SignInLinkTests(TestCase):
         # localhost, which the server answers on both loopback stacks.
         origin = "http://localhost:8123"
         self.assertTrue(printed.startswith(f"{origin}/"))
-        self.assertRedirects(self.client.get(printed.removeprefix(origin)), reverse("dashboard"))
+        link = printed.removeprefix(origin)
+        response = self.client.get(link)
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertEqual(response.wsgi_request.user, self.account)
+        self.client.logout()
+        self.assertEqual(self.client.get(link).status_code, 403)
+        self.assert_signed_out()
+
+    def test_a_link_too_old_for_another_or_not_made_here_signs_nobody_in(self):
+        from hq.platform.core.dev_sign_in import LIFETIME, SALT
+
+        made = time.time() - LIFETIME.total_seconds() - 1
+        with mock.patch("django.core.signing.time.time", return_value=made):
+            expired = self.link()
+        named = [self.account.pk, ""]
+        for name, link in {
+            "expired": expired,
+            "another account": self.link(self.other),
+            "garbage": SIGN_IN,
+            "another salt": self.addressed(signing.dumps(named, salt="example.other", compress=False)),
+            "another key": self.addressed(signing.dumps(named, key="example-other-key", salt=SALT, compress=False)),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.client.get(link).status_code, 403)
+                self.assert_signed_out()
+
+    def test_a_caller_beyond_loopback_or_a_guess_is_refused_and_spends_nothing(self):
+        link = self.link()
+
+        # A tailnet caller, whom every other page answers.
+        self.assertEqual(self.client.get(link, REMOTE_ADDR="100.64.0.1").status_code, 404)
+        self.assertEqual(self.client.get(link, headers={"Sec-Purpose": "prefetch"}).status_code, 503)
+        self.assertRedirects(self.client.get(link), reverse("dashboard"))
+
+    def test_it_declares_what_it_writes_without_a_session(self):
+        from hq.platform.core.speculation import sessionless_views
+        from hq.platform.core.write_bounds import declared
+
+        self.assertTrue(declared(dict(sessionless_views())[SIGN_IN.replace("token", "*")]))

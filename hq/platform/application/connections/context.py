@@ -28,7 +28,6 @@ from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
 from ..freshness import Freshness, freshness
 from ..json_schemas import as_written
-from ..moments import moment
 from ..path_model import ServicePath
 from ..paths import hq_path
 from ..posture import estate_inputs, posture
@@ -253,10 +252,10 @@ def _newest(sight: Sight, instance: ConnectionInstance) -> dict[str, Any]:
     the reading's name. The sweep's own time is the sight's, said beside it."""
 
     spec = OBSERVATIONS.get(sight.kind)
-    if spec is None or spec.joins or spec.withheld:
+    if spec is None or spec.joins_by or spec.withheld:
         return {}
-    records = list(records_for_connection(spec.kind, instance.connection_ref))
-    dated = [(at, record) for record in records if (at := moment(spec.at(record))) is not None]
+    records = list(records_for_connection(spec.record, instance.connection_ref))
+    dated = [(at, record) for record in records if (at := spec.at(record)) is not None]
     if dated:
         at, record = max(dated, key=itemgetter(0))
     elif len(records) == 1:

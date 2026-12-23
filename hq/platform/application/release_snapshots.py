@@ -11,11 +11,10 @@ than the release, its own container's ``portainer.runtime`` record, its
 machine's ``host.unit`` records and its own cgroup's memory peak.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from pydantic import BaseModel, ConfigDict
@@ -63,6 +62,9 @@ lazy from . import hq_self
 lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
 lazy from .hq_context.release_part import release
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.portainer import RuntimeRecord
 
 # The operation a snapshot's audit row names, written as HQ.
 TAKE = Titled("hq.release.snapshot", "Saved a release snapshot")
@@ -141,7 +143,7 @@ class _Settling:
     deployment: Deployment
     since: datetime
     kept: KeptRelease | None
-    runtime: Mapping[str, Any]
+    runtime: RuntimeRecord | None
     units: Any
     read: datetime | None
     # Whether the container's and the units' readings are newer than the release.
@@ -171,8 +173,8 @@ def _settling() -> _Settling | None:
     if kept is not None and kept.read_live:
         return None
     units = stored_snapshot(UNIT_KIND)
-    runtime = (container.runtime or {}) if container is not None else {}
-    started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
+    runtime = container.runtime if container is not None else None
+    started, read = (runtime.started_at, runtime.usage_read_at) if runtime else (None, None)
     read_after = (read, units.observed_at if units is not None else None)
     return _Settling(
         running=running,
@@ -214,7 +216,7 @@ def settle() -> ReleaseSnapshot | None:
             return None
         kept = rehearsal.model_copy(update={"went_live_at": settling.since, "subject": settling.deployment.subject})
     # Production's figures at one uptime, so two releases' compare like with like.
-    if settling.fresh and settling.read is not None and settling.read >= settling.settled_at:
+    if settling.fresh and settling.runtime and settling.read and settling.read >= settling.settled_at:
         states = [row for row in UnitState.rows(settling.units) if row.unit]
         up = settling.read - settling.settled_at + SETTLE
         failed = tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign))
@@ -241,7 +243,7 @@ def _rehearsal(image: str, asked_at: datetime) -> KeptRelease | None:
     measured no page where it did not; else, once a read since ``asked_at``
     came back without it, why; else None, to wait for it."""
 
-    found = kept_by(REHEARSAL_KIND, "image", HostRehearsalRecord).get(image) if image else None
+    found = kept_by(HostRehearsalRecord, "image").get(image) if image else None
     if found is not None:
         if found.result == REHEARSAL_RUNNING:
             return None
@@ -299,7 +301,7 @@ def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
     )
 
 
-def _production(runtime: Mapping[str, Any], up: timedelta, states: list[Any]) -> tuple[Measurement, ...]:
+def _production(runtime: RuntimeRecord, up: timedelta, states: list[Any]) -> tuple[Measurement, ...]:
     """What HQ read of its own container, up for ``up``, and of its timed
     units once the release went live: its memory, counted as its basis says,
     its peak, its CPU since it started, and how long each timed unit's last
@@ -310,9 +312,9 @@ def _production(runtime: Mapping[str, Any], up: timedelta, states: list[Any]) ->
             return ()
         return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION),)
 
-    cpu = runtime.get("cpu_time")
+    cpu = runtime.cpu_time
     return (
-        *taken(BASES.get(str(runtime.get("memory_usage_basis") or ""), MEMORY), runtime.get("memory_usage") or None),
+        *taken(BASES.get(runtime.memory_usage_basis, MEMORY), runtime.memory_usage or None),
         *taken(PEAK, own_peak()),
         *taken(CPU, round(cpu / (up.total_seconds() * 1e9), 4) if cpu else None),
         *(

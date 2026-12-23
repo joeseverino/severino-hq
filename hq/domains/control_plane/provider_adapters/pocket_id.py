@@ -109,6 +109,8 @@ API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
 PERMISSIONS_LIMIT = 1000
 GRANTS_LIMIT = 200
+# Every client Pocket ID lists, people's apps among them.
+NAMES_LIMIT = 2000
 _HELD = Reason("held_listed", "must grant a client only listed permissions")
 
 
@@ -296,6 +298,16 @@ class PocketIDClient(_Reported):
     restricted: Annotated[bool, Describe(api="Whether only members of its allowed groups may sign in.")] = False
     groups: Annotated[tuple[str, ...], Describe(api="Its allowed groups, by name.")] = ()
     own_device: Annotated[bool, Describe(api="Whether it holds own_device on HQ's API.")] = False
+    itself: Annotated[
+        bool,
+        Describe(
+            api="Whether it is an agent that signs in as itself: confidential, and holding HQ's API as itself "
+            "or a federated credential whose issuer is HQ's address."
+        ),
+    ] = False
+    holds: Annotated[
+        tuple[str, ...], Describe(api="The permissions it holds as itself on HQ's API, each by its key.")
+    ] = ()
     policy: Annotated[PocketIDPolicy, Describe(api="Its own claim-mapping policy, where it has one; else no name.")] = (
         Field(default_factory=PocketIDPolicy)
     )
@@ -344,8 +356,8 @@ class PocketIDAPIStatus(_Reported):
     ] = ()
     names: Annotated[
         dict[str, str],
-        Describe(api="The name each agent named by a metadata document gives itself there, by its client id."),
-    ] = Field(default_factory=dict, max_length=GRANTS_LIMIT)
+        Describe(api="The name Pocket ID lists each client by, by its client id."),
+    ] = Field(default_factory=dict, max_length=NAMES_LIMIT)
     key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
@@ -386,7 +398,7 @@ class PocketIDAPIStatus(_Reported):
     )
     agents: Annotated[
         tuple[PocketIDClient, ...],
-        Describe(api="Each client HQ granted that Pocket ID lists, as the last read found it."),
+        Describe(api="Each client HQ granted, or that signs in to HQ as itself, that Pocket ID lists."),
     ] = Field(default=(), max_length=GRANTS_LIMIT)
     policy: Annotated[PocketIDPolicy, Describe(api="Pocket ID's default claim-mapping policy.")] = Field(
         default_factory=PocketIDPolicy

@@ -52,7 +52,7 @@ from hq.platform.application.printable import SEAM, admitted, format_html, name_
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, Fact
-from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import (
     agreed as _agreed,
     counted as _counted,
@@ -64,18 +64,13 @@ from hq.platform.application.ui import (
 )
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url as _web_url
-from hq.platform.core.part_examples import records, tags
+from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
-from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
-lazy from hq.platform.application import references, security
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
-lazy from hq.platform.application.problems import problems_about as _problems_about
-lazy from hq.platform.application.references import reference_of
 lazy from hq.platform.application.request import identity as request_identity
-lazy from hq.platform.application.security import Principal
 lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
@@ -301,7 +296,7 @@ def _instant(value: object) -> date | datetime | None:
     return found if found is not None else stamp_day(text)
 
 
-def _dated_mark(value: date) -> SafeString:
+def dated_mark(value: date) -> SafeString:
     """A day as a mark beside a dated row: its month over its day, and its year
     under them only when it is not this one. A horizon can run years out (a
     passport, a license), and month-and-day alone makes a correctly sorted list
@@ -310,9 +305,9 @@ def _dated_mark(value: date) -> SafeString:
 
     if isinstance(value, datetime):
         value = timezone.localtime(value) if timezone.is_aware(value) else value
-    year = "" if value.year == this_year() else format_html('<span class="timeline-year">{}</span>', value.year)
+    year = "" if value.year == this_year() else format_html('<span class="day-year">{}</span>', value.year)
     return format_html(
-        '<span class="eyebrow">{}</span><span class="timeline-day">{}</span>{}',
+        '<span class="eyebrow">{}</span><span class="day-mark">{}</span>{}',
         dateformat.format(value, "M"),
         value.day,
         year,
@@ -321,7 +316,7 @@ def _dated_mark(value: date) -> SafeString:
 
 # What ``when`` can be asked for: the words ``application.moments`` declares,
 # and the one form that is markup, a dated row's mark.
-_WHEN_FORMS = {**_WORDS_FORMS, "mark": _dated_mark}
+_WHEN_FORMS = {**_WORDS_FORMS, "mark": dated_mark}
 
 
 @register.filter
@@ -339,14 +334,13 @@ def when(value: object, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] 
     if no_value(value):
         return empty_value()
     found = _instant(value)
-    if found is None:
-        return printed(value)
-    return format_html(
-        '<time datetime="{}" title="{}">{}</time>',
-        found.isoformat(),
-        _when_exact(found),
-        _WHEN_FORMS[form](found),
-    )
+    return printed(value) if found is None else time_html(found, _WHEN_FORMS[form](found))
+
+
+def time_html(found: date, words: str) -> SafeString:
+    """``words`` that say a moment, as the element a page shows it in."""
+
+    return format_html('<time datetime="{}" title="{}">{}</time>', found.isoformat(), _when_exact(found), words)
 
 
 @answers(register)
@@ -607,45 +601,6 @@ def compile_cell_line(parser: Parser, token: Token) -> SlotsNode:
 compile_cell_line.__wrapped__ = CELL_LINE  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
 
 
-def _viewer(context: Context) -> Principal:
-    """Who the page is rendered for, as the application asks about them."""
-
-    return security.web_principal(context["request"].user)
-
-
-def reference(
-    context: Context,
-    row: Annotated[Any, Describe("The record that holds the reference.")],
-    field: Annotated[str, Describe("The field it is held in.")],
-) -> EntityLink | None:
-    """``{% reference expense "paid_from" as account %}``: the link for the
-    reference a row holds, for ``{% entity %}``. None when it holds none, or
-    one this viewer may not be told about."""
-
-    return reference_of(row, field, principal=_viewer(context))
-
-
-def referenced_by(
-    context: Context,
-    thing: Annotated[Any, Describe("A record, or the kind of thing it is.")],
-    identity: Annotated[Any, Describe("Given a kind, what its page is addressed by.")] = "",
-) -> dict[str, Any]:
-    """Everything that names a thing, for that thing's page: a card per kind
-    of reference, as every related list is drawn (``partials/_related.html``).
-
-    ``{% referenced_by vehicle %}`` for a row of a model that can be referred
-    to; ``{% referenced_by "machine" machine.name %}`` for a kind and what its
-    page is addressed by. One statement, whatever names it.
-    """
-
-    principal = _viewer(context)
-    if isinstance(thing, str):
-        found = references.referenced_by(thing, str(identity), principal=principal)
-    else:
-        found = references.referenced_by_row(thing, principal=principal)
-    return {"groups": found, "request": context.get("request")}
-
-
 @register.filter
 def interface_label(value: str | Iterable[str] | None) -> str:
     """An interface, or a list of them joined, as the audit log names it: ``mcp`` reads "MCP"."""
@@ -736,6 +691,14 @@ def code_spans(value: object) -> SafeString:
 
 
 @register.filter
+def seamed(text: str) -> SafeString:
+    """Text to paste: one word (an address, an id) breaks as a name does,
+    several between themselves, so a flag or a path stays whole."""
+
+    return printed(text) if " " in text else name_html(text)
+
+
+@register.filter
 def readout(value: object) -> SafeString:
     """A value as a readout shows it: an identifier in code, anything a person
     would write in a sentence (a count, a word, a phrase) as text.
@@ -770,32 +733,6 @@ def named_links(text: str) -> tuple[EntityLink | str, ...]:
     """Free text as plain stretches and the links of the names HQ knows in
     it, for ``partials/_linked_text.html``."""
     return _named_links(text)
-
-
-def open_problems(
-    context: Context,
-    *,
-    otherwise: Annotated[Any, Describe("The queue's rows it draws where nothing is open about the page.")] = (),
-) -> dict[str, Any]:
-    """The open problems about the thing this page shows, found by the page's
-    own address, as ``partials/_problems.html`` draws them. One read of a
-    stored answer, made only by a page that asks."""
-
-    request = context.get("request")
-    found = _problems_about(request.path, _viewer(context)) if request is not None else ()
-    return {"problems": found or tuple(otherwise or ())}
-
-
-@register.filter
-def urgent(problems: Iterable[object] | None) -> list[object]:
-    """The urgent ones of ``problems``: the only ones framed above a page."""
-    return [item for item in problems or () if urgency_tone(item) == Tone.SERIOUS]
-
-
-@register.filter
-def not_urgent(problems: Iterable[object] | None) -> list[object]:
-    """The rest of ``problems``, each drawn as a line."""
-    return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
 
 
 @answers(register)
@@ -895,47 +832,6 @@ slotted(
         public=True,
         example=tags.ENTITY,
         states=tags.ENTITY_STATES,
-    ),
-)
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.VALUES,
-        name="reference",
-        about="The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see.",
-        function=reference,
-        public=True,
-        example=tags.REFERENCE,
-    ),
-)
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.PROBLEMS,
-        name="open_problems",
-        about="The open problems about the thing a page shows, found by the page's own address.",
-        rules="""
-        A thing's page, a host record's or an extension's, draws what is open about it with
-        `{% open_problems %}`: each queue item whose subject is the page's own address, read for its
-        viewer, as `partials/_problems.html` draws them. A finding about a record (`Finding.about`)
-        has that record's page as its subject, so the record's page draws it.
-        """,
-        partial="partials/_open_problems.html",
-        function=open_problems,
-        public=True,
-        example=records.OPEN_PROBLEMS,
-    ),
-)
-slotted(
-    library=register,
-    part=Part(
-        purpose=Purpose.RECORDS,
-        name="referenced_by",
-        about="Everything that names a thing, for that thing's page, a card per kind of reference.",
-        partial="partials/_related.html",
-        function=referenced_by,
-        public=True,
-        example=tags.REFERENCED_BY,
     ),
 )
 # The template contract reads a tag's declaration from what it wraps.

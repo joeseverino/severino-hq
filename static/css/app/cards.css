@@ -31,21 +31,21 @@
    kind of control's is. */
 .post-form { display: contents; }
 
-/* A record list row's category as its color (`ListRow.category`), before
-   its title; the row says the category in words too. */
-.cat-dot { background: var(--muted-2); }
-.cat-dot.cat-homelab { background: var(--cat-homelab); }
-.cat-dot.cat-automation { background: var(--cat-automation); }
-.cat-dot.cat-wordpress_security { background: var(--cat-wordpress-security); }
-.cat-dot.cat-cloudflare { background: var(--cat-cloudflare); }
-.cat-dot.cat-dns_email_security { background: var(--cat-dns-email-security); }
-.cat-dot.cat-vps { background: var(--cat-vps); }
-.cat-dot.cat-tailscale { background: var(--cat-tailscale); }
-.cat-dot.cat-adguard { background: var(--cat-adguard); }
-.cat-dot.cat-networking { background: var(--cat-networking); }
-.cat-dot.cat-tls_certificates { background: var(--cat-tls-certificates); }
-.cat-dot.cat-cybersecurity_labs { background: var(--cat-cybersecurity-labs); }
-.cat-dot.cat-other { background: var(--cat-other); }
+/* A row's category (`data-category`) as its color before its name, which says
+   the category in words too. */
+[data-category] strong[data-cell="name"]::before { content: ""; margin-inline-end: var(--space-4); }
+[data-category="homelab"] { --slot: var(--cat-homelab); }
+[data-category="automation"] { --slot: var(--cat-automation); }
+[data-category="wordpress_security"] { --slot: var(--cat-wordpress-security); }
+[data-category="cloudflare"] { --slot: var(--cat-cloudflare); }
+[data-category="dns_email_security"] { --slot: var(--cat-dns-email-security); }
+[data-category="vps"] { --slot: var(--cat-vps); }
+[data-category="tailscale"] { --slot: var(--cat-tailscale); }
+[data-category="adguard"] { --slot: var(--cat-adguard); }
+[data-category="networking"] { --slot: var(--cat-networking); }
+[data-category="tls_certificates"] { --slot: var(--cat-tls-certificates); }
+[data-category="cybersecurity_labs"] { --slot: var(--cat-cybersecurity-labs); }
+[data-category="other"] { --slot: var(--cat-other); }
 
 /* Words that open a tip are text of their line, a target tall by padding wherever they stand: it leaves the line the words' height. A mark or a pill keeps its own size, and a box as tall as its line adds none (figures.css). */
 :where(span[data-tip][tabindex]:not(.pill, .toned-alone, [data-hit])) { padding-block: calc((var(--target-min) - 1.2em) / 2); }
@@ -83,10 +83,12 @@
   --band-floor: 14rem;
   margin: 0 0 var(--stack-gap);
 }
+.insight-card, .insight-said { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--space-3); }
+/* The heads of a row share one line of the band's own (subgrid), so a figure
+   that drops under its label leaves its neighbors' titles level with its own. */
 .insight-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  grid-row: span 2;
+  grid-template-rows: subgrid;
   padding: var(--space-7) var(--space-8);
   min-width: 0;
 }
@@ -95,6 +97,7 @@
    never broken to keep it beside. It stands at the line's end either way. */
 .insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
 .insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
+.insight-said { align-content: start; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
@@ -111,9 +114,9 @@
    stays here is the queue's alone: the urgency's word, what a row holds
    beneath, and a row dismissed in place. */
 
-/* What raised an item, opened from its urgency: a small modal over the page,
+/* What raised an item, opened from its row: a small modal over the page,
    titled with the item it explains. */
-.modifier-held :is(.pill[data-origin], [data-origin] .is-mark) { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
+.modifier-held [data-origin] .is-mark { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
 /* A queue row opens it from anywhere on it but a link or button (app.js). */
 .modifier-held [data-attention-item][data-origin] > .row-gutter { cursor: pointer; }
 /* Hide the tooltip while the origin panel is open: it would cover the panel. */
@@ -162,10 +165,10 @@
    close, as a command's chip has its own room. Each command follows its own
    label, or goes under it where the line does not hold both; a step's notes
    take lines of their own. */
-.step-list.is-numbered:has(> li > div > strong + .command) { row-gap: var(--space-2); }
-.step-list.is-numbered > li > div:has(> strong + .command) { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-6); }
-.step-list.is-numbered > li > div:has(> strong + .command) > :not(strong, .command) { flex: 1 0 100%; }
-.step-list.is-numbered > li > div > strong + .command { margin-top: 0; }
+.step-list.is-numbered:has(> li > div > span + .command) { row-gap: var(--space-2); }
+.step-list.is-numbered > li > div:has(> span + .command) { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-6); }
+.step-list.is-numbered > li > div:has(> span + .command) > :not(span:first-child, .command) { flex: 1 0 100%; }
+.step-list.is-numbered > li > div > span + .command { margin-top: 0; }
 .step-list .command { margin-top: var(--space-2); }
 /* A workflow's step leads with its mark in place of a number, the order
    being the list's own; a step not reached yet is its title alone, quiet. */
@@ -186,10 +189,5 @@
 .step-list .muted { display: block; margin-top: var(--space-1); }
 /* A step's parts (a declared workflow's checks, its apps) each run on one line: its name, its state, its detail. */
 .step-list .stack-list .muted { display: inline; margin-top: 0; }
-
-/* A card that folds hangs its disclosure mark (surfaces.css) in its padding,
-   so its title starts at the edge every other card's heading starts at. The
-   mark is its own width plus its gap, both in its own ems. */
-details.card > summary::before { margin-inline-start: calc(-1em - var(--space-1)); }
 
 }

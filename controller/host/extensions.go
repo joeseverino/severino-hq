@@ -26,11 +26,11 @@ const (
 // running is the running release's set, nil when nothing is recorded. The
 // public log gets counts only: an extension's id is private, so the ids go
 // to the root-only log.
-func (d *Deployer) keepsExtensions(ctx context.Context, stage, image string, running []string) error {
+func (d *Deployer) keepsExtensions(ctx context.Context, image string, running []string) error {
 	if running == nil {
 		return nil
 	}
-	next, err := d.extensionsOf(ctx, stage, image, ExtensionLock, lockedIDs)
+	next, err := d.extensionsOf(ctx, image, ExtensionLock, lockedIDs)
 	if err != nil {
 		return fmt.Errorf("refusing to deploy %s: could not read the extensions it carries: %w", image, err)
 	}
@@ -41,7 +41,7 @@ func (d *Deployer) keepsExtensions(ctx context.Context, stage, image string, run
 	}
 	// Read only when something is dropped. A declaration that is absent or
 	// unreadable declares nothing, so the drop is refused rather than allowed.
-	retired, _ := d.extensionsOf(ctx, stage, image, RetiredExtension, retiredIDs)
+	retired, _ := d.extensionsOf(ctx, image, RetiredExtension, retiredIDs)
 	undeclared := missing(dropped, retired)
 	if len(undeclared) == 0 {
 		fmt.Fprintf(d.Out, "Extensions retired by the composition: %d.\n", len(dropped))
@@ -56,7 +56,7 @@ func (d *Deployer) keepsExtensions(ctx context.Context, stage, image string, run
 // release is recorded. Read before anything is pruned, and pulled by its
 // digest when the host no longer has it: the digest is what was verified when
 // it was deployed, so the bytes are the same either way.
-func (d *Deployer) runningExtensions(ctx context.Context, stage string) ([]string, error) {
+func (d *Deployer) runningExtensions(ctx context.Context) ([]string, error) {
 	data, err := os.ReadFile(d.ReleasePath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -68,32 +68,23 @@ func (d *Deployer) runningExtensions(ctx context.Context, stage string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	ids, err := d.extensionsOf(ctx, stage, current, ExtensionLock, lockedIDs)
+	ids, err := d.extensionsOf(ctx, current, ExtensionLock, lockedIDs)
 	if err == nil {
 		return ids, nil
 	}
 	if err := d.private(ctx, "Running release pull", "pull-running", "docker", "pull", current); err != nil {
 		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
 	}
-	ids, err = d.extensionsOf(ctx, stage, current, ExtensionLock, lockedIDs)
+	ids, err = d.extensionsOf(ctx, current, ExtensionLock, lockedIDs)
 	if err != nil {
 		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
 	}
 	return ids, nil
 }
 
-// extensionsOf copies one file out of image into the stage and parses it.
-func (d *Deployer) extensionsOf(ctx context.Context, stage, image, from string, parse func([]byte) ([]string, error)) ([]string, error) {
-	copied, err := os.MkdirTemp(stage, "extensions.")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(copied)
-	to := filepath.Join(copied, filepath.Base(from))
-	if err := d.copyOut(ctx, image, from, to); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(to)
+// extensionsOf parses one file of image's.
+func (d *Deployer) extensionsOf(ctx context.Context, image, from string, parse func([]byte) ([]string, error)) ([]string, error) {
+	data, err := d.fileOf(ctx, image, from)
 	if err != nil {
 		return nil, err
 	}

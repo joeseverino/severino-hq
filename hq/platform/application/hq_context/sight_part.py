@@ -27,6 +27,7 @@ from ..projection import iso, projected
 from ..tables import Below, Cell, DataTable, Fact, Field, Group, Row
 from ..tone import Phrase, Tone
 from ..ui import counted
+lazy from ..action_links import Press
 lazy from ..automation_runs import HERE, READS, capability_name, readers
 lazy from ..automation_sources import adopting_reads, entry_url
 lazy from ..cadence import own_clock
@@ -34,6 +35,7 @@ lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
 lazy from ..outbound_work import last_job
+lazy from ..page_reads import here
 lazy from ..pages import PageAction
 lazy from ..playbook_reach import reachable
 lazy from ..routes import reverse
@@ -157,7 +159,7 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
     left = _untaken(standing)
     press = None
     if left is not None and left.hosts:
-        press = PageAction.command(left.command, variant=HERE, query={"hosts": left.hosts})
+        press = PageAction.of(Press(left.command, given={"hosts": left.hosts}, variant=HERE))
     actions = (press,) if press is not None else ()
     if not reasons:
         return (Row(cells, id=anchor, actions=actions),)
@@ -239,9 +241,9 @@ def _untaken_kind(kind: str) -> Untaken | None:
     if not found:
         return None
     job = last_job(READS)
-    failed = job is not None and job.state == JobState.FAILED
-    tried = job.finished_at if failed else None
-    return Untaken(job.error if failed else "", tried, capability_name(found[0].id), reachable(found[0]))
+    failed = job if job is not None and job.state == JobState.FAILED else None
+    error, tried = (failed.error, failed.finished_at) if failed else ("", None)
+    return Untaken(error, tried, capability_name(found[0].id), reachable(found[0]))
 
 
 def _age(row: Standing) -> Cell:
@@ -308,16 +310,16 @@ def sight() -> HqSight:
         if spec.provider is None
     )
     for provider, reads in (*provider_reads().items(), (None, several)):
+        label = SEVERAL if provider is None else CONNECTION_LABELS.get(provider, KEYLESS)
         for read in reads:
-            if read.source == "part":
+            # A reading of a tool that takes no connection of its own, where the install lacks the tool.
+            if read.source == "part" or (label == KEYLESS and not here((read.kind,))):
                 continue
             seen = sight_of(read.kind, read.label, read.source, stored.get(read.kind), permissions=read.permissions)
-            label = SEVERAL if provider is None else CONNECTION_LABELS.get(provider, KEYLESS)
             groups.setdefault(label, []).append(Standing.of(seen))
-    # A provider that takes a connection and has none is said in one line; a
-    # reading that needs no connection, or no one connection, is always listed,
-    # read or not, and so is
-    # every reading of a connection the controller has reported, read yet or not.
+    # A provider that takes a connection and has none is left out; a reading
+    # that needs no connection, or no one connection, is listed read or not, as
+    # is every reading of a connection the controller has reported.
     shown = {
         label: tuple(rows)
         for label, rows in groups.items()

@@ -28,9 +28,8 @@ def walked(*pages: str) -> dict:
     return json.loads(out.getvalue().strip().splitlines()[-1])
 
 
-# A session whose ID token has aged out is sent to the identity provider for a new one, as
-# production's is.
-@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRefresh"})
+# A session whose renewal is due ends where nothing renews it, as production's does.
+@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRenewal"})
 class PageCostsTests(TestCase):
     def test_a_page_answers_the_operator_under_production_settings(self):
         user = operator()

@@ -11,7 +11,8 @@ from typing import Any, NamedTuple
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
-lazy from hq.domains.control_plane.providers import PROVIDERS
+lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
+lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
 from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
 from .approvals import NO_OFFER, offers
@@ -25,16 +26,18 @@ from .tables import Fact
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
-lazy from .asks import DONE, Standing
+lazy from .asks import DONE, Standing, decided
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
+lazy from .infrastructure import managed
 lazy from .integration_specs import TARGET, capability_fields, capability_schema
-lazy from .labels import capfirst, lower_first, say
+lazy from .labels import capfirst, lower_first, one, say
 lazy from .moments import when
 lazy from .pages import PageAction
+lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
 lazy from .tables import Cell
 lazy from .work_runs import operation_cancel, standing as run_standing
@@ -99,7 +102,8 @@ class ChangePreview:
     # What the card says where no row or line is shown, so an empty
     # comparison is never one left out; "" where nothing was compared to decide on.
     nothing: str = ""
-    # The rows a queue's row says, where its title says the others (a run's inputs).
+    # The rows a queue's row says, where its title says the others (a run's inputs,
+    # what a record still to be made holds).
     leads: tuple[ChangeRow, ...] = ()
     # The whole change where the rows show part of it (an update's files on
     # GitHub), the section's quiet link; "" for none.
@@ -266,18 +270,16 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
     if isinstance(compared, Mapping):
         provider = PROVIDERS.get(compared.get("kind", ""))
         before, after = compared["before"], compared["after"]
-        shown = grouped(
-            before,
-            after,
-            label=_headed(held, before, after, compared["label"]),
-            schema=provider.schema() if provider is not None else None,
-        )
+        schema = provider.schema() if provider is not None else None
+        shown = grouped(before, after, label=_headed(held, before, after, compared["label"]), schema=schema)
+        if provider is not None and schema is not None and _made(held):
+            shown = replace(shown, leads=_leads(held, reader, _settings(provider, after), schema))
         if spec is None or _SETTINGS not in held.payload:
             return shown
         # What it sends beside the settings: whether HQ keeps the record, its key and its type.
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
-        rows = (*shown.rows, *_record_preview(spec, held, filed, reader).rows)
-        return replace(shown, amends=True, rows=rows)
+        sent = _record_preview(spec, held, filed, reader)
+        return replace(shown, amends=True, rows=(*shown.rows, *sent.rows), leads=(*shown.leads, *sent.leads))
     if spec is not None and spec.shown is not None:
         return spec.shown(held)
     if spec is None:
@@ -377,15 +379,45 @@ def _record_preview(spec, held: ApprovalRequest, holds: Mapping[str, Any], reade
         lines=(),
         amends=amends,
         nothing=NO_CHANGE if amends and sent else "",
+        leads=_leads(held, reader, sent, schema) if _made(held) else (),
     )
+
+
+def _settings(provider: ProviderSpec, spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a record to be made that say what it is: where it leads
+    first, and never which connection HQ reaches it through."""
+
+    origin = (provider.origin and read_spec(provider.kind, spec, provider.origin)) or ""
+    leads, apart = {origin, *origin.rsplit(":", 1)}, connection_fields(provider.spec_type)
+    named = sorted(spec, key=lambda name: str(spec[name]) not in leads)
+    return {name: spec[name] for name in named if name not in apart}
+
+
+def _leads(
+    held: ApprovalRequest, reader: Principal | None, sent: Mapping[str, Any], schema: Mapping[str, Any]
+) -> tuple[ChangeRow, ...]:
+    """The values ``sent`` for a record still to be made that say what it does,
+    in the order given: each that is not the schema's own default, the key
+    HQ files it under or what its title says (its kind and ``_made``)."""
+
+    spec = capabilities.command_spec(held.capability)
+    filed = resource_registry()[spec.subject_resource].identifier if spec.subject_resource else None
+    name, fields = _made(held), schema["properties"]
+    chosen = {
+        field: value
+        for field, value in sent.items()
+        if field != filed and value != fields.get(field, {}).get("default", UNREAD)
+    }
+    titled = {name, *name.split(), kind_label(held.resource_kind)}
+    return tuple(row for row in _rows_for(reader, {}, chosen, schema) if row.after not in titled)
 
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
     in the one phrase its queue row says: its one value from and to, or how
     many and then each one's name, so a line cut short never hides that there
-    are more; every input of a run; that nothing changes; else when it was
-    asked, for an act its title says whole."""
+    are more; every input of a run, or value of a record still to be made;
+    that nothing changes; else when it was asked, for an act its title says whole."""
 
     shown = preview(held, reader)
     if shown.leads:
@@ -457,6 +489,8 @@ def asked(
         phrase = _wanted(spec, held)
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
+        if said is None and _made(held):
+            phrase = f"{phrase}: {TARGET}"
     before, _, after = phrase.partition(TARGET)
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
@@ -471,8 +505,10 @@ def asked(
 def _named(held: ApprovalRequest) -> str:
     """What a person knows the target by: a record's name, or the name a
     declaration answers for, from what was read when it was asked; its key
-    where neither says one."""
+    where neither says one. A record still to be made is known as ``_made`` says."""
 
+    if not held.target:
+        return _made(held)
     declared = held.baseline.get("spec")
     if held.resource_kind and isinstance(declared, dict):
         return record_name(held.resource_kind, declared, held.target, leads=False)
@@ -480,21 +516,53 @@ def _named(held: ApprovalRequest) -> str:
     return (item_name(read) if isinstance(read, dict) else "") or held.target
 
 
+def _made(held: ApprovalRequest) -> str:
+    """What the record ``held`` asks to make will be known by: the name its
+    kind gives it once made, else the one sent for it. "" for a request that
+    makes none, and for a document, whose title may be restricted where
+    anyone may read a request's."""
+
+    spec = capabilities.capability_spec(held.capability)
+    if held.target or spec is None or spec.subject_resource in (None, "documentation"):
+        return ""
+    compared = held.baseline.get(COMPARED)
+    if isinstance(compared, Mapping) and held.resource_kind:
+        made = not compared["before"]
+        return record_name(held.resource_kind, compared["after"], held.resource_key, leads=False) if made else ""
+    return item_name(_sent(held))
+
+
 def title(held: ApprovalRequest) -> str:
     """What the audit log calls ``held``: its command, and what it acts on as a
-    reader knows it: the record it names, the machines a run is bound to
-    (``automation_runs.running``), or what the request holds of its
+    reader knows it: the record it names or would make, after its kind where
+    the command acts on any (``_of_kind``), the machines a run is
+    bound to (``automation_runs.running``), or what the request holds of its
     subject (``_about``). The key HQ files it under links the record and is
     never its title."""
 
+    command = capabilities.capability_title(held.capability)
+    what = _of_kind(command, held)
+    if (made := _made(held)) or what != command:
+        return say(t"{Phrase(what)}: {Quoted(made or _named(held))}")
     hosts = held.baseline.get("hosts")
     on = Quoted(_named(held)) if held.target else hosts if isinstance(hosts, list) else ()
-    return titled(capabilities.capability_title(held.capability), on or _about(held))
+    return titled(what, on or _about(held))
 
 
-# The fields that say what a request is about where it targets no record HQ
-# holds. A record still to be made has none of them: anyone may read a title,
-# and what a document is called may be restricted.
+def _of_kind(words: str, held: ApprovalRequest) -> str:
+    """``words``, a command's for any "record", saying the kind of the one
+    ``held`` is of: "Add an internal DNS record"."""
+
+    if held.resource_kind not in PROVIDERS:
+        return words
+    provider, record = PROVIDERS[held.resource_kind], managed().noun
+    noun = lower_first(provider.label)
+    some = noun if provider.label == provider.many else one(noun)
+    return words.replace(one(record), some).replace(f"the {record} ", f"the {noun} ")
+
+
+# The fields that say what a request is about where it neither targets a
+# record HQ holds nor makes one.
 _ABOUT = ("app", "hostname", "zone", "login", "address")
 
 
@@ -503,15 +571,20 @@ def _about(held: ApprovalRequest) -> tuple[str, ...]:
     asked, else as sent. A value written and never shown again (a feed's
     address) is never said."""
 
+    lists = (value for value in held.baseline.values() if isinstance(value, list))
+    return _names((held.baseline, *(each for listed in lists for each in listed))) or _names((_sent(held),))
+
+
+def _sent(held: ApprovalRequest) -> dict[str, Any]:
+    """Each value ``held`` sends that may be said again."""
+
     spec = capabilities.capability_spec(held.capability)
     fields = capability_fields(spec) if spec else {}
-    sent = {
+    return {
         name: held.payload[name]
         for name, field in fields.items()
         if name in held.payload and not field.get("writeOnly")
     }
-    lists = (value for value in held.baseline.values() if isinstance(value, list))
-    return _names((held.baseline, *(each for listed in lists for each in listed))) or _names((sent,))
 
 
 def _names(reads: Iterable[object]) -> tuple[str, ...]:
@@ -539,7 +612,7 @@ def _wanted(spec, held: ApprovalRequest) -> str:
     switch = switch_field(spec)
     if switch and isinstance(held.payload.get(switch), bool):
         return spec.wanted("on" if held.payload[switch] else "off")
-    return spec.wanted()
+    return _of_kind(spec.wanted(), held)
 
 
 def _move_words(row: ChangeRow, what: str) -> str:
@@ -594,7 +667,7 @@ def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | No
     if held.state == ApprovalRequest.State.PENDING:
         return shown
     if held.state != ApprovalRequest.State.APPROVED:
-        return replace(shown, stands=Phrase(held.get_state_display(), Tone.NEUTRAL))
+        standing = decided(held)
     if standing is None or standing.state == DONE:
         return replace(shown, made=True)
     return replace(shown, stands=Phrase(standing.label, standing.tone))
@@ -611,13 +684,13 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
     # (lapsed, superseded, withdrawn) nobody decided.
-    decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
+    by_person = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
     cancel = operation_cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
-    decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
+    decided_by = settler.get(str(held.pk), NOBODY) if by_person else NOBODY
     shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
     entry = {
         "held": held,

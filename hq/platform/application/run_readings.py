@@ -12,15 +12,19 @@ class Declared(Protocol):
     """What a swept reading's kind declares of its records (``ObservationSpec``)."""
 
     @property
+    def record(self) -> Any:
+        """The class its schema reads each record as."""
+
+    @property
     def label(self) -> str:
         """What the reading is called."""
 
     @property
-    def title(self) -> Callable[[Mapping[str, Any]], str]:
+    def title(self) -> Callable[[Any], str]:
         """Each record's name."""
 
     @property
-    def describe(self) -> Callable[[Mapping[str, Any]], str]:
+    def describe(self) -> Callable[[Any], str]:
         """What each record says."""
 
 
@@ -70,7 +74,8 @@ def worded(
     if declared is None:
         return Reading(kind, "", host, (), len(records))
     if not isinstance(declared, StatedKind):
-        worded = tuple((declared.title(record), declared.describe(record), "") for record in records)
+        typed, _refused = declared.record.admit(records)
+        worded = tuple((declared.title(record), declared.describe(record), "") for record in typed)
         return Reading(kind, declared.label, host, worded, len(records))
     stated = [declared.says(record) for record in records]
     worded = tuple((each.title, each.said, each.tone) for each in stated)

@@ -1,17 +1,21 @@
 """What a process builds on first use is built once, however many threads ask at once.
 
+An extension's part of a shared composition is told apart by the function that answers it.
+
 Each race is forced: the first thread builds, and does not finish until the
 second has either reached the lock that should hold it or begun building too.
 """
 
 import threading
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 from unittest import mock
 
 from django.test import SimpleTestCase
 
 from hq.platform.application import composed_providers, plugins
+from hq.platform.application.composed_providers import _identity
 
 # Only a bound on a thread that never arrives; nothing waits it out.
 BOUND = 30.0
@@ -108,3 +112,26 @@ class BuiltOnceTests(SimpleTestCase):
 
         self.assertEqual(errors, [])
         self.assertIs(answers[0], answers[1])
+
+
+def _module_level() -> tuple[()]:
+    return ()
+
+
+class IdentityTests(SimpleTestCase):
+    """Which function answers, told so that a stored answer is only ever its own."""
+
+    def test_a_partial_is_its_function_and_what_it_was_given_and_the_rest_is_only_itself(self):
+        def build():
+            held = lambda: None  # noqa: E731 - a thing that does not pickle
+            return lambda: held
+
+        one = mock.Mock()
+        self.assertEqual(_identity(partial(_module_level, 1)), _identity(partial(_module_level, 1)))
+        self.assertEqual(_identity(one), _identity(one))
+        for first, second in (
+            (partial(_module_level, 1), partial(_module_level, 2)),
+            (one, mock.Mock()),
+            (build(), build()),
+        ):
+            self.assertNotEqual(_identity(first), _identity(second))

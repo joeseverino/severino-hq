@@ -54,6 +54,8 @@ from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
 from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted, short_commit
+from .linked import Linked
+from .page_body import Notice
 from .projection import projected, read_once
 from .security import Capability, Principal, internal_principal
 from .sequence_steps import PERSON, Flow
@@ -339,6 +341,20 @@ class Reviewed:
         return self.newest and not self.adopted and self.proposal.rejected_at is None
 
 
+def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
+    """Why HQ will adopt nothing of a scanned commit, whatever its playbooks
+    are, and each held run adopting it ends, linked to the request it is decided on."""
+
+    return (
+        *((Notice("HQ can't adopt this commit", scan.unplaced, tone="error"),) if scan.unplaced else ()),
+        *(
+            (Notice("Adopting ends these held requests", tuple(Linked(said, url) for said, url in scan.ends)),)
+            if scan.ends
+            else ()
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SourceStanding:
     """Where the automation source stands: its newest scan and how it went,
@@ -531,9 +547,9 @@ def decisions(pending: Reviewed | None, principal: Principal, *, diff: bool) -> 
     adoptable = not pending.unplaced and any(not change.problems for change in pending.changes)
     if adoptable and adopts:
         variant = automation_adoption.ADOPTABLE if pending.refused else "all"
-        shown.append(pages.PageAction.command(automation_adoption.ADOPT, proposal.pk, variant=variant))
+        shown.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(proposal.pk), variant=variant)))
     if rejects:
-        shown.append(pages.PageAction.command(automation_adoption.REJECT, proposal.pk, variant="all"))
+        shown.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(proposal.pk), variant="all")))
     return tuple(action for action in shown if action is not None)
 
 
@@ -595,9 +611,9 @@ def _row(
     if change is not None and review is not None:
         sent = {"playbook": change.key}
         if adopts and not change.problems and not review.unplaced:
-            actions.append(pages.PageAction.post(automation_adoption.ADOPT, review.proposal.pk, sends=sent))
+            actions.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(review.proposal.pk), sends=sent)))
         if rejects:
-            actions.append(pages.PageAction.post(automation_adoption.REJECT, review.proposal.pk, sends=sent))
+            actions.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(review.proposal.pk), sends=sent)))
     kind = change.change if change is not None else ""
     state = change_cell(kind)
     shown = tuple(filter(None, actions))
@@ -873,6 +889,8 @@ HEAD = SequenceSpec(
     about=lambda way: "Apply the new head",
     record=OPERATION_KIND,
     subject=lambda filed: HeadWay(filed.record),
+    # Its preview and its apply each ran at the head they name.
+    stands_on=None,
     filed_as=lambda way: way.filed,
     finds=WAITS,
     examples={

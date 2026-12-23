@@ -381,6 +381,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label=LABEL,
             wants="have Renovate open an app update's pull request",
+            tools=("github_app",),
         ),
         CapabilitySpec(
             FIX,
@@ -407,5 +408,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Fix hardening check",
             verb="Fix",
             wants="fix a container's hardening check through a pull request",
+            tools=("portainer",),
         ),
     )

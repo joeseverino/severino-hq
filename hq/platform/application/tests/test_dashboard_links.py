@@ -14,7 +14,7 @@ OPERATOR_LINKS = '[{"label": "Status", "sub": "status page", "href": "https://st
 class DashboardLinkTests(TestCase):
     def test_every_offered_link_is_drawn_as_one(self):
         offered = offered_links()
-        page = render_to_string("dashboard.html#links", {"external_links": offered})
+        page = render_to_string("partials/_link_chips.html", {"links": offered})
         drawn = {anchor.attrs.get("href"): anchor for anchor in elements(page, "a")}
 
         self.assertTrue(offered)

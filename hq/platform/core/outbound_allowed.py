@@ -15,8 +15,9 @@ lazy from . import speculation
 ALLOWED = frozendict(
     {
         "oidc": (
-            "Signing in waits on the sign-in service for the token and the "
-            "user's claims and picture. Each call carries the service's own "
+            "Signing in, and one request in many as a session renews, waits on the "
+            "sign-in service for the token and the user's claims, and signing in "
+            "for their picture. Each call carries the service's own "
             "short-lived token and is bounded by OIDC_TIMEOUT or the "
             "picture's timeout."
         ),

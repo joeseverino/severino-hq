@@ -14,7 +14,6 @@ from ..card_items import Answer
 from ..display_words import Code
 from ..labels import Commit, Listed, capfirst, dotted, say, short_commit
 from ..linked import Linked
-from ..moments import moment
 from ..projection import iso
 from ..quoted import Quoted
 from ..tables import Cell, Fact
@@ -198,7 +197,7 @@ def release(container: Any) -> Release:
         image=container.running.image if container is not None else "",
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
-        started=moment(str(((container.runtime if container is not None else None) or {}).get("started_at") or "")),
+        started=container.runtime.started_at if container is not None and container.runtime else None,
         vulnerabilities=standing.vulnerabilities if standing is not None and read else "",
         vulnerabilities_note=standing.vulnerabilities_note if standing is not None and read else "",
         vulnerabilities_unread=None if read else _unread(standing),

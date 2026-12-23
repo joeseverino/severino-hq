@@ -13,15 +13,15 @@ from itertools import combinations
 from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
-lazy from hq.domains.control_plane.observations.contract import container_key
+lazy from hq.domains.control_plane.observations.join_keys import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from .action_links import open_link
 from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
 from .entity_links import entity_link
-from .facts import Joined, Subject, inventory_records, readings
+from .facts import Joined, Subject, readings, snapshots_of
 from .inventory import record_identity
 from .locate import Machines, index_of
 from .machines import machine_catalog
@@ -458,7 +458,7 @@ def _holder_edges(nodes, edges, resources) -> None:
     by_ref, by_provider = _reader_index(nodes)
     for kind in {kind for kind, _identity in declared}:
         provider = PROVIDERS[kind]
-        for _snapshot, record in inventory_records(kind):
+        for record in (item for row in snapshots_of(kind) if row.reachable for item in row.loaded):
             holders = _holders(provider, record, by_ref, by_provider)
             for resource_id in declared.get((kind, _mirrored_identity(kind, record)), ()):
                 for holder in holders:
@@ -468,14 +468,13 @@ def _holder_edges(nodes, edges, resources) -> None:
                     edges.setdefault(relation.id, relation)
 
 
-def _mirrored_identity(kind: str, record) -> tuple[str, ...]:
+def _mirrored_identity(kind: str, record: ObservationRecord) -> tuple[str, ...]:
     spec = record_spec(kind, record)
     return () if spec is None else record_identity(kind, spec)
 
 
-def _holders(provider, record, by_ref, by_provider) -> list[str]:
-    ref = str(record.get("connection_ref", "") or "")
-    if ref:
+def _holders(provider, record: ObservationRecord, by_ref, by_provider) -> list[str]:
+    if ref := record.through:
         return by_ref.get(ref, [])
     return [node_id for name in provider.connection_providers for node_id in by_provider.get(name, [])]
 
@@ -493,13 +492,9 @@ def _connects_edges(nodes, edges, estate: _Estate) -> None:
     if not declared:
         return
     for spec in OBSERVATIONS.values():
-        if spec.connects is None:
-            continue
-        for _snapshot, record in inventory_records(spec.kind):
-            if not spec.connects(record):
-                continue
-            members = sorted({declared[key] for key in spec.containers(record) if key in declared})
-            detail = f"{spec.label} {spec.title(record)}".strip()
+        for joined in readings().of(spec.record) if spec.connects else ():
+            members = sorted({declared[key] for key in joined.keys.containers if key in declared})
+            detail = f"{spec.label} {joined.title}".strip()
             for one, other in combinations(members, 2):
                 relation = replace(edge_between(one, other, "talks_to"), detail=detail)
                 edges[relation.id] = relation
@@ -561,11 +556,7 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
     grouped: dict[tuple[str, str, str], list[Joined]] = {}
     for node_id, subject in estate.subjects.items():
         for joined in index.about(subject):
-            if (
-                joined.spec.is_container
-                and not joined.containers
-                and declared.intersection(joined.spec.containers(joined.record))
-            ):
+            if joined.spec.is_container and not joined.on.containers and declared.intersection(joined.keys.containers):
                 continue
             for source in _readers(joined, by_ref, by_provider, nodes, estate.machine):
                 grouped.setdefault((source, node_id, joined.kind), []).append(joined)
@@ -607,7 +598,7 @@ def _named(joined: Joined, about: str) -> str:
     if not joined.spec.counts:
         return ""
     title = joined.title
-    name = next((name for name in joined.hostnames if name != about), "")
+    name = next((name for name in joined.on.hostnames if name != about), "")
     return f"{name}: {title}" if name and title else ""
 
 
@@ -631,7 +622,7 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
     if joined.spec.read_by == "run":
         # A run reads a machine through the worker's own login to it, drawn as
         # the SSH connections that are that machine; none stands for it else.
-        about = {machine(name) for name in joined.machines} - {""}
+        about = {machine(name) for name in joined.on.machines} - {""}
         return tuple(
             node_id for node_id in by_provider.get("ssh", ()) if machine(nodes[node_id].connection_ref) in about
         )
@@ -651,14 +642,14 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
     return _unreported(nodes, by_ref, joined.connection_ref or provider, provider)
 
 
-def _holding(provider, record, by_ref, by_provider, nodes) -> tuple[str, ...]:
+def _holding(provider, record: ObservationRecord, by_ref, by_provider, nodes) -> tuple[str, ...]:
     """The connection nodes a provider's stored record was read through."""
 
     found = _holders(provider, record, by_ref, by_provider)
     if found:
         return tuple(found)
     name = next(iter(provider.connection_providers), provider.kind)
-    return _unreported(nodes, by_ref, str(record.get("connection_ref", "") or name), name)
+    return _unreported(nodes, by_ref, record.through or name, name)
 
 
 def _unreported(nodes, by_ref, name: str, provider: str) -> tuple[str, ...]:

@@ -1,6 +1,5 @@
-"""What a run's own page shows beside its record (``jobs/run_detail.html``):
-the command it is run through, the chain of the audit log it ran in, what it
-shows for itself, and how long it has run."""
+"""A run's own page, from its record: the command it is run through, what it
+shows for itself, how long it has run and the chain of the audit log it ran in."""
 
 from collections.abc import Mapping
 from datetime import timedelta
@@ -11,68 +10,82 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
 
-from .automation_findings import worker_problems
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
-from .entity_links import EntityLink
-from .history import ENTRIES, HistoryGroup, asked_by, chain_url, chains_made
+from .entity_links import EntityLink, entity_link
+from .history import ENTRIES, asked_by, chain_url, chains_made
 from .instance_rows import may_read
+from .labels import Listed
 from .linked import Linked
 from .moments import Span, moment
+from .page_body import Body, History, Readout, Section
 from .pages import offered
 from .pieces import Partial
 from .playbook_about import reading_words
 from .quoted import Quoted
 from .routes import reverse
-from .run_preview import MachinePreview
+from .run_preview import MachinePreview, Part
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Cell, Fact, Piece
-from .work_runs import NOT_STARTED
 
 
-def run_context(record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any) -> dict[str, Any]:
-    """The run page's context for ``user``, who may open Runs, beside the run's
-    record: the page of the playbook it is run through, the chain it ran in
-    (the press, approval and merge that set it going) where they may read the
-    audit log, and, while it has not started because no worker reports, the
-    problem that says how to set one up."""
+def run_sections(record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any) -> tuple[Section, ...]:
+    """The run's page for ``user``, who may open Runs: what it was asked and
+    how it went, what its playbook wrote of each machine's changes, its
+    readings as stated, and the chain it ran in (the press, approval and merge
+    that set it going) where they may read the audit log."""
 
     capability = record["kind"]
-    operation = record["id"]
-    who = asked_by(OperationRequest, (OperationRequest(pk=operation),)).get(str(operation), NOBODY)
+    work = OperationRequest(pk=record["id"])
+    who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
     evidence, worked = evidence_of(record), _duration(record)
-    steps = chains_made(OperationRequest(pk=operation)) if offered(user, reverse("core:audit_list")) else ()
-    return {
-        "entries": (HistoryGroup(steps),) if steps else (),
-        "entries_heading": ENTRIES,
-        "entries_url": chain_url(steps[0].events[0].trace) if steps else "",
-        "problems": worker_problems(web_principal(user)) if record["state_label"] == NOT_STARTED else (),
-        "evidence": evidence,
-        "facts": (
-            Fact("Workflow", workflow),
-            # A playbook no longer adopted has no command to link to.
-            Fact(
-                "Playbook",
-                Quoted(record["title"]) if record["playbook"] else None,
-                url=command_url(capability) if capability_spec(capability) else "",
-            ),
-            # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
-            Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
-            Fact("Asked", moment(record["created_at"])),
-            Fact("Reason", Quoted(record["reason"])),
-            Fact("Started", moment(record["started_at"])),
-            Fact("Finished", moment(record["finished_at"])),
-            Fact("Duration", None if worked is None else Span(timedelta(seconds=worked))),
-            Fact("Result", Quoted(record["headline"])),
-            _declared_reading(record),
-            *(Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence)),
+    steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()
+    asked = (
+        Fact("Workflow", workflow),
+        # A playbook no longer adopted has no command to link to.
+        Fact(
+            "Playbook",
+            Quoted(record["title"]) if record["playbook"] else None,
+            url=command_url(capability) if capability_spec(capability) else "",
         ),
-        "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
-    }
+        # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
+        Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
+        Fact("Asked", moment(record["created_at"])),
+        Fact("Reason", Quoted(record["reason"])),
+        Fact("Started", moment(record["started_at"])),
+        Fact("Finished", moment(record["finished_at"])),
+        Fact("Duration", None if worked is None else Span(timedelta(seconds=worked))),
+        Fact("Result", Quoted(record["headline"])),
+        _declared_reading(record),
+        *(Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence)),
+    )
+    return (
+        Section("Run", asked),
+        *(
+            _changes(each["host"], tuple(each["lines"]), named=evidence.names_each_machine)
+            for each in record["preview"]
+        ),
+        Section("Raw data", Readout(evidence.raw_readings), folded=True),
+        Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
+    )
+
+
+def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
+    """What the run's playbook wrote of what it changes on ``host``, folded at each task."""
+
+    machine = Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
+    return Section("Changes", (machine, *map(_part, MachinePreview(host, lines).parts)))
+
+
+def _part(part: Part) -> Body:
+    wrote = Readout("\n".join(part.lines))
+    if not part.name:
+        return wrote
+    return Section(part.name, wrote, aside=part.outcome, folded=True) if part.lines else Cell(part.name, name=True)
 
 
 def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> EntityLink | None:

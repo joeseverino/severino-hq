@@ -242,7 +242,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListSort("-message", "Message Z–A", ("-told_message",)),
                 ),
                 filters=(
-                    ListFilter("source", "Where", history.SOURCES),
+                    ListFilter("source", "Where", history.SOURCES, tools=history.TOLD_BY),
                     ListFilter("action", "Action", AuditLog.Action.choices),
                     # Every row of one chain (``AuditLog.trace``), asked by its id.
                     ListFilter(history.CHAIN, "Chain", typed=True, lookup="trace", pattern=history.CHAIN_PATTERN),

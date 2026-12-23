@@ -26,18 +26,19 @@ from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS,
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
-from hq.platform.application.instances import stands, taken_by
+from hq.platform.application.instances import stands
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
-from hq.platform.application.markup_testing import select, text, texts, within
+from hq.platform.application.markup_testing import text, texts, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import operation_context
+from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.models import AgentAccess
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import declare, managing_everything, operator
 
 
 def buttons(page) -> list[str]:
@@ -77,6 +78,7 @@ class EveryCommandPageTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = operator(email="operator@example.test")
+        managing_everything()
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -93,13 +95,12 @@ class EveryCommandPageTests(TestCase):
                     # Only HQ itself runs it, so not even an operator is offered its form.
                     self.assertEqual(page.status_code, 403)
                     continue
-                if taken_by(spec.name) is not None:
-                    # A workflow's press opens only from the step that names its instance.
-                    self.assertEqual(page.status_code, 409)
-                    continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")
-                if pressed_as_words(spec):
+                if page.context["submit"].refusal:
+                    # Refused whatever its form holds, so its button only says why.
+                    self.assertFalse(buttons(page))
+                elif pressed_as_words(spec):
                     # A switch is pressed as what it sets, never as its name;
                     # one that knows where it stands offers only the change.
                     self.assertTrue(buttons(page), "no button")
@@ -126,7 +127,7 @@ class EveryCommandPageTests(TestCase):
         for spec in capability_registry():
             schema = command_schema(spec.command_type)
             with self.subTest(command=spec.name):
-                if not select(self.page(spec.name), "data-command-blanks"):
+                if SAVES_BLANKS not in text(self.page(spec.name)):
                     continue
                 warned.add(spec.name)
                 # It acts on a record, opens without its values, takes a field
@@ -212,7 +213,7 @@ class SwitchPageTests(TestCase):
 
                 self.assertEqual(standing(page, spec), [state])
                 self.assertEqual(buttons(page), [offered])
-                self.assertFalse(select(page, "data-command-blanks"))
+                self.assertNotIn(SAVES_BLANKS, text(page))
 
     def test_pressing_the_change_sets_it(self):
         page = self.client.get(command_url(DEPENDENCY_UPDATES, "example-on"))

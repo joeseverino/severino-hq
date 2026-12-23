@@ -351,6 +351,7 @@ def outbound_work() -> tuple[OutboundWork, ...]:
                 ),
                 "Save when it was last pushed to, and record who asked.",
             ),
+            tools=("github_app",),
         ),
     )
 

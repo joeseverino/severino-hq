@@ -406,6 +406,26 @@ class AgentDevice(models.Model):
         return f"{self.identity} from {self.name or self.node_id}"
 
 
+class SessionGrant(models.Model):
+    """What a session signed in through the identity provider renews with (``core.oidc``).
+
+    A row of its own, since Django writes a session whole: a request side by
+    side with a renewal would put back a refresh token already spent. It goes
+    with its session.
+    """
+
+    session = models.OneToOneField("sessions.Session", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    # Never shown, logged or answered. Good only beside HQ's own client key.
+    refresh_token = models.TextField()
+    renew_at = models.DateTimeField()
+    # When the provider last said the session stands.
+    confirmed_at = models.DateTimeField()
+
+    @override
+    def __str__(self) -> str:
+        return "What a session renews with"
+
+
 class ActionItemRead(models.Model):
     """An action item a person has seen: which item, and which revision of it."""
 

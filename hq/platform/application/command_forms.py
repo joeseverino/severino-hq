@@ -28,6 +28,7 @@ from .integration_specs import IDEMPOTENCY_FIELD, STALE_WRITE_KEYWORD, capabilit
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
+from .tables import Fact
 from .ui import ended
 from .web_writes import RETRY_KEY_FIELD
 
@@ -342,6 +343,10 @@ class CapabilityCommandForm(forms.Form):
     words = ""
     previews = ""
     preview_words = ""
+    # What its page was opened for and where a switch stands, and whether that
+    # names the one record it acts on (``command_views``).
+    stands: tuple[Fact, ...] = ()
+    opened_for_one = False
 
     @property
     def primary_fields(self):
@@ -442,14 +447,14 @@ def holding(field: forms.ChoiceField, held: Any, named: str = "") -> None:
 
 
 def grouped_choices(options: tuple[CommandTargetOption, ...]) -> tuple:
-    """The choices under the type each is, where they are of more than one."""
+    """The choices under the type each is, where they are of more than one, in the order they come."""
 
     groups: dict[str, list[tuple[str, str]]] = {}
     for item in options:
         groups.setdefault(item.group, []).append((item.value, item.label))
     if len(groups) < 2:
         return tuple((item.value, item.label) for item in options)
-    return tuple((group or "Other", tuple(choices)) for group, choices in sorted(groups.items()))
+    return tuple((group or "Other", tuple(choices)) for group, choices in groups.items())
 
 
 def _title(used: Mapping[str, Any]) -> dict[str, Any]:
@@ -533,7 +538,7 @@ def command_form_class(
     ``fields`` names the fields a page's own form draws, as
     ``modelform_factory`` takes them; a field left out is never sent.
     Without ``confirms`` it asks no confirmation of its effect, for a press
-    whose confirmation is its own (``PageAction.post(confirms=True)``).
+    whose confirmation is its own (``Press.confirms``).
     """
 
     schema = command_schema(spec.command_type)
@@ -559,8 +564,13 @@ def command_form_class(
         if named_records(field) is not None or referred(field) is not None or name in (record_choices or {})
     }
     for name, answer in among_now(spec.command_type).items():
+        allowed = frozenset(answer())
+        if "enum" in properties.get(name, ()):
+            properties[name] = {
+                **properties[name],
+                "enum": [value for value in properties[name]["enum"] if value in allowed],
+            }
         if (listed := offered.get(name)) is not None:
-            allowed = frozenset(answer())
             offered[name] = tuple(option for option in listed if option.value in allowed)
     # On the command's own page, a field it may leave out with nothing to
     # choose from is a fact with no value.

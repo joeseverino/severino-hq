@@ -48,6 +48,7 @@
               "steps.link.method",
               "steps.link.capability",
               "steps.link.target",
+              "steps.link.sends",
               "steps.link.reason",
               "steps.link.recommended",
               "steps.link.refusal",
@@ -70,6 +71,7 @@
               "actions.method",
               "actions.capability",
               "actions.target",
+              "actions.sends",
               "actions.reason",
               "actions.recommended",
               "actions.refusal",
@@ -83,6 +85,7 @@
               "subject.method",
               "subject.capability",
               "subject.target",
+              "subject.sends",
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
@@ -104,6 +107,7 @@
               "links.method",
               "links.capability",
               "links.target",
+              "links.sends",
               "links.reason",
               "links.recommended",
               "links.refusal",
@@ -444,6 +448,7 @@
               "actions.method",
               "actions.capability",
               "actions.target",
+              "actions.sends",
               "actions.reason",
               "actions.recommended",
               "actions.refusal",
@@ -506,6 +511,7 @@
               "reads.ability.action.method",
               "reads.ability.action.capability",
               "reads.ability.action.target",
+              "reads.ability.action.sends",
               "reads.ability.action.reason",
               "reads.ability.action.recommended",
               "reads.ability.action.refusal",
@@ -540,6 +546,7 @@
               "changes.action.method",
               "changes.action.capability",
               "changes.action.target",
+              "changes.action.sends",
               "changes.action.reason",
               "changes.action.recommended",
               "changes.action.refusal",
@@ -600,6 +607,7 @@
               "read_now.method",
               "read_now.capability",
               "read_now.target",
+              "read_now.sends",
               "read_now.reason",
               "read_now.recommended",
               "read_now.refusal",
@@ -2111,6 +2119,7 @@
               "subject.method",
               "subject.capability",
               "subject.target",
+              "subject.sends",
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
@@ -3232,6 +3241,7 @@
               "findings.steps.link.method",
               "findings.steps.link.capability",
               "findings.steps.link.target",
+              "findings.steps.link.sends",
               "findings.steps.link.reason",
               "findings.steps.link.recommended",
               "findings.steps.link.refusal",
@@ -3253,6 +3263,7 @@
               "findings.offers.method",
               "findings.offers.capability",
               "findings.offers.target",
+              "findings.offers.sends",
               "findings.offers.reason",
               "findings.offers.recommended",
               "findings.offers.refusal",
@@ -3266,6 +3277,7 @@
               "findings.investigations.method",
               "findings.investigations.capability",
               "findings.investigations.target",
+              "findings.investigations.sends",
               "findings.investigations.reason",
               "findings.investigations.recommended",
               "findings.investigations.refusal",
@@ -3750,6 +3762,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ConnectionCatalogSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "ConnectionForgottenSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ConnectionForgottenSuccess"
             }
           }
         },
@@ -5619,6 +5646,14 @@
             "description": "Why its command would be refused now, in the command's words. When set, the link shows as unusable with it. Empty when it would run.",
             "type": "string"
           },
+          "sends": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "The form fields a `POST` to `url` carries, by name.",
+            "type": "object"
+          },
           "settles": {
             "default": false,
             "description": "Whether its refusal ends by itself while HQ watches, such as checks running or a run in the way, so nothing about it is the reader's to do. False when it would run.",
@@ -5642,6 +5677,7 @@
           "method",
           "capability",
           "target",
+          "sends",
           "reason",
           "recommended",
           "refusal",
@@ -5680,6 +5716,9 @@
           },
           "refusal": {
             "$ref": "#/components/schemas/ActionLink/properties/refusal"
+          },
+          "sends": {
+            "$ref": "#/components/schemas/ActionLink/properties/sends"
           },
           "settles": {
             "$ref": "#/components/schemas/ActionLink/properties/settles"
@@ -9998,7 +10037,10 @@
             "maximum": 86400,
             "minimum": 1,
             "title": "TTL",
-            "type": "integer"
+            "type": "integer",
+            "x-enumDescriptions": {
+              "1": "automatic"
+            }
           },
           "zone": {
             "description": "The record's domain, e.g. example.com.",
@@ -10389,6 +10431,37 @@
             "$ref": "#/components/schemas/ConnectionFact/properties/value"
           }
         },
+        "type": "object"
+      },
+      "ConnectionForgotten": {
+        "additionalProperties": false,
+        "description": "The connection HQ no longer holds.",
+        "properties": {
+          "connection": {
+            "description": "The connection the call forgot, by its name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "type": "object"
+      },
+      "ConnectionForgottenSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConnectionForgotten"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "ConnectionLink": {
@@ -18819,6 +18892,36 @@
         ],
         "type": "object"
       },
+      "InfrastructureConnectionRemoveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "Forgetting one connection names nothing but the connection.",
+            "properties": {},
+            "type": "object"
+          },
+          "target": {
+            "description": "The connection, by its name.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
       "InfrastructureControllerRefreshRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -22793,7 +22896,10 @@
             "maximum": 9223372036854775807,
             "minimum": 0,
             "title": "Access list",
-            "type": "integer"
+            "type": "integer",
+            "x-enumDescriptions": {
+              "0": "none"
+            }
           },
           "advanced_config": {
             "contentMediaType": "text/x-nginx-conf",
@@ -22833,7 +22939,10 @@
             ],
             "default": null,
             "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
-            "title": "Largest request"
+            "title": "Largest request",
+            "x-enumDescriptions": {
+              "0": "any size"
+            }
           },
           "domain_names": {
             "description": "One per line.",
@@ -22876,11 +22985,13 @@
           "hsts_enabled": {
             "default": false,
             "description": "Whether the proxy sends Strict-Transport-Security.",
+            "title": "HSTS",
             "type": "boolean"
           },
           "hsts_subdomains": {
             "default": false,
             "description": "Whether that header covers every subdomain.",
+            "title": "HSTS on subdomains",
             "type": "boolean"
           },
           "http2": {
@@ -22897,6 +23008,7 @@
           "trust_forwarded_proto": {
             "default": false,
             "description": "Whether the proxy trusts the X-Forwarded-Proto header sent to it.",
+            "title": "Trust X-Forwarded-Proto",
             "type": "boolean"
           },
           "websocket": {
@@ -28785,6 +28897,10 @@
             },
             "type": "array"
           },
+          "grant_url": {
+            "description": "The page in HQ where an operator grants it to the token's client.",
+            "type": "string"
+          },
           "holding": {
             "$ref": "#/components/schemas/OperationItem"
           },
@@ -28834,7 +28950,7 @@
             "description": "Each machine, each login or each reason refused."
           },
           "scope": {
-            "description": "The permission to grant the token's client.",
+            "description": "The permission the token lacks.",
             "type": "string"
           },
           "shared": {
@@ -37476,7 +37592,7 @@
     },
     "/api/v2/capabilities/approval.withdraw/": {
       "post": {
-        "description": "Take back a change you asked for that still waits for approval, so no operator is asked to decide it. Send the `approval.id` its held answer carried.",
+        "description": "Take back a change you asked for that still waits for approval, so no operator is asked to decide it.",
         "operationId": "approvalWithdrawV2",
         "parameters": [
           {
@@ -37868,7 +37984,7 @@
     },
     "/api/v2/capabilities/automation.run.cancel/": {
       "post": {
-        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more. Send the run's `operation.id`. An agent may cancel only a run it asked for.",
+        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more. An agent may cancel only a run it asked for.",
         "operationId": "automationRunCancelV2",
         "parameters": [
           {
@@ -40124,6 +40240,81 @@
         ],
         "x-hq-capability": "infrastructure.access_name.remove",
         "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/infrastructure.connection.remove/": {
+      "post": {
+        "description": "Forget a connection no controller reports, once it was removed on purpose.",
+        "operationId": "infrastructureConnectionRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureConnectionRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ConnectionForgottenSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Forget a connection",
+        "tags": [
+          "hq.connections"
+        ],
+        "x-hq-capability": "infrastructure.connection.remove",
+        "x-hq-effect": "remote_write"
       }
     },
     "/api/v2/capabilities/infrastructure.controller.refresh/": {
@@ -42925,6 +43116,7 @@
                 "github.profile.read",
                 "hq.import",
                 "infrastructure.access_name.remove",
+                "infrastructure.connection.remove",
                 "infrastructure.controller.refresh",
                 "infrastructure.resource.accept_observed",
                 "infrastructure.resource.adopt",
@@ -48616,7 +48808,6 @@
                   "on_workers_dev",
                   "oom_kills",
                   "organization",
-                  "others_since",
                   "others_spent",
                   "outcome",
                   "override_local_dns",
@@ -48664,6 +48855,7 @@
                   "repositories",
                   "repository",
                   "requests",
+                  "requires",
                   "resolver",
                   "restart_count",
                   "restart_policy",
@@ -48694,6 +48886,7 @@
                   "size_bytes",
                   "social",
                   "source",
+                  "sources_disabled",
                   "spent",
                   "ssl_forced",
                   "stack",
@@ -48703,6 +48896,7 @@
                   "state",
                   "status",
                   "status_code",
+                  "stream_ports",
                   "sub",
                   "subdomain",
                   "subnets",
@@ -48719,6 +48913,7 @@
                   "udp",
                   "uid",
                   "unit",
+                  "units_failed",
                   "unread",
                   "unresolved",
                   "updater",

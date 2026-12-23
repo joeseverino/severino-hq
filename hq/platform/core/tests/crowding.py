@@ -39,8 +39,8 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.facts import record_read_at
 from hq.platform.application.inventory_testing import store
+from hq.platform.application.moments import moment
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.pins import SERVICE as PINNED_SERVICE, toggle
 from hq.platform.application.references import Kind
@@ -464,7 +464,7 @@ def _glance():
         {"event": "Heat Advisory", "headline": "Heat Advisory until evening", "severity": "Severe"},
         {"event": "Air Quality Alert", "severity": "Moderate"},
     ]
-    keep_weather({**forecast, "alerts": alerts}, at=record_read_at(forecast))
+    keep_weather({**forecast, "alerts": alerts}, at=moment(forecast["read_at"]))
 
 
 def _due_on_opening():

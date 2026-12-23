@@ -21,3 +21,17 @@ with the strip, found by its id.
   {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance_stale' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}</form>{% endif %}
   {% facts layout="band" label="At a glance" items=glance %}
 </div>
+{% partialdef status %}<span id="needs-you-count"{% live_region "queue" queue_moving at="" %}>
+{% if action_queue_count %}
+  <a href="{% url 'action_items' %}"><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
+{% elif notice_count %}
+  Nothing needs you. <a href="{% url 'action_items' %}">{{ notice_count|counted:"notice,notices" }}</a>
+{% elif aside_count %}
+  Nothing needs you. <a href="{% url 'action_items' %}">{{ aside_count|measured:"dismissed" }}</a>
+{% elif not controller.known %}
+  {% comment %}An empty queue the controller never filled is not a clear one.{% endcomment %}
+  HQ has read nothing yet.
+{% else %}
+  Nothing needs you.
+{% endif %}</span>
+{% endpartialdef %}

@@ -231,14 +231,9 @@ SCANS = {
                 # The two helpers, which set the state beside it.
                 "tools/task.py",
                 "tests/shell/mise-state.sh",
-                # Each runs in a container whose state goes with it: the images,
-                # and the Playwright container, whose HOME is a volume of its own.
+                # Each runs in an image, whose state goes with it.
                 "Dockerfile",
                 "composition/Dockerfile",
-                "tools/dev/browser-linux.sh",
-                # Runs on the second machine, whose own state holds the heavy
-                # turn every gate run there shares.
-                "tools/gate/remote-host.sh",
             }
         ),
         "these trust a mise config and leave its records in the Mac's mise state: use "

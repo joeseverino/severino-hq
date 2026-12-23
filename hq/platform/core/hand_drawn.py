@@ -197,7 +197,7 @@ def _form_controls(source: Source) -> Iterator[int]:
     yield from (at for at in tagged("label")(source) if at not in choices)
 
 
-_FORMS_OF_THE_FRAME = "the frame's menu verbs, each one button, and the one form every post button names"
+_FORMS_OF_THE_FRAME = "what the frame's menu sets, its sign-out, and the one form every post button names"
 _SCRIPTED_FORM = "a hidden form the page's script submits, with no fields"
 _FORMS = {
     "partials/_form.html": "the form part itself",
@@ -292,7 +292,7 @@ SHAPES = (
     Shape(
         name="form",
         said="A form that writes drawn by hand, where the form part draws it.",
-        instead='{% include "partials/_form.html" %}, or partials/_page_action.html of a PageAction.command',
+        instead='{% include "partials/_form.html" %}, or partials/_page_action.html of a PageAction.of its Press',
         find=tagged("form", r"(?i)[\s}]method=[\"']?post\b"),
         refuses=('<FORM action="." method=post></FORM>',),
         keeps=('<form method="get"></form>',),
@@ -332,7 +332,6 @@ SHAPES = (
             "partials/_list.html": "the list part, whose chips kind draws a link as a chip",
             "partials/_reading_age.html": "the reading age part itself",
             "partials/_cadence.html": "the cadence part's tally, a line of text",
-            "partials/_record_list.html": "the record list lays out the chips the status part draws",
             "partials/_switch.html": "the switch part, each choice a chip of its row",
             "partials/_site_header.html": _THE_BAR["partials/_site_header.html"],
         },
@@ -416,10 +415,7 @@ SHAPES = (
             "partials/_switch.html": "the switch styles the list it draws",
             "partials/_relation_list.html": "the relation list styles the list it draws",
             "partials/_messages.html": "the messages part, each message a notice",
-            "partials/_record_list.html": "the record list part, each row a record",
             "partials/_steps.html": "the steps part, a list of its own in order",
-            "partials/_timeline.html": "the timeline part, its events in order",
-            "partials/_share_list.html": "the share list part, each row a bar",
             "partials/_check_ladder.html": "the check ladder part, its rungs in order",
             "partials/_check_rung.html": "the rung's statement, a dot run in its summary, where no list may stand",
             "partials/_cadence.html": "the cadence part, its periods in order",
@@ -476,9 +472,6 @@ SHAPES = (
         keeps=("{{ x|or_empty }}",),
         drawn_by={
             "control_plane/_service_rows.html": "a facet with nothing to show is No record where the DNS path has a gap",
-            "control_plane/container_list.html": "the mark follows the image's standing, which no one value holds",
-            "control_plane/tailnet.html": "a tag no device wears is said in words once the devices are read",
-            "core/hq.html": "a kind never read counts 0 records, so whether it was read decides the mark",
         },
     ),
     Shape(

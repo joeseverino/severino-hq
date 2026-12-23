@@ -1,308 +1,193 @@
 """What the controller is handed: the whole spec, from one owner, by every provider alike."""
 
-from django.test import TestCase
+import json
+from pathlib import Path
+from unittest import mock
 
-from hq.platform.application.capabilities import execute_capability
+from django.conf import settings
+from django.test import SimpleTestCase, TestCase, tag
+from pydantic import TypeAdapter
+
+from hq.platform.application import provider_forms, zones
+from hq.platform.application.entity_links import record_name
 from hq.platform.application.infrastructure import (
     ManagedResourceCommand,
     controller_contract,
     delivery_targets,
+    managed,
     resolved_spec,
     save_managed_resource,
 )
+from hq.platform.application.inventory import service_hostnames
+from hq.platform.application.resource_operations import OperationCommand, request_removal
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything
 
+from ..connection_kinds import CONNECTION_KINDS
+from ..credential_reads import observer_permissions
 from ..desired_state import advance_dependents
 from ..models import ManagedResource
-from ..providers import PROVIDERS, describe_providers
-from .certificate_cases import DOMAINS, certificate_spec, declare_targets
+from ..provider_adapters import INBOUND
+from ..providers import PROVIDERS
+from .certificate_cases import certificate_spec, declare_targets
 
 
-def validate_resolved_certificate(payload):
-    """The resolved-state validation ``resolve_provider_spec`` applies to a certificate."""
+class ControllerContractTests(TestCase):
+    def test_a_spec_stored_before_a_field_existed_reaches_the_controller_whole(self):
+        """The controller indexes a spec's fields, so a missing one is a crash
+        mid-reconcile."""
 
-    from pydantic import TypeAdapter
-
-    resolved = TypeAdapter(PROVIDERS["tls.certificate"].resolved_type)
-    return resolved.dump_python(resolved.validate_python(payload), mode="json")
-
-
-def resolved_certificate_spec():
-    return {
-        "certificate_name": "example",
-        "domains": list(DOMAINS),
-        "consumers": [
-            {
-                "kind": "npm",
-                "name": "example-wildcard",
-                "connection_ref": "example-npm",
-                "verify_domains": ["dev.example.com"],
-                "discover_covered_hosts": False,
-            },
-            {
-                "kind": "caddy",
-                "name": "edge-caddy",
-                "connection_ref": "edge",
-                "certificate_directory": "/opt/apps/caddy/certs",
-                "verify_domains": ["health.example.com"],
-            },
-            {
-                "kind": "cpanel",
-                "name": "namecheap-shared-hosting",
-                "connection_ref": "a-shared-host",
-                "install_domains": ["example.com", "example.net"],
-                "verify_domains": ["example.com", "quiz.example.net"],
-            },
-        ],
-        "renewal_window_days": 30,
-    }
-
-
-class ControllerContractCompletenessTests(TestCase):
-    """A spec stored before a field existed still reaches the controller whole.
-
-    The controller indexes spec fields directly, so a missing key is a crash
-    mid-reconciliation rather than a default. Stored specs may predate a field,
-    so the contract validates through pydantic on the way out to fill it.
-    """
-
-    def test_a_spec_missing_a_newly_added_field_is_filled_by_the_contract(self):
         resource = ManagedResource.objects.create(
             key="legacy-proxy",
             kind="npm.proxy_host",
-            # A spec written before hsts and serving existed.
             spec={
                 "domain_names": ["app.example.com"],
                 "forward_scheme": "http",
-                "forward_host": "10.0.0.10",
+                "forward_host": "192.0.2.10",
                 "forward_port": 8000,
-                "certificate_resource": "",
-                "force_ssl": True,
-                "http2": True,
-                "websocket": False,
-                "caching_enabled": False,
-                "block_exploits": True,
-                "access_list_id": 0,
-                "advanced_config": "",
             },
         )
 
         spec = controller_contract(resource)["resource"]["spec"]
 
-        for field in PROVIDERS["npm.proxy_host"].spec_type.model_fields:
-            self.assertIn(field, spec, f"{field} would KeyError in the controller")
+        self.assertLessEqual(set(PROVIDERS["npm.proxy_host"].spec_type.model_fields), set(spec))
 
 
-class DesiredStateOwnershipTests(TestCase):
-    """HQ holds every part of the answer, including the parts it resolves."""
-
+class ResolvedCertificateTests(TestCase):
     def setUp(self):
-        super().setUp()
         managing_everything()
+        self.targets = declare_targets()
+        self.certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
 
-    def _certificate(self):
-        declare_targets()
-        return declare("example-wildcard", "tls.certificate", certificate_spec())
-
-    def test_a_certificate_says_what_it_covers_without_being_resolved(self):
-        """The names are on the resource, so nothing else has to be present."""
-
-        resource = self._certificate()
-
-        self.assertEqual(resource.spec["domains"], DOMAINS)
-
-    def test_a_target_supplies_the_settings_the_certificate_does_not(self):
-        resolved = resolved_spec(self._certificate())
-
-        self.assertEqual(resolved["consumers"], resolved_certificate_spec()["consumers"])
-
-    def test_a_certificate_naming_a_target_that_is_gone_covers_nothing(self):
-        """Reported as an uncovered name, which is exactly what is true."""
-
-        resource = self._certificate()
-        ManagedResource.objects.filter(kind="tls.delivery_target").delete()
-
-        self.assertNotIn("consumers", resolved_spec(resource))
-
-    def test_a_second_certificate_is_named_after_itself_at_a_shared_target(self):
-        """Two certificates at one target must not collide on one name."""
-
-        self._certificate()
+    def test_each_target_supplies_the_settings_its_certificate_does_not(self):
+        # Two certificates at one target must not collide on one name there.
         other = declare(
             "another", "tls.certificate", {**certificate_spec(), "certificate_name": "another", "install_on": ["edge"]}
         )
+        consumers = {item["connection_ref"]: item for item in resolved_spec(self.certificate)["consumers"]}
 
+        for target in self.targets:
+            consumer = consumers.pop(target.spec["connection_ref"])
+            with self.subTest(consumer["kind"]):
+                self.assertEqual(consumer | target.spec, target.spec)
+        self.assertEqual(consumers, {})
         self.assertEqual(resolved_spec(other)["consumers"][0]["name"], "another-caddy")
 
-    def test_editing_a_target_advances_the_certificates_installed_there(self):
-        """The authored spec is byte-identical; what it resolves to is not.
+        ManagedResource.objects.filter(kind="tls.delivery_target").delete()
+        self.assertNotIn("consumers", resolved_spec(self.certificate))
 
-        A certificate names where it installs. Change how that place takes a
-        certificate and the controller has different work to do, while the spec
-        HQ holds has not moved at all.
-        """
-
-        resource = self._certificate()
-        advance_dependents(delivery_targets())
-        resource.refresh_from_db()
-        settled = resource.generation
-
-        target = ManagedResource.objects.get(key="example-npm-certificate-target")
-        target.spec = {**target.spec, "discover_covered_hosts": True}
-        target.save(update_fields=["spec"])
-        advance_dependents(delivery_targets())
-
-        resource.refresh_from_db()
-        self.assertEqual(resource.generation, settled + 1)
-
-    def test_a_first_fingerprint_adopts_without_queueing_work(self):
-        """Otherwise every resource looks changed at once the first time.
-
-        Each would queue an operation against a provider for a difference that
-        does not exist.
-        """
-
-        resource = self._certificate()
-        self.assertEqual(resource.desired_fingerprint, "")
-
-        advance_dependents(delivery_targets())
-
-        resource.refresh_from_db()
-        self.assertTrue(resource.desired_fingerprint)
-        self.assertEqual(resource.generation, 1)
-
-    def test_saving_a_target_advances_them_without_a_separate_step(self):
-        """Editing the target is the whole action; nothing else has to be run."""
-
-        resource = self._certificate()
-        advance_dependents(delivery_targets())
-        resource.refresh_from_db()
-        settled = resource.generation
-
-        target = ManagedResource.objects.get(key="edge-certificate-target")
-        save_managed_resource(
-            ManagedResourceCommand(
-                key=target.key,
-                kind=target.kind,
-                spec={**target.spec, "certificate_directory": "/srv/certs"},
-            ),
-            consented=consented(cli_principal()),
-            current=target,
-        )
-
-        resource.refresh_from_db()
-        self.assertEqual(resource.generation, settled + 1)
-
-    def test_nothing_moves_when_nothing_resolved_differently(self):
-        resource = self._certificate()
-        advance_dependents(delivery_targets())
-        resource.refresh_from_db()
-        settled, stamped = resource.generation, resource.updated_at
-
-        advance_dependents(delivery_targets())
-
-        resource.refresh_from_db()
-        self.assertEqual(resource.generation, settled)
-        self.assertEqual(resource.updated_at, stamped)
-
-
-class RegistrySymmetryTests(TestCase):
-    """Providers that answer the same question must answer all of it.
-
-    Two providers supplying one facet, one declaring a hook the other does not,
-    make a page report HQ's own silence as a fact about the world.
-    """
-
-    def test_a_provider_that_says_where_a_name_points_says_where_it_is_served(self):
-        """Answering for a name and routing it are the same knowledge.
-
-        A provider that can say which address a name resolves to can say where
-        that name is served: the address *is* the answer. Declaring the first
-        and withholding the second leaves a name carried by that provider with
-        no origin, no machine and no runtime, reported as "nothing supplies
-        this" while the box serving it is in HQ's own inventory.
-        """
-
-        silent = sorted(
-            kind for kind, provider in PROVIDERS.items() if provider.answers is not None and provider.origin is None
-        )
-
-        self.assertEqual(
-            silent,
-            [],
-            "these say where a name resolves but not where it is served, so a "
-            "name they carry alone will read as unrouted: " + ", ".join(silent),
-        )
-
-    def test_every_facet_provider_agrees_on_what_a_hostname_is(self):
-        """A facet is a column, and two providers must fill it the same way."""
-
-        missing = sorted(
-            kind
-            for kind, provider in PROVIDERS.items()
-            if provider.facet and provider.covers and provider.hostnames is None
-        )
-
-        self.assertEqual(missing, [], f"covering providers with no names: {missing}")
-
-
-class ProviderContractTests(TestCase):
-    def test_resolved_certificate_accepts_wildcard_covered_cpanel_vhost(self):
-        spec = resolved_certificate_spec()
-        cpanel = next(item for item in spec["consumers"] if item["kind"] == "cpanel")
+    def test_a_shared_host_installs_only_names_the_certificate_covers(self):
+        spec = resolved_spec(self.certificate)
+        resolved = TypeAdapter(PROVIDERS["tls.certificate"].resolved_type)
+        (cpanel,) = (item for item in spec["consumers"] if item["kind"] == "cpanel")
         cpanel["install_domains"] = ["quiz.example.net"]
+        resolved.validate_python(spec)
 
-        validate_resolved_certificate(spec)
-
-    def test_provider_catalog_is_stable_strict_and_marks_public_effects(self):
-        self.assertEqual(describe_providers(), describe_providers())
-        providers = {item["kind"]: item for item in describe_providers()["providers"]}
-        self.assertFalse(providers["adguard.rewrite"]["public_effect"])
-        self.assertTrue(providers["cloudflare.dns_record"]["public_effect"])
-        self.assertEqual(
-            providers["adguard.rewrite"]["controller"]["actions"]["reconcile"]["mode"],
-            "apply",
-        )
-        self.assertEqual(
-            providers["tls.certificate"]["controller"]["actions"]["renew"]["mode"],
-            "apply",
-        )
-        self.assertFalse(providers["tls.certificate"]["spec_schema"]["additionalProperties"])
-        self.assertIn(
-            "install_on",
-            providers["tls.certificate"]["spec_schema"]["properties"],
-        )
-
-    def test_certificate_contract_normalizes_and_validates_deployments(self):
-        spec = resolved_certificate_spec()
-        spec["domains"][0] = "EXAMPLE.COM."
-        self.assertEqual(
-            validate_resolved_certificate(spec)["domains"][0],
-            "example.com",
-        )
-
-        spec["consumers"][-1]["install_domains"].append("not-covered.example")
+        cpanel["install_domains"] = ["not-covered.example"]
         with self.assertRaisesRegex(ValueError, "cpanel_names_covered"):
-            validate_resolved_certificate(spec)
+            resolved.validate_python(spec)
 
-    def test_invalid_provider_payload_fails_before_persistence(self):
-        result = execute_capability(
-            "infrastructure.resource.create",
-            {
-                "key": "bad-proxy",
-                "kind": "npm.proxy_host",
-                "spec": {
-                    "domain_names": ["dev-hq.example.com"],
-                    "forward_scheme": "http",
-                    "forward_host": "100.64.0.7",
-                    "forward_port": 70000,
-                    "unexpected": "never accepted",
-                },
-            },
-            principal=cli_principal(),
-        )
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["code"], "invalid_input")
-        self.assertFalse(ManagedResource.objects.exists())
+    def test_a_certificate_has_new_work_exactly_when_what_it_resolves_to_moves(self):
+        """Its own spec is byte-identical through each of these. The first
+        fingerprint queues nothing, or every resource would look changed at
+        once."""
+
+        consent = consented(cli_principal())
+
+        def settle():
+            advance_dependents(delivery_targets())
+
+        def edit():
+            target = managed().record("example-npm-certificate-target")
+            target.spec = {**target.spec, "discover_covered_hosts": True}
+            target.save(update_fields=["spec"])
+            settle()
+
+        def save():
+            edge = managed().record("edge-certificate-target")
+            spec = {**edge.spec, "certificate_directory": "/srv/certs"}
+            command = ManagedResourceCommand(key=edge.key, kind=edge.kind, spec=spec)
+            save_managed_resource(command, consented=consent, current=edge)
+
+        def remove():
+            request_removal(OperationCommand(), consented=consent, current=managed().record("edge-certificate-target"))
+
+        for change, moves in ((settle, 0), (settle, 0), (edit, 1), (save, 1), (remove, 1)):
+            with self.subTest(change=change.__name__):
+                before = self.certificate.generation
+                change()
+                self.certificate.refresh_from_db()
+                self.assertEqual(self.certificate.generation, before + moves)
+
+
+class EveryProviderTests(SimpleTestCase):
+    def test_what_a_provider_answers_of_one_question_it_answers_whole(self):
+        """Half an answer makes a page report HQ's own silence as a fact."""
+
+        for kind, provider in PROVIDERS.items():
+            with self.subTest(kind):
+                # The address a name resolves to is where that name is served.
+                self.assertFalse(provider.answers and not provider.origin, "no origin for the names it answers")
+                self.assertFalse(
+                    provider.facet and provider.covers and not provider.hostnames, "no names for what it covers"
+                )
+                # A form prints a change's effect under the field it names.
+                fields = provider.schema().get("properties", {})
+                for name, effect in provider.change_effects:
+                    described = fields.get(name, {}).get("description", "")
+                    self.assertFalse(
+                        effect in described or (described and described in effect), f"{name} says its effect twice"
+                    )
+
+    @tag("source")
+    def test_every_permission_hq_asks_github_for_is_one_its_app_is_registered_with(self):
+        """GitHub refuses a token asking for more than the App declares."""
+
+        apps = json.loads((Path(settings.BASE_DIR) / "deploy/github-apps.json").read_text())["apps"]
+        declared, levels = apps["hq"]["permissions"], ("read", "write")
+        provider = "github_app"
+        for name in (
+            *observer_permissions(provider),
+            *CONNECTION_KINDS[provider].writes,
+            *INBOUND[provider].requires,
+        ):
+            with self.subTest(name=name):
+                key, level = name.api.split(": ")
+                self.assertGreaterEqual(levels.index(declared[key]), levels.index(level))
+
+
+class FailingHookTests(SimpleTestCase):
+    """What a provider's hook cannot answer is logged and the rest still stands."""
+
+    def test_a_spec_a_hook_cannot_read_reads_as_nothing(self):
+        # A rewrite without the domain its hostnames hook reads.
+        unreadable = {"answer": "192.0.2.11", "enabled": True}
+        for read, answer in (
+            (lambda: service_hostnames("adguard.rewrite", unreadable), ()),
+            (lambda: record_name("adguard.rewrite", unreadable, "rewrite-key"), "rewrite-key"),
+        ):
+            with self.subTest(answer), self.assertLogs("severino.providers", "WARNING") as logged:
+                self.assertEqual(read(), answer)
+            self.assertEqual([record.event for record in logged.records], ["providers.spec.unreadable"])
+
+    def test_a_forms_live_lookup_offers_nothing(self):
+        provider = mock.Mock(kind="example.kind", choices="example:choices")
+        with (
+            mock.patch.object(provider_forms, "import_reference", return_value=mock.Mock(side_effect=RuntimeError)),
+            self.assertLogs("severino.providers", "ERROR") as logged,
+        ):
+            self.assertEqual(provider_forms._live(provider, provider.choices, None), {})
+
+        self.assertIn("example.kind", logged.output[0])
+
+    def test_a_zones_card_leaves_the_other_cards(self):
+        found = {"example:failing": mock.Mock(side_effect=RuntimeError), "example:answering": lambda zone: "a card"}
+        with (
+            mock.patch.object(zones, "ZONE_INSIGHTS", tuple(found)),
+            mock.patch.object(zones.plugins, "import_reference", found.__getitem__),
+            self.assertLogs("severino.zones", "ERROR") as logged,
+        ):
+            self.assertEqual(zones.Zone("example.com").insights, ("a card",))
+
+        self.assertIn("example:failing", logged.output[0])

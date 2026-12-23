@@ -3,7 +3,6 @@ package host
 import (
 	"bufio"
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // unitSetting is one key of one shipped unit, as systemd would read its span.

@@ -54,3 +54,18 @@ func TestAChildsStderrNeverCarriesItsSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandOutputPastTheLimitIsAFailedStep(t *testing.T) {
+	env, err := runtime.ReadEnvironment([]string{"PATH=/usr/bin:/bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := &Commands{Env: env}
+	_, err = commands.Run(t.Context(), []string{"sh", "-c", "head -c 16777217 /dev/zero"}, nil, "a step", "edge", nil)
+	if err == nil || err.Error() != "a step: output over limit" {
+		t.Fatalf("%v", err)
+	}
+	if failures := commands.StepFailures(); len(failures) != 1 || failures[0].Reason != "output over limit" {
+		t.Fatalf("%#v", failures)
+	}
+}

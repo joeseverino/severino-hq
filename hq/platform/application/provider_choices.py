@@ -9,12 +9,12 @@ these late-bound, as a domain names its providers.
 
 from collections.abc import Set as AbstractSet
 
+from hq.domains.control_plane.dns_record_types import DNS_RECORD_TYPES
 from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.observations.cloudflare import ZoneRecord
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.domains.control_plane.provider_adapters.cloudflare import (
-    DNS_RECORD_TYPES,
-    ZONE_KIND,
-)
+from hq.domains.control_plane.observations.tailscale import TailnetDeviceRecord
+from hq.domains.control_plane.provider_adapters.cloudflare import ZONE_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
     MACHINE_KIND,
@@ -33,8 +33,8 @@ from .absence import NOT_MANAGED
 from .connections.lifecycle import WORKING, connection_standing
 from .connections.reachable import connections_for, reachable_through
 from .entity_links import record_name
-lazy from .facts import stored_snapshots
-lazy from .tailnet_presence import observed_addresses
+lazy from .facts import last_held
+lazy from .tailnet import observed_addresses
 
 
 def proxy_choices(context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
@@ -103,16 +103,10 @@ def tailnet_device(_context: NameContext) -> dict[str, tuple[tuple[str, str], ..
     """
 
     devices: dict[str, str] = {}
-    for snapshot in stored_snapshots().get(TAILNET_KIND, ()):
-        for record in snapshot.records:
-            name = str(record.get("name", ""))
-            if not name:
-                continue
-            devices[name] = (
-                str(dotted(name, f"key expires {record['key_expires'][:10]}"))
-                if record.get("key_expires")
-                else str(dotted(name, "key expiry disabled"))
-            )
+    for _snapshot, record in last_held(TailnetDeviceRecord):
+        if record.name:
+            expiry = f"key expires {record.key_expires[:10]}" if record.key_expires else "key expiry disabled"
+            devices[record.name] = str(dotted(record.name, expiry))
     return {
         "name": tuple(sorted(devices.items())),
         "connection_ref": _connections_of(TAILNET_KIND),
@@ -217,12 +211,7 @@ def _known_zones() -> tuple[tuple[str, str], ...]:
         for resource in ManagedResource.objects.filter(kind=ZONE_KIND, enabled=True)
         if resource.spec.get("zone")
     }
-    seen = {
-        str(record.get("zone", ""))
-        for snapshot in stored_snapshots().get(ZONE_KIND, ())
-        for record in snapshot.records
-        if record.get("zone")
-    }
+    seen = {record.zone for _snapshot, record in last_held(ZoneRecord)}
     options = [(zone, zone) for zone in sorted(declared)]
     options.extend((zone, str(dotted(zone, NOT_MANAGED.why))) for zone in sorted(seen - declared))
     return tuple(options)

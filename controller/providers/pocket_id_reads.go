@@ -94,6 +94,20 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 	return read
 }
 
+// pocketIDItself is whether a client is an agent that signs in to HQ as
+// itself, never an app's sign-in: Pocket ID gives client credentials to a
+// confidential client alone, and this one holds HQ's API as itself, or has a
+// federated credential whose issuer is HQ's address, as the Agents page's
+// steps register one before it is granted anything.
+func pocketIDItself(found pocketidapi.ClientWithAllowedGroupsDto, access pocketidapi.APIClientAccessDto, origin string) bool {
+	if found.IsPublic || found.ClientType == "cimd" {
+		return false
+	}
+	return access.ClientAccess || slices.ContainsFunc(deref(found.Credentials.FederatedIdentities), func(identity pocketidapi.ClientFederatedIdentityDto) bool {
+		return origin != "" && deref(identity.Issuer) == origin
+	})
+}
+
 // pocketIDMissing is the role claims a policy keeps out of an agent's access
 // token: each needs a mapping of the person's own field of that name
 // (claimmappingpolicy/models.go, UserField, at v3.3.0) into access tokens,
@@ -169,11 +183,12 @@ func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponse
 }
 
 // pocketIDRead reads Pocket ID's own settings beside HQ's API: HQ's two
-// clients, each client granted on the API or holding own_device there, the
-// default policy and each agent's own, and the settings shown. It costs a
-// read of the policy list, one of the default policy, and one of each other
-// policy an agent holds.
-func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec runtime.PocketIDAPISpec, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last runtime.PocketIDAPIStatus) (pocketIDReading, error) {
+// clients, each client granted on the API, holding own_device there or
+// signing in to HQ as itself, the default policy and each person's agent's
+// own, and the settings shown. ids is the API's permissions, each key's id. It
+// costs a read of the policy list, one of the default policy, and one of each
+// other policy such an agent holds.
+func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec runtime.PocketIDAPISpec, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, held map[string]pocketidapi.APIClientAccessDto, ids map[string]string, settings []pocketidapi.AppConfigVariableDto, last runtime.PocketIDAPIStatus) (pocketIDReading, error) {
 	defaultID, err := pocketIDDefault(ctx, client)
 	if err != nil {
 		return pocketIDReading{}, err
@@ -195,9 +210,11 @@ func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 	for _, agent := range last.Agents {
 		before[agent.Client] = agent
 	}
+	device := ids[string(runtime.PocketIDDeviceKey)]
 	agents := slices.Collect(maps.Keys(spec.Grants))
-	for id, access := range held {
-		if slices.Contains(deref(access.UserDelegatedPermissionIds), device) {
+	for id, found := range listed {
+		itself := id != spec.Manager && id != spec.SignIn && pocketIDItself(found, held[id], spec.Origin)
+		if itself || slices.Contains(deref(held[id].UserDelegatedPermissionIds), device) {
 			agents = append(agents, id)
 		}
 	}
@@ -207,7 +224,14 @@ func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 		}
 		agent := pocketIDClientRead(id, listed, before[id])
 		agent.OwnDevice = slices.Contains(deref(held[id].UserDelegatedPermissionIds), device)
-		if own := listed[id].ClaimMappingPolicyID; own != "" && own != defaultID {
+		agent.Itself = pocketIDItself(listed[id], held[id], spec.Origin)
+		for _, key := range slices.Sorted(maps.Keys(ids)) {
+			if slices.Contains(deref(held[id].ClientPermissionIds), ids[key]) {
+				agent.Holds = append(agent.Holds, key)
+			}
+		}
+		// The policy maps a person's claims, which a token of its own has none of.
+		if own := listed[id].ClaimMappingPolicyID; own != "" && own != defaultID && held[id].UserDelegatedAccess {
 			if agent.Policy, err = policies.of(ctx, own); err != nil {
 				return pocketIDReading{}, err
 			}

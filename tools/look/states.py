@@ -37,9 +37,7 @@ from tools.look.reference import (
     served_document,
 )
 from tools.look.report import (
-    Found,
     Measured,
-    beside,
     unmatched,
 )
 from tools.task import is_estate
@@ -48,7 +46,6 @@ from tools.task import is_estate
 # imported, so a base whose constructors this tree's catalog does not fit still
 # looks at every other page: it is read only for a name nothing else is.
 # A composed look's base composes the set its commit can load, picked there.
-# A run the gate sent to its second machine is told so.
 
 # Who the estate's pages are asked as, by --as: its owner by default, or the
 # viewer the estate holds, whose refusal (a 403, an offer withheld) is looked at.
@@ -301,8 +298,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
     examples: dict[str, Example]
     # The lists asked, filled with the longest values their models hold (``judged_as``).
     lists: tuple[str, ...] = ()
-    base: Found | None
-    base_measured: Measured
     # The probe --probe names, its source, and the argument --arg gives it.
     probe = probe_source = ""
     probe_arg: object = None
@@ -630,14 +625,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
             print(f"{name} at {width}: {said}; no screenshot ({str(broke).splitlines()[0]})", flush=True)
         return [said]
 
-    def beside_base(self, name, width, kind, said) -> str:
-        """What was measured here, with the base's numbers beside it when
-        there is a base."""
-
-        if self.base is None:
-            return said
-        return beside(_asked().text("base"), said, self.base_measured.get((name, width), {}).get(kind))
-
     def evaluate_script(self, where, width) -> tuple[str, object]:
         """``--eval``'s script run on the page as it stands: what it threw, as
         a line under ``where``, or what it returned, each element in it kept
@@ -688,14 +675,16 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         self.keep_beside(name, width, state, "probe", _probed(where, width, self.probe, outcome))
 
     def keep_beside(self, name, width, state, kind, said):
-        """What ``--eval`` or ``--probe`` said of one shot, printed with the
-        base's beside it and kept beside the shot (``.eval.txt``, ``.probe.txt``)."""
+        """What ``--eval`` or ``--probe`` said of one shot, kept beside it
+        (``.eval.txt``, ``.probe.txt``) and printed, though not until the close
+        with a base, whose own is printed beside it."""
 
         shot = _shot(name, width, state)
         shot.with_name(f"{shot.stem}.{kind}.txt").write_text(said + "\n", encoding="utf-8")
         kind = f"{kind} {state}" if state else kind
         self.measured.setdefault((name, width), {})[kind] = said
-        print(self.beside_base(name, width, kind, said), flush=True)
+        if not _asked().text("base"):
+            print(said, flush=True)
 
     def judged_as(self, name) -> Judged:
         """How the gate that reads ``name`` judges it, as drawn here, with

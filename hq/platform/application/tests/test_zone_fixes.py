@@ -2,9 +2,10 @@
 
 from django.test import TestCase, override_settings
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.platform.core.testing import declare, managing_everything
 
+from ..approval_review import review
 from ..capabilities import execute_capability
 from ..inventory_testing import store
 from ..security import cli_principal, mcp_principal
@@ -74,10 +75,6 @@ class RaiseTLSTests(TestCase):
         for asker in (cli_principal(), mcp_principal()):
             answer = execute_capability(RAISE_TLS, {"idempotency_key": "once"}, principal=asker, target=KEY)
             self.assertEqual(answer.get("status"), "awaiting_approval", answer)
-
-        from hq.domains.control_plane.models import ApprovalRequest
-
-        from ..approval_review import review
 
         card = review(ApprovalRequest.objects.get(pk=answer["approval"]["id"]), cli_principal())
         raised = {row.label: (row.before, row.after) for row in card["preview"].rows}

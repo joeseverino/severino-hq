@@ -71,12 +71,11 @@ run() { # run <uv behavior> [NAME=value...]; prints the task's exit status
     behavior="$1"
     shift
     status=0
-    # Inside a heavy turn, as a heavy run goes ahead, so it waits on no other
-    # holder. Run as mise runs a file task: in its config root, named by
+    # Run as mise runs a file task: in its config root, named by
     # MISE_CONFIG_ROOT. No extension set unless a case names one.
     (cd "${fixture}" && env PATH="${work}/bin:${PATH}" TMPDIR="${work}/tmp" \
         TEST_UV="${behavior}" TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" \
-        MISE_TASK_LOCKS=heavy HQ_LOCAL_PLUGINS= HQ_LOCAL_PYTHONPATH= HQ_EXTENSIONS_SAID= "$@" "./${task}") >/dev/null 2>&1 || status=$?
+        HQ_LOCAL_PLUGINS= HQ_LOCAL_PYTHONPATH= HQ_EXTENSIONS_SAID= "$@" "./${task}") >/dev/null 2>&1 || status=$?
     echo "${status}"
 }
 
@@ -97,7 +96,7 @@ done
 # The run's verdict is its closing line, kept whole where the line above names.
 rm -f "${fixture}/var/gate/test-composed.txt"
 (cd "${fixture}" && env PATH="${work}/bin:${PATH}" TMPDIR="${work}/tmp" \
-    TEST_UV=3 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" MISE_TASK_LOCKS=heavy HQ_LOCAL_PLUGINS= HQ_LOCAL_PYTHONPATH= \
+    TEST_UV=3 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" HQ_LOCAL_PLUGINS= HQ_LOCAL_PYTHONPATH= \
     "./${task}") >"${work}/out" 2>&1 || true
 kept="$(cd "${fixture}" && pwd -P)/var/gate/test-composed.txt"
 [ -f "${kept}" ] || fail "the run kept no verdict in var/gate"
@@ -113,7 +112,7 @@ echo "${SEVERINO_HQ_PLUGINS}|${PYTHONPATH}" >"${TEST_SEEN}.set"
 STUB
 sources="${work}/alpha/src:${work}/beta-worktree/src"
 (cd "${fixture}" && env PATH="${work}/bin:${PATH}" TMPDIR="${work}/tmp" \
-    TEST_UV=0 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" MISE_TASK_LOCKS=heavy HQ_EXTENSIONS_SAID= \
+    TEST_UV=0 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" HQ_EXTENSIONS_SAID= \
     HQ_LOCAL_PLUGINS=example_alpha.plugin:plugin,example_beta.plugin:plugin HQ_LOCAL_PYTHONPATH="${sources}" \
     "./${task}") >"${work}/out" 2>&1 || fail "a composed run failed"
 first="$(head -n 1 "${work}/out")"
@@ -148,7 +147,7 @@ composed() { # composed <host api> [NAME=value...]: the task's status; what the 
     rm -f "${work}/seen.set"
     status=0
     (cd "${fixture}" && env PATH="${work}/bin:${PATH}" TMPDIR="${work}/tmp" \
-        TEST_UV=0 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" MISE_TASK_LOCKS=heavy HQ_EXTENSIONS_SAID= \
+        TEST_UV=0 TEST_SEEN="${work}/seen" MISE_CONFIG_ROOT="${fixture}" HQ_EXTENSIONS_SAID= \
         HQ_LOCAL_PLUGINS=example_alpha.plugin:plugin HQ_LOCAL_PYTHONPATH="${extensions}/packages/alpha/src" "$@" \
         "./${task}") >"${work}/out" 2>&1 || status=$?
     echo "${status}"

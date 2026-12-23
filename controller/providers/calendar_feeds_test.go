@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,10 +13,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// feedNow is when the fixture feed is read: before every event it lists but
-// the long past one.
-var feedNow = time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-
 // fakeOpener opens each sealed value it holds, for the record and slot it was sealed to.
 type fakeOpener map[string]string
 
@@ -29,42 +24,33 @@ func (o fakeOpener) Open(sealed, resourceKey, slot string) ([]byte, error) {
 	return []byte(plaintext), nil
 }
 
-func feedFixture(t *testing.T) []byte {
-	t.Helper()
-	body, err := os.ReadFile("testdata/calendar/feed.ics")
+// One feed refused, or sealed for another record, leaves the others read, and
+// no refusal names a feed's address, which holds its token.
+func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
+	feed, err := os.ReadFile("testdata/calendar/feed.ics")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return body
-}
-
-func feedController(t *testing.T, plan runtime.CalendarFeedsPlan, fetch func(context.Context, string, int64) ([]byte, error)) *Controller {
-	t.Helper()
-	r := New(runtime.Environment{}, supplied(), nil)
-	r.Now = func() time.Time { return feedNow }
-	r.Opener = fakeOpener{
-		"sealed-a|feed-school|" + calendarAddressSlot: "https://feeds.example.com/a.ics?token=secret-a",
-		"sealed-b|feed-team|" + calendarAddressSlot:   "https://feeds.example.com/b.ics?token=secret-b",
+	e := newEstate(t)
+	e.answers["GET feeds.example.com/school.ics?token=secret-a"] = feed
+	e.answers["GET feeds.example.com/team.ics?token=secret-b"] = []byte(`{"$status":403}`)
+	c := e.controller()
+	c.Now = func() time.Time { return time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC) }
+	c.Opener = fakeOpener{
+		"sealed-a|feed-school|" + calendarAddressSlot: "https://feeds.example.com/school.ics?token=secret-a",
+		"sealed-b|feed-team|" + calendarAddressSlot:   "https://feeds.example.com/team.ics?token=secret-b",
 	}
-	r.FeedFetch = fetch
-	return NewController(r, runtime.ControllerRegistry{CalendarFeeds: plan})
-}
-
-func readFeeds(ctx context.Context, c *Controller) runtime.KindReport {
-	return c.readKind(ctx, c.readers[string(runtime.ResourceKindCalendarFeed)])
-}
-
-func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
-	c := feedController(t, runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed-a"}}},
-		func(_ context.Context, address string, limit int64) ([]byte, error) {
-			if address != "https://feeds.example.com/a.ics?token=secret-a" || limit <= 0 {
-				t.Errorf("fetched %q with limit %d", address, limit)
-			}
-			return feedFixture(t), nil
-		})
-	report := readFeeds(t.Context(), c)
-	if !report.OK || report.Carried || len(report.RefusedParts) != 0 {
+	c = NewController(c.Registry, runtime.ControllerRegistry{CalendarFeeds: runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{
+		{Key: "feed-school", Address: "sealed-a"}, {Key: "feed-team", Address: "sealed-b"}, {Key: "feed-moved", Address: "sealed-a"},
+	}}})
+	report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindCalendarFeed)])
+	if !report.OK || report.Carried || len(report.RefusedParts) != 2 || report.RefusedParts[0].Scope != "feed-team" || report.RefusedParts[1].Scope != "feed-moved" {
 		t.Fatalf("report %+v", report)
+	}
+	for _, part := range report.RefusedParts {
+		if said := part.Reason + part.Detail; strings.Contains(said, "secret") || strings.Contains(said, "feeds.example.com") {
+			t.Errorf("%s's refusal names its address: %s", part.Scope, said)
+		}
 	}
 	type said struct{ uid, occurrence, starts, ends, url string }
 	got := []said{}
@@ -96,56 +82,15 @@ func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
 	}
 }
 
-func TestCalendarFeedRefusesOneFeedAndReadsTheRest(t *testing.T) {
-	plan := runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{
-		{Key: "feed-school", Address: "sealed-a"},
-		{Key: "feed-team", Address: "sealed-b"},
-		// Sealed for another record, so it does not open here.
-		{Key: "feed-moved", Address: "sealed-a"},
-	}}
-	c := feedController(t, plan, func(_ context.Context, address string, _ int64) ([]byte, error) {
-		if strings.Contains(address, "secret-b") {
-			return nil, runtime.HTTPRefusal(http.StatusForbidden)
-		}
-		return feedFixture(t), nil
-	})
-	report := readFeeds(t.Context(), c)
-	if !report.OK || len(report.Records) == 0 {
-		t.Fatalf("report %+v", report)
-	}
-	for _, record := range report.Records {
-		if key := record.(runtime.CalendarFeedRecord).Subscription; key != "feed-school" {
-			t.Errorf("a record of %s", key)
-		}
-	}
-	refused := map[string]string{}
-	for _, part := range report.RefusedParts {
-		refused[part.Scope] = part.Reason + " " + part.Detail
-	}
-	if len(refused) != 2 || refused["feed-team"] == "" || refused["feed-moved"] == "" {
-		t.Fatalf("refused %+v", report.RefusedParts)
-	}
-	for scope, said := range refused {
-		if strings.Contains(said, "secret") || strings.Contains(said, "feeds.example.com") {
-			t.Errorf("%s's refusal names its address: %s", scope, said)
-		}
-	}
-}
-
+// A feed is fetched when its plan says it is due, and otherwise carried.
 func TestCalendarFeedIsCarriedUntilDue(t *testing.T) {
-	for name, plan := range map[string]runtime.CalendarFeedsPlan{
-		"not due":  {Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed-a"}}},
-		"no feeds": {Due: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := feedController(t, plan, func(context.Context, string, int64) ([]byte, error) {
-				t.Error("a feed was fetched")
-				return nil, nil
-			})
-			if report := readFeeds(t.Context(), c); !report.OK || !report.Carried || len(report.Records) != 0 {
-				t.Fatalf("report %+v", report)
-			}
-		})
+	for _, plan := range []runtime.CalendarFeedsPlan{{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}}, {Due: true}} {
+		e := newEstate(t)
+		c := NewController(e.controller().Registry, runtime.ControllerRegistry{CalendarFeeds: plan})
+		report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindCalendarFeed)])
+		if !report.OK || !report.Carried || len(report.Records) != 0 || len(e.requests()) != 0 {
+			t.Errorf("%+v: %+v, asked %v", plan, report, e.requests())
+		}
 	}
 }
 

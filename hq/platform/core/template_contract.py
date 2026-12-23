@@ -34,23 +34,12 @@ lazy from hq.platform.core.templatetags.value_tags import PresentNode
 # public block is an empty slot, so an override never needs ``block.super``.
 FRAMES: dict[str, tuple[str, ...]] = {
     "page.html": ("page", "print_footer"),
-    "list_page.html": ("summary",),
-    "confirm_page.html": ("consequences",),
-    "form_page.html": (),
+    "list_page.html": (),
 }
 
 FRAME_ABOUT = {
     "page.html": "Any page: the head, actions, dialogs and section navigation, drawn from `page`.",
-    "list_page.html": (
-        "A `ListPageMixin` list: toolbar, the table its columns declare, empty state and pagination. "
-        "`summary` sits above the table and is redrawn with it when a search or filter changes."
-    ),
-    "confirm_page.html": "A destructive action's confirmation: `consequences` says what will happen.",
-    "form_page.html": (
-        "A page that is one form, a record's: its card and `partials/_form.html`, closing with `form_verb` and "
-        "`cancel_url`; `form_fields` names a template for fields beyond the form's own loop and `form_note` says "
-        "what saving does, each from the view, so the page fills no block."
-    ),
+    "list_page.html": "A `ListPageMixin` list: toolbar, the table its columns declare, empty state and pagination.",
 }
 
 # The host's own filters an extension may use. Its tags are each its ``Part``

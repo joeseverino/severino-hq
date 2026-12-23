@@ -94,7 +94,7 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
             node_id=device.node_id,
             name=device.label,
             os=device.os,
-            owner=device.user,
+            owner=device.user or "",
             last_seen=now,
         )
         said = _judged(row, now)
@@ -102,7 +102,7 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
         with contextlib.suppress(IntegrityError), transaction.atomic():
             row.save()
         return
-    seen = {"name": device.label, "os": device.os, "owner": device.user}
+    seen = {"name": device.label, "os": device.os, "owner": device.user or ""}
     changed = [field for field, value in seen.items() if getattr(row, field) != value]
     if changed or now - row.last_seen >= TOUCH_INTERVAL:
         for field in changed:
@@ -207,7 +207,7 @@ def where(principal: Principal) -> str:
 
 
 def placement_posture() -> str:
-    """Where the deployment places agent calls, as the Agents page states it: the socket's path, or "" for no tailnet."""
+    """Where the deployment places agent calls on a device: the socket's path, or "" where it has no tailnet to place them on."""
 
     return tailscaled.socket_path()
 

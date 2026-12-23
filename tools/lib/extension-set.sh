@@ -12,9 +12,8 @@
 # on where it carries one, as CI does; otherwise each package's tree as named
 # when every package requires the plugin API the host tree speaks, else the
 # newest commit of its repository that does, else no extension. Its line
-# names what it composed and why. A heavy task runs its body again
-# once it has the turn, with this run's environment, so the line is said once
-# per run, on stderr, where a task whose output a program reads keeps it out,
+# names what it composed and why. A measured task runs its body again,
+# with this run's environment, so the line is said once per run, on stderr, where a task whose output a program reads keeps it out,
 # after a line for each checkout named that stands behind its upstream.
 # `extensions_at` then names each repository composed and its commit.
 # HQ_LOCAL_* stay as named, so a step this one starts picks for its own tree.

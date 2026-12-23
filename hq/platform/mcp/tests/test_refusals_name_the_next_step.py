@@ -24,272 +24,135 @@ from ..identity import set_principal
 from ..server import mcp
 from .registry import KIND, ExampleRecord, registry_patched, served, with_kind
 
-WRITER = Principal("example-writer", "mcp", frozenset({"write_projects", "read"}))
+CALLER = Principal("example-agent", "mcp", mcp_principal().capabilities | {"write_projects"})
 PROJECT = {"name": "Named next", "slug": "named-next", "status": "active"}
 
 
-def _call(name, arguments):
+def _call(name, arguments, server=mcp):
     params = types.CallToolRequestParams(name=name, arguments=arguments)
-    return async_to_sync(mcp._call)(None, params).structured_content
+    return async_to_sync(server._call)(None, params).structured_content
 
 
-def _followed(next_call):
-    """The answer to the call a refusal names."""
+def _kind(owner_of, *, listing=True, detail=True):
+    """A kind whose reads answer only the records its caller owns, serving the reads asked for."""
 
-    return _call(next_call["tool"], next_call["arguments"])
+    def listed(principal):
+        return page_of([{"name": name} for name, owner in owner_of.items() if owner == principal.actor])
 
-
-class NamedNextCallTests(TestCase):
-    def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-
-    def test_an_unknown_capability_names_the_catalog_and_the_catalog_answers(self):
-        # A caller that may run some capability, so execute_capability is its to call.
-        with set_principal(WRITER):
-            refused = _call("execute_capability", {"name": "example.missing", "payload": {}})
-
-        self.assertEqual(refused["error"]["code"], "unknown_capability")
-        catalog = _followed(refused["error"]["details"]["next"])
-        self.assertIn("capabilities", catalog)
-
-    def test_a_missing_record_names_the_field_its_kind_is_addressed_by_and_the_listing_finds_it(self):
-        Project.objects.create(**PROJECT)
-
-        refused = _call("get_resource", {"name": "projects", "identifier": "example-absent"})
-
-        self.assertEqual(refused["error"]["code"], "not_found")
-        details = refused["error"]["details"]
-        listed = _followed(details["next"])
-        values = [item[details["identifier"]] for item in listed["items"]]
-        self.assertIn(PROJECT["slug"], values)
-        found = _call("get_resource", {"name": "projects", "identifier": values[0]})
-        self.assertNotEqual(found.get("ok"), False, found)
-
-
-class NamedFieldTests(TestCase):
-    def setUp(self):
-        self.enterContext(set_principal(WRITER))
-
-    def test_a_change_without_a_retry_key_names_where_the_key_goes(self):
-        refused = _call("execute_capability", {"name": "project.create", "payload": PROJECT})
-
-        self.assertEqual(refused["error"]["code"], "idempotency_key_required")
-        container, _, key = refused["error"]["details"]["field"].partition(".")
-        arguments = {"name": "project.create", "payload": PROJECT}
-        arguments[container] = arguments[container] | {key: "example-named-key"}
-        self.assertTrue(_call("execute_capability", arguments)["ok"])
-
-    def test_a_target_refusal_names_the_target_argument(self):
-        refused = _call(
-            "execute_capability",
-            {"name": "project.create", "payload": PROJECT | {"idempotency_key": "example-t"}, "target": "x"},
-        )
-
-        self.assertEqual(refused["error"]["code"], "target_not_allowed")
-        self.assertIn(refused["error"]["details"]["field"], mcp.tools["execute_capability"].input_schema["properties"])
-
-
-class NamedRequestTests(TestCase):
-    """Outside a tool call, the request that lists what does exist."""
-
-    def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-
-    def _refused(self, request):
-        with self.assertRaises(MCPError) as raised:
-            async_to_sync(request)()
-        return raised.exception.error.data["next"]["method"]
-
-    def test_an_unknown_tool_prompt_or_resource_names_the_list_that_holds_each_one(self):
-        def tool():
-            return mcp._call(None, types.CallToolRequestParams(name="example_missing", arguments={}))
-
-        def prompt():
-            return mcp._get_prompt(None, types.GetPromptRequestParams(name="example-missing"))
-
-        def resource():
-            return mcp._read_resource(None, types.ReadResourceRequestParams(uri="hq://example.missing"))
-
-        served = set(mcp.server._request_handlers)
-        for request in (tool, prompt, resource):
-            with self.subTest(request.__name__):
-                self.assertIn(self._refused(request), served)
-
-
-def _record(identifier):
-    return {"name": identifier, "state": "ok"}
-
-
-def _listing():
-    return page_of([{"name": "example-one"}])
-
-
-class NamedServedReadTests(TestCase):
-    """A read a resource does not serve names the read it does, or the catalog when the resource is gone."""
-
-    def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-
-    def _on(self, server, name, arguments):
-        params = types.CallToolRequestParams(name=name, arguments=arguments)
-        return async_to_sync(server._call)(None, params).structured_content
-
-    def test_a_resource_gone_since_the_tools_were_bound_names_the_catalog_and_the_catalog_answers(self):
-        kind = ResourceSpec(
-            KIND,
-            "Example",
-            "Records.",
-            "read",
-            listing=ListRead(_listing, EmptyQuery, ExampleRecord),
-            detail=DetailRead(_record),
-            identifier="name",
-        )
-        host = resource_registry()
-
-        with served(with_kind(kind)) as server, registry_patched(host):
-            refused = self._on(server, "list_resource", {"name": KIND})
-            next_call = refused["error"]["details"]["next"]
-            catalog = self._on(server, next_call["tool"], next_call["arguments"])
-
-        self.assertEqual(refused["error"]["code"], "unknown_resource")
-        self.assertTrue(catalog["resources"])
-
-    def test_a_resource_with_no_listing_names_its_record_read_and_the_record_read_answers(self):
-        kind = ResourceSpec(KIND, "Example", "Records.", "read", detail=DetailRead(_record), identifier="name")
-
-        with served(with_kind(kind)) as server:
-            refused = self._on(server, "list_resource", {"name": KIND})
-            details = refused["error"]["details"]
-            arguments = details["next"]["arguments"] | {"identifier": "example-one"}
-            found = self._on(server, details["next"]["tool"], arguments)
-
-        self.assertEqual(refused["error"]["code"], "unsupported_operation")
-        self.assertEqual(found, _record("example-one"))
-
-    def test_a_resource_with_no_detail_view_names_its_listing_and_the_listing_answers(self):
-        kind = ResourceSpec(
-            KIND,
-            "Example",
-            "Records.",
-            "read",
-            listing=ListRead(_listing, EmptyQuery, ExampleRecord),
-            detail=None,
-            identifier="name",
-        )
-
-        with served(with_kind(kind)) as server:
-            refused = self._on(server, "get_resource", {"name": KIND, "identifier": "example-one"})
-            next_call = refused["error"]["details"]["next"]
-            listed = self._on(server, next_call["tool"], next_call["arguments"])
-
-        self.assertEqual(refused["error"]["code"], "unsupported_operation")
-        self.assertEqual(listed["items"], _listing()["items"])
-
-
-def _example_records(owner_of):
-    """A kind whose listing holds only the records its caller owns, and whose
-    detail finds none, so every read of one is a miss the listing answers."""
-
-    def listing(principal):
-        items = [{"name": name} for name, owner in owner_of.items() if owner == principal.actor]
-        return page_of(items)
-
-    def detail(identifier, principal):
+    def read(identifier, principal):
         if owner_of.get(identifier) != principal.actor:
             raise RecordNotFound("No record matches the requested identifier.")
-        return {"name": identifier}
+        return {"name": identifier, "state": "ok"}
 
     return ResourceSpec(
         KIND,
         "Example",
         "Records.",
         "read",
-        listing=ListRead(listing, EmptyQuery, ExampleRecord),
-        detail=DetailRead(detail),
+        listing=ListRead(listed, EmptyQuery, ExampleRecord) if listing else None,
+        detail=DetailRead(read) if detail else None,
         identifier="name",
         pass_principal=True,
     )
 
 
-class NearestRecordTests(TestCase):
-    """A missed identifier names the reads of the nearest records the caller's own listing holds."""
-
+class NamedNextTests(TestCase):
     def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-
-    def _closest(self, identifier):
-        refused = _call("get_resource", {"name": "projects", "identifier": identifier})
-        self.assertEqual(refused["error"]["code"], "not_found")
-        return refused["error"]["details"].get("closest", [])
-
-    def test_a_near_miss_names_the_real_identifier_and_its_read_finds_the_record(self):
+        self.enterContext(set_principal(CALLER))
         Project.objects.create(**PROJECT)
         Project.objects.create(name="Elsewhere", slug="elsewhere-entirely")
 
-        for asked in ("named-nxet", "Named-Next", "named"):
-            with self.subTest(asked=asked):
-                closest = self._closest(asked)
-                self.assertEqual(closest[0]["arguments"]["identifier"], PROJECT["slug"])
-                found = _followed(closest[0])
-                self.assertEqual(found["slug"], PROJECT["slug"])
-                self.assertNotIn("elsewhere-entirely", [call["arguments"]["identifier"] for call in closest])
+    def _refused(self, code, name, arguments, server=mcp):
+        """The details of the refusal ``code`` one call is answered with."""
 
-    def test_nothing_near_names_no_candidate(self):
-        Project.objects.create(**PROJECT)
+        error = _call(name, arguments, server)["error"]
+        self.assertEqual(error["code"], code, error)
+        return error["details"]
 
-        self.assertEqual(self._closest("example-absent"), [])
+    def _followed(self, named, server=mcp, **more):
+        """The answer to the call a refusal names."""
 
-    def test_a_candidate_is_only_ever_a_record_the_caller_lists(self):
-        caller = Principal("example-reader", "mcp", frozenset({"read"}))
-        owner_of = {"example-alpha": caller.actor, "example-alphb": "example-other"}
-        kind = _example_records(owner_of)
+        answer = _call(named["tool"], named["arguments"] | more, server)
+        self.assertNotEqual(answer.get("ok"), False, answer)
+        return answer
 
-        with served(with_kind(kind)) as server, set_principal(caller):
-            params = types.CallToolRequestParams(
-                name="get_resource", arguments={"name": KIND, "identifier": "example-alphc"}
-            )
-            refused = async_to_sync(server._call)(None, params).structured_content
-
-        self.assertEqual(refused["error"]["code"], "not_found", refused)
-        named = [call["arguments"]["identifier"] for call in refused["error"]["details"]["closest"]]
-        self.assertEqual(named, ["example-alpha"])
-
-
-class KindAsResourceNameTests(TestCase):
-    """A type of record or reading sent as a resource's name names the read of the resource that holds it."""
-
-    def setUp(self):
-        self.enterContext(set_principal(mcp_principal()))
-
-    def test_every_kind_sent_as_a_name_is_refused_with_a_read_that_answers(self):
+    def test_a_name_nothing_has_names_a_read_that_answers(self):
+        catalog = self._refused("unknown_capability", "execute_capability", {"name": "example.missing", "payload": {}})
+        self.assertIn("capabilities", self._followed(catalog["next"]))
+        # A type of record or reading is the listing's to narrow by, whichever read it was sent to.
         for kind in (*PROVIDERS, *OBSERVATIONS):
-            for tool, arguments in (
-                ("describe_resources", {"name": kind}),
-                ("list_resource", {"name": kind}),
-                ("get_resource", {"name": kind, "identifier": "example-one"}),
+            for tool, more in (
+                ("describe_resources", {}),
+                ("list_resource", {}),
+                ("get_resource", {"identifier": "x"}),
             ):
                 with self.subTest(kind=kind, tool=tool):
-                    refused = _call(tool, arguments)
-                    self.assertEqual(refused["error"]["code"], "unknown_resource")
-                    answer = _followed(refused["error"]["details"]["next"])
-                    self.assertNotEqual(answer.get("ok"), False, answer)
-
-    def test_a_record_type_names_the_infrastructure_listing_by_kind(self):
-        refused = _call("describe_resources", {"name": "cloudflare.dns_record"})
-
+                    self._followed(self._refused("unknown_resource", tool, {"name": kind} | more)["next"])
+        record_type = self._refused("unknown_resource", "describe_resources", {"name": "cloudflare.dns_record"})
         self.assertEqual(
-            refused["error"]["details"]["next"],
-            {
-                "tool": "list_resource",
-                "arguments": {"name": "infrastructure", "filters": {"kind": "cloudflare.dns_record"}},
-            },
+            record_type["next"]["arguments"], {"name": "infrastructure", "filters": {"kind": "cloudflare.dns_record"}}
         )
+        near = self._refused("unknown_resource", "list_resource", {"name": "project"})["closest"]
+        self.assertIn("projects", [each["arguments"]["name"] for each in near])
 
-    def test_a_name_near_a_resource_names_its_description(self):
-        refused = _call("list_resource", {"name": "project"})
+    def test_a_missed_identifier_names_its_listing_and_the_nearest_records(self):
+        missed = self._refused("not_found", "get_resource", {"name": "projects", "identifier": "example-absent"})
+        listed = self._followed(missed["next"])["items"]
+        self.assertIn(PROJECT["slug"], [item[missed["identifier"]] for item in listed])
+        self.assertNotIn("closest", missed)
+        for asked in ("named-nxet", "Named-Next", "named"):
+            with self.subTest(asked=asked):
+                near = self._refused("not_found", "get_resource", {"name": "projects", "identifier": asked})["closest"]
+                self.assertEqual(self._followed(near[0])["slug"], PROJECT["slug"])
+                self.assertNotIn("elsewhere-entirely", [each["arguments"]["identifier"] for each in near])
 
-        self.assertEqual(refused["error"]["code"], "unknown_resource")
-        described = [call["arguments"]["name"] for call in refused["error"]["details"]["closest"]]
-        self.assertIn("projects", described)
-        (entry,) = _followed(refused["error"]["details"]["closest"][described.index("projects")])["resources"]
-        self.assertEqual(entry["name"], "projects")
+    def test_a_candidate_is_only_ever_a_record_the_caller_lists(self):
+        kind = _kind({"example-alpha": CALLER.actor, "example-alphb": "example-other"})
+        with served(with_kind(kind)) as server:
+            missed = self._refused("not_found", "get_resource", {"name": KIND, "identifier": "example-alphc"}, server)
+
+        self.assertEqual([each["arguments"]["identifier"] for each in missed["closest"]], ["example-alpha"])
+
+    def test_a_read_a_resource_does_not_serve_names_the_one_it_does(self):
+        owned = {"example-one": CALLER.actor}
+        record = {"identifier": "example-one"}
+        for case, kind, tool, sent, more in (
+            ("no listing", _kind(owned, listing=False), "list_resource", {}, record),
+            ("no detail", _kind(owned, detail=False), "get_resource", record, {}),
+        ):
+            with self.subTest(case), served(with_kind(kind)) as server:
+                refused = self._refused("unsupported_operation", tool, {"name": KIND} | sent, server)
+                self.assertIn("example-one", str(self._followed(refused["next"], server, **more)))
+        host = resource_registry()
+        with served(with_kind(_kind(owned))) as server, registry_patched(host):
+            gone = self._refused("unknown_resource", "list_resource", {"name": KIND}, server)
+            self.assertTrue(self._followed(gone["next"], server)["resources"])
+
+    def test_a_change_names_the_argument_it_lacks_or_does_not_take(self):
+        arguments = {"name": "project.create", "payload": PROJECT | {"slug": "keyed"}}
+        lacking = self._refused("idempotency_key_required", "execute_capability", arguments)
+        container, _, key = lacking["field"].partition(".")
+        arguments[container] = arguments[container] | {key: "example-named-key"}
+        surplus = self._refused("target_not_allowed", "execute_capability", arguments | {"target": "x"})
+        self.assertIn(surplus["field"], mcp.tools["execute_capability"].input_schema["properties"])
+        self.assertTrue(_call("execute_capability", arguments)["ok"])
+
+    def test_a_misnamed_argument_or_a_near_value_is_said_as_the_one_to_send(self):
+        for tool, arguments, said in (
+            ("get_resource", {"kind": "projects", "identifier": "hq"}, "send it as name"),
+            ("list_resource", {"name": "machines", "fields": ["name", "hostname"]}, "nearest: hostnames"),
+            ("list_resource", {"name": "readings", "filters": {"provider": "cloudflair"}}, "nearest: cloudflare"),
+            ("list_resource", {"name": "infrastructure", "filters": {"kinds": ["a", "b"]}}, "comma-separated"),
+        ):
+            with self.subTest(said):
+                self.assertIn(said, _call(tool, arguments)["error"]["message"])
+
+    def test_an_unknown_tool_prompt_or_resource_names_the_request_that_lists_each(self):
+        for asked, params in (
+            (mcp._call, types.CallToolRequestParams(name="example_missing", arguments={})),
+            (mcp._get_prompt, types.GetPromptRequestParams(name="example-missing")),
+            (mcp._read_resource, types.ReadResourceRequestParams(uri="hq://example.missing")),
+        ):
+            with self.subTest(params), self.assertRaises(MCPError) as raised:
+                async_to_sync(asked)(None, params)
+            self.assertIn(raised.exception.error.data["next"]["method"], mcp.server._request_handlers)

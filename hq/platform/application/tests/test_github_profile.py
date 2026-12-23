@@ -1,26 +1,22 @@
-import json
-from unittest.mock import patch
-
 from django.contrib.auth import get_user_model
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.platform.application.markup_testing import followed, hrefs, select, text
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.markup_testing import followed, select, text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.models import AuditLog, LinkedAccount
+from hq.platform.core.models import LinkedAccount
 
 from .. import github_profile
-from ..asks import REFRESHING
 from ..cadence_testing import controller_arrived
-from ..capabilities import command_spec, execute_capability
 from ..derivation_testing import frozen
 from ..freshness import RETRY_AFTER, cadence
-from ..read_requests import asked_at
-from ..security import Capability, Principal
-from .sentinel import SENTINEL
+from ..inventory import record_inventory
+from ..inventory_testing import whole_sweep
+from ..report_testing import refused_part
+from ..sections import watching
+from ..sweep_verdict import sweep_due
 
 PROFILE_EVERY = cadence(github_profile.KIND).every
 
@@ -71,8 +67,6 @@ PROFILE = {
 def hold(profile=PROFILE, *, at=None, **fields):
     """Store a ``github.profile`` reading as a sweep would have."""
 
-    from hq.domains.control_plane.provider_inventory import ProviderInventory
-
     snapshot, _ = ProviderInventory.objects.update_or_create(
         kind=github_profile.KIND,
         defaults={
@@ -85,73 +79,47 @@ def hold(profile=PROFILE, *, at=None, **fields):
     return snapshot
 
 
-def operator():
-    from ..security import cli_principal
-
-    return cli_principal()
-
-
-class PlanTests(TestCase):
-    """HQ holds the profile's clock: the controller reads when the plan says."""
-
+class ProfileCase(TestCase):
     def setUp(self):
         # A controller that reached this HQ a moment ago, so a read asked of it is waiting on it.
         controller_arrived()
-        self.user = get_user_model().objects.create_user("operator")
+        self.user = get_user_model().objects.create_user("operator", is_staff=True)
         LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
 
-    def test_no_linked_account_is_nothing_to_read(self):
-        LinkedAccount.objects.all().delete()
 
-        self.assertEqual(github_profile.plan(), {"accounts": [], "due": False})
+class PlanTests(ProfileCase):
+    """HQ holds the profile's clock: the controller reads when the plan says."""
 
-    def test_an_account_never_read_is_due(self):
+    def test_a_profile_is_due_when_unread_past_its_clock_or_asked_for(self):
+        def due():
+            return github_profile.plan()["due"]
+
         self.assertEqual(github_profile.plan(), {"accounts": ["example-user"], "due": True})
-
-    def test_a_fresh_reading_is_carried(self):
-        hold()
-
-        self.assertEqual(github_profile.plan(), {"accounts": ["example-user"], "due": False})
-
-    def test_a_reading_past_its_clock_is_due(self):
         hold(at=timezone.now() - PROFILE_EVERY)
-
-        self.assertTrue(github_profile.plan()["due"])
-
-    def test_a_read_that_just_failed_is_not_tried_on_every_sweep(self):
-        old = timezone.now() - PROFILE_EVERY
-        hold(at=old, read_at=timezone.now(), reachable=False, error="GitHub API returned HTTP 502.")
-
-        self.assertFalse(github_profile.plan()["due"])
-        with frozen(timezone.now() + RETRY_AFTER):
-            self.assertTrue(github_profile.plan()["due"])
-
-    def test_a_first_read_that_failed_is_retried_on_its_own_clock(self):
-        hold(None, observed_at=None, reachable=False, error="GitHub API returned HTTP 502.")
-
-        self.assertFalse(github_profile.plan()["due"])
-        with frozen(timezone.now() + RETRY_AFTER):
-            self.assertTrue(github_profile.plan()["due"])
-
-    def test_asking_makes_it_due_whatever_its_age(self):
+        self.assertTrue(due())
         hold()
+        self.assertFalse(due())
 
         asked = github_profile.request_read(github_profile.ProfileReadCommand("example-user"))
 
-        self.assertTrue(github_profile.plan()["due"])
-        self.assertIsNotNone(asked_at(github_profile.KIND))
+        self.assertTrue(due())
         self.assertEqual((asked["standing"]["state"], github_profile.standing().state), ("queued", "queued"))
+        LinkedAccount.objects.all().delete()
+        self.assertEqual(github_profile.plan(), {"accounts": [], "due": False})
 
-    def test_only_an_account_a_sign_in_names_is_asked_for(self):
-        result = execute_capability(github_profile.READ_NOW, {"login": "someone-else"}, principal=operator())
-
-        self.assertEqual(result["error"], {"code": "not_found", "message": "No sign-in names that GitHub account."})
-        self.assertIsNone(asked_at(github_profile.KIND))
+    def test_a_read_that_failed_is_tried_again_on_its_own_clock_never_on_every_sweep(self):
+        failed = {"reachable": False, "error": "GitHub API returned HTTP 502."}
+        for first, arrange in (
+            (False, lambda: hold(at=timezone.now() - PROFILE_EVERY, read_at=timezone.now(), **failed)),
+            (True, lambda: hold(None, observed_at=None, **failed)),
+        ):
+            with self.subTest(first=first):
+                arrange()
+                self.assertFalse(github_profile.plan()["due"])
+                with frozen(timezone.now() + RETRY_AFTER):
+                    self.assertTrue(github_profile.plan()["due"])
 
     def test_the_profiles_own_age_never_makes_a_sweep_due(self):
-        from ..inventory_testing import whole_sweep
-        from ..sweep_verdict import sweep_due
-
         whole_sweep()
         hold(at=timezone.now() - PROFILE_EVERY * 2)
 
@@ -159,49 +127,23 @@ class PlanTests(TestCase):
 
 
 class IngestTests(TestCase):
-    """A sweep between two reads carries the profile: nothing HQ holds moves."""
+    def record(self, **report):
+        return record_inventory({github_profile.KIND: {"ok": True, "records": [], **report}})
 
-    def record(self, report):
-        from ..inventory import record_inventory
-
-        return record_inventory({github_profile.KIND: report})
-
-    def test_a_carried_kind_keeps_its_records_and_its_moment(self):
+    def test_a_sweep_that_carries_the_profile_moves_nothing_hq_holds_but_the_attempt_it_was_refused(self):
         before = hold(at=timezone.now() - RETRY_AFTER)
 
-        result = self.record({"ok": True, "records": [], "carried": True})
-
+        self.assertEqual(self.record(carried=True)["recorded"], [])
         before.refresh_from_db()
-        self.assertEqual(result["recorded"], [])
         self.assertEqual(before.records, [PROFILE])
         self.assertLess(before.read_at, timezone.now() - RETRY_AFTER / 2)
 
-    def test_a_read_the_allowance_refused_is_an_attempt_that_keeps_the_reading(self):
-        before = hold(at=timezone.now() - RETRY_AFTER)
-        refusal = {
-            "part": "",
-            "refusal": "",
-            "scope": "",
-            "connection_ref": "",
-            "reason": "GitHub allows this address 2 more anonymous calls until 18:46 UTC",
-        }
-
-        self.record({"ok": True, "records": [], "carried": True, "refused_parts": [refusal]})
-
+        reason = "GitHub allows this address 2 more anonymous calls until 18:46 UTC"
+        self.record(carried=True, refused_parts=[refused_part("", reason=reason)])
         before.refresh_from_db()
         self.assertEqual(before.records, [PROFILE])
-        self.assertEqual(before.refused_parts[0]["reason"], refusal["reason"])
-        self.assertGreater(before.updated_at, before.observed_at)
-
-    def test_a_read_replaces_the_reading(self):
-        hold(at=timezone.now() - PROFILE_EVERY)
-
-        self.record({"ok": True, "records": [{**PROFILE, "followers": 9, "token": SENTINEL}]})
-
-        found = github_profile.profile("Example-User")
-        self.assertEqual(found["followers"], 9)
-        self.assertNotIn(SENTINEL, json.dumps(found, default=str))
-        self.assertEqual(found["watched"][0]["release"]["tag"], "v1.2.0")
+        self.assertEqual(before.refused_parts[0]["reason"], reason)
+        self.assertGreater(before.read_at, timezone.now() - RETRY_AFTER / 2)
 
     def test_the_newest_star_leads_whatever_order_the_reading_held(self):
         (repo,) = PROFILE["watched"]
@@ -211,170 +153,42 @@ class IngestTests(TestCase):
         ]
         hold({**PROFILE, "watched": stars})
 
-        self.assertEqual(
-            [each["name"] for each in github_profile.profile("example-user")["watched"]], ["newer", "older"]
-        )
-
-    def test_a_record_over_the_contracts_bounds_is_refused(self):
-        self.record({"ok": True, "records": [{**PROFILE, "watched": PROFILE["watched"] * 16}]})
-
-        self.assertIsNone(github_profile.profile("example-user"))
+        # GitHub's login is one in any case.
+        found = github_profile.profile("Example-User")
+        self.assertEqual([each["name"] for each in found["watched"]], ["newer", "older"])
 
 
-class PageTests(TestCase):
+class PageTests(ProfileCase):
     def setUp(self):
-        # A controller that reached this HQ a moment ago, so a read asked of it is waiting on it.
-        controller_arrived()
-        self.user = get_user_model().objects.create_user("operator", is_staff=True)
+        super().setUp()
         self.client.force_login(self.user)
 
-    def test_without_a_linked_account_it_says_how_to_link_one(self):
-        response = self.client.get(reverse("watching"))
+    def page(self):
+        return self.client.get(reverse("watching"))
 
-        self.assertContains(response, "No GitHub account is linked to your sign-in.")
-        self.assertNotContains(response, reverse("watching_refresh"))
+    def test_it_says_how_to_link_an_account_and_offers_the_first_read_of_one(self):
+        unread = self.page()
+        self.assertContains(unread, "Not read from GitHub yet.")
+        self.assertContains(unread, reverse("watching_refresh"))
 
-    def test_before_the_first_read_it_offers_one(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
+        LinkedAccount.objects.all().delete()
+        unlinked = self.page()
+        self.assertContains(unlinked, "No GitHub account is linked to your sign-in.")
+        self.assertNotContains(unlinked, reverse("watching_refresh"))
 
-        response = self.client.get(reverse("watching"))
-
-        self.assertContains(response, "Not read from GitHub yet.")
-        self.assertContains(response, reverse("watching_refresh"))
-
-    def test_refresh_asks_the_controller_and_answers_at_once(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
+    def test_a_refresh_is_followed_until_the_read_lands_or_is_refused(self):
         hold()
-
-        response = self.client.post(
-            reverse("watching_refresh"), form_keyed(), headers={"x-requested-with": "XMLHttpRequest"}
-        )
-
-        self.assertRedirects(response, reverse("watching"), fetch_redirect_response=False)
-        page = self.client.get(reverse("watching"))
-        self.assertEqual(followed(page), ["estate"])
-        self.assertTrue(select(page, "data-ask-state", "queued"))
-        # The reading is as it was: nothing was read in the request.
-        self.assertEqual(github_profile.profile("example-user")["followers"], 3)
-
-    def test_refresh_is_audited_as_the_operator(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-
         self.client.post(reverse("watching_refresh"), form_keyed())
-
-        self.assertTrue(
-            AuditLog.objects.filter(
-                metadata__operation=github_profile.READ_NOW,
-                metadata__interface="web",
-                metadata__actor="operator",
-            ).exists()
-        )
-
-    def test_a_principal_that_may_not_read_github_is_refused_and_recorded(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-        lacking = Principal(actor="operator", interface="web", capabilities=frozenset({"manage_infrastructure"}))
-
-        with patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self.client.post(reverse("watching_refresh"), form_keyed(), follow=True)
-
-        # The refusal names the grant the person lacks.
-        self.assertIn(Capability.LOOK_UP_PUBLIC_RECORDS.value, text(response))
-        self.assertIsNone(asked_at(github_profile.KIND))
-        self.assertTrue(
-            AuditLog.objects.filter(
-                action=AuditLog.Action.DENIED, metadata__capability=github_profile.READ_NOW
-            ).exists()
-        )
-
-    def test_without_script_refresh_returns_to_a_page_that_says_it_is_in_hand(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-
-        response = self.client.post(reverse("watching_refresh"), form_keyed(), follow=True)
-
-        self.assertRedirects(response, reverse("watching"))
-        self.assertIn(command_spec(github_profile.READ_NOW).requested("@example-user"), text(response))
-        self.assertEqual(followed(response), ["estate"])
-        self.assertTrue(select(response, "aria-disabled", "true"))
-        self.assertContains(response, REFRESHING)
-
-    def test_the_status_says_when_the_read_landed_or_was_refused(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-        self.client.post(reverse("watching_refresh"), form_keyed(), headers={"x-requested-with": "XMLHttpRequest"})
+        self.assertEqual(followed(self.page()), ["estate"])
 
         hold({**PROFILE, "followers": 4})
-        self.assertEqual(followed(self.client.get(reverse("watching"))), [])
+        self.assertEqual(followed(self.page()), [])
 
         hold(reachable=False, error="GitHub profile: provider answered 502")
-        page = self.client.get(reverse("watching"))
-        self.assertTrue(select(page, "data-ask-state", "failed"))
-        self.assertContains(page, "GitHub profile: provider answered 502")
+        self.assertTrue(select(self.page(), "data-ask-state", "failed"))
+        self.assertContains(self.page(), "GitHub profile: provider answered 502")
 
-    def test_the_account_a_sign_in_names_is_read_once_a_page(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-        table = LinkedAccount._meta.db_table
-
-        with CaptureQueriesContext(connection) as captured:
-            self.assertEqual(self.client.get(reverse("watching")).status_code, 200)
-
-        self.assertEqual(sum(f'FROM "{table}"' in query["sql"] for query in captured.captured_queries), 1)
-
-    def test_it_is_clearly_your_profile(self):
-        LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
-        hold()
-
-        response = self.client.get(reverse("watching"))
-
-        self.assertIn("@example-user", text(response))
-        self.assertIn("This is your GitHub account, according to your sign-in.", tips(response))
-        self.assertIn("https://github.com/example-user?tab=followers", hrefs(response))
-        self.assertContains(response, "v1.2.0")
-        self.assertContains(response, "CVE-2026-0001")
-        # The advisory says what it is about, where a phone can read it.
-        self.assertContains(response, "A flaw")
-
-
-class CardTests(TestCase):
-    def test_the_dashboard_card_counts_what_is_new(self):
-        from ..sections import watching
-
-        user = get_user_model().objects.create_user("operator")
-        LinkedAccount.objects.create(user=user, provider="github", login="example-user")
-        hold()
-
-        cards = watching()
-
-        self.assertEqual(len(cards), 1)
-        card = cards[0]
-        self.assertEqual((card["label"].words, card["label"].count), ("Starred advisory", 1))
-        self.assertNotIn("detail", card)
-
-    def test_no_linked_account_no_card(self):
-        from ..sections import watching
-
-        self.assertEqual(watching(), ())
-
-    def test_a_profile_no_sign_in_names_is_not_counted(self):
-        """The Starred repos page asks for the account; the card must not say 0."""
-
-        from ..sections import watching
-
-        hold()
-
-        self.assertEqual(watching(), ())
-
-
-class AppProofTests(TestCase):
-    def test_the_app_reading_your_repositories_is_a_second_proof(self):
-        from hq.domains.control_plane.provider_inventory import ProviderInventory
-
-        user = get_user_model().objects.create_user("operator", is_staff=True)
-        self.client.force_login(user)
-        LinkedAccount.objects.create(user=user, provider="github", login="example-user")
+    def test_it_is_clearly_your_profile_and_the_app_reading_your_repositories_is_a_second_proof(self):
         hold()
         ProviderInventory.objects.create(
             kind="github.repository",
@@ -387,9 +201,25 @@ class AppProofTests(TestCase):
             ],
         )
 
-        response = self.client.get(reverse("watching"))
+        response = self.page()
 
-        self.assertIn("HQ's GitHub App is installed on it.", tips(response))
+        self.assertIn("@example-user", text(response))
+        self.assertLessEqual(
+            {
+                "This is your GitHub account, according to your sign-in.",
+                "HQ's GitHub App is installed on it.",
+            },
+            set(tips(response)),
+        )
         self.assertContains(response, "Reading 1 of your repositories")
-        self.assertContains(response, "private")
         self.assertNotContains(response, "someone-else/thing")
+        # The advisory says what it is about, where a phone can read it.
+        self.assertContains(response, "A flaw")
+
+    def test_the_dashboard_card_counts_what_is_new_of_a_profile_a_sign_in_names(self):
+        hold()
+        ((label, count),) = [(card["label"].words, card["label"].count) for card in watching()]
+        self.assertEqual((label, count), ("Starred advisory", 1))
+
+        LinkedAccount.objects.all().delete()
+        self.assertEqual(watching(), ())

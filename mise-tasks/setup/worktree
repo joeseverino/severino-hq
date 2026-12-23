@@ -9,7 +9,6 @@ if [ "$common" = "$(git rev-parse --path-format=absolute --git-dir)" ]; then
     exit 1
 fi
 main=$(dirname "$common")
-# .worktreeinclude read as remote-host.sh's worktree() reads it.
 sed -n 's|/$||; /^[^#]/p' .worktreeinclude | while IFS= read -r kept; do
     if [ -e "$kept" ]; then
         echo "Keeping $kept."

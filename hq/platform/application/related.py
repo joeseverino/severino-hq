@@ -1,9 +1,8 @@
-"""What a record's page lists as related to it, as `partials/_related.html` draws it.
+"""What a record's page lists as related to it, a section for each group.
 
 Each group is a `references.Mentions`: a heading and its items, each a link and
-a few words beside it. A page composes its groups with `related(...)`, which
-keeps them in the order given and drops the empty ones, so every record page
-draws its related records in one shape.
+a few words beside it. A page composes its groups with `related(...)`, so
+every record page draws its related records in one shape.
 """
 
 from collections.abc import Iterable
@@ -14,13 +13,19 @@ from hq.platform.application.labels import dotted
 from .entity_links import EntityLink, entity_link
 from .moments import when_day
 from .money import money
+from .page_body import Section
 from .references import Mention, Mentions
+from .short_lists import short_list
+from .tables import Cell
 
 
-def related(*groups: Mentions) -> tuple[Mentions, ...]:
-    """The groups in the order given, without the empty ones."""
+def related(*groups: Mentions) -> tuple[Section, ...]:
+    """A section for each group, in the order given; an empty one is not drawn."""
 
-    return tuple(group for group in groups if group.items)
+    return tuple(
+        Section(group.heading, short_list(group.heading, ((Cell.of(item.link), item.note) for item in group.items)))
+        for group in groups
+    )
 
 
 def links(heading: str, found: Iterable[EntityLink]) -> Mentions:

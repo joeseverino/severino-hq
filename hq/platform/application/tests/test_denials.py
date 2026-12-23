@@ -7,12 +7,8 @@ from django.test import TestCase
 
 from hq.platform.core.models import AuditLog
 
-from ..denials import record_denial
+from ..denials import COALESCE_WINDOW, record_denial, record_limited, settle
 from ..refusal_codes import Code
-
-
-def _denials():
-    return AuditLog.objects.filter(action=AuditLog.Action.DENIED).order_by("id")
 
 
 class NeverInTheWayTests(TestCase):
@@ -20,7 +16,7 @@ class NeverInTheWayTests(TestCase):
         with mock.patch("hq.platform.application.denials.record_event", side_effect=RuntimeError("disk full")):
             record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, actor="example-agent")
 
-        self.assertEqual(_denials().count(), 0)
+        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.DENIED).exists())
 
     def test_a_failed_count_never_undoes_the_change_around_it(self):
         record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
@@ -35,6 +31,30 @@ class NeverInTheWayTests(TestCase):
             with mock.patch.object(AuditLog, "save", failing):
                 record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
         self.assertTrue(AuditLog.objects.filter(object_type="example").exists())
+
+
+class LimitedTests(TestCase):
+    """An agent refused for asking too much is one audit row a window, with the count of its refusals."""
+
+    def setUp(self):
+        self.now = 5000.0
+        self.enterContext(mock.patch("hq.platform.application.denials.monotonic", lambda: self.now))
+
+    def counted(self, times: int) -> list[int]:
+        for _ in range(times):
+            record_limited(interface="api", reason=Code.RATE_LIMITED, actor="example-flood", source="192.0.2.10")
+        rows = AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__actor="example-flood").order_by("id")
+        return [row.metadata["count"] for row in rows]
+
+    def test_a_flood_is_one_row_a_window_given_its_count_when_the_window_closes_or_the_agent_is_admitted(self):
+        self.assertEqual(self.counted(3), [1])
+
+        self.now += COALESCE_WINDOW.total_seconds()
+        self.assertEqual(self.counted(2), [3, 1])
+
+        self.now += COALESCE_WINDOW.total_seconds()
+        settle("example-flood")
+        self.assertEqual(self.counted(0), [3, 2])
 
 
 class WhoColumnTests(TestCase):

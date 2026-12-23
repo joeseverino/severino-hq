@@ -5,18 +5,15 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from hq.platform.application.containers.running import EXAMPLES
-from hq.platform.application.decisions import decision
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare, operator
 
 ON_BOX = {"host": "example-box", "host_address": "192.0.2.10", "connection_ref": "example-portainer"}
+MARK = "Mark as intended"
 
 
-def running(name: str) -> dict:
-    return {
-        **ON_BOX, "name": name, "stack": name, "image": "example/web:1.0.0", "state": "running",
-        "status": "Up 2 days (healthy)", "ports": [], "network_mode": "bridge", "portainer_managed": False, "id": "",
-    }  # fmt: skip
+def pressed(row: dict) -> list[dict]:
+    return [step["link"] for step in row["steps"] if step["kind"] == "press"]
 
 
 class ContainerRecordPageTests(TestCase):
@@ -24,85 +21,42 @@ class ContainerRecordPageTests(TestCase):
         operator(self.client)
         declare("example-box", "machine", {"name": "example-box", "addresses": ["192.0.2.10"]})
         for name in ("web", "gone"):
-            declare(
-                f"example-box-{name}",
-                "portainer.container",
-                {"host": "example-box", "name": name, "connection_ref": "example-portainer"},
-            )
-        # The sweep reads the machine and finds only one of the two declared,
-        # meeting every check but running as root.
-        store("portainer.container", running("web"))
-        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", "user": "root"})
+            spec = {"host": "example-box", "name": name, "connection_ref": "example-portainer"}
+            declare(f"example-box-{name}", "portainer.container", spec)
+        # The sweep reads the machine and finds only one of the two declared.
+        store(
+            "portainer.container",
+            {**ON_BOX, "name": "web", "stack": "web", "image": "example/web:1.0.0", "state": "running", "ports": []},
+        )
 
-    def open(self, name: str):
-        return self.client.get(reverse("control_plane:detail", args=[f"example-box-{name}"]))
+    def open(self, name: str = "web", **runtime):
+        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", **runtime})
+        self.url = reverse("control_plane:detail", args=[f"example-box-{name}"])
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response
 
     def test_a_container_the_reading_lacks_still_has_its_page(self):
-        response = self.open("gone")
+        gone, web = self.open("gone").context, self.open("web").context
 
-        self.assertEqual(response.status_code, 200)
-        # Nothing runs, so the page has no running band and keeps the record's status beside it.
-        self.assertIsNone(response.context["container"]["standing"])
-        self.assertEqual(response.context["page_aside"], "control_plane/_record_status.html")
+        # Nothing runs, so the page keeps the record's own status.
+        self.assertIsNone(gone["view"].container.standing)
+        self.assertTrue(gone["page_status"])
+        self.assertIsNotNone(web["view"].container.standing)
 
-    def test_a_running_container_is_summarized_by_what_it_runs(self):
-        response = self.open("web")
+    def test_each_check_it_fails_is_marked_intended_from_its_own_row_and_each_press_stands_once(self):
+        page = self.open(privileged=True, pid_mode="host")
+        problems = page.context["view"].container.problems
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNotNone(response.context["container"]["standing"])
-
-    def test_a_check_it_fails_offers_to_mark_it_intended_on_its_page(self):
-        response = self.open("web")
-
-        presses = [
-            step["link"]
-            for row in response.context["container"]["problems"]["runtime"]
-            for step in row["steps"]
-            if step["kind"] == "press"
-        ]
-        self.assertIn("Mark as intended", [press["label"] for press in presses])
-        marked = next(press for press in presses if press["label"] == "Mark as intended")
-        self.assertIn("by_design", marked["url"])
-        # The press is its button alone, never said again as words beneath it.
-        rows = [decision(row) for row in response.context["container"]["problems"]["runtime"]]
-        self.assertNotIn("Mark as intended", [row["advice"] for row in rows])
-
-    def test_a_serious_check_above_the_page_keeps_one_press_and_repeats_no_other_or_a_list(self):
-        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", "privileged": True})
-        response = self.open("web")
-        problems = response.context["container"]["problems"]
-
-        # Its card offers every press it has, and above the page it keeps its first.
-        (above,) = problems["page"]
-        (kept,) = [step["link"]["url"] for step in above["steps"] if step["kind"] == "press"]
-        page = response.content.decode()
-        for row in problems["runtime"]:
-            for step in row["steps"]:
-                if step["kind"] == "press":
-                    url = step["link"]["url"]
-                    self.assertEqual(page.count(escape(url)), 2 if url == kept else 1, step["link"]["label"])
-        # On its own page, nothing leads back to the list of every container.
-        self.assertNotContains(response, "Open containers")
-        # A page of another kind that names no one record is still offered
-        # from it, beside its press as a link below.
-        errors = reverse("errors:list")
-        led = decision({**above, "action": "Open errors", "url": errors, "lists_its_kind": False}, here=True)
-        self.assertIn(errors, [link.url for link in led["links"]])
-
-    def test_a_row_failing_several_checks_leads_to_its_page_where_each_offers_its_own(self):
-        runtime = {**ON_BOX, **EXAMPLES.kept, "container": "web", "privileged": True, "pid_mode": "host"}
-        store("portainer.runtime", runtime)
-        response = self.open("web")
-        problems = response.context["container"]["problems"]
-        page = reverse("control_plane:detail", args=["example-box-web"])
-
-        marks = [
-            step["link"]["url"]
-            for row in problems["runtime"]
-            for step in row["steps"]
-            if step["kind"] == "press" and step["link"]["label"] == "Mark as intended"
-        ]
+        marks = [press["url"] for row in problems["runtime"] for press in pressed(row) if press["label"] == MARK]
         self.assertEqual(len(set(marks)), 2)
-        # Above the page, nothing leads back to the page it stands on.
+        self.assertTrue(all("by_design" in url for url in marks))
+        # Above the page stands one row for them all, leading nowhere it already is.
         (above,) = problems["page"]
-        self.assertNotIn(page, [step["link"]["url"] for step in above["steps"] if step["kind"] == "press"])
+        led = [press["url"] for press in pressed(above)]
+        self.assertNotIn(self.url, led)
+        drawn = page.content.decode()
+        for row in problems["runtime"]:
+            for press in pressed(row):
+                with self.subTest(press["label"], url=press["url"]):
+                    self.assertEqual(drawn.count(escape(press["url"])), 1 + (press["url"] in led))

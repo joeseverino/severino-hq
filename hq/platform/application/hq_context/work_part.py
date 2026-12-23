@@ -8,7 +8,14 @@ from typing import Any
 from django.utils import timezone
 lazy from django.db.models import Max, Q
 
-from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, RENDER_STATUS_KIND, UNIT_KIND, SystemdName
+from hq.domains.control_plane.observations.host import (
+    CONTROLLER_UNIT,
+    RENDER_STATUS_KIND,
+    UNIT_KIND,
+    HostRenderStatusRecord,
+    HostUnitRecord,
+    SystemdName,
+)
 lazy from hq.domains.jobs.models import Job as JobRow
 lazy from hq.domains.jobs.runner import RETRY
 lazy from hq.platform.core.models import AuditLog
@@ -26,7 +33,7 @@ from ..tables import Cell, DataTable, Fact, Field, Piece
 from ..tone import Phrase, Tone
 from ..ui import counted
 lazy from .. import outbound_work
-lazy from ..facts import stored_snapshots
+lazy from ..facts import loaded, stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
@@ -240,11 +247,7 @@ def _jobs(snapshot: Any) -> tuple[tuple[WorkUnit, ...], str]:
         return (), unread
     # A service another package installs is in the reading for its restarts
     # alone; it is not one of HQ's jobs.
-    units = [
-        unit
-        for record in snapshot.records or ()
-        if isinstance(record, dict) and not (unit := unit_state(record)).foreign
-    ]
+    units = [unit for record in loaded(snapshot, HostUnitRecord) if not (unit := unit_state(record)).foreign]
     by_name = {unit.unit: unit for unit in units}
     # A socket that starts a new instance per connection names no one unit it
     # starts, so it stands as itself.
@@ -348,9 +351,7 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
     if unread:
         return (), unread
     found = []
-    for record in snapshot.records or ():
-        if not isinstance(record, dict):
-            continue
+    for record in loaded(snapshot, HostRenderStatusRecord):
         run = rendering(record, snapshot.observed_at)
         if run.reason:
             result, tone = UNREAD_REASONS.get(run.reason, run.reason), Tone.ATTENTION
@@ -358,7 +359,7 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
             result, tone = f"Failed: {FAILURE_CLASSES.get(run.failure, UNKNOWN_FAILURE)}", Tone.SERIOUS
         else:
             result, tone = ("Refreshed" if run.outcome == "rendered" else "Already current"), Tone.GOOD
-        found.append(Renderer(run.name, result, tone, moment(run.attempted_at), moment(run.confirmed_at)))
+        found.append(Renderer(run.name, result, tone, run.attempted_at, run.confirmed_at))
     return tuple(found), ""
 
 

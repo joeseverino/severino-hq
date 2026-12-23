@@ -46,6 +46,34 @@ def manifest(**fields: Any) -> OperationManifest:
     )
 
 
+class Revision(Closed):
+    revision: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$", max_length=40)]
+
+
+class RestartAt(Closed):
+    restart_schedule_at: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", max_length=5)]
+
+
+class Nothing(Closed):
+    """An input of no fields."""
+
+
+# The machine whose restart waits, as the controller that runs on it reports it.
+MACHINE = "example-box"
+_READS: dict[str, Any] = {
+    "effect": "read",
+    "retry": "safe",
+    "input_type": Nothing,
+    "investigates": ("reboot-pending",),
+}
+# The playbooks of a machine's restart, of a fix pressed from a finding, and of one HQ previews at each head.
+SCHEDULE = manifest(id="example.restart_schedule", input_type=RestartAt, fixes=("reboot-pending",))
+READY = manifest(id="example.reboot_readiness", **_READS)
+BACK = manifest(id="example.reboot_verify", readings=("host.boot",), **_READS)
+FREE = manifest(id="example.free_space", input_type=Nothing, fixes=("filesystem-nearly-full",))
+HOST_APPLY = manifest(id="example.host_apply", input_type=Revision, hosts=(MACHINE,), previews_head=True)
+
+
 class Supply:
     """Procedures and machines supplied to one test, changeable mid-test.
 

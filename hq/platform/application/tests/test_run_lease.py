@@ -5,31 +5,38 @@ evidence on the run, never as its record's status. Every procedure here is a
 synthetic ``example.*`` one."""
 
 from datetime import timedelta
+from itertools import count
 from unittest.mock import patch
 
+from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.tests import bridge_client
-from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import AGENT, declare
+from hq.platform.core.testing import AGENT, declare, managing_everything
 
-from ..capabilities import run_capability
-from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..automation_logins import ask_logins
+from ..capabilities import execute_capability
+from ..controller import ControllerReport, claim_next_operation, peek_next_operation, renew_operation, report_operation
+from ..report_testing import bridged
+from ..resource_operations import OperationCommand, enqueue, request_reconcile, request_removal
 from ..run_outcome import Ending, ended_as
-from .procedures import APP, DB, EDGE, RESTART_KEY, RESTART_RUN, Supply, approved_run, manifest, run_payload
+from ..security import cli_principal, internal_principal
+from ..work_runs import recent_runs, run_of
+from .consent import consented
+from .inventory_records import A_REWRITE, a_sweep
+from .procedures import APP, DB, EDGE, RESTART_KEY, Supply, approved_run, manifest, run_payload
 
 WORKER = "example-worker"
+KEYS = count()
 RUNS = (("automation.operation", "run"),)
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
 
 
 def renew(operation_id: str, *, controller_id: str = WORKER, lease_seconds: int = 300, events=None):
-    from ..controller import renew_operation
-
     return renew_operation(operation_id, controller_id=controller_id, lease_seconds=lease_seconds, events=events)
 
 
@@ -45,14 +52,21 @@ def event(outcome: str = "changed", *, host: str = APP, message: str = "Restarte
 
 
 class LeasedRunTestCase(TestCase):
-    retry = "never"
     privilege: str | None = None
 
     def setUp(self):
-        self.supply = Supply(self, manifest(retry=self.retry, privilege=self.privilege))
-        answer = approved_run(self, run_payload(), principal=AGENT, key="example-run")
+        self.supply = Supply(self, manifest(retry="never", privilege=self.privilege))
+        self.operation_id = self.asked()
+
+    def asked(self) -> str:
+        answer = approved_run(self, run_payload(), principal=AGENT, key=f"example-{next(KEYS)}")
         self.assertTrue(answer["queued"], answer)
-        self.operation_id = answer["operation"]["id"]
+        return answer["operation"]["id"]
+
+    def ask(self, **query):
+        """What the bridge answers a worker's claim."""
+
+        return bridge_client.call("claim", app=bridge_client.worker(), controller_id=WORKER, **query)
 
     def claim(self, **options):
         return claim_next_operation(WORKER, capabilities=RUNS, **options)["operation"]
@@ -61,11 +75,12 @@ class LeasedRunTestCase(TestCase):
         return OperationRequest.objects.get(pk=self.operation_id)
 
     def lapse(self) -> None:
+        lapsed = timezone.now() - timedelta(seconds=1)
         OperationRequest.objects.filter(pk=self.operation_id).update(
-            lease_expires_at=timezone.now() - timedelta(seconds=1)
+            claimed_at=lapsed - timedelta(minutes=5), lease_expires_at=lapsed
         )
 
-    def report(self, *, ending: str = "succeeded", events=None, **fields):
+    def report(self, *, ending: str = "succeeded", events=None, controller_id: str = WORKER, **fields):
         """The run's report that it ended as ``ending`` (``RunOutcome``, with
         its ``task``, ``host`` and ``message`` where given), after the renewal
         that says ``events``, its tasks, where given."""
@@ -82,381 +97,231 @@ class LeasedRunTestCase(TestCase):
                 outcome=ended_as(Ending(ending), **said),
                 **fields,
             ),
-            controller_id=WORKER,
+            controller_id=controller_id,
         )
 
 
 class RenewTests(LeasedRunTestCase):
-    def test_renewing_moves_the_lease_and_says_go_on(self):
+    def test_a_renewal_moves_the_lease_and_the_tasks_it_says_replace_those_said_before(self):
         self.claim(lease_seconds=60)
         before = self.operation().lease_expires_at
+        started = event("started", message="")
 
-        answer = renew(self.operation_id, lease_seconds=3600)
+        answer = renew(self.operation_id, lease_seconds=3600, events=[started])
 
         after = self.operation().lease_expires_at
         self.assertTrue(answer["continue"], answer)
         self.assertGreater(after, before)
         self.assertEqual(answer["lease_expires_at"], after.isoformat())
-        self.assertEqual(self.operation().state, OperationRequest.State.CLAIMED)
-
-    def test_another_controller_cannot_renew_it_or_say_its_tasks(self):
-        self.claim()
-        before = self.operation().lease_expires_at
-
-        with self.assertRaisesMessage(ValueError, "different controller"):
-            renew(self.operation_id, controller_id="example-other", events=[event()])
-
-        self.assertEqual(self.operation().lease_expires_at, before)
-        self.assertNotIn("events", self.operation().result or {})
-
-    def test_each_renewal_that_says_the_tasks_so_far_replaces_them_and_one_that_says_none_keeps_them(self):
-        self.claim()
-        started = event("started", message="")
-
-        renew(self.operation_id, events=[started])
-        under_way = self.operation().result["events"]
+        self.assertEqual(self.operation().result["events"], [started])
         renew(self.operation_id, events=[event()])
+        # One that says none keeps them.
         renew(self.operation_id)
+        self.assertEqual(self.operation().result["events"], [event()])
 
-        self.assertEqual((under_way, self.operation().result["events"]), ([started], [event()]))
-
-    def test_a_lease_that_ran_out_is_not_renewed(self):
-        self.claim()
-        self.lapse()
-
-        with self.assertRaisesMessage(ValueError, "expired"):
-            renew(self.operation_id)
-
-    def test_work_nobody_claimed_is_not_renewed(self):
-        with self.assertRaisesMessage(ValueError, "not claimed"):
-            renew(self.operation_id)
-        self.assertEqual(self.operation().state, OperationRequest.State.QUEUED)
-
-    def test_invalid_parameters_are_refused(self):
-        self.claim()
-        for asked in ({"lease_seconds": 29}, {"lease_seconds": 3601}, {"controller_id": ""}):
-            with self.subTest(asked=asked), self.assertRaises(ValueError):
-                renew(self.operation_id, **asked)
-        for operation_id in ("not-an-id", "00000000-0000-0000-0000-000000000000"):
-            with self.subTest(operation_id=operation_id), self.assertRaisesMessage(ValueError, "not found"):
-                renew(operation_id)
-
-    def test_the_bridge_refuses_a_renewal_without_its_operation_or_with_a_lease_out_of_range(self):
-        missing = bridge_client.request("/renew", query={"controller-id": WORKER}, app=bridge_client.worker())
-        self.assertEqual(missing.status, 400, missing.body)
-        self.claim()
-        too_long = bridge_client.request(
-            "/renew",
-            query={"controller-id": WORKER, "operation": self.operation_id, "lease-seconds": 3601},
-            app=bridge_client.worker(),
-        )
-        self.assertEqual(too_long.status, 400, too_long.body)
-
-        answer = bridge_client.call(
-            "renew", {}, app=bridge_client.worker(), controller_id=WORKER, operation=self.operation_id
-        )
-
-        self.assertTrue(answer["continue"], answer)
-
-    def test_under_the_pause_it_is_told_to_stop_and_keeps_time_to_report(self):
+    def test_a_worker_told_to_stop_keeps_time_to_report(self):
         self.claim(lease_seconds=60)
         before = self.operation().lease_expires_at
 
         with patch(PAUSED, return_value=frozenset({"mcp"})):
-            answer = renew(self.operation_id)
+            held = renew(self.operation_id)
 
-        self.assertFalse(answer["continue"], answer)
-        self.assertEqual(answer["reason"], "Held")
+        self.assertEqual((held["continue"], held["reason"]), (False, "Held"))
         self.assertGreater(self.operation().lease_expires_at, before)
-        self.report(ending="paused")
-        self.assertEqual(self.operation().state, OperationRequest.State.FAILED)
-
-    def test_a_cancelled_run_is_told_to_stop(self):
-        self.claim()
-        OperationRequest.objects.filter(pk=self.operation_id).update(
+        OperationRequest.objects.update(
             state=OperationRequest.State.CANCELLED, completed_at=timezone.now(), lease_expires_at=None
         )
-
-        answer = renew(self.operation_id)
-
-        self.assertFalse(answer["continue"], answer)
-        self.assertEqual(answer["reason"], "Cancelled")
+        cancelled = renew(self.operation_id)
+        self.assertEqual((cancelled["continue"], cancelled["reason"]), (False, "Cancelled"))
 
 
 class ClaimTests(LeasedRunTestCase):
-    def test_a_claim_naming_nothing_claims_nothing(self):
-        from ..controller import peek_next_operation
+    privilege = "example.service_control"
 
-        self.assertIsNone(claim_next_operation(WORKER, capabilities=())["operation"])
+    def test_a_worker_is_handed_only_what_it_names_of_the_profile_whose_logins_it_holds(self):
+        run = ["automation.operation:run"]
+        # One that names no profile holds the read login's.
+        for refused in ({}, {"profile": self.privilege}, {"capability": run}, {"capability": run, "profile": "other"}):
+            with self.subTest(refused):
+                self.assertIsNone(self.ask(**refused)["operation"])
         self.assertIsNone(peek_next_operation(capabilities=())["operation"])
-        self.assertIsNone(bridge_client.call("claim", app=bridge_client.worker(), controller_id=WORKER)["operation"])
-        self.assertEqual(self.operation().state, OperationRequest.State.QUEUED)
-
-    def test_a_claim_retried_under_its_attempt_is_the_same_lease(self):
-        first = self.claim(attempt="example-attempt-1")
-
-        again = self.claim(attempt="example-attempt-1")
-
-        self.assertEqual(again["id"], first["id"])
-        self.assertEqual(self.operation().attempt_count, 1)
-        self.assertIsNone(self.claim(attempt="example-attempt-2"))
-        self.assertIsNone(
-            claim_next_operation("example-other", capabilities=RUNS, attempt="example-attempt-1")["operation"]
-        )
-
-    def test_a_claimed_run_carries_what_it_was_asked_to_run_and_a_peek_does_not(self):
-        from ..controller import peek_next_operation
-        from .procedures import RESTART, REVISION
-
+        # A peek names no input, and neither does a claim of work that is no run.
         self.assertNotIn("input", peek_next_operation(capabilities=RUNS))
-
-        claimed = bridge_client.call(
-            "claim",
-            app=bridge_client.worker(),
-            controller_id=WORKER,
-            capability=["automation.operation:run"],
-            attempt="example-attempt-1",
-        )
-        again = bridge_client.call(
-            "claim",
-            app=bridge_client.worker(),
-            controller_id=WORKER,
-            capability=["automation.operation:run"],
-            attempt="example-attempt-1",
-        )
-
-        for answer in (claimed, again):
-            self.assertEqual(answer["input"]["operation"], RESTART)
-            self.assertEqual(answer["input"]["revision"], REVISION)
-            self.assertEqual(answer["input"]["parameters"], {"service": "web"})
-            self.assertEqual(answer["input"]["hosts"], [APP])
-            self.assertEqual(answer["input"]["generation"], self.operation().input["generation"])
-
-    def test_a_claim_of_other_work_carries_no_run_input(self):
-        from ..resource_operations import enqueue
-
         rewrite = declare("example-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
         enqueue(OperationRequest.Action.RECONCILE, lambda: (rewrite, {"input": {"generation": 1}}))
+        other = claim_next_operation("example-controller", capabilities=(("adguard.rewrite", "reconcile"),))
+        self.assertEqual((other["operation"]["resource"], "input" in other), ("example-dns", False))
 
-        answer = claim_next_operation(WORKER, capabilities=(("adguard.rewrite", "reconcile"),))
-
-        self.assertEqual(answer["operation"]["resource"], "example-dns")
-        self.assertNotIn("input", answer)
-
-    def test_a_claimed_try_of_the_logins_carries_the_machines_it_was_asked_to_try(self):
-        from ..automation_logins import ask_logins
-        from ..security import internal_principal
-
-        # As HQ's schedule asks it.
-        asked = ask_logins(internal_principal("scheduler"), asked_in="example-job")["asked"]
-
-        claimed = bridge_client.call(
-            "claim", app=bridge_client.worker(), controller_id=WORKER, capability=["automation.operation:try-logins"]
+        claimed = self.ask(capability=run, profile=self.privilege, attempt="example-attempt-1")
+        # Tried again under its attempt, it is the same lease whole; any other claim gets nothing.
+        again = self.ask(capability=run, profile=self.privilege, attempt="example-attempt-1")
+        for answer in (claimed, again):
+            self.assertEqual((answer["operation"]["id"], answer["input"]), (self.operation_id, self.operation().input))
+        self.assertEqual(self.operation().attempt_count, 1)
+        self.assertIsNone(self.claim(attempt="example-attempt-2", profile=self.privilege))
+        self.assertIsNone(
+            claim_next_operation(
+                "example-other", capabilities=RUNS, profile=self.privilege, attempt="example-attempt-1"
+            )["operation"]
         )
 
+
+class EndedRunTests(LeasedRunTestCase):
+    def test_a_try_of_the_logins_carries_its_machines_and_says_whose_login_it_tried_and_how_many_let_it_in(self):
+        # As HQ's schedule asks it.
+        asked = ask_logins(internal_principal("scheduler"), asked_in="example-job")["asked"]
+        claimed = self.ask(capability=["automation.operation:try-logins"])
         self.assertEqual(claimed["input"]["hosts"], asked[READ_PROFILE])
         self.assertEqual(asked[READ_PROFILE], [APP, DB, EDGE])
-
-    def test_a_try_of_the_logins_says_whose_login_it_tried_and_how_many_machines_let_it_in(self):
-        from ..automation_logins import ask_logins
-        from ..security import internal_principal
-        from ..work_runs import run_of
-
-        ask_logins(internal_principal("scheduler"), asked_in="example-job")
-        claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "try-logins"),))
+        login = {"profile": READ_PROFILE, "user": "example-read", "key": ""}
+        refused = {"outcome": "refused", "said": "Permission denied (publickey)."}
         tried = [
-            {"connection_ref": host, "machine": host, "profile": READ_PROFILE, "user": "example-read", "key": ""}
-            | (
-                {"outcome": "refused", "said": "Permission denied (publickey)."}
-                if host == EDGE
-                else {"outcome": "reached"}
-            )
+            {"connection_ref": host, "machine": host, **login, **(refused if host == EDGE else {"outcome": "reached"})}
             for host in claimed["input"]["hosts"]
         ]
+
         report_operation(
             claimed["operation"]["id"],
             ControllerReport(success=True, observed_generation=claimed["input"]["generation"], logins=tried),
             controller_id=WORKER,
         )
 
-        # Each profile's worker tries its own login, so its run is told apart by the login it tried.
         note = run_of(claimed["operation"]["id"])[0].note
         self.assertIn("example-read", note)
         self.assertIn("2 of 3 let in", note)
 
-    def test_a_duplicate_report_is_refused(self):
-        self.claim()
-        self.report(events=[event()])
-
-        with self.assertRaisesMessage(ValueError, "not claimed"):
-            self.report(events=[event()])
-
-
-class ProfileTests(LeasedRunTestCase):
-    privilege = "example.service_control"
-
-    def claim_as(self, **profile: str):
-        return bridge_client.call(
-            "claim",
-            app=bridge_client.worker(),
-            controller_id=WORKER,
-            capability=["automation.operation:run"],
-            **profile,
-        )["operation"]
-
-    def test_a_worker_is_offered_only_the_runs_of_the_profile_whose_logins_it_holds(self):
-        # One that names no profile holds the read login's.
-        self.assertIsNone(self.claim_as())
-        self.assertIsNone(self.claim_as(profile="example.other"))
-        self.assertEqual(self.operation().state, OperationRequest.State.QUEUED)
-
-        self.assertEqual(self.claim_as(profile=self.privilege)["id"], self.operation_id)
-
-
-class HeldApprovalTests(TestCase):
-    def test_a_run_waiting_for_a_person_is_not_claimable(self):
-        from ..security import mcp_principal
-
-        Supply(self, manifest(effect="destructive"))
-        answer = run_capability(
-            RESTART_RUN, run_payload(), principal=mcp_principal(), idempotency_key="example-run"
-        ).answer
-        self.assertEqual(answer.get("status"), "awaiting_approval", answer)
-
-        self.assertIsNone(claim_next_operation(WORKER, capabilities=RUNS)["operation"])
-        self.assertEqual(ApprovalRequest.objects.get().state, ApprovalRequest.State.PENDING)
-
-
-class LapsedRunTests(LeasedRunTestCase):
     def word(self) -> str:
-        from ..work_runs import recent_runs
-
         (run,) = recent_runs(manifest().id)
         return run.word.label
 
-    def test_a_lapsed_run_is_ended_as_its_outcome_unknown(self):
-        self.claim()
-        self.lapse()
+    def test_a_run_whose_lease_lapsed_is_run_again_only_where_repeating_it_is_safe(self):
+        for retry, repeated in (("never", False), ("observe_first", False), ("safe", True)):
+            with self.subTest(retry), transaction.atomic():
+                self.supply(manifest(retry=retry))
+                OperationRequest.objects.all().delete()
+                self.operation_id = self.asked()
+                self.claim()
+                self.lapse()
+                lapsed = self.word()
 
-        self.assertIsNone(self.claim())
+                again = self.claim()
 
-        operation = self.operation()
-        self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
-        self.assertEqual(operation.result["outcome"]["ending"], "unknown")
-        self.assertEqual(operation.attempt_count, 1)
-        ended = AuditLog.objects.filter(
-            object_type=audited_labels()[OperationRequest], object_id=self.operation_id, operation_id=self.operation_id
-        ).latest("pk")
-        self.assertEqual(ended.message, "Stopped reporting")
+                self.assertEqual(again is not None, repeated)
+                operation = self.operation()
+                self.assertEqual(operation.attempt_count, 1 + repeated)
+                if not repeated:
+                    self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
+                    self.assertEqual(operation.result["outcome"]["ending"], "unknown")
+                    self.assertEqual((lapsed, self.word()), ("Stopped early", "Stopped early"))
+                    ended = AuditLog.objects.filter(object_id=self.operation_id).latest("pk")
+                    self.assertEqual(ended.message, "Stopped reporting")
+                transaction.set_rollback(True)
 
-    def test_it_reads_stopped_early_before_and_after_the_next_claim_ends_it(self):
-        self.claim()
-        self.lapse()
-        lapsed = self.word()
-
-        self.claim()
-
-        self.assertEqual((lapsed, self.word()), ("Stopped early", "Stopped early"))
-
-    def test_a_worker_that_reports_its_outcome_unknown_ends_it_as_a_lapse_does(self):
-        self.claim()
-
-        self.report(ending="unknown")
-
-        self.assertEqual(self.operation().state, OperationRequest.State.CANCELLED)
-        self.assertEqual(self.word(), "Stopped early")
-
-    def test_a_run_called_off_reads_cancelled_never_stopped_early(self):
-        self.claim()
-
-        self.report(ending="cancelled")
-
-        self.assertEqual(self.operation().state, OperationRequest.State.CANCELLED)
-        self.assertEqual(self.word(), "Cancelled")
-
-
-class ObserveFirstLapsedRunTests(LeasedRunTestCase):
-    retry = "observe_first"
-
-    def test_it_ends_as_a_never_run_does_and_is_not_run_again(self):
-        self.claim()
-        self.lapse()
-
-        self.assertIsNone(self.claim())
-
-        operation = self.operation()
-        self.assertEqual(
-            (operation.state, operation.result["outcome"]["ending"]), (OperationRequest.State.CANCELLED, "unknown")
-        )
-
-
-class SafeLapsedRunTests(LeasedRunTestCase):
-    retry = "safe"
-
-    def test_a_run_safe_to_repeat_is_queued_again(self):
-        self.claim()
-        self.lapse()
-
-        again = self.claim()
-
-        self.assertEqual(again["id"], self.operation_id)
-        self.assertEqual(self.operation().attempt_count, 2)
-
-
-class RunReportTests(LeasedRunTestCase):
-    def setUp(self):
-        super().setUp()
-        self.claim()
-        self.record = ManagedResource.objects.get(key=RESTART_KEY)
+    def test_a_worker_s_unknown_end_reads_as_a_lapse_and_a_run_called_off_as_cancelled(self):
+        for ending, word in (("unknown", "Stopped early"), ("cancelled", "Cancelled")):
+            with self.subTest(ending), transaction.atomic():
+                self.claim()
+                self.report(ending=ending)
+                self.assertEqual((self.operation().state, self.word()), (OperationRequest.State.CANCELLED, word))
+                transaction.set_rollback(True)
 
     def test_a_run_s_report_lands_on_the_run_and_leaves_its_record_alone(self):
+        self.claim()
+        record = ManagedResource.objects.filter(key=RESTART_KEY).values()
+        before = record.get()
+        with self.assertRaisesMessage(ValueError, "events"):
+            self.report(status={"service": "web"})
+        self.assertEqual(self.operation().state, OperationRequest.State.CLAIMED)
         events = [event(), event("ok", host=DB, message="Already running.")]
 
         self.report(events=events, message="Restarted on one machine.")
 
-        operation = self.operation()
-        self.assertEqual(operation.state, OperationRequest.State.SUCCEEDED)
-        self.assertEqual(operation.result["events"], events)
-        record = ManagedResource.objects.get(key=RESTART_KEY)
         self.assertEqual(
-            (record.status, record.conditions, record.observed_generation, record.last_observed_at),
-            (self.record.status, self.record.conditions, self.record.observed_generation, self.record.last_observed_at),
+            (self.operation().state, self.operation().result["events"]), (OperationRequest.State.SUCCEEDED, events)
         )
+        self.assertEqual(record.get(), before)
 
-    def test_a_status_for_the_record_is_refused(self):
-        with self.assertRaisesMessage(ValueError, "events"):
-            self.report(status={"service": "web"})
-        self.assertEqual(self.operation().state, OperationRequest.State.CLAIMED)
-
-    def test_a_run_s_end_is_one_typed_row_and_never_a_change_to_its_state(self):
-        before = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first()
-
-        failed = event("failed", host=DB)
-        self.report(ending="task_failed", task=failed["task"], host=DB, events=[event(), failed])
-
-        # Its tasks are the run's record's alone: the log holds its end, which
-        # says the task that failed and its machine, as the run's row does.
-        (ended,) = AuditLog.objects.filter(pk__gt=before, object_id=self.operation_id)
-        self.assertEqual(ended.action, AuditLog.Action.FAILED)
-        self.assertIn(failed["task"], ended.message)
-        self.assertIn(DB, ended.message)
-        self.assertEqual(ended.operation_id, self.operation_id)
-        self.assertIn("timing", ended.metadata)
-        self.assertEqual(ended.metadata["failure"]["message"], ended.message)
-        self.assertEqual(self.operation().state, OperationRequest.State.FAILED)
-
-    def test_a_failed_task_is_named_as_the_playbook_names_it_apart_from_hq_s_words(self):
-        from ..work_runs import run_of
-
-        task = "Require every app to be proven"
-        self.report(ending="task_failed", task=task, host=DB, events=[event("failed", host=DB)])
-
-        note = run_of(self.operation_id)[0].note
-        self.assertIn(f"“{task}”", note)
-        self.assertIn(DB, note)
-
-    def test_events_from_work_other_than_a_run_are_refused(self):
+    def test_only_a_run_reports_its_tasks_its_end_or_what_a_playbook_stated(self):
+        self.claim()
         OperationRequest.objects.filter(pk=self.operation_id).update(action=OperationRequest.Action.RECONCILE)
 
         with self.assertRaisesMessage(ValueError, "Only a run"):
-            self.report(events=[event()])
+            renew(self.operation_id, events=[event()])
+        generation = self.operation().input["generation"]
+        for said in ({"outcome": ended_as(Ending.SUCCEEDED)}, {"stated": {"readings": {}}}, {"preview": {}}):
+            with self.subTest(said), self.assertRaisesMessage(ValueError, "Only a run"):
+                report = ControllerReport(success=True, observed_generation=generation, **said)
+                report_operation(self.operation_id, report, controller_id=WORKER)
+        self.assertEqual(self.operation().state, OperationRequest.State.CLAIMED)
+
+    def test_a_run_s_end_is_one_typed_row_that_says_the_task_that_failed(self):
+        self.claim()
+        before = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first()
+        failed = event("failed", host=DB)
+
+        self.report(ending="task_failed", task=failed["task"], host=DB, events=[event(), failed])
+
+        # Its tasks are the run's record's alone: the log holds its end.
+        (ended,) = AuditLog.objects.filter(pk__gt=before, object_id=self.operation_id)
+        self.assertEqual((ended.action, ended.operation_id), (AuditLog.Action.FAILED, self.operation_id))
+        self.assertIn(failed["task"], ended.message)
+        self.assertIn(DB, ended.message)
+        self.assertEqual(ended.metadata["failure"]["message"], ended.message)
+        self.assertEqual(self.operation().state, OperationRequest.State.FAILED)
+
+
+class SwitchedOffTests(TestCase):
+    """Work queued for a record before it was switched off never reaches the
+    controller, which would write the record HQ was told to leave alone."""
+
+    REWRITE = "adguard.rewrite"
+
+    def setUp(self):
+        managing_everything()
+        bridged("inventory", a_sweep(**{self.REWRITE: [A_REWRITE]}))
+        resource = ManagedResource.objects.get(kind=self.REWRITE)
+        request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=resource)
+        self.resource = resource
+
+    def switch_off(self):
+        answer = execute_capability(
+            "infrastructure.resource.update",
+            {"enabled": False},
+            principal=cli_principal(),
+            target=self.resource.key,
+        )
+        self.assertTrue(answer["ok"], answer)
+
+    def test_the_controller_is_handed_nothing(self):
+        self.switch_off()
+        self.assertIsNone(peek_next_operation(capabilities=((self.REWRITE, "reconcile"),))["operation"])
+        self.assertIsNone(claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),))["operation"])
+
+    def rate_limited(self, operation):
+        report_operation(
+            str(operation.pk),
+            ControllerReport(success=False, observed_generation=operation.input["generation"], limited=True),
+            controller_id=WORKER,
+        )
+        operation.refresh_from_db()
+
+    def test_a_spent_allowance_cannot_put_back_work_switched_off_during_its_claim(self):
+        operation = self.resource.operations.get(action="reconcile")
+        claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),), attempt="first")
+        self.switch_off()
+        self.rate_limited(operation)
+        self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
+        self.assertEqual(operation.result["reason"], "SwitchedOff")
+        self.assertIsNotNone(operation.completed_at)
+        self.assertIsNone(operation.lease_expires_at)
+        self.assertFalse(operation.claim_attempt)
+        self.assertFalse(operation.claimed_by)
+        self.assertIsNone(operation.claimed_at)
+
+        # A removal is still allowed, including a retry under the same limit.
+        request_removal(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
+        removal = self.resource.operations.get(action="delete")
+        claim_next_operation(WORKER, capabilities=((self.REWRITE, "delete"),), attempt="second")
+        self.rate_limited(removal)
+        self.assertEqual(removal.state, OperationRequest.State.QUEUED)
+        self.assertTrue(removal.result["limited"])

@@ -3,7 +3,7 @@
 from typing import Any
 lazy import json
 lazy from dataclasses import replace
-lazy from datetime import timedelta
+lazy from datetime import date, timedelta
 lazy from decimal import Decimal
 lazy from uuid import UUID
 
@@ -17,7 +17,6 @@ from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example, Part
 lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
-lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import (
@@ -43,9 +42,11 @@ lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
+lazy from hq.platform.application.quoted import Found
 lazy from hq.platform.application.security import MCP_INTERFACE
+lazy from hq.platform.application.short_lists import due, horizon, short_list
 lazy from hq.platform.application.standards import CheckResult
-lazy from hq.platform.application.tables import Cell, DataTable, Field
+lazy from hq.platform.application.tables import Cell, DataTable, Field, quiet
 lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.moment import DRAWN_AT
@@ -233,24 +234,22 @@ class _ExampleDistance(forms.Form):
     distance_miles = forms.DecimalField(label="Example miles", min_value=0)
 
 
-# A table whose rows each open an editor under them (`Cell(editor=)`).
-def _edited_rows(name: str, first: str, second: str, address: str, *, said: bool = False) -> Example:
+# A table whose rows each open an editor under them (`Row(editor=)`).
+def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
     """A section holding a table named ``name`` whose rows ``first`` and
-    ``second`` each open an editor, drawn at ``address``; with ``said``, the
-    editor's way in beneath lines its cell says."""
+    ``second`` each open an editor, drawn at ``address``."""
 
     def context() -> dict[str, DataTable]:
         form = _ExampleDistance()
 
-        def row(key: str, miles: str) -> tuple[str, Cell, Cell]:
+        def row(key: str, miles: str) -> tables.Row:
             editor = tables.RowEditor(
                 form, key, "Correct distance", "/example/distance/", "Save distance", {"distance_miles": miles}
             )
-            lines = (Cell.toned("Checked", "good"), Cell(f"{miles} by the watch", muted=True)) if said else ()
-            return (key, Cell(miles), Cell(editor=editor, lines=lines))
+            return tables.Row((Cell(key), Cell(miles)), editor=editor)
 
-        columns = ("Run", Field("Miles", kind="numeric"), Field("Distance check", kind="control"))
-        return {"table": table(name, columns, row(first, "3.10"), row(second, "5.00"))}
+        columns = (Field("Run"), Field("Miles", kind="numeric"))
+        return {"table": DataTable(name, columns, (row(first, "3.10"), row(second, "5.00")))}
 
     return Example(f'{{% section "{name}" %}}{{% data_table table %}}{{% endsection %}}', context, address=address)
 
@@ -330,9 +329,9 @@ STEPS_STATES = {
     # with its notes, as a credential's fix draws one, and a value to set.
     "numbered": Example(
         '{% section "Example upgrade" %}{% steps numbered=True %}'
-        '{% step %}<strong>Pull the example image</strong> <span class="muted">An example sentence that says what the step does.</span>{% endstep %}'
+        '{% step %}<span>Pull the example image</span> <span class="muted">An example sentence that says what the step does.</span>{% endstep %}'
         '{% include "partials/_operator_step.html" %}{% include "partials/_operator_step.html" with step=pin %}'
-        "{% step %}<strong>Check the example</strong>{% endstep %}"
+        "{% step %}<span>Check the example</span>{% endstep %}"
         "{% endsteps %}{% endsection %}",
         lambda: {
             "step": ByHand(
@@ -869,8 +868,6 @@ ROW_EDITOR_STATES = {
     # first row's form in the line beneath it.
     "states": _edited_rows("Example runs to correct", "example-01", "example-02", "/example/runs/"),
     "open": _edited_rows("Example runs corrected", "example-11", "example-12", "/example/runs/?edit=example-11"),
-    # The way in beneath what its cell says of the row.
-    "beneath": _edited_rows("Example runs checked", "example-21", "example-22", "/example/runs/", said=True),
 }
 
 
@@ -1037,6 +1034,9 @@ def _every_kind() -> DataTable:
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
     from hq.platform.application.pieces import Partial
 
+    def copied(text: str) -> tables.Piece:
+        return tables.Piece(Partial.COMMAND, {"text": text}, words=text)
+
     marked = tables.Row(
         (
             Cell(
@@ -1046,6 +1046,8 @@ def _every_kind() -> DataTable:
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
                     tables.Below("Also sees", (Cell("example-zone", data={"example": "zone"}), Cell("example-bucket"))),
+                    tables.Below("Client ID", (Cell(piece=copied("example-agent")),)),
+                    tables.Below("Example address", (Cell(piece=copied("https://hq.example.com/api/example/")),)),
                 ),
             ),
             replace(
@@ -1197,6 +1199,37 @@ def _long_identifiers() -> DataTable:
     )
 
 
+def _short_list() -> DataTable:
+    """Records that speak for themselves: one with what is said of it, its
+    state and its presses, a thing HQ links with a long name, one leaving HQ,
+    one with no page, and one found by its own words."""
+
+    def press(label: str, **given: Any) -> PageAction:
+        return PageAction._built(label=label, url="/example/group/", method="post", **given)
+
+    document = "An example document with a title long enough to wrap"
+    presses = (press("↓", sends={"action": "down"}, title="Move down"), press("Remove", danger=True))
+    found = Found((("Runs the nightly ", False), ("backup", True), ("s for example-host-one.", False)))
+    return short_list(
+        "Example records",
+        (
+            tables.Row(
+                (
+                    Cell("Example checking", "/example/checking/").beside(
+                        "Example bank", Phrase("Needs review", Tone.ATTENTION)
+                    ),
+                    Cell("2 example accounts"),
+                ),
+                actions=presses,
+            ),
+            (Cell.of(EntityLink(document, "/example/document/", kind="document")), date(2026, 11, 2)),
+            (Cell("Example docs").leading_to("https://example.com/"), "An example note"),
+            (Cell("Example connection").beside("Reads the example store", Cell.chip("Reads accounts")),),
+            (Cell("Example backup host", "/example/host/", lines=quiet(found)), date(2026, 11, 3)),
+        ),
+    )
+
+
 def _runs(label: str, headings: tuple[str, str], rows: dict[str, tuple[Cell, ...]]) -> DataTable:
     """A table whose second column runs each row's parts as far as its line holds."""
 
@@ -1227,6 +1260,32 @@ DATA_TABLE_STATES = {
     "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
     # A column of meters, each saying its label, so the column stands.
     "meter": Example("{% data_table table %}", context=lambda: {"table": _requirements()}),
+    "short-list": Example(
+        '{% section "Example records" %}{% data_table table %}{% endsection %}',
+        context=lambda: {"table": _short_list()},
+    ),
+    # What is due, more than one column holds on a wide screen.
+    "horizon": Example(
+        "{% page_sections ahead %}",
+        context=lambda: {
+            "ahead": (
+                horizon(
+                    "Example horizon",
+                    (
+                        due(date(2026, 1, 5), "Example renewal", "/example/renewal/"),
+                        due(
+                            date(2026, 1, 19),
+                            "Example certificate with a name long enough to wrap",
+                            detail="example-host-01.example.com",
+                            state=Phrase("Due soon", Tone.ATTENTION),
+                        ),
+                        due(date(2026, 2, 2), "Example review", detail="Every quarter"),
+                        due(date(2026, 3, 16), "Example payment", state=Phrase("Overdue", Tone.SERIOUS)),
+                    ),
+                ),
+            )
+        },
+    ),
     # A run of parts in a cell (``Cell(fit=True)``): four that all show, two, and nine.
     "runs": Example(
         '{% section "Example stacks" %}{% data_table table %}{% endsection %}',
@@ -1306,25 +1365,6 @@ PRESENT_STATES = {
     "missing": Example(PRESENT.template, context={"repo": {"release": ""}}),
     "zero": Example(PRESENT.template, context={"repo": {"release": 0}}),
 }
-
-
-REFERENCE = Example(
-    '{% reference expense "paid_from" as account %}{% entity account %}',
-    context=lambda: {"request": _signed_in_request()},
-)
-
-
-REFERENCED_BY = Example(
-    '{% referenced_by "machine" machine.name %}',
-    context=lambda: {"machine": {"name": "example-host-01"}, "request": _signed_in_request()},
-)
-
-
-# A record with no event yet draws nothing; a row with events draws them as Recent changes.
-RECORD_HISTORY = Example(
-    "{% record_history project %}",
-    context=lambda: {"project": Project(slug="example-project", name="Example project")},
-)
 
 
 PAGE_MAIN = Example("{% page_main %}<h1>Example page</h1><p>An example line.</p>{% endpage_main %}", frame="main")

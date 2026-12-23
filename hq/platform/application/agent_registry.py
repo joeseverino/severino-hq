@@ -24,8 +24,9 @@ lazy from hq.platform.core.audit import say_on_save
 from . import agent_devices, denials
 from .doors import Attribution
 from .linked_accounts import SIGN_IN, signed_in_as
+from .projection import projected
 from .refusal_codes import Code
-from .security import AGENT_SURFACES, Principal, agent_subject, subject_parts
+from .security import AGENT_SURFACES, Principal, agent_subject, subject_of, subject_parts
 from .ui import counted
 lazy from . import roles
 lazy from .tailnet import Device
@@ -131,6 +132,16 @@ def identity_of(subject: str) -> QuerySet[AgentIdentity]:
     return AgentIdentity.objects.filter(
         Q(client_id=subject, person_key="") | Q(client_id=client_id, person_key=person_key)
     )
+
+
+@projected
+def identities() -> dict[str, AgentIdentity]:
+    """Every agent HQ has seen, by its subject (``security.agent_subject``),
+    its person, their role and who blocked it with it: what a page of them,
+    and each press on one, reads."""
+
+    seen = AgentIdentity.objects.select_related("person__person_role", "blocked_by")
+    return {subject_of(row.client_id, row.person_key): row for row in seen}
 
 
 def _observe(principal: Principal) -> tuple[AgentIdentity, object]:

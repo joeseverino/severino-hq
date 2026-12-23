@@ -8,6 +8,7 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import declare
 
+from ..connections.reach import connection_reach
 from ..hq_self import hq_service
 
 SITE = override_settings(
@@ -65,3 +66,24 @@ class TailnetMachineTests(TestCase):
 
         with own("192.0.2.10"):
             self.assertEqual(hq_service().machine, "")
+
+
+@SITE
+class LocalConnectionTests(TestCase):
+    def test_a_connection_to_the_machine_hq_runs_on_is_reached_locally(self):
+        machine_at("example-host", "100.64.0.9")
+        machine_at("example-other", "100.64.0.10")
+        ProviderInventory.objects.create(
+            kind="adguard.rewrite",
+            records=[{"domain": "hq.example.com", "answer": "100.64.0.9"}],
+            observed_at=timezone.now(),
+        )
+
+        with own():
+            found = connection_reach(
+                [("address", "100.64.0.9:22"), ("name", "example-host:22"), ("other", "example-other:22")]
+            )
+
+        for ref in ("address", "name"):
+            self.assertEqual((found[ref].network, found[ref].machine.label), ("loopback", "example-host"), ref)
+        self.assertNotEqual(found["other"].network, "loopback")

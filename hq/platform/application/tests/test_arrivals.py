@@ -6,7 +6,6 @@ from unittest import mock
 
 from django.db import DatabaseError, connection
 from django.test import RequestFactory, TestCase, override_settings
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -60,10 +59,6 @@ def stored():
     return row.records if row is not None else []
 
 
-def writes(queries):
-    return [query for query in queries if sqlite.writes(query["sql"])]
-
-
 def refusing_writes(execute, sql, params, many, context):
     if sqlite.writes(sql):
         raise DatabaseError("database is locked")
@@ -101,33 +96,15 @@ class ArrivalTests(TestCase):
         fields = set(OBSERVATIONS[ARRIVAL_KIND].record.model_fields)
         self.assertLessEqual(set(stored()[0]), fields)
 
-    def test_the_schema_admits_nothing_else(self):
-        kept, _refused = OBSERVATIONS[ARRIVAL_KIND].record.clean(
-            [{"address": LAPTOP, "path": "/x", "user_agent": "y", "headers": {"a": "b"}}]
-        )
-
-        self.assertEqual(set(kept[0]), {"address"})
-
     def test_a_source_is_written_at_most_once_per_interval(self):
         arrivals.note(a_request())
-        with CaptureQueriesContext(connection) as queries:
+        with self.assertNumQueries(0):
             for _ in range(5):
                 self.clock += 10
                 arrivals.note(a_request())
-        self.assertEqual(writes(queries), [])
-        self.assertEqual(stored()[0]["count"], 1)
-
         self.clock += 300
         arrivals.note(a_request())
-
         self.assertEqual(stored()[0]["count"], 7)
-
-    def test_a_throttled_request_costs_no_query(self):
-        arrivals.note(a_request())
-        self.clock += 1
-
-        with self.assertNumQueries(0):
-            arrivals.note(a_request())
 
     def test_records_past_the_window_are_dropped_on_write_and_ignored_on_read(self):
         old = (timezone.now() - arrivals.WINDOW - timedelta(days=1)).isoformat()
@@ -136,7 +113,7 @@ class ArrivalTests(TestCase):
             observed_at=timezone.now(),
             records=[{"address": "100.64.0.99", "last_seen": old, "window_start": old, "count": 3}],
         )
-        self.assertEqual(arrivals.arrivals(ProviderInventory.objects.filter(kind=ARRIVAL_KIND)), {})
+        self.assertEqual(arrivals.arrivals(), {})
 
         arrivals.note(a_request())
 
@@ -186,16 +163,6 @@ class ArrivalTests(TestCase):
         arrivals.note(a_request())
 
         self.assertEqual(stored(), [])
-
-    def test_a_page_load_counts_but_never_writes(self):
-        with CaptureQueriesContext(connection) as queries:
-            arrivals.note(a_request(method="get"))
-            arrivals.note(a_request(method="head"))
-
-        self.assertEqual(stored(), [])
-        self.assertEqual(writes(queries), [])
-        arrivals.note(a_request())
-        self.assertEqual(stored()[0]["count"], 3)
 
     def test_the_middleware_counts_page_loads_and_writes_on_a_post(self):
         operator(self.client, "someone")

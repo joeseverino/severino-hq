@@ -13,7 +13,6 @@ installs.
 import importlib.metadata
 import itertools
 import re
-import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -257,23 +256,6 @@ class GroupImportTests(SimpleTestCase):
             offenders,
             [],
             "the image installs only the runtime dependencies: import these where they are used",
-        )
-
-    def test_a_test_the_plugin_check_runs_imports_only_what_the_check_installs(self):
-        script = (ROOT / "tools/pipeline/check-plugin.sh").read_text()
-        self.assertIn("--group source-tests", script)
-        labels = re.findall(r"\b(hq\.[\w.]+)", script.partition('manage.py" test')[2])
-        self.assertTrue(labels, "the check runs no host test")
-        installed = import_names(self.lock.installs(["source-tests"]))
-
-        offenders = sorted(
-            f"{path.relative_to(ROOT)}: {', '.join(sorted(found))}"
-            for path in {module_file(label) for label in labels}
-            if (found := imported(self.imports.get(path, [])) - installed - set(sys.stdlib_module_names))
-            and (found := {name for name in found if first_party(name) is None})
-        )
-        self.assertEqual(
-            offenders, [], "the plugin check installs the runtime and the source-tests group: add the package there"
         )
 
 

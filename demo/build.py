@@ -651,7 +651,7 @@ class DemoBuild(TestCase):
     def _save_palette(self, client: Client, word: str, fragments: dict[str, str], offered: _Offered) -> str:
         """The command center's answer for ``word``, a copy's worth from a page."""
 
-        answer = self._save_answer(client, f"/search/?{urlencode({'q': word})}", "palette", fragments) or ""
+        answer = self._save_answer(client, f"/search/?{urlencode({'q': word})}", "results", fragments) or ""
         offered.read("/search/", answer, depth=2)
         return answer
 

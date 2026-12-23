@@ -85,7 +85,7 @@ class CurrentStateBrowserTests(BrowserGate):
             )
             answers[cls.map] = ask(topology_url(cls.focused))
             answers[urlsplit(bodies[cls.neighbor]).path] = ask(bodies[cls.neighbor], **_XHR)
-            answers[reverse("search")] = ask(reverse("search"), HTTP_X_FRAGMENT="palette", **_XHR)
+            answers[reverse("search")] = ask(reverse("search"), HTTP_X_FRAGMENT="results", **_XHR)
             transaction.set_rollback(True)
         return answers
 
@@ -170,8 +170,8 @@ class CurrentStateBrowserTests(BrowserGate):
     def test_the_command_center_marks_the_option_enter_opens(self):
         self.open_map()
         self.page.keyboard.press("Control+k")
-        options = self.page.locator(self.css(SELECTORS["palette_option"]))
-        options.first.wait_for(state="visible")
+        # Fetched as the search opens, so waited for before it is held to the page.
+        self.page.locator(SELECTORS["palette_option"].query).first.wait_for(state="visible")
         self.assertTrue(self.page.evaluate(_SHOWN, self.css(SELECTORS["palette_hint"])))
 
         self.page.locator(self.css(SELECTORS["palette_input"])).press("ArrowDown")

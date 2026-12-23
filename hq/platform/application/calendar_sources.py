@@ -27,7 +27,8 @@ from .estate import Expiry, estate_reading
 from .integration_specs import BEFORE_FIELD, SINCE_FIELD
 from .ui import counted
 lazy from .certificate_renewal import Certificate
-lazy from .history import CONTAINERS, DEPLOYS, OUTSIDE_HQ, Moment, changes, external
+lazy from .history import CONTAINERS, DEPLOYS, OUTSIDE_HQ, TOLD_BY, Moment, changes, external
+lazy from .page_reads import here
 
 # How many windows of one history source are kept current: the one the
 # dashboard shows and the one last paged to.
@@ -162,7 +163,7 @@ def registration_events(_first: date, _last: date) -> tuple[CalendarEvent, ...]:
 def history_sources() -> tuple[CalendarSource, ...]:
     """What happened, day by day. Unchecked until wanted: the day panel shows it."""
 
-    return (
+    deploys, containers, changes = (
         CalendarSource(
             id="history.deploys",
             label="Deploys",
@@ -188,6 +189,8 @@ def history_sources() -> tuple[CalendarSource, ...]:
             shown=False,
         ),
     )
+    told = ((deploys, TOLD_BY[DEPLOYS]), (containers, TOLD_BY[CONTAINERS]), (changes, ()))
+    return tuple(source for source, tools in told if here(tools))
 
 
 def _happened(first: date, last: date, source: str, key: Callable[[Moment], str]) -> tuple[CalendarEvent, ...]:

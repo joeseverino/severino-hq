@@ -17,10 +17,16 @@ from typing import TYPE_CHECKING, Any, override
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.host import BOOT_KIND, EDGE_REBOOT_KIND, PROVIDER as HOST, REBOOT_KIND
+from hq.domains.control_plane.observations.host import (
+    BOOT_KIND,
+    EDGE_REBOOT_KIND,
+    PROVIDER as HOST,
+    REBOOT_KIND,
+    HostBootRecord,
+)
 
 from .action_links import Press
-from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, waits_for_person
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .findings.model import Finding, FindingEstate, opens
 from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .integration_specs import Offer
@@ -37,7 +43,7 @@ from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
 lazy from .automation_sources import HEAD
-lazy from .facts import snapshots_of, stored_snapshots
+lazy from .facts import last_held, snapshots_of
 lazy from .findings.derived import read_gate
 lazy from .playbook_reach import reachable
 lazy from .topology import derive_topology
@@ -269,7 +275,7 @@ class Restart:
         return run_url(str(self.checks[0].pk)) if self.checks else ""
 
     @cached_property
-    def boot(self) -> dict[str, Any] | None:
+    def boot(self) -> HostBootRecord | None:
         """The machine's newest ``host.boot`` record, None before any."""
 
         return _boots().get(self.host)
@@ -278,9 +284,8 @@ class Restart:
     def started(self) -> datetime | None:
         """When the machine last started, as its newest ``host.boot`` record says, None before any."""
 
-        boot = self.boot or {}
-        read = moment(boot.get("read_at"))
-        return read - timedelta(seconds=int(boot.get("uptime_seconds") or 0)) if read else None
+        boot = self.boot
+        return boot.read_at - timedelta(seconds=boot.uptime_seconds) if boot is not None and boot.read_at else None
 
     @property
     def restarted(self) -> bool:
@@ -294,21 +299,21 @@ class Restart:
 
     @property
     def unchecked(self) -> bool:
-        """Whether its flag is gone and HQ has yet to see how the machine came back."""
+        """Whether its flag is gone, as a reading still current says, and HQ has yet to see how the machine came back."""
 
-        return not self.waiting and RESTART.of(self, self.key).at is not None
+        way = RESTART.of(self, self.key)
+        return not self.waiting and way.at is not None and not way.unread
 
 
 @projected
-def _boots() -> dict[str, dict[str, Any]]:
+def _boots() -> dict[str, HostBootRecord]:
     """Each machine's newest ``host.boot`` record, by its name."""
 
-    found: dict[str, dict[str, Any]] = {}
-    for snapshot in stored_snapshots().get(BOOT_KIND, ()):
-        for record in snapshot.records or ():
-            held = found.get(machine := str(record.get("machine") or ""))
-            if held is None or str(record.get("read_at")) > str(held.get("read_at")):
-                found[machine] = dict(record)
+    found: dict[str, HostBootRecord] = {}
+    for _snapshot, record in last_held(HostBootRecord):
+        held = found.get(record.machine)
+        if held is None or (record.read_at and (held.read_at is None or record.read_at > held.read_at)):
+            found[record.machine] = record
     return found
 
 
@@ -367,7 +372,7 @@ def _schedule(restart: Restart) -> Read | None:
     if not restart.waiting or restart.scheduled_at:
         return Read(_by(restart.schedules))
     if restart.asked is not None:
-        return Read(waits_for_person(restart.asked), held=str(restart.asked.pk))
+        return Read.asked_of(restart.asked)
     ready = not _readied(restart) or (restart.ready is not None and restart.ready.standing.state == DONE)
     run = restart.schedules[0] if restart.schedules else None
     said = standing(run) if run is not None else Standing(IDLE)
@@ -398,7 +403,7 @@ def _back(restart: Restart) -> Read | None:
     newest = restart.checks[0] if restart.checks else None
     if newest is not None and (said := standing(newest)).state in (QUEUED, RUNNING):
         return Read(said)
-    if newest is not None and (read := moment((restart.boot or {}).get("read_at"))) and read > newest.created_at:
+    if newest is not None and (boot := restart.boot) and boot.read_at and boot.read_at > newest.created_at:
         # A start read after its check, from before the flag: the flag went without a restart.
         return Read(
             Standing(
@@ -410,21 +415,20 @@ def _back(restart: Restart) -> Read | None:
 
 
 def _verified(restart: Restart) -> Read | None:
-    if not restart.restarted:
+    boot = restart.boot
+    if boot is None or not restart.restarted:
         return Read(Standing(IDLE))
-    boot = restart.boot or {}
-    read_at = moment(boot.get("read_at"))
-    killed = int(boot.get("oom_kills") or 0)
+    killed = boot.oom_kills
     note = str(
         dotted(
-            ", ".join(boot.get("units_failed") or ()),
+            ", ".join(boot.units_failed),
             counted(killed, "process killed for memory", "processes killed for memory") if killed else "",
         )
     )
-    if boot.get("came_back"):
-        return Read(Standing(DONE, note or "Healthy", word="Came back", url=restart.checked, ended=read_at))
-    said = f"systemd says {boot.get('system_state')}"
-    return Read(Standing(FAILED, note, word=said, url=restart.checked, ended=read_at))
+    if boot.came_back:
+        return Read(Standing(DONE, note or "Healthy", word="Came back", url=restart.checked, ended=boot.read_at))
+    said = f"systemd says {boot.system_state}"
+    return Read(Standing(FAILED, note, word=said, url=restart.checked, ended=boot.read_at))
 
 
 def _verifies(restart: Restart) -> bool:
@@ -553,6 +557,8 @@ RESTART = SequenceSpec(
     (READY, SCHEDULE, SCHEDULED, BACK, VERIFIED),
     about=lambda restart: f"Restart {restart.host}",
     subject=_restart,
+    # A start is a moment the machine's boot record holds for good, so only its flag's reading ages.
+    stands_on=lambda restart: (restart.reading.age if restart.reading is not None else None,),
     records=_flagged_now,
     offering=_offering,
     finds=PENDING,
@@ -561,6 +567,8 @@ RESTART = SequenceSpec(
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
+        # The machine read no more since: the step waits on HQ's next read, and no row asks for it.
+        "unread-since": Example("restart-unread-since", _WAITING, SCHEDULE, IDLE),
         "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="run"),
         "asked": Example("restart-asked", _WAITING, SCHEDULE, IDLE, row="approve"),
         # The flag went while an agent's schedule waited: nothing needs it, and HQ checks the machine came back.

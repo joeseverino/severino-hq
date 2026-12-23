@@ -8,7 +8,7 @@ entries, confirm prune to yes".
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -19,12 +19,13 @@ from django.utils.text import Truncator
 
 from hq.platform.core.digests import canonical
 
-from .display_words import display
+from .display_words import display, reads_as_words
 from .json_schemas import LABELS, fields
 from .labels import field_label, human_bytes, lower_first, plural
 from .moments import moment
 from .printable import admitted
-from .quoted import Quoted
+from .quoted import Quoted, own_words
+from .tone import Phrase
 from .ui import counted
 lazy from .moments import when_exact
 
@@ -75,7 +76,7 @@ def value_words(value: Any, schema: Mapping[str, Any] | None = None) -> str:
         return ""
     if isinstance(value, bool):
         return "yes" if value else "no"
-    if isinstance(value, str) and (named := (schema or {}).get(LABELS, {}).get(value)):
+    if isinstance(value, (str, int)) and (named := (schema or {}).get(LABELS, {}).get(str(value))):
         return str(named)
     if isinstance(value, str) and (schema or {}).get("format") == "base64":
         return human_bytes(len(value) * 3 // 4 - value[-2:].count("="))
@@ -96,9 +97,8 @@ def _record_words(record: Mapping[Any, Any]) -> str:
 
     if not _said_whole(record):
         return counted(len(record), "field")
-    return ", ".join(
-        f"{lower_first(field_label(str(key)))} {value_words(child) or 'empty'}" for key, child in record.items()
-    )
+    said = [(lower_first(field_label(str(key))), value_words(child) or "empty") for key, child in record.items()]
+    return _strung(", ", [_strung(" ", pair) for pair in said])
 
 
 # How many records of a list are said by name before the rest are counted.
@@ -112,17 +112,35 @@ def _list_words(items: list[Any], schema: Mapping[str, Any] | None) -> str:
     is a single word."""
 
     if all(_scalar(item) for item in items):
-        words = [value_words(item) for item in items]
-        joined = ", ".join(words)
-        # An author's words joined only with more of theirs stay theirs.
-        return Quoted(joined) if words and all(isinstance(each, Quoted) for each in words) else joined
+        return _joined([value_words(item) for item in items])
     names = entry_names(items)
     if items and all(names):
-        said = ", ".join(names[:NAMED])
-        return said if len(names) <= NAMED else f"{said} and {counted(len(names) - NAMED, 'more', 'more')}"
+        said = _joined(names[:NAMED])
+        return said if len(names) <= NAMED else _strung(" and ", (said, counted(len(names) - NAMED, "more", "more")))
     noun = lower_first(_items_title(schema))
     # A title of several words names the list, never one item of it.
     return counted(len(items), noun, plural(noun)) if noun and " " not in noun else counted(len(items), "entry")
+
+
+def _as_written(text: str) -> str:
+    """``text`` from a payload, its author's own where it does not read as words."""
+
+    return text if reads_as_words(text) else Quoted(text)
+
+
+def _joined(words: list[str]) -> str:
+    """A payload's values one after another: where one is its author's words, all are."""
+
+    joined = ", ".join(words)
+    return Quoted(joined) if any(isinstance(each, Quoted) for each in words) else joined
+
+
+def _strung(separator: str, words: Sequence[str]) -> str:
+    """``words`` one after another, each its author's own told from HQ's."""
+
+    said = separator.join(words)
+    ours = separator.join(own_words(each) for each in words)
+    return said if ours == said else Phrase(said, ours=ours)
 
 
 def _entry_name(entry: Any) -> str:
@@ -155,12 +173,12 @@ def _plain_words(value: Any) -> str:
     is never an age or a day without its year, since these words are stored
     (an audit row's message and changes) and read long after."""
 
-    if isinstance(value, Quoted):
-        return value
     if isinstance(value, str):
-        value = _instant(value) or value
+        value = _instant(value) or _as_written(value)
     if isinstance(value, date):
         return when_exact(value)
+    if isinstance(value, Quoted):
+        return value
     return str(admitted(value, "value_words"))
 
 
@@ -217,7 +235,7 @@ class ChangeRow:
         if self.change in ("cleared", "removed") and not self.redacted:
             moved = f"{self.change}{f', was {before}' if before else ''}"
         elif self.redacted or not after:
-            moved = "changed"
+            moved = "set" if self.change == "added" else "changed"
         else:
             moved = f"{before} to {after}" if before else after
         return f"{self.named}: {moved}{f' ({lower_first(self.note)})' if self.note else ''}"
@@ -310,13 +328,13 @@ def path_words(path: Path, schema: Mapping[str, Any] | None = None) -> str:
     A key that is not a name (a hostname, a tag) is said as it is written.
     """
 
-    said, root = [], schema or {}
+    said: list[str] = []
+    root = schema or {}
     for step in path:
         schema = _inside(schema, step, root)
-        said.append(
-            str(step) if isinstance(step, Entry) else field_words(step, schema) if step.isidentifier() else step
-        )
-    return STEP.join(said)
+        named = isinstance(step, Entry) or not step.isidentifier()
+        said.append(_as_written(str(step)) if named else field_words(str(step), schema))
+    return _strung(STEP, said)
 
 
 def changed_words(before: Any, after: Any, *, schema: Mapping[str, Any] | None = None) -> tuple[ChangeRow, ...]:

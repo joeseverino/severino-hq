@@ -1,17 +1,26 @@
 """Action items: the queue under what each asks, and setting items aside."""
 
+from functools import cached_property
 from typing import Any, override
 
 from django import forms
+from django.http import Http404
+from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from hq.platform.application import action_items as queue_state, fragments
-from hq.platform.application.dashboard import readable_queue, waiting
+from hq.platform.application.dashboard import QueueItem, readable_queue, rows_by_key, waiting
+from hq.platform.application.page_body import Empty, Filters, Section, Select
+from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.tables import DataTable
 from hq.platform.application.tone import Tone
+from hq.platform.core import queue_table
 from hq.platform.core.writes import Answer, CommandPress
+lazy from hq.platform.application.action_links import Press
 
 ACTION_ITEM_FILTERS = ("q", "status", "source", "about")
 # The urgencies the filter narrows to, in the words every pill says.
@@ -34,55 +43,125 @@ def _action_items(request):
 
 
 class ActionItemsView(PageMixin, TemplateView):
-    """The full human surface for HQ's one composed attention queue."""
+    """The full human surface for HQ's one composed attention queue: what waits
+    on the reader under what each asks of them (``action_items.by_doing``), the
+    notices, which ask nothing and end once dismissed, and what was dismissed,
+    which comes back on its own only if it gets worse."""
 
-    template_name = "action_items.html"
     page_title = "Needs you"
 
-    def _dismiss_all(self, part: str) -> PageAction | None:
+    @cached_property
+    def queue(self) -> tuple[list[QueueItem], list[QueueItem]]:
+        """Every action item, and those the filters keep."""
+
+        return _action_items(self.request)
+
+    @cached_property
+    def waiting(self) -> tuple[list[QueueItem], list[QueueItem]]:
+        """Those kept that need doing, and those that only tell."""
+
+        return queue_state.split_waiting(self.queue[1])
+
+    @cached_property
+    def groups(self) -> list[dict[str, Any]]:
+        return queue_state.by_doing(self.waiting[0])
+
+    def dismiss_all(self, part: str) -> PageAction | None:
         # The filters travel in the URL, so "all" means all that are shown, of
         # the part of the queue the button stands over.
         shown = {name: self.request.GET[name] for name in ACTION_ITEM_FILTERS if name in self.request.GET}
-        return PageAction.command(queue_state.SET_ASIDE, variant=queue_state.ALL, query={**shown, "part": part})
+        return PageAction.of(Press(queue_state.SET_ASIDE, given={**shown, "part": part}, variant=queue_state.ALL))
+
+    def _rows(self, groups, prefix: str, away: PageAction | None = None, *, titled: bool = True) -> DataTable:
+        """A part of the queue as one table of row groups, so every row shares
+        one set of columns; ``away`` lets a family in it be dismissed whole."""
+
+        keys = (item["key"] for group in groups for item in group["items"])
+        where = queue_table.Where(
+            triage=True,
+            prefix=prefix,
+            aside_url=away.url if away else "",
+            answered=frozenset(rows_by_key(keys, web_principal(self.request.user))),
+        )
+        return queue_table.in_groups({"request": self.request}, groups, where, titled=titled)
+
+    @override
+    def body(self):
+        every, items = self.queue
+        query, status, source, about = (self.request.GET.get(name, "").strip() for name in ACTION_ITEM_FILTERS)
+        clear = reverse("action_items")
+        filtered = bool(query or status or source or about)
+        aside = [item for item in items if item["aside"]]
+        return (
+            Filters(
+                (
+                    Select("status", _URGENCIES, status, "Urgency", "urgency"),
+                    Select(
+                        "source", {item["source_id"]: item["source"] for item in every}.items(), source, "Area", "area"
+                    ),
+                    Select("about", queue_state.about_choices(every), about, "About", "page"),
+                ),
+                clear=clear,
+                filtered=filtered,
+                # What the filters keep, a dismissed item among them in its fold.
+                shown=len(items),
+                total=len(every),
+                search="Filter what needs you",
+                query=query,
+            ),
+            self._doing(filtered)
+            or Empty(
+                "Nothing matches." if filtered else "Nothing needs you.",
+                remedy=Remedy("Clear filters", clear) if filtered else None,
+            ),
+            self._told(),
+            Section(
+                "Dismissed",
+                self._rows(queue_state.whole(aside), "aside"),
+                counted=tuple(aside),
+                folded=True,
+                hook="set-aside",
+            ),
+        )
+
+    def _doing(self, filtered: bool) -> Section | None:
+        """What needs doing, titled by what it holds, since the page is titled
+        Needs you: the one group's words, else that it is a list of what to do."""
+
+        if not self.groups:
+            return None
+        away = self.dismiss_all("doing")
+        alone = len(self.groups) == 1
+        return Section(
+            self.groups[0]["label"] if alone else "Matches" if filtered else "To do",
+            self._rows(self.groups, "queue", away, titled=not alone),
+            counted=tuple(queue_state.asking(self.waiting[0])),
+            # Counted down as its rows are dismissed.
+            hook="queue",
+            presses=(
+                queue_table.refresh(self.waiting[0], web_principal(self.request.user), self.request.get_full_path()),
+                away,
+            ),
+        )
+
+    def _told(self) -> Section:
+        """What happened or was measured: nothing to resolve."""
+
+        _, told = self.waiting
+        away = self.dismiss_all("told")
+        table = self._rows(queue_state.whole(told), "notice", away)
+        return Section("Notices", table, counted=tuple(told), hook="queue", presses=(away,))
 
     @override
     @projection_scope()
     def get_context_data(self, **kwargs):
-        all_items, items = _action_items(self.request)
-        context = super().get_context_data(**kwargs)
-        status = self.request.GET.get("status", "").strip()
-        source = self.request.GET.get("source", "").strip()
-        sources = tuple({item["source_id"]: item["source"] for item in all_items}.items())
-        doing, told = queue_state.split_waiting(items)
-        aside = [item for item in items if item["aside"]]
-        query = self.request.GET.get("q", "").strip()
-        about = self.request.GET.get("about", "").strip()
-        context.update(
-            dismiss_all=self._dismiss_all("doing"),
-            dismiss_notices=self._dismiss_all("told"),
-            action_doing=doing,
-            action_waiting=queue_state.asking(doing),
-            action_groups=queue_state.by_doing(doing),
-            action_told=told,
-            notice_groups=queue_state.whole(told),
-            action_aside=aside,
-            aside_groups=queue_state.whole(aside),
-            profile_action_count=queue_state.count_waiting(all_items),
-            queue_moving=any(item.get("under_way") for item in all_items),
-            show_action_count=True,
-            action_sources=sources,
-            action_urgencies=_URGENCIES,
-            # What the filters keep, a dismissed item among them in its fold.
-            action_shown=len(items),
-            action_total=len(all_items),
-            action_query=query,
-            action_status=status,
-            action_source=source,
-            action_about=about,
-            action_abouts=queue_state.about_choices(all_items),
-            action_filtered=bool(query or status or source or about),
-        )
-        return context
+        every, _ = self.queue
+        return {
+            **super().get_context_data(**kwargs),
+            "profile_action_count": queue_state.count_waiting(every),
+            "queue_moving": any(item.get("under_way") for item in every),
+            "show_action_count": True,
+        }
 
 
 class ActionItemCountView(View):
@@ -97,6 +176,18 @@ class ActionItemCountView(View):
         count = waiting(web_principal(request.user))
         context = {"profile_action_count": count, "show_action_count": True}
         return fragments.render(request, "partials/_site_header.html#action_count", context, revision=count)
+
+
+class ActionItemOriginView(View):
+    """What raised one item, by its key, for the panel its row opens; none its reader may not be told of."""
+
+    def get(self, request):
+        if not (key := request.GET.get("key", "")):
+            return redirect("action_items")
+        item = rows_by_key((key,), web_principal(request.user)).get(key)
+        if item is None:
+            raise Http404
+        return fragments.render(request, "partials/_origin_panel.html#raised", queue_table.raised_by(item))
 
 
 class ActionItemAsideView(CommandPress):

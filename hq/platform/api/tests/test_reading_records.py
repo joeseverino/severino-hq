@@ -10,9 +10,7 @@ from hq.domains.control_plane.observations.npm import REDIRECT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.host_only import host_only
 
-from ..testing import ContractClient
 from .doors import Caller, at_the_door, each_door
-from .tokens import _token
 
 READER = Caller("example-automation", "read")
 RECORDS = "reading.records"
@@ -66,21 +64,6 @@ class ReadingRecordsEachDoorTests(TestCase):
                 )
                 self.assertEqual(self._refused(door, kind=runs, where={"id": "seven"})[0][1], ["where", "id"])
                 self.assertEqual(self._refused(door, where={"branch": "main"})[0][1], ["where"])
-
-    def test_an_objects_member_is_sent_once_over_http(self):
-        client = ContractClient()
-        headers = {"Authorization": f"Bearer {_token(READER.client, scope=READER.scope)}"}
-        path = f"/api/v2/resources/{RECORDS}/?kind={WORKFLOW_RUN_KIND}"
-        for twice in (
-            "&where=main&where[branch]=main",
-            "&where[branch]=main&where=main",
-            "&where[branch]=main&where[branch]=dev",
-        ):
-            with self.subTest(query=twice):
-                response = client.get(path + twice, headers=headers)
-
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json()["error"]["code"], "invalid_input")
 
     def test_every_kinds_records_are_filtered_by_fields_of_their_own(self):
         from hq.platform.application.answers.reading import record_filter

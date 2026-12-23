@@ -6,24 +6,25 @@ declarations by the hostname each already names and stores nothing, so there is
 no Service model to disagree with them (docs/Architecture.md#providers).
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from functools import cached_property
 from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
+from hq.platform.core.network import host_of, split_endpoint
 
 from .containers.running import Running, container_watchers
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import EntityLink, entity_link
-from .facts import Joined, Readings, Subject, readings as stored_readings, stored_snapshots
+from .facts import Joined, Readings, Subject, last_held, readings as stored_readings, stored_snapshots
 from .infrastructure import enabled_resources
 from .labels import lower_first, plural
-from .locate import host_of, split_endpoint
 from .naming import name_context
 from .path_model import Forward
 from .projection import projected
@@ -231,8 +232,8 @@ def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[
     return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),), reader)
 
 
-def _certificates_in_use() -> dict[str, dict[str, Any]]:
-    """The certificate each proxied name is actually served with.
+def _served_over_tls() -> frozenset[str]:
+    """Each proxied name that is actually served with a certificate.
 
     Observed, never declared: HQ never holds an internally signed certificate,
     whose CA is air-gapped, so counting only what HQ declares would report "no
@@ -243,15 +244,13 @@ def _certificates_in_use() -> dict[str, dict[str, Any]]:
     # proxy is the thing that chooses which certificate answers.
 
     readers = {kind: spec.served_certificate for kind, spec in PROVIDERS.items() if spec.served_certificate is not None}
-    found: dict[str, dict[str, Any]] = {}
+    found: set[str] = set()
     for snapshot in (row for kind in sorted(readers) for row in stored_snapshots().get(kind, ())):
-        for record in snapshot.records:
-            served = readers[snapshot.kind](record) if isinstance(record, dict) else None
-            if served is None or served.unread:
-                continue
-            for hostname in served.hostnames:
-                found[hostname] = dict(served.certificate)
-    return found
+        for record in snapshot.loaded:
+            served = readers[snapshot.kind](record)
+            if served is not None and not served.unread:
+                found.update(served.hostnames)
+    return frozenset(found)
 
 
 @derivation("estate.services", reads=ESTATE_READS, vary=estate_variant)
@@ -470,17 +469,14 @@ class _ContainersRunning:
     """
 
     def __init__(self) -> None:
-        self._found: dict[tuple[str, str], tuple[dict[str, Any], Any]] | None = None
+        self._found: dict[tuple[str, str], tuple[ContainerRecord, datetime | None]] | None = None
 
-    def on(self, host: str, name: str) -> tuple[dict[str, Any], Any] | None:
+    def on(self, host: str, name: str) -> tuple[ContainerRecord, datetime | None] | None:
         if self._found is None:
             self._found = {}
-            for snapshot in stored_snapshots().get(CONTAINER_KIND, ()):
-                for record in snapshot.records:
-                    key = (record.get("host"), record.get("name"))
-                    if all(isinstance(part, str) for part in key):
-                        # The first record wins, as a scan of the sweep would find it.
-                        self._found.setdefault(key, (record, snapshot.observed_at))
+            for snapshot, record in last_held(ContainerRecord):
+                # The first record wins, as a scan of the sweep would find it.
+                self._found.setdefault((record.host, record.name), (record, snapshot.observed_at))
         return self._found.get((host, name))
 
 
@@ -519,7 +515,7 @@ class _Estate:
             # certificate and never reach the question; a dashboard listing
             # published sites never asks it at all, and a query nobody needs is
             # one every page pays for.
-            in_use=_CertificatesInUse(_certificates_in_use),
+            in_use=_CertificatesInUse(_served_over_tls),
         )
 
 
@@ -625,20 +621,20 @@ def _observed(facet_id: str, origin: Origin | None, running: _ContainersRunning)
 
 
 class _CertificatesInUse:
-    """The proxy's certificates, read at most once and only if asked.
+    """The names a proxy serves with a certificate, read at most once and only if asked.
 
     Named for what it holds rather than for how it defers, so no call site
     reads as a plain dict lookup.
     """
 
-    def __init__(self, read):
+    def __init__(self, read: Callable[[], frozenset[str]]):
         self._read = read
-        self._found: dict[str, dict[str, Any]] | None = None
+        self._found: frozenset[str] | None = None
 
-    def covering(self, hostname: str) -> dict[str, Any] | None:
+    def covering(self, hostname: str) -> bool:
         if self._found is None:
             self._found = self._read()
-        return self._found.get(hostname)
+        return hostname in self._found
 
 
 def _faults(
@@ -685,7 +681,7 @@ def _faults(
         return tuple(faults)
 
     serves = proxy.present
-    served_with = in_use.covering(hostname) if serves and not certificate.present and in_use else None
+    served_with = in_use.covering(hostname) if serves and not certificate.present and in_use else False
     if serves and not certificate.present and not served_with:
         faults.append("Served without TLS. No certificate in HQ covers this name, and the proxy host uses none.")
     if serves and origin is not None and not origin.known:

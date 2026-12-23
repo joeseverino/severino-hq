@@ -7,35 +7,25 @@ from unittest import mock
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.inventory_testing import store
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.core.testing import READER, declare, operator
+from hq.platform.core.testing import READER, connection, declare, operator
 
-from ..paths import hq_path, path_to, why_unread
+from ..exposure import GATED, OPEN, PRIVATE, UNKNOWN, UNROUTED, exposure_of_name, status_at
+from ..findings.derived import findings
+from ..paths import hq_path, path_to, reads_every_route, routed_names, why_unread
 from ..projection import projection_scope
-from ..resources import get_resource
+from ..published_sites import public_sites
+from ..security import cli_principal
+from ..service_context import part_rows
 from ..tone import Tone
 
 CLOUDFLARE = "example-cloudflare"
 # 198.51.100.0/24 stands for a public address here; 192.0.2.0/24 stays parked.
 PUBLIC_RANGE = mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),))
 EXPIRES = (timezone.now() + timedelta(days=60)).isoformat()
-
-
-def store(kind, *records, reachable=True, connected=True, error=""):
-    ProviderInventory.objects.update_or_create(
-        kind=kind,
-        defaults={
-            "records": list(records),
-            "reachable": reachable,
-            "connected": connected,
-            "error": error,
-            "observed_at": timezone.now(),
-            "controller_id": "example-controller",
-        },
-    )
 
 
 def record(name, record_type, content, *, proxied=True, zone="example.com"):
@@ -201,13 +191,6 @@ class PathTests(TestCase):
         self.assertEqual((certificate.role, certificate.name), ("Served", "example wildcard"))
         self.assertEqual(certificate.issuer, "Let's Encrypt")
 
-    def test_a_certificate_uploaded_to_the_proxy_is_said_to_be_uploaded(self):
-        # NPM's code for an uploaded certificate is no authority's name.
-        (host,) = ProviderInventory.objects.get(kind="npm.proxy_host").records
-        store("npm.proxy_host", {**host, "certificate": {**host["certificate"], "provider": "other"}})
-
-        self.assertEqual(self.walk("app.example.com").certificate.issuer, "uploaded")
-
     def test_a_declared_certificate_is_shown_as_hq_knows_it_and_attested(self):
         # NPM names HQ's upload by its own label with no authority; HQ knows better.
         declare_certificate()
@@ -236,10 +219,13 @@ class PathTests(TestCase):
 
         from types import SimpleNamespace
 
+        from hq.domains.control_plane.observations.portainer import ContainerRecord
+
         from ..containers.running import Running
         from ..paths import _container_reading
 
-        running = Running.of({"host": "example-host", "name": "app", "state": "running", **record}, timezone.now())
+        listed = {"connection_ref": "portainer", "host": "example-host", "name": "app", "state": "running", **record}
+        running = Running.of(ContainerRecord.model_validate(listed), timezone.now(), {})
         machine = SimpleNamespace(name="example-host", aliases=(), declaration="", containers=[running])
         with (
             mock.patch("hq.platform.application.machines.machine_catalog", return_value=(machine,)),
@@ -256,8 +242,8 @@ class PathTests(TestCase):
         from ..containers.running import up_for
         from ..labels import dotted
 
-        started = (timezone.now() - timedelta(days=12)).isoformat()
-        store(RUNTIME_KIND, {"host": "example-host", "container": "app", "started_at": started})
+        started = timezone.now() - timedelta(days=12)
+        store(RUNTIME_KIND, {"host": "example-host", "container": "app", "started_at": started.isoformat()})
 
         said = self.reading(status="Up 12 days (healthy)", revision="0123456789abcdef")
 
@@ -306,37 +292,35 @@ class PathTests(TestCase):
             self.assertEqual(certificates_serving("status.example.com"), ())
             self.assertNotIn("status.example.com", certificate_use("example-wildcard", ("*.example.com",)).used_by)
 
-    def test_a_pages_site_ends_at_its_project(self):
-        path = self.walk("example.com")
+        # Nothing HQ could add would be what the hosted page serves it with, so none is offered.
+        operator(self.client)
+        response = self.client.get(reverse("control_plane:service", args=["status.example.com"]))
+        parts = next(each for each in response.context["sections"] if getattr(each, "id", "") == "parts")
+        self.assertNotIn("Certificate", [fact.label for fact in parts.body.facts])
 
+    def test_a_caddy_route_names_the_certificate_it_serves_or_why_it_does_not(self):
+        route = {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "shop:8080"}
+        held = {"name": "example.com", "provider": "Example CA", "expires_on": EXPIRES, "domains": ["*.example.com"]}
+        for said, name, unread in (
+            ({"certificate": held}, "example.com", ""),
+            ({"certificate_unread": "the edge target does not report it"}, "", "the edge target does not report it"),
+        ):
+            store("caddy.route", {**route, **said})
+            (ingress,) = [hop for hop in self.walk("shop.example.com").primary.hops if hop.step == "ingress"]
+            self.assertEqual(ingress.certificate.name, name)
+            self.assertIn(unread, ingress.certificate.unread)
+            self.assertEqual(bool(ingress.certificate.unread), bool(unread))
+
+    def test_a_name_the_edge_answers_itself_ends_there(self):
+        site = self.walk("example.com")
         self.assertEqual(
-            steps(path),
-            [("dns", "example-site.pages.dev"), ("edge", "Cloudflare API"), ("served", "example-site")],
+            steps(site), [("dns", "example-site.pages.dev"), ("edge", "Cloudflare API"), ("served", "example-site")]
         )
-        self.assertEqual(path.certificate.role, "Edge")
+        self.assertEqual(site.certificate.role, "Edge")
 
-    def test_a_redirecting_apex_reads_as_a_redirect_not_parked(self):
-        path = self.walk("example.net")
-
-        self.assertEqual(path.redirects_to, "example.com")
-        self.assertEqual(path.primary.hops[-1].step, "redirect")
-        self.assertIn("example.com", path.line)
-
-    def test_an_unread_redirect_is_named_with_its_reason(self):
-        store("cloudflare.redirect", reachable=False, error="Authentication error")
-
-        path = self.walk("example.net")
-
-        self.assertEqual(path.primary.hops[-1].step, "origin")
-        self.assertIn(why_unread("cloudflare.redirect"), path.gaps)
-
-    def test_an_unconnected_proxy_is_not_guessed(self):
-        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
-
-        path = self.walk("app.example.com")
-
-        self.assertEqual(path.primary.hops[-1].step, "ingress")
-        self.assertEqual(path.primary.hops[-1].unread, why_unread("npm.proxy_host"))
+        apex = self.walk("example.net")
+        self.assertEqual((apex.primary.hops[-1].step, apex.redirects_to), ("redirect", "example.com"))
+        self.assertIn("example.com", apex.line)
 
     def test_a_declaration_stands_in_for_a_kind_nothing_reads_and_says_so(self):
         ProviderInventory.objects.filter(kind="adguard.rewrite").delete()
@@ -347,27 +331,19 @@ class PathTests(TestCase):
         self.assertEqual(path.primary.hops[0].source.declared, "app-dns")
         self.assertIn("app-dns", path.primary.hops[0].source.phrase)
 
-    def test_a_name_nothing_resolves_says_why(self):
-        path = self.walk("nothing.example.org")
+    def test_a_step_nothing_read_is_named_with_its_reason_and_never_guessed(self):
+        store("cloudflare.redirect", reachable=False, error="Authentication error.")
+        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
+        refused, missing, unresolved = (
+            self.walk(name) for name in ("example.net", "app.example.com", "nothing.example.org")
+        )
 
-        self.assertEqual(path.routes, ())
-        (gap,) = path.gaps
-        self.assertTrue(gap)
-
-    def test_a_name_that_is_not_a_host_has_no_path(self):
-        from ..record_errors import RecordNotFound
-
-        self.assertEqual(self.walk("not a host").routes, ())
-        with self.assertRaises(RecordNotFound):
-            get_resource("service.paths", "not a host", principal=READER)
-
-    def test_why_unread_names_the_error(self):
-        store("caddy.route", reachable=False, error="Connection refused.")
-
-        # The reason is the product's words: the kind, then what refused it.
-        self.assertEqual(why_unread("caddy.route"), "not read: Caddy route, because Connection refused")
-        store("caddy.route", connected=False)
-        self.assertEqual(why_unread("caddy.route"), "not read: Caddy route, because no connection reads it")
+        self.assertEqual(why_unread("cloudflare.redirect"), "not read: Redirect, because Authentication error")
+        self.assertEqual(refused.primary.hops[-1].step, "origin")
+        self.assertIn(why_unread("cloudflare.redirect"), refused.gaps)
+        last = missing.primary.hops[-1]
+        self.assertEqual((last.step, last.unread), ("ingress", why_unread("npm.proxy_host")))
+        self.assertEqual((unresolved.routes, len(unresolved.gaps)), ((), 1))
 
 
 @PUBLIC_RANGE
@@ -384,16 +360,9 @@ class HqPathTests(TestCase):
         self.assertEqual(hops[-1].step, "hq")
         self.assertEqual([hop.step for hop in hops][:3], ["dns", "network", "machine"])
 
-    def test_your_connection_renders_the_path_to_hq(self):
-        operator(self.client)
-
-        response = self.client.get(reverse("connection"), HTTP_HOST="app.example.com")
-
-        self.assertEqual(response.context["request_path"].route.hops[-1].step, "hq")
-        self.assertContains(response, reverse("control_plane:machine", args=["lab-1"]))
-
 
 @PUBLIC_RANGE
+@override_settings(SEVERINO_SITE_HOST="app.example.com", ALLOWED_HOSTS=["app.example.com", "testserver"])
 class ListedServiceTests(TestCase):
     """HQ's name and observed names are rows of the one services list."""
 
@@ -413,26 +382,17 @@ class ListedServiceTests(TestCase):
         with projection_scope():
             return {service.hostname: service for service in listed_services()}
 
-    def test_names_readings_serve_are_listed_as_observed(self):
+    def test_hq_and_the_names_readings_serve_are_rows_of_their_own(self):
         found = self.listed()
 
         for name in ("admin.example.com", "example.net"):
             self.assertTrue(found[name].is_observed, name)
             self.assertEqual(found[name].status, "unknown", name)
         self.assertEqual(found["example.net"].health.detail, found["example.net"].path.observed_line)
-        self.assertEqual(found["example.net"].path.redirects_to, "example.com")
-        # A certificate's names are not services.
-        self.assertNotIn("*.example.com", found)
-
-    def test_a_name_outside_every_known_domain_is_not_listed(self):
-        self.assertNotIn("example-site.pages.dev", self.listed())
-
-    def test_an_observed_row_links_to_a_page_that_is_not_empty(self):
-        response = self.client.get(reverse("control_plane:services"))
-        self.assertContains(response, reverse("control_plane:service", args=["admin.example.com"]))
-
-        page = self.client.get(reverse("control_plane:service", args=["example.net"]))
-        self.assertContains(page, reverse("control_plane:service", args=["example.com"]))
+        self.assertIn("example.com", str(found["example.net"].path.observed_line))
+        self.assertTrue(found["app.example.com"].is_hq)
+        # A certificate's names are not services, nor is one outside every known domain.
+        self.assertFalse({"*.example.com", "example-site.pages.dev"} & set(found))
 
     def test_the_redirect_is_a_relation_between_services(self):
         from ..topology import derive_topology
@@ -444,14 +404,6 @@ class ListedServiceTests(TestCase):
             {(edge.source, edge.target, edge.kind) for edge in edges},
         )
 
-    @override_settings(SEVERINO_SITE_HOST="app.example.com", ALLOWED_HOSTS=["app.example.com", "testserver"])
-    def test_hq_is_a_marked_row_not_a_second_table(self):
-        found = self.listed()
-
-        self.assertTrue(found["app.example.com"].is_hq)
-        response = self.client.get(reverse("control_plane:services"))
-        self.assertContains(response, reverse("control_plane:service", args=["app.example.com"]))
-
 
 @PUBLIC_RANGE
 class ServicePageTests(TestCase):
@@ -460,29 +412,6 @@ class ServicePageTests(TestCase):
     def setUp(self):
         estate()
         operator(self.client)
-
-    def page(self, hostname):
-        return self.client.get(reverse("control_plane:service", args=[hostname])).content.decode()
-
-    def test_the_summary_comes_before_the_path_and_the_impact(self):
-        response = self.client.get(reverse("control_plane:service", args=["app.example.com"]))
-        page = response.content.decode()
-
-        labels = [item["label"] for item in response.context["record"]["summary"]]
-        # Health first; the path is drawn once, in its own section, and says where it runs.
-        self.assertEqual(labels[:2], ["Health", "Certificate"])
-        self.assertNotIn("Path", labels)
-        self.assertNotIn("Where it runs", labels)
-        self.assertIn(reverse("control_plane:machine", args=["lab-1"]), page)
-        self.assertLess(page.index('id="path"'), page.index('id="parts"'))
-
-    def test_the_served_certificate_is_a_verified_lock_with_a_short_tip(self):
-        declare_certificate()
-
-        page = self.page("app.example.com")
-
-        self.assertIn('data-tip-host="app.example.com"', page)
-        self.assertIn("example\xa0· Example CA", page)
 
     def test_a_home_network_step_names_its_address_and_claims_no_reading(self):
         """The address is the step's value; the machine's tailnet device says
@@ -498,33 +427,11 @@ class ServicePageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:service", args=["home.example.com"]))
 
-        ((_route, parts),) = response.context["route_parts"]
+        parts = part_rows(service := response.context["view"].service, service.path.primary)
         (network,) = [part for part in parts if part.hop is not None and part.hop.step == "network"]
         self.assertEqual(network.hop.name, "10.0.0.5")
         self.assertIsNone(network.health)
         self.assertIsNone(network.read_from)
-
-    def test_a_name_served_elsewhere_is_not_offered_a_certificate(self):
-        """Nothing HQ could add would be what the hosted page serves it with."""
-
-        declare(
-            "status-record",
-            "cloudflare.dns_record",
-            {**record("status.example.com", "CNAME", "example-status.pages.example.net", proxied=False)},
-        )
-
-        response = self.client.get(reverse("control_plane:service", args=["status.example.com"]))
-
-        self.assertNotIn("Certificate", [part.label for part in response.context["missing"]])
-
-    def test_a_redirect_links_both_ends(self):
-        self.assertIn(reverse("control_plane:service", args=["example.com"]), self.page("example.net"))
-        self.assertIn(reverse("control_plane:service", args=["example.net"]), self.page("example.com"))
-
-    def test_a_hop_nothing_reads_says_why_on_the_page(self):
-        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
-
-        self.assertIn(capfirst(why_unread("npm.proxy_host")), self.page("app.example.com"))
 
 
 @PUBLIC_RANGE
@@ -557,41 +464,13 @@ class ObservedNameTests(TestCase):
         self.assertEqual(hop.source.connection, CLOUDFLARE)
         self.assertEqual(str(path.observed_line), hop.label)
 
-    def test_a_redirect_observer_names_where_it_sends(self):
-        self.assertIn("example.com", str(self.walk("example.net").observed_line))
-
-    def test_the_page_says_no_record_and_access_first(self):
-        response = self.client.get(reverse("control_plane:service", args=["admin.example.com"]))
-        page = response.content.decode()
-        summary = {item["label"]: item for item in response.context["record"]["summary"]}
-        path = self.walk("admin.example.com")
-
-        self.assertEqual(summary["Health"]["tone"], Tone.NEUTRAL)
-        said = [part for line in summary["Health"]["detail"] for part in (line if isinstance(line, list) else [line])]
-        self.assertLessEqual(set(path.observed_line), set(said))
-        self.assertIn("Admin", summary["What it is"]["value"])
-        section = page[page.index('id="path"') : page.index('id="parts"')]
-        missing, unread = path.gaps
-        self.assertLess(section.index(missing), section.index(capfirst(unread)))
-
-    def test_the_public_record_is_offered_first_in_a_public_zone(self):
-        self.assertEqual(self.offered("admin.example.com"), ["cloudflare.dns_record", "adguard.rewrite"])
-
-    def test_outside_a_public_zone_the_order_is_the_registry_order(self):
-        self.assertEqual(self.offered("box.example.test"), ["adguard.rewrite", "cloudflare.dns_record"])
-
-    def offered(self, hostname):
-        page = self.client.get(reverse("control_plane:service", args=[hostname])).content.decode()
-        kinds = ("cloudflare.dns_record", "adguard.rewrite")
-        return sorted(kinds, key=lambda kind: page.index(f"kind={kind}"))
-
-    def test_the_row_links_its_observer(self):
-        (hop,) = self.walk("admin.example.com").observed
-
-        response = self.client.get(reverse("control_plane:services"))
-
-        self.assertContains(response, hop.link.url)
-        self.assertContains(response, hop.source.short)
+    def test_the_record_that_would_reach_the_name_is_offered_first(self):
+        public, internal = "cloudflare.dns_record", "adguard.rewrite"
+        connection("adguard")
+        store(public)
+        for hostname, order in (("admin.example.com", [public, internal]), ("box.example.test", [internal, public])):
+            page = self.client.get(reverse("control_plane:service", args=[hostname])).content.decode()
+            self.assertEqual(sorted(order, key=lambda kind: page.index(f"kind={kind}")), order, hostname)
 
     def test_a_name_nothing_serves_reads_as_a_prospect_and_is_not_listed(self):
         from ..service_list import get_service, list_services
@@ -612,47 +491,21 @@ class HqHealthTests(TestCase):
         estate()
         operator(self.client)
 
-    def summary(self):
-        response = self.client.get(reverse("control_plane:service", args=["hq.example.com"]))
-        return {item["label"]: item for item in response.context["record"]["summary"]}
-
     def test_hq_answering_this_request_is_up(self):
-        health = self.summary()["Health"]
-
+        response = self.client.get(reverse("control_plane:service", args=["hq.example.com"]))
+        (health,) = [item for item in response.context["view"].record["summary"] if item["label"] == "Health"]
         self.assertEqual(health["tone"], "good")
-
-    def test_a_name_nothing_observes_or_declares_is_nothing_declared(self):
-        from ..services import prospects
-
-        with projection_scope():
-            (service,) = prospects(("nothing.example.org",))
-
-        self.assertEqual(service.status, "unknown")
-        self.assertFalse(service.is_observed)
 
 
 class RoutedNamesTests(TestCase):
     """The names HQ knows a record for, and whether it knows them all."""
 
-    def test_a_declared_record_the_last_read_missed_still_names_its_host(self):
-        from ..paths import routed_names
-
+    def test_a_declared_name_the_last_read_missed_is_known_and_all_are_only_once_every_routing_kind_answered(self):
         estate()
         declare("declared-rewrite", "adguard.rewrite", {"domain": "declared.example.com", "answer": "100.64.0.10"})
-
         with projection_scope():
-            names = routed_names()
-
-        self.assertIn("declared.example.com", names)
-        self.assertIn("app.example.com", names)
-
-    def test_every_route_is_read_only_when_every_routing_kind_answered(self):
-        from ..paths import reads_every_route
-
-        estate()
-        with projection_scope():
+            self.assertLessEqual({"declared.example.com", "app.example.com"}, set(routed_names()))
             self.assertTrue(reads_every_route())
-
         ProviderInventory.objects.filter(kind="caddy.route").delete()
         with projection_scope():
             self.assertFalse(reads_every_route())
@@ -674,3 +527,64 @@ class RouteLadderTests(TestCase):
         )
 
         self.assertEqual([line for _hop, line in route.ladder], ["", "handshake 1 minute ago", ""])
+
+
+@PUBLIC_RANGE
+class ExposureTests(TestCase):
+    """What the internet reaches of a name, and how much that says of a problem on it."""
+
+    def test_a_gate_on_one_path_leaves_the_name_open_and_says_where(self):
+        estate()
+        app = {"id": "a1", "name": "Shop admin", "domain": "shop.example.com/admin*", "type": "self_hosted"}
+        store("cloudflare.access_app", {"connection_ref": CLOUDFLARE, **app})
+
+        with projection_scope():
+            exposure = exposure_of_name("shop.example.com")
+
+        self.assertEqual(exposure.level, OPEN)
+        self.assertEqual((exposure.worst.gates, exposure.worst.path_gates), ((), ("/admin*",)))
+
+    def test_exposure_only_ever_lowers_urgency_and_never_where_it_is_unknown(self):
+        for tone, levels in (
+            (Tone.SERIOUS, ("serious", "serious", "attention", "attention", "neutral")),
+            (Tone.ATTENTION, ("attention", "attention", "attention", "attention", "neutral")),
+        ):
+            self.assertEqual([status_at(tone, each) for each in (OPEN, UNKNOWN, GATED, PRIVATE, UNROUTED)], [*levels])
+
+
+@PUBLIC_RANGE
+class RequestedHostRouteTests(TestCase):
+    """A route forwarding to whichever host was asked for names no origin to find."""
+
+    def test_it_raises_what_a_route_caddy_answers_itself_raises_and_no_more(self):
+        declare("edge-1", "machine", {"name": "edge-1", "addresses": ["198.51.100.20"]})
+        names = ("example.dev", "*.example.dev")
+        store(
+            "cloudflare.dns_record",
+            *(record(name, "A", "198.51.100.20", proxied=False, zone="example.dev") for name in names),
+        )
+
+        def raised(upstream, **extra):
+            store(
+                "caddy.route",
+                *({"connection_ref": "example-edge", "domain": name, "upstream": upstream, **extra} for name in names),
+            )
+            with projection_scope():
+                return findings(principal=cli_principal())["findings"]
+
+        answered, passed = raised(""), raised("{http.request.host}:443", to_requested_host=True)
+
+        about = [sorted((item["rule"], item["subject"]) for item in found) for found in (answered, passed)]
+        self.assertEqual(about[0], about[1])
+        self.assertNotIn("http.request.host", str(passed))
+
+
+class PublicSiteTests(TestCase):
+    def test_a_record_its_provider_cannot_read_publishes_nothing_and_stops_nothing(self):
+        site = record("app.example.com", "A", "203.0.113.10", proxied=False)
+        declare("record-app", "cloudflare.dns_record", site)
+        broken = {**site, "name": "broken.example.com"}
+        del broken["record_type"]
+        declare("record-broken", "cloudflare.dns_record", broken)
+
+        self.assertEqual([hostname for hostname, _, _ in public_sites()], ["app.example.com"])

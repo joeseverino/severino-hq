@@ -15,6 +15,7 @@ lazy from hq.platform.application.ui import counted
 
 from ..provider_spec import SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
+from .join_keys import Address, MachineName, PublicKey
 from .portainer import CONTAINER_KIND, ENVIRONMENT_KIND, IMAGE_KIND, RUNTIME_KIND
 
 
@@ -35,7 +36,7 @@ class TailnetLockSigner(ObservationRecord):
     """One key tailnet lock trusts to sign: the public half a device holds,
     the kind of key it is, its votes and the labels it was added with."""
 
-    key: str = Field(pattern=LOCK_KEY)
+    key: PublicKey = Field(pattern=LOCK_KEY)
     kind: str = Field(default="", max_length=32)
     votes: int = Field(default=0, ge=0)
     metadata: dict[str, str] = Field(default={}, max_length=16)
@@ -57,7 +58,7 @@ class HostPerimeterRecord(ObservationRecord):
     record: str
     connection_ref: str
     firewall_unit: str = "unknown"
-    public_addresses: tuple[str, ...] = ()
+    public_addresses: tuple[Address, ...] = ()
     ports_checked: tuple[int, ...] = ()
     answered_publicly: tuple[int, ...] = ()
     read_at: Stamp = None
@@ -420,7 +421,7 @@ class HostHealthRecord(ObservationRecord):
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
-    machine: str = Field(max_length=253, description="The machine, by its name in the run's inventory.")
+    machine: MachineName = Field(max_length=253, description="The machine, by its name in the run's inventory.")
     journal_errors: int = Field(ge=0, description="Error-level journal entries in the last hour.")
     journal_errors_by_unit: dict[Annotated[str, Field(max_length=UNIT_NAME_LENGTH)], Annotated[int, Field(ge=0)]] = (
         Field(max_length=HEALTH_ITEMS, description="Those entries, by the unit or container that wrote them.")
@@ -450,7 +451,7 @@ class HostBootRecord(ObservationRecord):
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
-    machine: str = Field(max_length=253, description="The machine, by its name in the run's inventory.")
+    machine: MachineName = Field(max_length=253, description="The machine, by its name in the run's inventory.")
     system_state: UnitWord = Field(description="What systemctl is-system-running answered, such as running.")
     came_back: bool = Field(description="Whether systemd finished starting it with nothing failed.")
     units_failed: tuple[UnitName, ...] = Field(max_length=HEALTH_ITEMS, description="Each unit systemd holds failed.")
@@ -608,13 +609,13 @@ REHEARSAL_KIND = "host.rehearsal"
 HEALTH_KIND = "host.health"
 BOOT_KIND = "host.boot"
 
-OBSERVATIONS: tuple[ObservationSpec, ...] = (
+OBSERVATIONS = (
     ObservationSpec(
         FIREWALL_KIND,
         PROVIDER,
         "Host firewall",
         HostFirewallRecord,
-        title=lambda record: str(record.get("interface", "")),
+        title=lambda record: record.interface,
         relation="Firewall on interface",
     ),
     ObservationSpec(
@@ -622,8 +623,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "ssh",
         "Open-port test",
         HostPerimeterRecord,
-        addresses=lambda record: tuple(record.get("public_addresses") or ()),
-        title=lambda record: str(record.get("connection_ref", "")),
+        title=lambda record: record.connection_ref,
         relation="Open-port test through",
     ),
     ObservationSpec(
@@ -631,7 +631,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "Credentials refresh",
         HostRenderStatusRecord,
-        title=lambda record: str(record.get("renderer", "")),
+        title=lambda record: record.renderer,
         relation="Credentials refreshed by",
     ),
     ObservationSpec(
@@ -639,7 +639,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "HQ units",
         HostUnitRecord,
-        title=lambda record: str(record.get("title") or SystemdName(record.get("unit", "")).said),
+        title=lambda record: str(record.title or SystemdName(record.unit).said),
         relation="HQ units on",
     ),
     ObservationSpec(
@@ -647,20 +647,17 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "Tailnet lock",
         HostTailnetLockRecord,
-        title=lambda record: "On" if record.get("enabled") else "Off",
-        keys=lambda record: tuple(str(signer.get("key", "")) for signer in record.get("signers") or ()),
+        title=lambda record: "On" if record.enabled else "Off",
         relation="Tailnet lock seen from",
-        key_relation="Signs for tailnet lock",
+        relations=frozendict({"keys": "Signs for tailnet lock"}),
     ),
     ObservationSpec(
         FILESYSTEM_KIND,
         PROVIDER,
         "Disk space",
         HostFilesystemRecord,
-        title=lambda record: str(record.get("mount", "")),
-        describe=lambda record: (
-            f"{human_bytes(record.get('free_bytes', 0))} free of {human_bytes(record.get('total_bytes', 0))}"
-        ),
+        title=lambda record: record.mount,
+        describe=lambda record: f"{human_bytes(record.free_bytes)} free of {human_bytes(record.total_bytes)}",
         relation="Disk space on",
     ),
     ObservationSpec(
@@ -668,7 +665,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "Pending restart",
         HostRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.get("pending") else "No restart waiting",
+        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
         relation="Restart state of",
     ),
     ObservationSpec(
@@ -676,7 +673,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "ssh",
         "Pending restart on an edge",
         HostEdgeRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.get("pending") else "No restart waiting",
+        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
         relation="Restart state of",
     ),
     ObservationSpec(
@@ -684,7 +681,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "Release rehearsal",
         HostRehearsalRecord,
-        title=lambda record: short_commit(record.get("revision")),
+        title=lambda record: short_commit(record.revision),
         relation="Release rehearsed on",
     ),
     ObservationSpec(
@@ -693,9 +690,8 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         None,
         "Host health",
         HostHealthRecord,
-        machines=lambda record: (str(record.get("machine") or ""),),
-        title=lambda record: f"{counted(record.get('upgrades_waiting', 0), 'upgrade')} waiting",
-        describe=lambda record: f"{record.get('security_upgrades', 0):,} security",
+        title=lambda record: f"{counted(record.upgrades_waiting, 'upgrade')} waiting",
+        describe=lambda record: f"{record.security_upgrades:,} security",
         relation="Health of",
         read_by="run",
         # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
@@ -708,8 +704,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         None,
         "Restart check",
         HostBootRecord,
-        machines=lambda record: (str(record.get("machine") or ""),),
-        title=lambda record: "Came back" if record.get("came_back") else str(record.get("system_state") or ""),
+        title=lambda record: "Came back" if record.came_back else record.system_state,
         relation="Restart check of",
         read_by="run",
         every=timedelta(days=1),

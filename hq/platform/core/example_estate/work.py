@@ -443,7 +443,6 @@ def repositories():
     store(
         DEPENDENCY_RUN_KIND,
         {
-            "connection_ref": GITHUB,
             "owner": "example",
             "repositories": [f"example/{name}" for name in OPTED_IN],
             "outcome": "ok",

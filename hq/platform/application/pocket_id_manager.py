@@ -1,9 +1,10 @@
-"""HQ's two clients in Pocket ID, as the Connections page shows them: the
-manager, what the operator registers there once by hand and whether Pocket ID
-took it, and the sign-in; and for each, what holds its key and, where the
-host's signer cannot use it, the command on the host that fixes it; then
-the Pocket ID card, what the last apply read there, judged where the drift
-finding is (``findings.controller``).
+"""The clients a person registers in Pocket ID by hand: an agent's that signs
+in as itself, by the steps the Agents page gives, and HQ's two, as the
+Connections page shows them: the manager, what the operator registers there
+once by hand and whether Pocket ID took it, and the sign-in; and for each,
+what holds its key and, where the host's signer cannot use it, the command on
+the host that fixes it; then the Pocket ID card, what the last apply read
+there, judged where the drift finding is (``findings.controller``).
 
 Every value is public: the client's id, what its assertions name, and the
 public half of each key (docs/Security.md#pocket-id).
@@ -23,11 +24,14 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 )
 from hq.platform.core import sign_in_key
 
+from .action_links import Press
+from .agent_devices import placement_posture
 from .display_words import Code
 from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Step, Why
 from .labels import dotted
 from .moments import when
+from .resource_operations import ACTION_CAPABILITY
 from .tables import Cell, Fact
 from .tone import Tone
 from .ui import counted
@@ -104,37 +108,134 @@ def sign_in() -> SignIn:
     return SignIn(standing, _fix(standing.command))
 
 
-def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do, ...]:
-    # Each in the words Pocket ID v3.0.0's admin screens use. Its Features
-    # switches show or hide those screens' sections, never what its API takes.
+def _keyed_client(origin: str, *, name: str, client_id: str = "", then: str = "") -> tuple[Do, ...]:
+    """The steps that register a client which proves itself with a key and no
+    secret, by the id a person chooses where none is given, and what they do
+    ``then`` in the screen the last leaves open. It is made Public first,
+    since Pocket ID gives a client created Confidential a secret.
+
+    Each in the words of Pocket ID v3.3.0's admin screens. A credential left
+    with no Subject and no Audience takes the client's id and Pocket ID's own
+    address (backend/internal/oidc/federated_client_auth.go), as an assertion names them.
+    """
+
+    return (
+        Do(
+            f"In Pocket ID, under Administration, Clients, add a client named {name}, of type Public, with "
+            f"{'this' if client_id else 'a'} custom client ID. Then set its type to Confidential and save.",
+            value=client_id,
+            label="Client ID",
+        ),
+        Do(
+            f"On its Credentials tab, open Advanced, press Add credential and give it this Issuer.{then}",
+            value=origin,
+            label="Issuer",
+        ),
+    )
+
+
+# An agent's key pair, made on its own machine as JWKs, the form Pocket ID
+# takes a public key in, with the key id it asks for.
+AGENT_KEY = "step crypto jwk create agent-public.jwk agent-private.jwk --no-password --insecure"
+
+
+def agent_steps() -> tuple[Step | Press, ...]:
+    """What adds an agent that signs in as itself, in order; none until Pocket
+    ID has taken HQ's manager client, which reads the agent's from there."""
+
+    if (reading := pocket_id_reading()) is None or not reading.status.registered or reading.status.refused:
+        return ()
+    return (
+        ByHand(
+            "On the agent's machine, make its key with smallstep's step",
+            AGENT_KEY,
+            Why.OTHER_MACHINE,
+        ),
+        *_keyed_client(
+            str((reading.resource.spec or {}).get("origin") or ""),
+            name="for the agent",
+            then=" Choose Public keys, paste agent-public.jwk, press Add public key, and save with Replay protection on.",
+        ),
+        Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key, intent="Read Pocket ID now"),
+        Do("Press Grant on its row.", label="Grant"),
+        Do(
+            "Give the agent the values in its row."
+            + (" After its first call, approve its device." if placement_posture() else ""),
+            label="Connect",
+        ),
+    )
+
+
+def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...]:
+    """What an agent that signs in as itself is set up with, each by its
+    label: where it calls, and what its token request says (RFC 7523). Its
+    authentication is set by hand, since Pocket ID's metadata lists no
+    ``private_key_jwt``."""
+
+    if (reading := pocket_id_reading()) is None:
+        return ()
+    spec = reading.resource.spec or {}
+    values = (
+        ("Address", mcp_address),
+        ("Token address", f"{spec.get('issuer')}/api/oidc/token"),
+        ("Client ID", client_id),
+        ("Assertion issuer", str(spec.get("origin") or "")),
+        ("Authentication", "private_key_jwt"),
+    )
+    return tuple((label, value) for label, value in values if value)
+
+
+# Claude Code's Client ID Metadata Document, as docs/Security.md names it.
+CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata"
+
+
+def person_agent_steps(mcp_address: str) -> tuple[Step, ...]:
+    """What adds an agent a person signs in, which its metadata document names, in order."""
+
+    reading = pocket_id_reading()
+    allowed = reading is not None and CLAUDE_CODE in reading.status.allowlisted
+    allow = Do(
+        "In Pocket ID, under Administration, Configuration, OIDC, add the agent's document to Allowed metadata "
+        "document URLs. This is Claude Code's.",
+        value=CLAUDE_CODE,
+        label="Allow document",
+    )
+    return (
+        *(() if allowed else (allow,)),
+        *(
+            (
+                ByHand(
+                    "Add HQ to the agent. In Claude Code",
+                    f"claude mcp add --transport http hq {mcp_address}",
+                    Why.OTHER_MACHINE,
+                ),
+            )
+            if mcp_address
+            else ()
+        ),
+        Do("Sign it in, in the browser it opens. It then has a row in Agents.", label="Sign in"),
+        *(
+            (Do("Approve its device under Needs approval, unless it is one you own.", label="Approve"),)
+            if placement_posture()
+            else ()
+        ),
+    )
+
+
+def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:
+    # Pocket ID's Features switches show or hide its screens' sections, never
+    # what its API takes.
     return (
         Do(
             "In Pocket ID, under Administration, Configuration, Features, turn on Federated client credentials and "
             "APIs.",
             label="Features",
         ),
-        Do(
-            "Under Administration, Clients, add a client named Severino HQ manager, of type Public, and set a custom "
-            "client ID to this.",
-            value=manager,
-            label="Client ID",
-        ),
-        Do(
-            "On the client's General tab, set its type to Confidential and save. Pocket ID makes a secret only for a "
-            "client created confidential, so this one holds none.",
-            label="Confidential",
-        ),
-        Do(
-            "On its Credentials tab, under Federated client credentials, add a credential with this Issuer.",
-            value=origin,
-            label="Issuer",
-        ),
-        Do("Its Subject.", value=manager, label="Subject"),
-        Do("Its Audience.", value=issuer, label="Audience"),
+        *_keyed_client(origin, name="Severino HQ manager", client_id=manager),
         public_key_step(public_key),
         Do(
-            "On its Access tab, under API access, add the API Pocket ID with these permissions As itself, and press "
-            "Save access. Pocket ID asks for your passkey again.",
+            "On its Access tab, open Advanced, press Add API, choose Pocket ID, tick these permissions As itself, and "
+            "press Save access. Pocket ID asks for your passkey again.",
             value=" ".join(scope.api for scope in MANAGER_SCOPES),
             label="Permissions",
         ),
@@ -149,7 +250,6 @@ def registration() -> Registration | None:
     resource, status, spec = reading.resource, reading.status, reading.resource.spec or {}
     manager = str(spec.get("manager") or MANAGER_ID)
     refused = status.registered and status.refused
-    issuer = str(spec.get("issuer") or "").rstrip("/")
     origin = str(spec.get("origin") or "")
     return Registration(
         resource=resource,
@@ -160,7 +260,7 @@ def registration() -> Registration | None:
         held_by=status.held_by,
         unusable=status.unusable,
         fix=_fix(status.key_command),
-        steps=_steps(manager, origin, issuer, status.public_key)
+        steps=_steps(manager, origin, status.public_key)
         if status.public_key and (refused or not status.registered)
         else (),
         last=OperationRequest.objects.filter(resource=resource, action=OperationRequest.Action.RECONCILE)
@@ -226,12 +326,12 @@ class Card:
     raw: str
 
 
-def _client(client: PocketIDClient, role: str = "") -> Fact:
-    """A client by its role, its id beneath, or by its id where HQ gives it none."""
+def _client(client: PocketIDClient, called: str) -> Fact:
+    """A client by its role or its name, its id beneath."""
 
     credential = bool(client.keys or client.addresses)
     return Fact(
-        role or client.client,
+        called or client.client,
         dotted(
             counted(len(client.keys), "key") if client.keys else None,
             counted(len(client.addresses), "key set", "key sets") if client.addresses else None,
@@ -242,7 +342,7 @@ def _client(client: PocketIDClient, role: str = "") -> Fact:
             f"Policy {client.policy.name}" if client.policy.name else None,
             "Own device" if client.own_device else None,
         ),
-        Code(client.client) if role else (),
+        Code(client.client) if called else (),
     )
 
 
@@ -266,7 +366,7 @@ def card(reading: PocketIDReading) -> Card | None:
                 else "In access tokens",
             ),
             *(_client(client, role) for role, client in pocket_id_roles(status) if client.found),
-            *map(_client, status.agents),
+            *(_client(client, status.names.get(client.client, "")) for client in status.agents),
             *settings(status),
         ),
         raw=json.dumps(

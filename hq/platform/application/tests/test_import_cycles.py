@@ -13,7 +13,7 @@ from pathlib import Path
 from django.test import SimpleTestCase, tag
 
 from ..code_identity import HOST
-from .facts import ROOT, Import, imports, module_name, package_of
+from .facts import ROOT, Import, imports, module_name, package_of, scan
 
 # What keeps an import from running as its module does.
 WAITING = {"lazy", "called", "typed"}
@@ -86,3 +86,31 @@ class ImportCycleTests(SimpleTestCase):
             names = [each.names[0][0] for each in executed(imports(module.name))]
 
         self.assertEqual(names, ["example.otherwise", "example.tried", "example.fallback", "example.in_class"])
+
+
+@tag("source")
+class ScanTests(SimpleTestCase):
+    """The scan every source check reads the code by, refusing what it would read as nothing there."""
+
+    def test_a_path_that_is_not_there_is_refused_rather_than_read_as_empty(self):
+        with self.assertRaisesMessage(FileNotFoundError, "example/moved"):
+            scan({"module": {"kind": "module"}}, "example/moved")
+
+    def test_a_rule_inside_the_module_is_refused_and_pointed_at_top(self):
+        """ast-grep reports each node a relational rule matched, so each match would carry its whole module."""
+
+        within = {"kind": "import_statement", "inside": {"kind": "module"}}
+        deep = {
+            "kind": "call",
+            "has": {"not": {"inside": {"any": [{"kind": "block"}, {"all": [{"kind": "module"}]}], "stopBy": "end"}}},
+        }
+        for rule in (within, deep):
+            with self.subTest(rule=rule), self.assertRaisesMessage(ValueError, "facts.TOP"):
+                scan({"example": rule}, "hq/platform/application/tests/facts.py")
+
+    def test_a_rule_inside_a_block_is_scanned(self):
+        found = scan(
+            {"example": {"kind": "return_statement", "inside": {"kind": "block", "stopBy": "end"}}},
+            "hq/platform/application/tests/facts.py",
+        )
+        self.assertTrue(found)

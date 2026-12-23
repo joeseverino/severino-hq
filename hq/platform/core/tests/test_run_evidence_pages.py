@@ -1,5 +1,6 @@
 """A page that lists automation runs shows their evidence only to a reader who
-may open Jobs, and is drawn again while one of them has yet to end. Every
+may open Jobs, as a release's page shows its errors only to one who may read
+the audit log, and is drawn again while one of them has yet to end. Every
 procedure here is a synthetic ``example.*`` one."""
 
 from unittest import mock
@@ -13,6 +14,7 @@ from hq.platform.application.role_choices import Role
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
+from hq.platform.core.example_estate.rehearsals import RUNNING
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import operator
 
@@ -81,6 +83,12 @@ class RunEvidencePageTests(TestCase):
                 asker = self.owner.get_username()
                 self.assertNotIn(asker, " ".join(element.words for element in within(refused, "id", "runs")))
                 self.assertIn(asker, " ".join(element.words for element in within(allowed, "id", "runs")))
+
+    def test_a_release_tells_of_its_server_errors_only_to_who_may_read_the_log(self):
+        url = reverse("releases:detail", args=[RUNNING.sha])
+
+        self.assertTrue(select(self.page(self.owner, url), "id", "errors"))
+        self.assertFalse(select(self.page(self.viewer, url), "id", "errors"))
 
     def test_a_list_of_runs_is_drawn_again_while_one_it_shows_has_yet_to_end(self):
         from django.utils import timezone

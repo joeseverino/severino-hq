@@ -4,19 +4,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -73,9 +74,7 @@ func newLaunch(t *testing.T) *launch {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(secrets, "ssh", reference), []byte("an identity\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(secrets, "ssh", reference), "an identity\n")
 	document, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{
 		{Ref: reference, Provider: "cloudflare_api", Store: connections.Store{Vault: "Example", Item: "example"},
 			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
@@ -94,50 +93,22 @@ func newLaunch(t *testing.T) *launch {
 	}
 
 	l := &launch{f: f, mounted: map[string][]byte{}, passDue: `{"ok":true,"due":true,"reason":"Work is queued."}`}
-	program := f.machine.Command
-	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "docker" && args[0] == "run" {
-			l.args = args
-			// The run's staging is gone once the launch returns: keep what
-			// was mounted while it is still there.
-			for i, arg := range args {
-				if arg != "--mount" {
-					continue
-				}
-				if source, target, ok := bind(args[i+1]); ok {
-					if data, err := os.ReadFile(source); err == nil {
-						l.mounted[target] = data
-					}
-					if entries, err := os.ReadDir(source); err == nil && (target == controllerSSH || target == heldTarget) {
-						for _, entry := range entries {
-							if target == controllerSSH {
-								l.lentFiles = append(l.lentFiles, entry.Name())
-							} else if data, err := os.ReadFile(filepath.Join(source, entry.Name())); err == nil {
-								l.mounted[filepath.Join(target, entry.Name())] = data
-							}
-						}
-					}
-					if target == controllerOut && l.container != nil {
-						l.container(source)
-					}
-				}
-			}
-		}
-		if name == "docker" && slices.Equal(args, []string{"exec", hostcore.Container, "hq-controller", "pass-due"}) {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", l.passDue)
-		}
-		if name == "docker" && slices.Equal(args[:2], []string{"network", "inspect"}) {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", listenerNetworkJSON)
-		}
-		if name == "nft" && slices.Equal(args, []string{"-f", "-"}) {
+	f.Over(func(c hosttest.Call) (bool, error) {
+		switch {
+		case c.Is("docker run "):
+			l.keep(c.Args[1:])
+		case c.Line == "docker exec "+hostcore.Container+" hq-controller pass-due":
+			return true, c.Says(l.passDue)
+		case c.Is("docker network inspect "):
+			return true, c.Says(listenerNetworkJSON)
+		case c.Line == "nft -f -":
 			l.loaded = true
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
+			return true, nil
+		case c.Is("nft ", "systemctl ", "busctl "):
+			return true, c.Fails("")
 		}
-		if name == "nft" || name == "systemctl" || name == "busctl" {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", "exit 1")
-		}
-		return program(ctx, name, args...)
-	}
+		return false, nil
+	})
 	l.controller = &Controller{
 		Machine:        f.machine,
 		SecretDir:      secrets,
@@ -163,6 +134,35 @@ func newLaunch(t *testing.T) *launch {
 		Log: slog.New(slog.DiscardHandler),
 	}
 	return l
+}
+
+// keep reads what a container is lent while it runs: the run's staging is
+// gone once the launch returns.
+func (l *launch) keep(args []string) {
+	l.args = args
+	for i, arg := range args {
+		source, target, ok := bind(arg)
+		if i == 0 || args[i-1] != "--mount" || !ok {
+			continue
+		}
+		if data, err := os.ReadFile(source); err == nil {
+			l.mounted[target] = data
+		}
+		entries, _ := os.ReadDir(source)
+		for _, entry := range entries {
+			switch target {
+			case controllerSSH:
+				l.lentFiles = append(l.lentFiles, entry.Name())
+			case heldTarget:
+				if data, err := os.ReadFile(filepath.Join(source, entry.Name())); err == nil {
+					l.mounted[filepath.Join(target, entry.Name())] = data
+				}
+			}
+		}
+		if target == controllerOut && l.container != nil {
+			l.container(source)
+		}
+	}
 }
 
 func bind(mount string) (source, target string, ok bool) {
@@ -459,9 +459,7 @@ func tailnetDaemon(t *testing.T, answer []byte) string {
 func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
 	table := "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\n/dev/sdb1 /srv/example|data ext4 rw 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n"
-	if err := os.WriteFile(l.controller.MountTable, []byte(table), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, l.controller.MountTable, table)
 
 	l.run(t, Plan)
 
@@ -482,19 +480,14 @@ func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
 // they said, never the flag's directory or the bus it asked on.
 func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
-	if err := os.WriteFile(l.controller.RebootRequired, []byte("*** System restart required ***\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(l.controller.RebootRequired+".pkgs", []byte("linux-image-example\nNot|A package\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	faked := l.controller.Command
-	l.controller.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == "busctl" {
-			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' '{"type":"(st)","data":["reboot",1893466800000000]}'`)
+	put(t, l.controller.RebootRequired, "*** System restart required ***\n")
+	put(t, l.controller.RebootRequired+".pkgs", "linux-image-example\nNot|A package\n")
+	l.f.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("busctl ") {
+			return false, nil
 		}
-		return faked(ctx, name, args...)
-	}
+		return true, c.Says(`{"type":"(st)","data":["reboot",1893466800000000]}`)
+	})
 
 	l.run(t, Plan)
 
@@ -553,9 +546,7 @@ func TestHostRootsAndTheOpCLIAreLent(t *testing.T) {
 	if err := os.MkdirAll(l.controller.CertStore, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(l.controller.CertStore, "example.crt"), []byte("ROOT\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(l.controller.CertStore, "example.crt"), "ROOT\n")
 	l.controller.LookPath = func(string) (string, error) { return "/usr/bin/op", nil }
 
 	l.run(t, Plan)
@@ -582,9 +573,7 @@ func TestReportedIsEveryUnitWithAStateOfItsOwn(t *testing.T) {
 		"paths.target.d/10-wants.conf": "[Unit]\nWants=job@two.service  job@.service job@$(id).service a.service\n",
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(dir, name), body)
 	}
 	shipped, _ := Shipped(dir)
 
@@ -637,9 +626,7 @@ func TestTheCertificateStateIsTheControllersWithoutFollowingLinks(t *testing.T) 
 	if err := os.MkdirAll(filepath.Join(l.controller.ACME, "certificate", "example"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), []byte("key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), "key")
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(l.controller.ACME, "escape")); err != nil {
 		t.Fatal(err)
@@ -783,14 +770,10 @@ func TestAListenerIsLentThisHostsWorkerWhereItRuns(t *testing.T) {
 		}
 	}
 	for name, key := range map[string]string{LocalEventsTokenName: "example-local-token", "EXAMPLE_WEBHOOK_SECRET": sentinel} {
-		if err := os.WriteFile(filepath.Join(keys, name), []byte(key), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(keys, name), key)
 	}
 	l.controller.LocalEvents, l.controller.LocalKeys = filepath.Join(sockets, "listener.sock"), keys
-	if err := os.WriteFile(l.controller.LocalEvents, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, l.controller.LocalEvents, "")
 
 	l.run(t, Listen)
 
@@ -904,9 +887,7 @@ func TestAPartialPassIsGivenNothingElseOfTheControllers(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(l.controller.CertStore, "example.crt"), []byte("ROOT\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			put(t, filepath.Join(l.controller.CertStore, "example.crt"), "ROOT\n")
 			if err := os.MkdirAll(l.controller.Backups, 0o700); err != nil {
 				t.Fatal(err)
 			}

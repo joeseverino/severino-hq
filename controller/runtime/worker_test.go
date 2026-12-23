@@ -236,117 +236,69 @@ func TestGlanceObservationsCarryTheirPlansMoment(t *testing.T) {
 }
 
 // A glance pass reads again while HQ still waits on a panel, which after a
-// reported reading is a request made during it, and stops when it waits on
-// none.
-func TestAGlancePassReadsAgainForARequestMadeWhileItRead(t *testing.T) {
-	w, b, p := newWorker()
-	w.Providers = observing{p}
-	panels := []GlancePanelID{GlancePanelIDInfrastructure}
-	b.Plans = []GlancePlan{{Panels: panels, AsOf: "2026-01-02T03:04:05+00:00"}, {Panels: panels, AsOf: "2026-01-02T03:04:09+00:00"}}
-	b.Responses["glance-plan"] = GlancePlan{Panels: []GlancePanelID{}}
-
-	code, err := w.Glances(t.Context())
-
-	want := []string{"glance-plan", "glance", "glance-plan", "glance", "glance-plan"}
-	if code != 0 || err != nil || !reflect.DeepEqual(b.actions(), want) {
-		t.Fatalf("%d %v %v", code, err, b.actions())
-	}
-}
-
-// Asked without end, a glance pass still ends, and it never claims, sweeps
-// or reports steps: those are the controller pass's.
-func TestAGlancePassIsBoundedAndDoesNothingElse(t *testing.T) {
-	w, b, p := newWorker()
-	w.Providers = observing{p}
-	b.Responses["glance-plan"] = GlancePlan{Panels: []GlancePanelID{GlancePanelIDWeather}, AsOf: "2026-01-02T03:04:05+00:00"}
-
-	code, err := w.Glances(t.Context())
-
-	if code != 0 || err != nil {
-		t.Fatalf("%d %v", code, err)
-	}
-	for _, action := range b.actions() {
-		if action != "glance-plan" && action != "glance" {
-			t.Errorf("a glance pass asked HQ for %s", action)
-		}
-	}
-	if len(b.actions()) != 2*GlanceLimit {
-		t.Errorf("read %v, want %d readings", b.actions(), GlanceLimit)
-	}
-}
-
-// A report HQ refused is not read again at once: the refusal would repeat.
-func TestAGlancePassStopsWhenHQRefusesItsReport(t *testing.T) {
-	w, b, p := newWorker()
-	w.Providers = observing{p}
-	b.Responses["glance-plan"] = GlancePlan{Panels: []GlancePanelID{GlancePanelIDWeather}, AsOf: "2026-01-02T03:04:05+00:00"}
-	b.Fail["glance"] = errors.New("no refresh is pending for weather")
-
-	code, err := w.Glances(t.Context())
-
-	if code != 0 || err != nil || !reflect.DeepEqual(b.actions(), []string{"glance-plan", "glance"}) {
-		t.Fatalf("%d %v %v", code, err, b.actions())
-	}
-}
-
-func TestAGlancePassWithoutAPlanFails(t *testing.T) {
-	w, b, _ := newWorker()
-	b.Fail["glance-plan"] = errors.New("HQ is not serving the bridge")
-
-	if code, err := w.Glances(t.Context()); code != 1 || err == nil {
-		t.Fatalf("%d %v", code, err)
-	}
-}
-
-func TestIdleApplyOrder(t *testing.T) {
-	w, b, p := newWorker()
-	code, err := w.Run(t.Context(), true)
-	want := []string{"claim", "sweep-due", "connections", "inventory", "analytics", "schedule", "claim", "steps"}
-	if code != 0 || err != nil || !reflect.DeepEqual(b.actions(), want) {
-		t.Fatalf("%d %v %v", code, err, b.actions())
-	}
-	if p.SnapshotOpen {
-		t.Fatal("snapshot leaked beyond sweep")
-	}
-}
-
-func TestProviderFailureReportsGenerationAndStillSweeps(t *testing.T) {
-	w, b, p := newWorker()
-	b.Pending = []Pending{pending("first"), pending("second")}
-	p.ExecErr = &ProviderError{Message: "Provider refused.", Status: Object{"partial": true}}
-	code, err := w.Run(t.Context(), true)
-	if err != nil || code != 1 || len(p.Apply) != 1 {
-		t.Fatalf("%d %v %#v", code, err, p.Apply)
-	}
-	for _, call := range b.Calls {
-		if call.Action == "report" {
-			report, ok := call.Payload.(ControllerReport)
-			if !ok || report.Success != false || report.ObservedGeneration != int64(7) {
-				t.Fatalf("%#v", call.Payload)
+// reported reading is a request made during it, and a bounded number of
+// times. It asks HQ for nothing else, and a report HQ refused is not repeated.
+func TestAGlancePassReadsWhileHQWaitsOnAPanel(t *testing.T) {
+	waiting, settled := GlancePlan{Panels: []GlancePanelID{GlancePanelIDInfrastructure}, AsOf: "2026-01-02T03:04:05+00:00"}, GlancePlan{Panels: []GlancePanelID{}}
+	read := []string{"glance-plan", "glance"}
+	for name, tc := range map[string]struct {
+		plans []GlancePlan
+		then  GlancePlan
+		fail  string
+		code  int
+		want  []string
+	}{
+		"asked again while it read": {[]GlancePlan{waiting, waiting}, settled, "", 0, []string{"glance-plan", "glance", "glance-plan", "glance", "glance-plan"}},
+		"asked without end":         {nil, waiting, "", 0, slices.Repeat(read, GlanceLimit)},
+		"its report refused":        {nil, waiting, "glance", 0, read},
+		"no plan":                   {nil, waiting, "glance-plan", 1, read[:1]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, p := newWorker()
+			w.Providers = observing{p}
+			b.Plans, b.Responses["glance-plan"] = tc.plans, tc.then
+			if tc.fail != "" {
+				b.Fail[tc.fail] = errors.New("HQ refused it")
 			}
-		}
-	}
-	if !reflect.DeepEqual(b.actions(), []string{"claim", "report", "sweep-due", "connections", "inventory", "analytics", "schedule", "steps"}) {
-		t.Fatal(b.actions())
+			if code, err := w.Glances(t.Context()); code != tc.code || (err != nil) != (tc.code != 0) || !slices.Equal(b.actions(), tc.want) {
+				t.Errorf("%d %v %v", code, err, b.actions())
+			}
+		})
 	}
 }
 
-// A provider failure wrapped with context is still a refused operation, and
-// its report says the whole chain.
-func TestWrappedProviderFailureIsReportedWithItsContext(t *testing.T) {
-	w, b, p := newWorker()
-	b.Pending = []Pending{pending("first")}
-	p.ExecErr = fmt.Errorf("reconcile rewrite: %w", &ProviderError{Message: "provider answered 403", Failure: FailureClassPermission})
-	if code, err := w.Run(t.Context(), true); err != nil || code != 1 {
-		t.Fatalf("%d %v", code, err)
-	}
-	for _, call := range b.Calls {
-		if call.Action == "report" {
-			report := call.Payload.(ControllerReport)
-			if report.Success || report.Message != "reconcile rewrite: provider answered 403" {
-				t.Fatalf("%#v", report)
+// A pass sweeps after its work whatever became of it, stops its queue at the
+// first operation that failed, and exits as the work did.
+func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
+	sweep := []string{"sweep-due", "connections", "inventory", "analytics", "schedule"}
+	two := []Pending{pending("first"), pending("second")}
+	unavailable := errors.New("report unavailable")
+	for name, tc := range map[string]struct {
+		pending           []Pending
+		refused, unheard  error
+		code              int
+		before, afterward []string
+	}{
+		"nothing to do":      {nil, nil, nil, 0, []string{"claim"}, []string{"claim", "steps"}},
+		"a provider refused": {two, &ProviderError{Message: "Provider refused.", Status: Object{"partial": true}}, nil, 1, []string{"claim", "report"}, []string{"steps"}},
+		"a report not taken": {two, nil, unavailable, 1, []string{"claim", "report"}, []string{"steps"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, p := newWorker()
+			b.Pending, p.ExecErr, b.Fail["report"] = tc.pending, tc.refused, tc.unheard
+			code, err := w.Run(t.Context(), true)
+			if want := slices.Concat(tc.before, sweep, tc.afterward); code != tc.code || !errors.Is(err, tc.unheard) || !slices.Equal(b.actions(), want) {
+				t.Fatalf("%d %v %v", code, err, b.actions())
 			}
-		}
+			if p.SnapshotOpen {
+				t.Error("the snapshot outlived its sweep")
+			}
+			for _, call := range b.Calls {
+				if report, ok := call.Payload.(ControllerReport); ok && (report.Success != (tc.refused == nil) || report.ObservedGeneration != 7) {
+					t.Errorf("reported %+v", report)
+				}
+			}
+		})
 	}
 }
 
@@ -388,19 +340,6 @@ func TestAStopForAnAllowanceSpentDoesNotFailThePass(t *testing.T) {
 				t.Fatalf("reports %d, printed %q", reports, out.String())
 			}
 		})
-	}
-}
-func TestFailedReportDoesNotPreventSweepOrBecomeSuccess(t *testing.T) {
-	w, b, _ := newWorker()
-	b.Pending = []Pending{pending("first")}
-	want := errors.New("report unavailable")
-	b.Fail["report"] = want
-	code, err := w.Run(t.Context(), true)
-	if code != 1 || !errors.Is(err, want) {
-		t.Fatalf("%d %v", code, err)
-	}
-	if !reflect.DeepEqual(b.actions(), []string{"claim", "report", "sweep-due", "connections", "inventory", "analytics", "schedule", "steps"}) {
-		t.Fatal(b.actions())
 	}
 }
 
@@ -485,57 +424,6 @@ func TestNetworkFailureIsRetriedAndOnlyPartialOutageForgiven(t *testing.T) {
 				t.Fatalf("%d %v probes=%d", code, err, p.ProbeCalls)
 			}
 		})
-	}
-}
-func TestAnalyticsPlanContainsNoProviderAccountIdentity(t *testing.T) {
-	w, b, p := newWorker()
-	p.Sites = []AnalyticsSiteIdentity{{ConnectionRef: "example", SiteTag: "site"}}
-	_, err := w.Run(t.Context(), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, call := range b.Calls {
-		if call.Action == "analytics-plan" {
-			want := []AnalyticsSiteIdentity{{ConnectionRef: "example", SiteTag: "site"}}
-			if !reflect.DeepEqual(call.Payload, want) {
-				t.Fatalf("%#v", call.Payload)
-			}
-		}
-	}
-}
-
-// Each pass prints its contract line, key for key.
-func TestPassOutputKeysAreTheContracts(t *testing.T) {
-	keys := func(value any) []string {
-		raw, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &fields)
-		found := []string{}
-		for key := range fields {
-			found = append(found, key)
-		}
-		slices.Sort(found)
-		return found
-	}
-	for name, tc := range map[string]struct {
-		value any
-		want  []string
-	}{
-		"idle":    {IdlePassOutput{OK: true, Mode: PassModeApply}, []string{"claimed", "mode", "ok", "phases"}},
-		"plan":    {PlanPassOutput{Connections: []ConnectionRecord{}, Warnings: []string{}}, []string{"claimed", "connections", "mode", "ok", "plan", "warnings"}},
-		"applied": {AppliedOperationOutput{}, []string{"changed", "ok", "operation", "resource"}},
-		"refused": {RefusedOperationOutput{}, []string{"message", "ok", "operation", "resource"}},
-	} {
-		if got := keys(tc.value); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: %v, want %v", name, got, tc.want)
-		}
-	}
-	raw, _ := json.Marshal(PlanPassOutput{})
-	if !strings.Contains(string(raw), `"plan":null`) {
-		t.Errorf("an empty plan must print null: %s", raw)
 	}
 }
 

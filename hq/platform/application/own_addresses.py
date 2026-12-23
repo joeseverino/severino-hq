@@ -9,7 +9,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from ipaddress import ip_address, ip_network
 
-from .locate import host_of
+from hq.platform.core.network import host_of
+
 from .projection import projected
 from .reach import network_of, public_label
 lazy from . import machines

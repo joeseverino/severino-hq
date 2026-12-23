@@ -15,12 +15,10 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
 
-from .card_items import Insight
 from .entity_links import entity_link
 from .known_hosts import operator
 from .labels import prose
 from .lists import split_list
-from .tone import Tone
 from .ui import agreed, counted, ended, measured
 
 DMARC_VERSION = "DMARC1"
@@ -356,8 +354,6 @@ class MailSection:
     detail: str
     records: tuple[Any, ...] = ()
     add_type: str = ""
-    # Its one record names no server, so it is read as what it says.
-    null_mx: bool = False
     # Who sets its records, where a mail service does: none sets a record that
     # says the domain takes or signs no mail.
     source: str = ""
@@ -401,24 +397,6 @@ class MailOverview:
             "enforcing": "#failed-mail",
         }
         return drawn.get(section.id) or self.zone_url
-
-    @property
-    def insights(self) -> tuple[Insight, ...]:
-        """Each stage as an insight: its answer the reading, its question
-        what the reading is about and a link to where it is changed. What is
-        wrong with a stage is a finding about the domain (``findings.zone``)."""
-
-        return tuple(
-            Insight(
-                Tone.NEUTRAL,
-                section.label,
-                section.question,
-                section.answer,
-                section.detail,
-                url=self.place(section),
-            )
-            for section in self.sections
-        )
 
 
 def _is_spf(record) -> bool:
@@ -532,7 +510,6 @@ def _receiving(mx: tuple[Any, ...]) -> MailSection:
         detail=detail,
         records=mx,
         add_type="MX",
-        null_mx=null_mx,
         source="" if null_mx else "Set by your mail service. Change these only when switching to another.",
     )
 

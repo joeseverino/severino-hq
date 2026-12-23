@@ -7,6 +7,7 @@ answer all read this ``Port``, so no two of them can disagree about one port.
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from django.utils.text import get_text_list
@@ -14,6 +15,8 @@ from django.utils.text import get_text_list
 from hq.config.networks import is_loopback
 lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+lazy from hq.domains.control_plane.observations.tailscale import PolicyGrant
+lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .projection import projected, projection_scope
 lazy from . import machines
@@ -22,7 +25,7 @@ lazy from .containers.running import containers
 lazy from .entity_links import provider_label
 lazy from .exposure import listening_ports
 lazy from .hq_self import own_container, site_label
-lazy from .locate import host_of, points_at_host, split_endpoint
+lazy from .locate import points_at_host
 lazy from .policy_links import PolicyNames
 lazy from .tailnet import devices, policy
 
@@ -101,20 +104,20 @@ def tailnet_ports() -> dict[tuple[str, int], Port]:
 
     found = policy()
     catalog = machines.machine_catalog()
-    by_device = {item.presence.tailnet_name: item for item in catalog if item.presence is not None}
+    by_device = {item.presence.key: item for item in catalog if item.presence is not None}
     admitted: dict[tuple[str, int], list[str]] = {}
     # The sweep's answer is Tailscale's own; a grant's word stands only for a
     # port the sweep did not ask about.
     for device in devices().values():
-        if (machine := by_device.get(device.name)) is not None:
-            for number, who in device.reach.items():
-                admitted[(machine.name, number)] = list(who)
+        if (machine := by_device.get(device.key)) is not None:
+            for reach in device.reach or ():
+                admitted[(machine.name, reach.port)] = list(reach.who)
     swept = set(admitted)
     for grant in found.grants:
-        for machine in grant_machines(grant.get("dst") or ()):
-            for entry in grant.get("ip") or ():
+        for machine in grant_machines(grant.dst):
+            for entry in grant.ip:
                 if (one := single_port(entry)) and (key := (machine.name, one[1])) not in swept:
-                    admitted.setdefault(key, []).extend(str(name) for name in grant.get("src") or ())
+                    admitted.setdefault(key, []).extend(grant.src)
     names = PolicyNames(hosts=found.hosts, machines=catalog)
     evidence = _Evidence()
     by_name = {item.name: item for item in catalog}
@@ -143,7 +146,7 @@ def port_on(device: str, number: int) -> Port | None:
 
 def _machine_of(device: str) -> str:
     return next(
-        (item.name for item in machines.machine_catalog() if item.presence and item.presence.tailnet_name == device),
+        (item.name for item in machines.machine_catalog() if item.presence and item.presence.name == device),
         "",
     )
 
@@ -153,32 +156,30 @@ def grant_machines(names) -> tuple:
 
     known = devices()
     wanted = {
-        device.name
+        device.key
         for device in known.values()
         if any(name == "*" or name in device.principals or name in device.addresses for name in names)
     }
     return tuple(
-        item
-        for item in machines.machine_catalog()
-        if item.presence is not None and item.presence.tailnet_name in wanted
+        item for item in machines.machine_catalog() if item.presence is not None and item.presence.key in wanted
     )
 
 
-def grant_ports(grants) -> tuple[dict, ...]:
-    """Each grant with ``ports``: ``(entry, name)`` per ``ip`` entry, the name
+def grant_ports(grants: Iterable[PolicyGrant]) -> tuple[tuple[PolicyGrant, tuple[tuple[str, str], ...]], ...]:
+    """Each grant with its ports: ``(entry, name)`` per ``ip`` entry, the name
     the label of that port on the machines the grant names."""
 
     with projection_scope():
         held = tailnet_ports()
         shown = []
         for grant in grants:
-            targets = grant_machines(grant.get("dst") or ())
+            targets = grant_machines(grant.dst)
             ports = []
-            for entry in grant.get("ip") or ():
+            for entry in grant.ip:
                 one = single_port(entry)
                 labels = [held[key].label for item in targets if one and (key := (item.name, one[1])) in held]
                 ports.append((entry, next(filter(None, labels), "") if one else ""))
-            shown.append({**grant, "ports": tuple(sorted(ports, key=lambda port: port_order(port[0])))})
+            shown.append((grant, tuple(sorted(ports, key=lambda port: port_order(port[0])))))
         return tuple(shown)
 
 
@@ -245,12 +246,10 @@ def _container_bindings(item, number: int) -> tuple[Binding, ...]:
     runtime = item.runtime
     if runtime is None:
         return (Binding(""),) if number in item.running.ports else ()
-    if runtime.get("network_mode") == "host":
+    if runtime.network_mode == "host":
         return (Binding(""),) if number in listening_ports(item) else ()
     return tuple(
-        Binding(
-            str(binding.get("host_ip", "") or ""), str(binding.get("container_port", "")).partition("/")[2] or "tcp"
-        )
-        for binding in runtime.get("port_bindings") or ()
-        if str(binding.get("host_port", "")) == str(number)
+        Binding(binding.host_ip, binding.container_port.partition("/")[2] or "tcp")
+        for binding in runtime.port_bindings
+        if binding.host_port == str(number)
     )

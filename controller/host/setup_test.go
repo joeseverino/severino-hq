@@ -12,7 +12,7 @@ import (
 // setupRuns is each run of the setup playbook, the apply's and the check's.
 func (f *fakeHost) setupRuns(t *testing.T) (apply, check string) {
 	t.Helper()
-	for _, call := range f.calls() {
+	for _, call := range f.Lines() {
 		switch {
 		case !isSetup(call):
 		case strings.Contains(call, " --check "):
@@ -22,7 +22,7 @@ func (f *fakeHost) setupRuns(t *testing.T) (apply, check string) {
 		}
 	}
 	if apply == "" || check == "" {
-		t.Fatalf("no apply and check of the setup:\n%s", strings.Join(f.calls(), "\n"))
+		t.Fatalf("no apply and check of the setup:\n%s", strings.Join(f.Lines(), "\n"))
 	}
 	return apply, check
 }
@@ -34,9 +34,7 @@ func (f *fakeHost) setupRuns(t *testing.T) (apply, check string) {
 func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 	f := synced(t)
 	vault := "{{ 7 * 7 }} Vault"
-	if err := os.WriteFile(f.machine.HostConfig, []byte(strings.Replace(hostJSON, "Example Vault", vault, 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, f.machine.HostConfig, strings.Replace(hostJSON, "Example Vault", vault, 1))
 
 	if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
 		t.Fatal(err)
@@ -85,8 +83,8 @@ func TestASetupNeedsAValidHostConfiguration(t *testing.T) {
 			if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err == nil {
 				t.Fatal("set up with no valid host configuration")
 			}
-			if slices.ContainsFunc(f.calls(), isSetup) {
-				t.Errorf("the setup ran: %q", f.calls())
+			if slices.ContainsFunc(f.Lines(), isSetup) {
+				t.Errorf("the setup ran: %q", f.Lines())
 			}
 		})
 	}
@@ -123,9 +121,7 @@ func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	live, _ := os.ReadFile(f.machine.HostConfig)
 	candidate := filepath.Join(t.TempDir(), "host.json")
 	later := strings.Replace(hostJSON, "{", `{"a_later_release": {},`, 1)
-	if err := os.WriteFile(candidate, []byte(later), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, candidate, later)
 
 	if err := d.Configure(context.Background(), candidate); err == nil || !strings.Contains(err.Error(), "a_later_release") {
 		t.Fatalf("a configuration this release cannot read was installed: %v", err)
@@ -133,21 +129,19 @@ func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	if held, _ := os.ReadFile(f.machine.HostConfig); string(held) != string(live) {
 		t.Errorf("host.json changed to %s", held)
 	}
-	if slices.ContainsFunc(f.calls(), isSetup) {
-		t.Errorf("the setup ran: %q", f.calls())
+	if slices.ContainsFunc(f.Lines(), isSetup) {
+		t.Errorf("the setup ran: %q", f.Lines())
 	}
 
 	read := strings.Replace(hostJSON, "Example Vault", "Another Vault", 1)
-	if err := os.WriteFile(candidate, []byte(read), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, candidate, read)
 	if err := d.Configure(context.Background(), candidate); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 	if held, _ := os.ReadFile(f.machine.HostConfig); string(held) != read {
 		t.Errorf("host.json is %s", held)
 	}
-	if !slices.ContainsFunc(f.calls(), isSetup) {
+	if !slices.ContainsFunc(f.Lines(), isSetup) {
 		t.Error("the host was not set up on its configuration")
 	}
 }
@@ -193,9 +187,7 @@ func TestAFirstInstallBeforeAnyKeyPassesAndNamesTheProvision(t *testing.T) {
 func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 	f := synced(t)
 	unit := filepath.Join(f.machine.Systemd, "severino-hq-web.service")
-	if err := os.WriteFile(unit, []byte("the host's\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, unit, "the host's\n")
 	setup := "docker run --pull never --rm --name severino-hq-setup-"
 	f.on = map[string]func(){setup: func() {
 		_ = os.WriteFile(unit, []byte("the release's\n"), 0o644)
@@ -230,12 +222,7 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	f := synced(t)
 	credential, triggers := filepath.Join(f.root, "key.pem"), filepath.Join(f.root, "config")
 	for path, body := range map[string]string{credential: "first", filepath.Join(triggers, "worker.capnp"): "first"} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, body)
 	}
 	reads := "LoadCredential=KEY:" + credential + "\n" + restartTriggers + "=" + triggers + "\n"
 	listens := "[Socket]\nListenStream=/run/example/listener.sock\n"
@@ -248,21 +235,17 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	}
 	for name, body := range units {
 		f.ship(name, body)
-		if err := os.WriteFile(filepath.Join(f.machine.Systemd, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		put(t, filepath.Join(f.machine.Systemd, name), body)
 	}
 	f.active = append(f.active, "severino-hq-example.service", "severino-hq-example.socket", "severino-hq-once.service")
 	count := func(calls ...string) int {
-		return len(slices.DeleteFunc(f.calls(), func(call string) bool { return !slices.Contains(calls, call) }))
+		return len(slices.DeleteFunc(f.Lines(), func(call string) bool { return !slices.Contains(calls, call) }))
 	}
 	restarts := func(service string) int {
 		return count("systemctl try-restart "+service, "systemctl start "+service)
 	}
 	change := func(path string) {
-		if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, path, "changed")
 	}
 	setup := func() {
 		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
@@ -279,14 +262,9 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	if err := f.machine.RenewTLS(context.Background(), f.machine.Lib); err != nil {
 		t.Fatal(err)
 	}
-	before := len(f.calls())
+	before := len(f.Lines())
 	senders := filepath.Join(f.machine.Systemd, "severino-hq-example.socket.d", "10-senders.conf")
-	if err := os.MkdirAll(filepath.Dir(senders), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(senders, []byte("[Socket]\nListenStream=192.0.2.1:8788\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, senders, "[Socket]\nListenStream=192.0.2.1:8788\n")
 	setup()
 
 	if got := restarts("severino-hq-example.service"); got != 4 {
@@ -295,7 +273,7 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	if got := count("systemctl restart severino-hq-example.socket"); got != 2 {
 		t.Errorf("the running socket was restarted %d times, not once at first and once for its drop-in", got)
 	}
-	last := f.calls()[before:]
+	last := f.Lines()[before:]
 	stop, restart, start := slices.Index(last, "systemctl stop severino-hq-example.service"),
 		slices.Index(last, "systemctl restart severino-hq-example.socket"), slices.Index(last, "systemctl start severino-hq-example.service")
 	if stop < 0 || stop > restart || restart > start {

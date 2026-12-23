@@ -35,7 +35,7 @@ from .describe import Describe
 from .freshness import READ_AGAIN
 from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
-from .projection import read_once
+from .projection import projected
 from .record_errors import RecordConflict
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
@@ -111,6 +111,8 @@ class OutboundWork:
     # due then: what a boot leaves to derive or to read, which no boot waits
     # on. It says so until the work is done, not until it is started.
     due_at_start: Callable[[], bool] | None = None
+    # The tools it is about, where its target names none (``CapabilitySpec.tools``).
+    tools: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
@@ -264,7 +266,12 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         _NoArguments,
         about if work.target else whole,
         # A job holds the name of what it is about, never the record.
-        work.target and replace(work.target, find=partial(_name_held, work.target)),
+        work.target
+        and replace(
+            work.target,
+            find=partial(_name_held, work.target.find),
+            shared=partial(_name_held, work.target.drawn),
+        ),
         work.subject_resource,
         needs=work.needs,
         execution_notes=(
@@ -273,11 +280,12 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
         ),
         label=work.label,
         verb=work.words,
+        tools=work.tools,
     )
 
 
-def _name_held(target: Target[Any], name: str | int) -> str | None:
-    return None if target.find(name) is None else str(name)
+def _name_held(find: Callable[[Any], Any], name: str | int) -> str | None:
+    return None if find(name) is None else str(name)
 
 
 class WorkRequested(AskedAnswer):
@@ -471,16 +479,22 @@ def start_due() -> datetime | None:
     return min(waiting, default=None)
 
 
-def last_job(name: str, subject: str = "") -> Any:
-    """The job that last did this work for this subject, or None: read for every subject at
-    once and shared by the request, so a table whose rows each ask for the work reads it once."""
+def last_job(name: str, subject: str = "") -> Job | None:
+    """The job that last did this work for this subject, or None."""
 
-    def load() -> dict[Any, Any]:
-        newest = Window(RowNumber(), partition_by=KT(f"request__{SUBJECT_FIELD}"), order_by=F("created_at").desc())
-        found = Job.objects.filter(kind=name).annotate(newest=newest).filter(newest=1)
-        return {job.request.get(SUBJECT_FIELD): job for job in found}
+    offered = tuple(name for name, work in declared_work().items() if work.offered)
+    return _last_jobs(offered if name in offered else (name,)).get((name, subject))
 
-    return read_once(f"outbound_work.last_job:{name}", load).get(subject)
+
+@projected
+def _last_jobs(kinds: tuple[str, ...]) -> dict[tuple[str, str], Job]:
+    """The job that last did each of ``kinds`` for each subject: one read for
+    every control a page draws, whichever offered work and row each asks for."""
+
+    subject = KT(f"request__{SUBJECT_FIELD}")
+    newest = Window(RowNumber(), partition_by=[F("kind"), subject], order_by=F("created_at").desc())
+    found = Job.objects.filter(kind__in=kinds).annotate(newest=newest).filter(newest=1)
+    return {(job.kind, job.request.get(SUBJECT_FIELD)): job for job in found}
 
 
 def ask(

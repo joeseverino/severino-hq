@@ -219,11 +219,10 @@ class ProviderConnection(TimestampedModel):
     observed_at = models.DateTimeField()
     # When a controller last reported it, carried or probed.
     reported_at = models.DateTimeField(null=True, blank=True)
-    # When its controller sent a report that carried no connection at all.
-    # Such a report keeps the rows rather than replacing them with nothing,
-    # because an emptied vault on the controller's machine looks exactly like a
-    # host that never had any, and these rows are the only record that there
-    # were. The next report that carries a connection replaces them as usual.
+    # When its controller first sent a report that left it out. The row is kept,
+    # because a credential lost from the vault looks exactly like one never
+    # added, and the row is the only record that there was one. A report that
+    # carries it clears this; a person who removed it on purpose forgets it.
     unreported_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -808,16 +807,19 @@ class WorkflowInstance(models.Model):
         return tuple(sorted(self.approvals.all(), key=lambda each: each.created_at, reverse=True))
 
 
-class ApprovalState(models.TextChoices):
-    PENDING = "pending", "Pending"
-    APPROVED = "approved", "Approved"
-    REJECTED = "rejected", "Rejected"
-    EXPIRED = "expired", "Expired"
+class ApprovalState(TonedChoices):
+    """Where a held request stands, in the words and the tone every page says
+    it in: one a person said no to, or nobody decided, is news, never a failure."""
+
+    PENDING = "pending", Tone.ATTENTION, "Needs approval"
+    APPROVED = "approved", Tone.GOOD, "Approved"
+    REJECTED = "rejected", Tone.NEUTRAL, "Rejected"
+    EXPIRED = "expired", Tone.NEUTRAL, "Expired"
     # Decided by nobody: the thing it described changed underneath it, so
     # the approval that was asked for no longer covers what would happen.
-    STALE = "stale", "Superseded"
+    STALE = "stale", Tone.NEUTRAL, "Superseded"
     # Taken back by whoever asked, before anybody decided it.
-    WITHDRAWN = "withdrawn", "Withdrawn"
+    WITHDRAWN = "withdrawn", Tone.NEUTRAL, "Withdrawn"
 
 
 # A request nobody decided by its expiry has lapsed, whether or not the

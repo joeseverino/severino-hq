@@ -1,6 +1,5 @@
-"""A run of a playbook has a page of its own, refused to a reader who may not
-open jobs, which folds the chain it ran in and asks again until the run ends.
-Every procedure here is a synthetic ``example.*`` one."""
+"""Runs of playbooks, where a person reads and starts them: the Runs list, a
+run's own page and its machine's. Every procedure here is a synthetic ``example.*`` one."""
 
 import uuid
 from unittest import mock
@@ -8,16 +7,27 @@ from unittest import mock
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.platform.application import roles
+from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.cadence import AUTOMATION_WORK
+from hq.platform.application.integration_validation import required_capability_names
 from hq.platform.application.markup_testing import all_elements, within
+from hq.platform.application.resources import every_item
 from hq.platform.application.role_choices import Role
+from hq.platform.application.security import web_principal
+from hq.platform.application.work_runs import CANCEL, runs_on
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.testing import AGENT, operator
+from hq.platform.core.testing import operator
+
+from ..models import Job
+from ..views import JobListView
 
 RUN = f"automation.{CACHE_FLUSH}.run"
+MACHINE_PAGE = reverse("control_plane:machine", kwargs={"name": MACHINE})
 # A capability no role grants.
 UNHELD = "example.unheld"
 
@@ -35,161 +45,71 @@ class RunPageTests(TestCase):
     def setUp(self):
         self.client.force_login(self.owner)
 
-    def page(self, url: str) -> str:
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
-        return response.content.decode()
+    def posts(self, url: str) -> set[str]:
+        """Every address a press on the page posts to."""
 
-    def test_a_scan_s_page_decides_nothing(self):
+        return {element.attrs.get("formaction", "") for element in all_elements(self.client.get(url).content.decode())}
+
+    def test_every_run_and_scan_is_listed_beside_hqs_own_jobs(self):
+        rows = every_item("work", principal=web_principal(self.owner))
+        asked = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
+
+        self.assertTrue(asked)
+        self.assertEqual(
+            {row["id"]: row["title"] for row in rows if row["source"] == "run"},
+            {str(run.pk): str(run) for run in asked},
+        )
+        self.assertTrue(any(row["source"] == "job" for row in rows))
+
+    def test_a_runs_page_offers_its_cancel_while_it_waits_and_a_scans_decides_nothing(self):
         scan = OperationRequest.objects.filter(action=OperationRequest.Action.SCAN).exclude(proposal=None).first()
-
-        html = self.page(run_page(scan.pk))
-
-        posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
-        self.assertFalse({path for path in posts if path.endswith(("/adopt/", "/reject/"))})
-
-    def test_work_the_controller_takes_has_the_run_page_and_its_cancel_while_it_waits(self):
-        from hq.domains.control_plane.models import ManagedResource
-        from hq.platform.application.work_runs import CANCEL
-
-        record = ManagedResource.objects.exclude(operations__state__in=("queued", "claimed")).first()
+        self.assertFalse({path for path in self.posts(run_page(scan.pk)) if path.endswith(("/adopt/", "/reject/"))})
         waiting = OperationRequest.objects.create(
-            resource=record,
+            resource=ManagedResource.objects.exclude(operations__state__in=("queued", "claimed")).first(),
             action=OperationRequest.Action.RECONCILE,
             idempotency_key="example-waiting-reconcile",
-            requested_actor=self.owner.username,
-            requested_interface="web",
         )
+        self.assertIn(reverse("command", kwargs={"name": CANCEL}), self.posts(run_page(waiting.pk)))
 
-        html = self.page(run_page(waiting.pk))
-
-        posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
-        self.assertIn(reverse("command", kwargs={"name": CANCEL}), posts)
-
-    def test_a_reader_who_may_not_open_jobs_is_refused_a_run_s_page_and_offered_no_link_to_one(self):
-        from hq.domains.jobs.views import JobListView, RunView
-        from hq.platform.application.work_runs import runs_on
-
+    def test_a_reader_who_may_not_open_jobs_is_refused_a_runs_page_and_offered_no_link_to_one(self):
         run = runs_on(MACHINE)[0]
+
+        def asked(read):
+            return (UNHELD,) if read.name == "runs" else required_capability_names(read)
+
         with (
             mock.patch.object(JobListView, "required_capability", UNHELD, create=True),
-            mock.patch.object(RunView, "required_capability", UNHELD, create=True),
+            mock.patch("hq.platform.application.record_pages.required_capability_names", asked),
         ):
             self.assertEqual(self.client.get(run_page(run.id)).status_code, 403)
-            html = self.page(reverse("control_plane:machine", kwargs={"name": MACHINE}))
+            html = self.client.get(MACHINE_PAGE).content.decode()
 
         hrefs = {element.attrs.get("href") for element in within(html, "id", "runs")}
         self.assertNotIn(run_page(run.id), hrefs)
         self.assertIn(reverse("command", args=[RUN]), hrefs)
 
     def test_an_id_no_run_has_is_not_found(self):
-        from hq.domains.jobs.models import Job
-
-        job = Job.objects.create(kind="example.job")
-        for pk in (uuid.uuid4(), job.pk):
+        for pk in (uuid.uuid4(), Job.objects.create(kind="example.job").pk):
             with self.subTest(pk=pk):
                 self.assertEqual(self.client.get(run_page(pk)).status_code, 404)
 
-
-class ApprovedRunPageTests(TestCase):
-    def setUp(self):
-        from hq.platform.application.tests.procedures import Supply, manifest
-
-        Supply(self, manifest())
-
-    def test_a_run_a_person_approved_folds_the_chain_it_ran_in_with_its_approval(self):
-        from hq.domains.control_plane.models import ApprovalRequest
-        from hq.platform.application.tests.procedures import APPROVER, approved_run, run_payload
-        from hq.platform.core.models import AuditLog
-
-        answer = approved_run(self, run_payload(), principal=AGENT, key="example-held")
-        held = ApprovalRequest.objects.get(state=ApprovalRequest.State.APPROVED)
-        operator(self.client)
-
-        response = self.client.get(run_page(answer["operation"]["id"]))
-
-        self.assertEqual(response.status_code, 200)
-        # The approval is a step of the fold, opening the workflow it and the run are filed in.
-        asked = AuditLog.objects.get(object_id=str(held.pk), action=AuditLog.Action.CREATED)
-        (events,) = response.context["entries"]
-        (approving,) = [step for step in events.lines if asked in step.events]
-        self.assertEqual(approving.url, response.context["workflow"].url)
-        # The approval's line names the person who decided it, alone.
-        self.assertEqual((approving.who.actor, approving.who.approved_by), (APPROVER, ""))
-
-
-class RunHereTests(TestCase):
-    """A machine's page offers each playbook that may run on it, its Run page
-    opened with the machine chosen, and lists its runs above what it holds."""
-
-    @classmethod
-    def setUpTestData(cls):
-        with throwaway_media(), seeds.built("showcase") as owner:
-            cls.owner = owner
-
-    def setUp(self):
-        self.client.force_login(self.owner)
-
-    def test_the_machine_s_page_offers_each_playbook_that_runs_there_with_it_chosen(self):
-        from hq.platform.application.automation_runs import operation_registry
-
-        response = self.client.get(reverse("control_plane:machine", kwargs={"name": MACHINE}))
-
-        offered = {each.title: each.url for each in response.context["playbooks_here"]}
-        self.assertTrue(offered)
-        runnable = [manifest for manifest in operation_registry().values() if manifest.admits("machine", MACHINE)]
-        self.assertEqual(len(offered), len(runnable))
-        for url in offered.values():
-            chosen = self.client.get(url).context["form"]["hosts"].value()
-            self.assertEqual(list(chosen), [MACHINE])
-
-    def test_a_reader_who_may_only_read_is_offered_only_the_playbooks_that_read(self):
-        from hq.platform.application import roles
-        from hq.platform.application.automation_runs import capability_name, operation_registry
-
+    def test_a_machine_offers_a_reader_the_playbooks_they_may_run_there(self):
         viewer = operator()
         roles.assign(viewer, Role.VIEWER)
-        self.client.force_login(viewer)
-
-        response = self.client.get(reverse("control_plane:machine", kwargs={"name": MACHINE}))
-
-        reads = {
-            capability_name(manifest.id)
-            for manifest in operation_registry().values()
-            if manifest.effect == "read" and manifest.admits("machine", MACHINE)
-        }
-        offered = {each.capability for each in response.context["playbooks_here"]}
-        self.assertTrue(reads)
-        self.assertEqual(offered, reads)
+        for person, changes in ((self.owner, True), (viewer, False)):
+            self.client.force_login(person)
+            offered = self.client.get(MACHINE_PAGE).context["view"].playbooks_here
+            with self.subTest(person=person.username):
+                here = [each for each in operation_registry().values() if each.admits("machine", MACHINE)]
+                self.assertEqual(
+                    {each.capability for each in offered},
+                    {capability_name(each.id) for each in here if changes or each.effect == "read"},
+                )
+                for each in offered:
+                    self.assertEqual(list(self.client.get(each.url).context["form"]["hosts"].value()), [MACHINE])
 
     def test_a_link_chooses_only_a_machine_the_form_offers(self):
-        response = self.client.get(reverse("command", args=[RUN]), {"hosts": ["unknown.example.com", MACHINE]})
-
-        self.assertEqual(list(response.context["form"]["hosts"].value()), [MACHINE])
-        refused = self.client.get(reverse("command", args=[RUN]), {"hosts": "unknown.example.com"})
-        self.assertFalse(refused.context["form"]["hosts"].value())
-
-    def test_the_audit_log_titles_a_run_and_a_scan_as_jobs_does(self):
-        """Each run of a playbook still adopted, whose title is the same now as when it was asked."""
-
-        from hq.platform.application.automation_adoption import playbook_titles
-        from hq.platform.application.work_runs import RUN as LISTED_RUN, hydrated, work
-        from hq.platform.core.models import AuditLog
-
-        titled = {
-            *playbook_titles().values(),
-            OperationRequest.Action.SCAN.label,
-            OperationRequest.Action.TRY_LOGINS.label,
-        }
-        listed = {
-            row.id: row.title for row in hydrated(work().kept()) if row.source == LISTED_RUN and row.title in titled
-        }
-        asked = dict(
-            AuditLog.objects.filter(object_id__in=listed, action=AuditLog.Action.CREATED).values_list(
-                "object_id", "object_repr"
-            )
-        )
-
-        self.assertTrue(asked)
-        for pk, title in asked.items():
-            self.assertEqual(title, listed[pk])
+        form = self.client.get(reverse("command", args=[RUN]), {"hosts": ["unknown.example.com", MACHINE]}).context[
+            "form"
+        ]
+        self.assertEqual(list(form["hosts"].value()), [MACHINE])

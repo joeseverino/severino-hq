@@ -5,13 +5,19 @@ with no exception for ``isError``, while the SDK's client checks only a
 success: so each call here is checked by the client's own validator, whatever
 it answered. Each success is held to the type its handler declares, too, on
 the data set the showcase serves, so a key the type requires and an answer
-lacks fails here.
+lacks fails here. The same calls hold the two other things a tool's
+declaration promises: one annotated ``readOnlyHint``, which a client calls
+without asking, writes nothing, and the call its schema shows is answered
+within the bytes it budgets.
 """
 
 import json
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
+from django.db import connections
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from mcp import Client
 from pydantic import TypeAdapter
 
@@ -24,7 +30,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from ..contract import served_resources
 from ..identity import set_principal
 from ..server import mcp
-from ..shapes import answer_type, omission_schema, whole_schema
+from ..shapes import answer_type, declared, example_call, omission_schema, whole_schema
 
 # An agent holding every grant, an extension's too, so each kind is read rather than refused.
 READER = Principal("example-reader", "mcp", operator_capabilities())
@@ -68,8 +74,23 @@ def _refusals():
     """A call to each tool that is refused: an argument it does not take, and a record that is not there."""
 
     yield from ((name, {"example_unknown": 1}) for name in mcp.tools)
-    yield "get_resource", {"name": "projects", "identifier": "example-absent"}
+    yield from (
+        ("get_resource", {"name": kind.name, "identifier": "example-absent"}) for kind in served_resources().addressable
+    )
     yield "execute_capability", {"name": "example.missing", "payload": {}}
+
+
+def _writes(queries):
+    """Each write among ``queries``, but the cache's, which is HQ's record of nothing."""
+
+    cache = {entry["LOCATION"].lower() for entry in settings.CACHES.values() if "LOCATION" in entry}
+    said = [query["sql"].lower() for query in queries]
+    return [
+        sql
+        for sql in said
+        if sql.lstrip().startswith(("insert", "update", "delete", "replace"))
+        and not any(table in sql for table in cache)
+    ]
 
 
 def _field(schema, key):
@@ -215,26 +236,40 @@ class OutputShapeTests(TestCase):
     def _checked(self, principal, calls):
         """Each call's result, checked against its tool's listed outputSchema by the SDK's client."""
 
+        # The connection itself, whose log the event loop may read where it may not ask.
+        asked = connections["default"]
+
         async def run():
             answered = []
             async with Client(mcp.server) as client:
                 listed = (await client.list_tools()).tools
                 for name, arguments in calls:
+                    asked.queries_log.clear()
                     result = await client.call_tool(name, arguments)
+                    ran = list(asked.queries_log)
+                    code = result.structured_content["error"]["code"] if result.is_error else None
+                    # A refused call ran nothing of the tool: a denial's row is the refusal's record.
+                    if mcp.tools[name].annotations["readOnlyHint"] and code in {None, "not_found"}:
+                        with self.subTest(tool=name, arguments=arguments):
+                            self.assertEqual(_writes(ran), [], "annotated readOnlyHint and wrote")
                     # The client checks a success itself; a refusal only on asking.
                     await client.session.validate_tool_result(name, result)
                     answered.append((name, arguments, result))
             return listed, answered
 
-        with set_principal(principal):
+        with set_principal(principal), CaptureQueriesContext(asked):
             return async_to_sync(run)()
 
-    def test_every_tool_lists_an_output_shape(self):
-        listed, _ = self._checked(READER, [])
+    def test_every_tool_lists_an_output_shape_and_answers_its_example_within_its_budget(self):
+        examples = [(name, example_call(tool.input_schema)) for name, tool in mcp.tools.items()]
+        listed, answered = self._checked(READER, examples)
 
-        for tool in listed:
-            with self.subTest(tool=tool.name):
+        for tool, (name, _arguments, result) in zip(listed, answered, strict=True):
+            with self.subTest(tool=name):
                 self.assertIsNotNone(tool.output_schema)
+                self.assertFalse(result.is_error, result.structured_content)
+                size = len(result.content[0].text.encode())
+                self.assertLessEqual(size, declared(mcp.tools[name].handler).budget.bytes)
 
     def test_every_answer_meets_its_tools_shape_success_and_refusal_alike(self):
         listed, first = self._checked(READER, [("get_topology", {})])
@@ -270,8 +305,8 @@ class OutputShapeTests(TestCase):
         self.assertEqual(_unheld(listed, [*answered, *written]), [], "a field a shape names that no answer holds")
         # Each success is of the type its handler declares: a key the type
         # requires is one the answer holds, as Pydantic reads the type.
-        declared = {name: TypeAdapter(answer_type(tool.handler)) for name, tool in mcp.tools.items()}
+        types = {name: TypeAdapter(answer_type(tool.handler)) for name, tool in mcp.tools.items()}
         for name, arguments, result in [*answered, *written]:
             if not result.is_error:
                 with self.subTest(tool=name, arguments=arguments):
-                    declared[name].validate_python(_restored(name, result.structured_content))
+                    types[name].validate_python(_restored(name, result.structured_content))

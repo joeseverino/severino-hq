@@ -6,21 +6,29 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 
 from django.urls import reverse_lazy
+from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
-from hq.platform.application.labels import Listed, lower_first
+from hq.platform.application.labels import Listed, lower_first, say
+from hq.platform.application.linked import Linked
 from hq.platform.application.machine_context import (
+    latest_runs,
     problem_parts,
+    recorded_as,
     sections_for as machine_sections,
     serves_links,
 )
 from hq.platform.application.machine_facts import machine_band, peering_facts, tailnet_facts
 from hq.platform.application.machines import Machine, MachineState, in_states, machine, machine_catalog
 from hq.platform.application.moments import moment
-from hq.platform.application.pages import PageAction, PageDialog, PageMixin, RecordListMixin, RecordPageMixin
+from hq.platform.application.page_body import Band, Empty, Section
+from hq.platform.application.pages import PageAction, PageDialog, PageMixin
+from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
     CREATE_CAPABILITY,
     MACHINE_DETAILS,
@@ -29,25 +37,29 @@ from hq.platform.application.resource_capabilities import (
     resource_capabilities,
 )
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import web_principal
+from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row, Said, codes, links, quiet
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
-from hq.platform.application.visit_refresh import page_visit
+from hq.platform.application.ui import ended
+from hq.platform.application.url_query import with_query
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
 lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
+lazy from hq.platform.application.findings.model import CONTAINERS_CARD, TAILNET_CARD
 lazy from hq.platform.application.instances import moving
-lazy from hq.platform.application.page_relations import for_machine
+lazy from hq.platform.application.page_relations import for_machine, relations
 lazy from hq.platform.application.policy_links import names_said
 lazy from hq.platform.application.problems import beside, grouped, problems_by_part
 lazy from hq.platform.application.record_ways import way_here
+lazy from hq.platform.application.references import referenced_by
+lazy from hq.platform.application.related import related
 lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
+lazy from hq.platform.application.tone import Phrase, Tone
 
-from .cells import codes, run
 from .container_tables import machine_containers
 from .models import ManagedResource, OperationRequest
 from .names import normalized_hostname
@@ -65,11 +77,9 @@ class MachineListView(RecordListMixin, TemplateView):
     registering it somewhere rather than entering it here.
     """
 
-    template_name = "control_plane/machine_list.html"
     page_title = "Machines"
-    page_reads = ("tailscale.device", "portainer.environment")
+    page_reads = ("tailscale.device", "portainer.environment", "machine")
     resource = "machines"
-    context_object_name = "machines"
     fields = (
         "name",
         "url",
@@ -88,23 +98,22 @@ class MachineListView(RecordListMixin, TemplateView):
     )
 
     @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["table"] = DataTable(
-            "Machines",
-            MACHINE_COLUMNS,
-            tuple(Row(_machine_cells(item)) for item in self.records),
-            # What would fill it reads the database, so it is asked only of no machines.
-            region={"empty": "No machines yet.", **({} if self.records else {"remedy": context["page"].remedy})},
+    def body(self):
+        return (
+            Cell(in_states(item["state"] for item in self.records), muted=True),
+            DataTable(
+                "Machines",
+                MACHINE_COLUMNS,
+                tuple(Row(_machine_cells(item)) for item in self.records),
+                region={"empty": "No machines yet."},
+            ),
         )
-        context["machine_states"] = in_states(item["state"] for item in self.records)
-        return context
 
 
 MACHINE_COLUMNS = (
     Field("Machine", kind="identifier"),
     Field("Read through", kind="identifier", drop=3),
-    Field("Containers", drop=2),
+    Field("Containers", drop=2, tools=("portainer",)),
     Field("Serves", kind="identifier", drop=1),
     Field("State", kind="status", css="key-col"),
 )
@@ -117,14 +126,7 @@ def _machine_cells(item: Mapping[str, Any]) -> tuple[Cell, ...]:
     roles = Listed(*(Cell.chip(role["label"], role["detail"]) for role in item["roles"]), join="spaced")
     name = Cell.of(entity_link("machine", item["name"]))
     troubled = item["troubled"]
-    if item["containers"]:
-        containers = Cell(ContainerCount(item["running"], len(item["containers"])).said)
-    else:
-        containers = (
-            Cell()
-            if item["containers_visible"]
-            else Cell("Not visible", muted=True, title="No connection reads containers.")
-        )
+    containers = Cell(ContainerCount(item["running"], len(item["containers"])).said) if item["containers"] else Cell()
     serves = Listed(*(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"]))
     presence = item.get("presence") or {}
     since = moment(presence.get("last_seen")) if presence and not presence.get("online") else None
@@ -166,7 +168,7 @@ def _route_approval(device: ManagedResource | None) -> PageAction | None:
         or OperationRequest.Action.APPROVE_ROUTES not in resource_capabilities(device, running=()).actions
     ):
         return None
-    return PageAction.command(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key)
+    return PageAction.of(Press(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key))
 
 
 # The policy test's dialog, which the tailnet page's head and a machine's page open.
@@ -177,9 +179,9 @@ POLICY_TEST = PageDialog(
 
 # The rules that decided a policy test, each by its line, whom it admits and to what.
 MATCHING_RULES = (
-    Field("Rule", kind="status", value=lambda rule: Cell(f"line {rule['line']}" if rule.get("line") else "")),
-    Field("Admits", kind="identifier", value=lambda rule: codes(rule.get("who") or ())),
-    Field("To", kind="identifier", value=lambda rule: codes(rule.get("to") or ())),
+    Field("Rule", kind="status", value=lambda rule: Cell(f"line {rule.line}" if rule.line else "")),
+    Field("Admits", kind="identifier", value=lambda rule: codes(rule.who)),
+    Field("To", kind="identifier", value=lambda rule: codes(rule.to)),
 )
 # The grant that would allow what a policy test was refused.
 GRANT_NEEDED = (
@@ -236,7 +238,6 @@ class TailnetView(PageMixin, TemplateView):
     so it belongs beside the devices rather than on any of them.
     """
 
-    template_name = "control_plane/tailnet.html"
     page_title = "Tailnet"
     page_reads = ("tailscale.policy", "tailscale.device")
 
@@ -254,79 +255,90 @@ class TailnetView(PageMixin, TemplateView):
             PageAction("All machines", reverse("control_plane:machines")),
         )
 
-    @override
-    def get(self, request, *args, **kwargs):
-        self.tailnet = tailnet_context(principal=web_principal(request.user))
-        return super().get(request, *args, **kwargs)
+    @cached_property
+    def tailnet(self) -> TailnetContext:
+        return tailnet_context(principal=web_principal(self.request.user))
 
     @override
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context.update(whatif_context(self.request))
-        context["tailnet"] = self.tailnet
-        context["tables"] = tailnet_tables(self.tailnet)
-        return context
+        return {**super().get_context_data(**kwargs), **whatif_context(self.request)}
+
+    @override
+    def body(self):
+        found = self.tailnet
+        unread = found.unreadable
+        return (
+            *(
+                (
+                    Section("Tailnet policy", Band(found.band)),
+                    Section("Settings", found.setting_facts),
+                    *(Section(heading, table) for heading, table in tailnet_tables(found).items()),
+                )
+                if found.known
+                else (Empty("Tailnet policy not read yet."),)
+            ),
+            Cell.saying(
+                Listed(
+                    ended(f"Could not be read: {get_text_list(list(unread), 'and')}"),
+                    Linked("Connections", reverse("control_plane:connections")),
+                    join="spaced",
+                )
+            )
+            if unread
+            else None,
+        )
 
 
 def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
-    """The tailnet page's tables: its grants, its groups and tags, its
-    services, its shell rules and its app connectors."""
+    """The tailnet page's tables by heading: its grants, its groups and tags,
+    its services, its shell rules, which are apart from the grants under a key
+    of their own in the policy, and its app connectors."""
 
     policy = found.policy
     return {
-        "grants": DataTable(
+        "Grants": DataTable(
             "Grants",
-            (Field("From"), Field("To"), Field("Ports", kind="identifier", drop=1)),
+            (Field("From"), Field("To", css="key-col"), Field("Ports", kind="identifier", css="key-col")),
             tuple(
-                Row((names_said(each.sources), names_said(each.destinations), _ports(each.rule)))
+                Row((names_said(each.sources), names_said(each.destinations), _ports(each.ports)))
                 for each in found.grants
             ),
+            region={"empty": "No grants."},
         ),
-        "groups": DataTable(
+        "Groups and tags": DataTable(
             "Groups and tags",
             (
                 Field("Name", kind="identifier"),
                 Field("Members", kind="identifier"),
-                Field("Devices", drop=1),
+                Field("Devices", css="key-col"),
             ),
             (
-                *(
-                    Row(
-                        (Cell(group.get("name", ""), readout=True), Cell(", ".join(group.get("members") or ())), Cell())
-                    )
-                    for group in policy.groups
-                ),
+                *(Row((Cell(group.name, readout=True), codes(group.members), Cell())) for group in policy.groups),
                 *(
                     Row(
                         (
-                            Cell(row.tag.get("name", ""), readout=True),
-                            Cell(
-                                "owned by",
-                                muted=True,
-                                parts=Listed(Cell(", ".join(row.tag.get("owners") or ())), join="spaced"),
-                            ),
-                            run(Cell.of(link) for link in row.devices)
+                            Cell(row.tag.name, readout=True),
+                            Cell("Owned by", muted=True, parts=codes(row.tag.owners).parts),
+                            links(row.devices)
                             if row.devices or not row.unworn
-                            else Cell("no device has this tag", muted=True),
+                            else Cell("No device has this tag", muted=True),
                         )
                     )
                     for row in found.tags
                 ),
             ),
         ),
-        "services": DataTable.of(
+        "Services": DataTable.of(
             "Tailnet services",
             (
-                Field("Service", kind="identifier", value=lambda service: Cell(service.get("name", ""), readout=True)),
-                Field("Answers at", kind="identifier", value=lambda service: codes(service.get("addresses") or ())),
-                Field(
-                    "Ports", kind="identifier", drop=2, value=lambda service: Cell(" ".join(service.get("ports") or ()))
-                ),
-                Field("Note", drop=1, value=lambda service: Cell(service.get("comment", ""), muted=True)),
+                Field("Service", kind="identifier", value=lambda service: Cell(service.name, readout=True)),
+                Field("Answers at", kind="identifier", value=lambda service: codes(service.addresses)),
+                Field("Ports", kind="identifier", drop=2, value=lambda service: codes(service.ports)),
+                Field("Note", drop=1, value=lambda service: Cell(service.comment, muted=True)),
             ),
             policy.services,
         ),
-        "ssh": DataTable(
+        "Shell access": DataTable(
             "Shell access",
             (
                 Field("From"),
@@ -339,25 +351,22 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
                     (
                         names_said(each.sources),
                         names_said(each.destinations),
-                        codes(each.rule.get("users") or ()),
-                        _checks(each.rule),
+                        codes(each.rule.users),
+                        _checks(each.rule.action),
                     )
                 )
                 for each in found.ssh_rules
             ),
         ),
-        "connectors": DataTable.of(
+        "App connectors": DataTable.of(
             "App connectors",
             (
-                Field("Name", kind="identifier", value=lambda connector: Cell(connector.get("name", ""), readout=True)),
-                Field("Routed by", kind="identifier", value=lambda connector: codes(connector.get("connectors") or ())),
+                Field("Name", kind="identifier", value=lambda connector: Cell(connector.name, readout=True)),
+                Field("Routed by", kind="identifier", value=lambda connector: codes(connector.connectors)),
                 Field(
                     "For",
                     kind="identifier",
-                    value=lambda connector: run(
-                        replace(Cell.of(entity_link("service", domain)), readout=True)
-                        for domain in connector.get("domains") or ()
-                    ),
+                    value=lambda connector: codes(entity_link("service", domain) for domain in connector.domains),
                 ),
             ),
             policy.app_connectors,
@@ -365,20 +374,19 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
     }
 
 
-def _ports(rule: dict) -> Cell:
-    """A grant's ports, each followed by its name where it has one."""
+def _ports(ports: tuple[tuple[str, str], ...]) -> Cell:
+    """A grant's ports, each held to its name where it has one."""
 
-    return run(
-        part
-        for ip, name in rule.get("ports") or ()
-        for part in (Cell(ip, readout=True), *((Cell(name),) if name else ()))
+    return Cell(
+        parts=Listed(
+            *(Cell(Code(ip), readout=True, after=f"\N{NO-BREAK SPACE}{name}" if name else "") for ip, name in ports)
+        )
     )
 
 
-def _checks(rule: dict) -> Cell:
+def _checks(action: str) -> Cell:
     """Whether a shell rule asks its person to sign in again before the shell opens."""
 
-    action = rule.get("action", "")
     return Cell("Yes") if action == "check" else Cell("No", name=True) if action == "accept" else Cell(action)
 
 
@@ -390,9 +398,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
     thing, and this is the page where they meet.
     """
 
-    template_name = "control_plane/machine_detail.html"
     resource = "machines"
-    context_object_name = "machine"
+    visits = "machine"
     record: MachineRecord
     page_trail = (("Machines", reverse_lazy("control_plane:machines")),)
 
@@ -414,7 +421,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             # Whether the dashboard's header shows its telemetry, said by where it stands.
             shown = dashboard_machine_selected(record["declaration"])
             actions.append(
-                PageAction.command(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on")
+                PageAction.of(Press(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on"))
             )
         else:
             # Seeded with the name and addresses HQ knows, and back here after
@@ -422,10 +429,12 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             # gets its details added; one with no declaration at all is declared.
             seed: dict[str, str | tuple[str, ...]] = {"name": record["name"], "addresses": tuple(record["addresses"])}
             actions = [
-                PageAction.command(
-                    CREATE_CAPABILITY,
-                    variant=MACHINE_DETAILS if record["tailnet_device"] else MACHINE_KIND,
-                    query={"kind": MACHINE_KIND, **seed, "next": record["url"]},
+                PageAction.of(
+                    Press(
+                        CREATE_CAPABILITY,
+                        given={"kind": MACHINE_KIND, **seed, "next": record["url"]},
+                        variant=MACHINE_DETAILS if record["tailnet_device"] else MACHINE_KIND,
+                    )
                 ),
             ]
         return (*self._run_here(), *actions)
@@ -450,88 +459,150 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             return ()
         if len(self.playbooks_here) == 1:
             here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
-            only = PageAction.command(here.capability, variant=HERE, query={"hosts": hosts})
+            only = PageAction.of(Press(here.capability, given={"hosts": hosts}, variant=HERE))
             return (only,) if only is not None else ()
         dialog = PageDialog("run-playbook", RUN_HERE, "control_plane/_run_playbook.html")
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)
 
+    @cached_property
+    def principal(self) -> Principal:
+        return web_principal(self.request.user)
+
+    @cached_property
+    def by_part(self) -> Mapping[str, tuple[Any, ...]]:
+        """What is open about the machine, by the part of its page each is about."""
+
+        return grouped(problems_by_part(problem_parts(self.record), self.principal))
+
+    @override
+    def problems(self):
+        """Its own rows, with the row of each workflow instance whose work acts on it (``instances.moving``)."""
+
+        cards = [row for part, rows in self.by_part.items() if part != "page" for row in rows]
+        return way_here(
+            self.request.path,
+            self.principal,
+            problems=beside(self.by_part.get("page", ()), cards),
+            moving=moving(normalized_hostname(self.record["name"])),
+        ).problems
+
+    @override
+    def status(self):
+        """Its state as the list says it (each connection's own answer is under
+        "Read through"), then where it answers and what else it is called."""
+
+        record, presence = self.record, self.record["presence"]
+        last = presence["last_seen"] if presence and not presence["online"] else None
+        unread = say(t"no connection reads it{'' if record['declaration'] else Phrase('; another record names it')}")
+        shown = record["header_addresses"]
+        return (
+            replace(Cell.state(MachineState(record["state"])), parts=_since(last)),
+            # HQ judged the caller's address for the network gate, and the record carries every one the machine answers at.
+            Cell.toned("This device", Tone.GOOD, title="You are viewing this page from this machine")
+            if forwarding_of(self.request).reported in record["addresses"]
+            else None,
+            record["role"],
+            None if record["reached_by"] else unread,
+            None if shown else Cell(record["address"], readout=True),
+            *(
+                Listed(Cell(at["label"], muted=True), Cell(at["address"], readout=True), at["holder"], join="spaced")
+                for at in shown
+            ),
+            Listed("also known as", codes(record["aliases"]), join="spaced") if record["aliases"] else None,
+        )
+
+    def _runs(self) -> Section | None:
+        return latest_runs(self.record["name"], principal=self.principal)
+
+    regions = frozendict({RUNS_SECTION: _runs})
+
+    @override
+    def body(self):
+        """How it is doing and what was last done to it, before what it holds,
+        how it stands on the tailnet and what names it."""
+
+        record, found, load = self.record, self.found, self.record["load"]
+        sections = machine_sections(found, principal=self.principal)
+        whole, relationships = for_machine(found, sections, principal=self.principal)
+        docker = docker_line(found) if found.containers else None
+        listed = next((len(section.counts or ()) for section in sections if section.id == "names"), 0)
+        held = on_machine(found)
+        band = machine_band(found, record, serves_links(found, whole), listed, held["container_counts"])
+        peering = record["presence"]["peering"] if record["presence"] else None
+        return (
+            Section("Summary", Band(band)),
+            Section(
+                "Current load",
+                Band(tuple(Fact(each["label"], each["value"], each["detail"]) for each in load["metrics"])),
+                aside=Cell.reading(at=moment(load["observed_at"])),
+            )
+            if load
+            else None,
+            self.region(RUNS_SECTION),
+            self._containers(held, docker),
+            # One Docker environment is the line beside the containers; its table is for several.
+            *(section for section in sections if not (docker and section.id == "docker-environment")),
+            self._tailnet(),
+            Section("Peered with HQ", peering_facts(peering)) if peering else None,
+            recorded_as(found, principal=self.principal),
+            *related(*referenced_by("machine", record["name"], principal=self.principal)),
+            *relations(relationships),
+        )
+
+    def _containers(self, held: Mapping[str, Any], docker: Listed[Said] | None) -> Section | None:
+        """Each container, whether what it runs is current and safe, the hidden
+        ones folded: HQ can act on one, so it is never left out."""
+
+        if not self.record["containers"]:
+            return None
+        shown, folded = (
+            machine_containers(f"{word} containers", held[f"{part}_containers"], held["items"])
+            for word, part in (("Shown", "shown"), ("Hidden", "folded"))
+        )
+        return Section(
+            "Containers",
+            (shown, Section("Hidden", folded, folded=True)),
+            aside=docker,
+            problems=self.by_part.get(CONTAINERS_CARD, ()),
+        )
+
+    def _tailnet(self) -> Section | None:
+        """How it stands on the tailnet, and the policy test asked of it."""
+
+        if self.record["presence"] is None:
+            return None
+        approve = _route_approval(self.declarations.get(self.record["tailnet_device"]))
+        asked = self.policy["asked"]
+        ends = {"source": asked["source"], "target": asked["target"]}
+        test = PageAction(POLICY_TEST.title, with_query(reverse("control_plane:tailnet"), ends), modal=POLICY_TEST)
+        return Section(
+            "Tailnet",
+            tailnet_facts(self.record, approve),
+            presses=(test,) if self.policy["device_names"] else (),
+            problems=self.by_part.get(TAILNET_CARD, ()),
+        )
+
+    @cached_property
+    def policy(self) -> dict[str, Any]:
+        """The policy test as the tailnet page asks it, from this machine to
+        HQ's, the question its page is usually asked; on HQ's own the operator names the target."""
+
+        presence = self.record["presence"]
+        own = presence["tailnet_name"] if presence else ""
+        hq = next((item for item in machine_catalog() if item.runs_hq), None)
+        hq_device = hq.presence.name if hq and hq.presence else ""
+        return whatif_context(self.request, default=own, target_default="" if hq_device == own else hq_device)
+
     @override
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        record, found = self.record, self.found
-        context["tailnet_facts"] = tailnet_facts(
-            record, _route_approval(self.declarations.get(record["tailnet_device"]))
-        )
-        # What else HQ can say about this machine, from a registry rather than
-        # from this view. A band appears because a resolver produced one, so
-        # what HQ learns next reaches the page without either being edited.
-        principal = web_principal(self.request.user)
-        sections = machine_sections(found, principal=principal)
-        whole, context["relationships"] = for_machine(found, sections, principal=principal)
-        # One Docker environment is a line under the containers heading. Its
-        # table is left for a machine that has several.
-        context["docker"] = docker_line(found) if found.containers else None
-        # Its runs are drawn under its load, where an operator looks first.
-        context["runs"] = tuple(section for section in sections if section.id == RUNS_SECTION)
-        context["sections"] = tuple(
-            section
-            for section in sections
-            if section.id != RUNS_SECTION and not (context["docker"] and section.id == "docker-environment")
-        )
-        context["playbooks_here"] = self.playbooks_here
-        # A playbook a run is in the way of, as every refused press stands: its reason in its own panel.
-        context["playbook_entries"] = tuple(
+        # What the dialogs its presses open are drawn from. A playbook a run is
+        # in the way of stands refused, its reason in its own panel.
+        entries = tuple(
             (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
             for here in self.playbooks_here
         )
-        listed = next((len(section.records) for section in context["sections"] if section.id == "names"), 0)
-        held = on_machine(found)
-        context["band"] = machine_band(found, record, serves_links(found, whole), listed, held["container_counts"])
-        load, presence = record["load"], record["presence"]
-        peering = presence["peering"] if presence else None
-        context["load"] = [
-            Fact(each["label"], each["value"], each["detail"]) for each in (load["metrics"] if load else ())
-        ]
-        context["peering"] = peering_facts(peering) if peering else ()
-        # Whether you are reading this on the machine it describes: HQ already
-        # judged the caller's address for the network gate, and the record
-        # carries every address the machine answers at.
-        context["is_this_device"] = forwarding_of(self.request).reported in record["addresses"]
-        context["state"] = MachineState(record["state"])
-        context["page_aside"] = "control_plane/_machine_status.html"
-        context["page_visit"] = page_visit("machine", record["name"])
+        return super().get_context_data(**kwargs) | self.policy | {"playbook_entries": entries}
 
-        # Whether what each container runs is current and safe, as the
-        # containers page says it, and what the machine keeps that nothing runs.
-        context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], held["items"])
-        context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], held["items"])
-        # Each line under the part it is about, as HQ's own page draws them.
-        by_part = grouped(problems_by_part(problem_parts(record), principal))
-        cards = [row for part, rows in by_part.items() if part != "page" for row in rows]
-        # Its own rows, with the row of each workflow instance whose work acts on it (``instances.moving``).
-        page = way_here(
-            self.request.path,
-            principal,
-            problems=beside(by_part.get("page", ()), cards),
-            moving=moving(normalized_hostname(record["name"])),
-        )
-        context["problems_in"] = {**by_part, "page": page.problems}
-        # The rows the head's Refresh reads again (action_tags.page_refresh), every part's.
-        context["problems"] = (*page.problems, *cards)
-        # The same panel as the tailnet page, started on this machine. Asked
-        # here it is nearly always about this one, so both ends default to it
-        # and changing either is one dropdown rather than three.
-        # From this device to the machine HQ runs on, which is the question a
-        # machine page is usually asked. On HQ's own machine the target is left
-        # for the operator to choose.
-        own = record["presence"]["tailnet_name"] if record["presence"] else ""
-        hq = next((item for item in machine_catalog() if item.runs_hq), None)
-        hq_device = hq.presence.tailnet_name if hq and hq.presence else ""
-        context.update(
-            whatif_context(
-                self.request,
-                default=own,
-                target_default="" if hq_device == own else hq_device,
-            )
-        )
-        return context
+
+def _since(last: Any) -> Listed[Cell]:
+    return Listed(Cell(moment=moment(last), form="since") if last else None, join="spaced")

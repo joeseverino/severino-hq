@@ -1,7 +1,7 @@
 #!/bin/sh
 #MISE description="To run tests: some by label as the gates run them, --at <ref> to prove a new one fails on the old code; with none, CI's test job on every Python"
 #MISE extends="django"
-#MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
+#MISE lock="hq-test"
 #MISE depends=["setup:lint-tools"]
 # What a pull request's Test job reads, which tools/pipeline/legs.py matches
 # its change against: everything the image ships and every test and tool
@@ -9,7 +9,7 @@
 # source tests, which run in Lint.
 #MISE sources=[
 #MISE   ".github/**/*", "composition/**/*", "controller/**/*", "demo/**/*", "deploy/**/*",
-#MISE   "Dockerfile", "Dockerfile.dockerignore", "examples/**/*",
+#MISE   "Dockerfile", "Dockerfile.dockerignore", "examples/**/*", "go.mod", "go.sum",
 #MISE   "hq/**/*", "hq_sdk/**/*", "hq_runner/**/*", "hq_bridge/**/*", "manage.py", "mise-tasks/**/*", "mise.fast.toml", "mise.lock", "mise.toml",
 #MISE   "policy/**/*", "pyproject.toml", "static/**/*", "templates/**/*", "tests/**/*", "tools/**/*", "uv.lock", "worker/**/*",
 #MISE ]
@@ -18,22 +18,16 @@
 #USAGE flag "--keep <path>" var=#true help="With --at, keep this changed test file as <ref> has it: a support file that holds the logic being proven, or a test module (test_*.py, _test.go) whose fakes or helpers the fix changed, so a new test in a file of its own runs beside the ref's. A file new in this tree has nothing at <ref> to keep. Repeatable"
 #USAGE flag "--go" help="The controller's Go tests instead, as test:controller runs them: the arguments are go test's, packages from controller/ then its flags (./host -run TestName). With --at, the Go test files laid over are each _test.go, testdata and test-support package file this tree changed, a _test.go file is kept as <ref> has it with --keep, and a package that does not build at <ref> is said so"
 #USAGE flag "--composed" help="When a change reaches the extensions (hq_sdk, shared templates): the suite composed with the set mise.local.toml names, as the image runs it, on this checkout (it takes no --at); labels narrow it"
-#USAGE arg "[arguments]..." var=#true double_dash="automatic" help="Test labels, dotted, then any options for Django's test command, passed as typed (--profile, for a slow test before anything is changed to speed it up: each class's cProfile summed up by its costliest frames, kept in var/profile on the machine that ran it; with --go, go test's); or shell suites by path (tests/shell/test-heavy.sh), each run as lint:shell runs it, under every shell its first line calls for, with --at on <ref>'s scripts. Without one, every test:* gate on every Python and the controller's tests"
-#USAGE example "HQ_GATE_HERE=1 mise run test <labels>" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
-#USAGE example "HQ_GATE_THERE=1 mise run test <labels>" header="Only on the second machine, waiting for its turn there"
+#USAGE arg "[arguments]..." var=#true double_dash="automatic" help="Test labels, dotted, then any options for Django's test command, passed as typed (--profile, for a slow test before anything is changed to speed it up: each class's cProfile summed up by its costliest frames, kept in var/profile on the machine that ran it; with --go, go test's); or shell suites by path (tests/shell/test-composed.sh), each run as lint:shell runs it, under every shell its first line calls for, with --at on <ref>'s scripts. Without one, every test:* gate on every Python and the controller's tests"
 #USAGE example "pkill -USR1 -f 'manage.py test'" header="Print every thread's stack of a run that seems stalled, and go on; its workers' with pkill -USR1 -P <that pid>"
 
-# Labels, shell suites, a ref or --go are handed to tools/gate/at.py, which reads mise's parse and takes
-# the heavy turn, or a share of it when tools/gate/turn.py weighs the run one process. The lint tools
-# are installed for a label that reaches Stylelint.
+# Labels, shell suites, a ref or --go are handed to tools/gate/at.py, which reads mise's parse. The lint
+# tools are installed for a label that reaches Stylelint.
+#
+# The one lock among the gates: runs of whole test modules started side by side
+# in several worktrees push an 8 GB machine into swap, and end no sooner than
+# one after another.
 set -eu
-# A run by label is weighed before the machine is chosen (tools/lib/remote.sh), and the run here takes
-# that weight; the composed suite and every gate at once take every token.
-if [ "${usage_composed:-}" != true ] && { [ -n "${usage_arguments:-}" ] || [ -n "${usage_at+set}" ] || [ "${usage_go:-}" = true ]; }; then
-    turn_share="$(uv run --group browser python -m tools.gate.at --weight)"
-fi
-# shellcheck source=tools/lib/remote.sh
-. ./tools/lib/remote.sh
 
 if [ "${usage_composed:-}" = true ]; then
     # The composed suite runs this checkout, so a ref it was handed would go unread.
@@ -46,10 +40,10 @@ if [ "${usage_composed:-}" = true ]; then
     exec mise run test:composed -- "$@"
 fi
 if [ -n "${usage_arguments:-}" ] || [ -n "${usage_at+set}" ] || [ "${usage_go:-}" = true ]; then
-    exec env HQ_TEST_WEIGHED="${turn_share:-}" uv run --group browser python -m tools.gate.at
+    exec uv run --group browser python -m tools.gate.at
 fi
 
-# Every gate, each suite and the Go tests in a heavy turn of their own. A
+# Every gate, then the Go tests. A
 # pipeline leg names its one interpreter in TEST_PYTHONS. Each interpreter's
 # run is a step of one verdict, headed by its Python; the composed suite and
 # the Go tests stay out of the loop, and Go runs once after it. The project's

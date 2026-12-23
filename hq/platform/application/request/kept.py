@@ -45,7 +45,7 @@ KEPT: dict[str, Any] = {
     "meta": {},
     "devices": {
         "a-laptop": {"user": "someone@example.test", "addresses": (LAPTOP,)},
-        "hq-host": {"addresses": (HQ_HOST,), "observer": True, "reach": {443: ("someone@example.test",)}},
+        "hq-host": {"addresses": (HQ_HOST,), "self": True, "reach": {443: ("someone@example.test",)}},
     },
     "caller": "a-laptop",
     "forwarder": "",

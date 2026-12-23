@@ -17,23 +17,23 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 lazy from django.core.exceptions import ValidationError
 
+from hq.domains.control_plane.dns_record_types import DNS_RECORD_TYPES_BY_ID
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.observations.cloudflare import DnsRecordRecord, ZoneRecord as SweptZone
 from hq.domains.control_plane.provider_adapters.cloudflare import (
     DNS_RECORD_KIND,
-    DNS_RECORD_TYPES_BY_ID,
     ZONE_KIND,
 )
-lazy from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec
+lazy from hq.domains.control_plane.providers import PROVIDERS, read_record
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.resource_capabilities import offered_changes
 
 from .absence import Absent
 from .adoption import ADOPTABLE, NOTHING_LIVE_CHANGED, Unmanaged, adopting, find_unmanaged, unmanaged
 from .answer_fields import CallMessage
-from .answers.domain import DomainRecord, DomainRow
+from .answers.domain import DomainRecord, DomainRow, InsightRowPart
 from .answers.managed import ManagedResourceItem
-from .card_items import ListRow
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
@@ -47,7 +47,8 @@ from .resources import BoundedQuery
 from .security import Capability, Principal
 from .ui import counted
 lazy from . import adoption, derived_reads, plugins
-lazy from .facts import snapshots_of, stored_snapshots
+lazy from .action_links import Press
+lazy from .facts import last_held, loaded, snapshots_of, stored_snapshots
 lazy from .resource_context import shared_names, value_summary
 
 if TYPE_CHECKING:
@@ -204,7 +205,7 @@ class ZoneInsight:
     # them to a count: the count is the answer, and the list is one click under
     # it. ``url`` stays required alongside this and must reach a page that does
     # the same job, so the card still works when the dialog does not open.
-    rows: tuple[ListRow, ...] = ()
+    rows: tuple[InsightRowPart, ...] = ()
     # A muted line under the detail: a reason kept available, not an alarm.
     note: str = ""
     # The note's full reason, where the note says it in fewer words.
@@ -269,7 +270,7 @@ class Zone:
 
         if not self.adopt_token:
             return None
-        return PageAction.post(ADOPT_ZONE, self.zone, sends={"token": self.adopt_token}, primary=True)
+        return PageAction.of(Press(ADOPT_ZONE, self.zone, sends={"token": self.adopt_token}), primary=True)
 
     @property
     def adoptable(self) -> tuple[ZoneRecord, ...]:
@@ -388,7 +389,7 @@ def zone_catalog(pinned: frozenset[str] = frozenset()) -> tuple[Zone, ...]:
                 zone=name,
                 resource_key=owner.key if owner else "",
                 # The connection whose read listed it, the one that serves it.
-                connection_ref=str(seen.get(name, {}).get("connection_ref", "")),
+                connection_ref=seen[name].connection_ref if name in seen else "",
                 records=tuple(sorted(by_zone.get(name, []), key=_sort_key)),
                 observed_at=record_snapshot.observed_at if record_snapshot else None,
                 reachable=record_snapshot.reachable if record_snapshot else True,
@@ -409,12 +410,12 @@ def _zone_of(spec: dict[str, Any]) -> str:
     return normalized_hostname(str(spec.get("zone", "")))
 
 
-def _sweep_entries(zone_snapshot: ProviderInventory | None) -> dict[str, dict[str, Any]]:
+def _sweep_entries(zone_snapshot: ProviderInventory | None) -> dict[str, SweptZone]:
     """Each zone the last sweep read, by its name."""
 
     if not zone_snapshot:
         return {}
-    return {name: entry for entry in zone_snapshot.records if (name := _zone_of(entry))}
+    return {entry.zone: entry for entry in loaded(zone_snapshot, SweptZone) if entry.zone}
 
 
 def _records_by_zone(pending: list[Any]) -> dict[str, list[ZoneRecord]]:
@@ -467,7 +468,7 @@ def _swept_zones(names: set[str]) -> dict[str, list[Any]]:
     if (names_of := PROVIDERS[ZONE_KIND].identity) is None:
         raise ImproperlyConfigured("A zone is known by the names its provider reads from its record.")
     for snapshot in snapshots_of(ZONE_KIND):
-        for record in snapshot.records:
+        for record in snapshot.loaded:
             identity = read_record(ZONE_KIND, record, lambda spec: tuple(names_of(spec)))
             if identity is None:
                 continue
@@ -482,13 +483,7 @@ def _swept_zones(names: set[str]) -> dict[str, list[Any]]:
 def _swept_record_zones() -> set[str]:
     """The zone of every swept record."""
 
-    found = set()
-    for snapshot in snapshots_of(RECORD_KIND):
-        for record in snapshot.records:
-            spec = record_spec(RECORD_KIND, record)
-            if spec is not None:
-                found.add(normalized_hostname(spec.get("zone")))
-    return found
+    return {normalized_hostname(record.zone) for _snapshot, record in last_held(DnsRecordRecord, connected=True)}
 
 
 def zone_names() -> tuple[str, ...]:
@@ -616,13 +611,10 @@ def public_answers_for(hostname: str) -> tuple[str, ...]:
     if not wanted:
         return ()
     found: list[str] = []
-    for snapshot in stored_snapshots().get(RECORD_KIND, ()):
-        for record in snapshot.records:
-            if normalized_hostname(str(record.get("name", ""))) != wanted:
-                continue
-            content = str(record.get("content", "")).strip()
-            if content and content not in found:
-                found.append(content)
+    for _snapshot, record in last_held(DnsRecordRecord):
+        content = record.content.strip()
+        if content and content not in found and normalized_hostname(record.name) == wanted:
+            found.append(content)
     return tuple(found)
 
 
@@ -651,6 +643,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Manage a domain in HQ",
             verb="Manage domain",
             reached_from="zones:index",
+            tools=("cloudflare_api",),
         ),
     )
 

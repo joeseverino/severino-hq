@@ -7,9 +7,11 @@ from typing import Any
 
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.observations.adguard import RewriteRecord
 from hq.domains.control_plane.observations.cloudflare import (
     ACCESS_APP_KIND,
     API_TOKEN_KIND,
+    DnsRecordRecord,
     workers_dev_address,
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
@@ -144,7 +146,7 @@ def declare_rewrites():
 
     for hostname, container, _port, _image in SERVICES:
         # Declared as the rewrite AdGuard holds, which names the connection it was read through.
-        spec = record_spec("adguard.rewrite", _rewrite(hostname))
+        spec = record_spec("adguard.rewrite", RewriteRecord(**_rewrite(hostname)))
         ManagedResource.objects.create(key=f"{container}-dns", kind="adguard.rewrite", spec=spec)
 
 
@@ -155,7 +157,7 @@ def _rewrite(hostname):
 def declare_zone():
     ManagedResource.objects.create(key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE})
     for key, *fields in PUBLIC_RECORDS:
-        spec = record_spec("cloudflare.dns_record", _record(*fields))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
 
 
@@ -412,7 +414,7 @@ def neglected():
     dropped = {"caa-wild", "caa-pki"}
     ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key in dropped]).delete()
     for key, *fields in NEGLECTED:
-        spec = record_spec("cloudflare.dns_record", _record(*fields))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
         ManagedResource.objects.update_or_create(
             key=f"{ZONE_KEY}-{key}", defaults={"kind": "cloudflare.dns_record", "spec": spec}
         )
@@ -507,7 +509,7 @@ def subdomain_mail():
     """The domain with ``SUBDOMAIN_MAIL`` published beside its own mail, declared and live."""
 
     for key, *fields in SUBDOMAIN_MAIL:
-        spec = record_spec("cloudflare.dns_record", _record(*fields))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
     amend("cloudflare.dns_record", *(_record(*fields) for _key, *fields in SUBDOMAIN_MAIL))
 

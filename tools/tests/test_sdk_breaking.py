@@ -64,11 +64,12 @@ class VerdictTests(SimpleTestCase):
         version: int = 1,
         stacked_on: int | None = None,
         trunk: str = "main",
+        released: str = "",
         added: dict[str, str] | None = None,
     ) -> tuple[int, str]:
         """The gate's verdict on the change, against a base on ``trunk``, or with ``stacked_on``
         against a branch off it whose one commit already moved the version to it, with the host
-        modules ``added`` beside them."""
+        modules ``added`` beside them, and main moved on to version 2 with ``released`` as its shapes."""
 
         from tools import sdk_breaking
 
@@ -94,6 +95,13 @@ class VerdictTests(SimpleTestCase):
             (root / PLUGINS).write_text(f"PLUGIN_API_VERSION = {stacked_on}\n")
             git("commit", "-q", "-am", "an earlier change of the release")
         base = git("rev-parse", "HEAD")
+        if released:
+            git("switch", "-q", "-c", "landed", trunk)
+            (root / "hq/platform/application/shapes.py").write_text(released)
+            (root / PLUGINS).write_text("PLUGIN_API_VERSION = 2\n")
+            git("commit", "-q", "-am", "a release")
+            git("branch", "-f", trunk, "landed")
+            git("switch", "-q", "--detach", base)
         (root / "hq/platform/application/shapes.py").write_text(shapes)
         (root / "hq_sdk/example.py").write_text(sdk)
         (root / PLUGINS).write_text(f"PLUGIN_API_VERSION = {version}\n")
@@ -147,6 +155,20 @@ class VerdictTests(SimpleTestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("already moved", said)
+
+    def test_a_version_main_already_released_admits_no_new_break(self):
+        """A branch that left main before a release moved the version is judged by main's tip: the
+        release's own break passes at its version, and one past it asks for the next."""
+
+        landed = SHAPES.replace(", *, limit: int = 10", "")
+        further = landed.replace("def when() -> datetime.datetime", "def when() -> str")
+        self.assertEqual(self.judge(shapes=landed, released=landed, version=2)[0], 0)
+        code, said = self.judge(shapes=further, released=landed, version=2)
+        self.assertEqual(code, 1)
+        self.assertIn("when: Return types", said)
+        self.assertNotIn("lookup(limit)", said)
+        self.assertIn("PLUGIN_API_VERSION to 3", said)
+        self.assertEqual(self.judge(shapes=further, released=landed, version=3)[0], 0)
 
     def test_an_addition_passes(self):
         added = SHAPES.replace("limit: int = 10", "limit: int = 10, page: int = 1") + "\n\ndef more() -> None: ...\n"

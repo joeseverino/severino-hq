@@ -36,16 +36,10 @@ class ProblemRowTests(TestCase):
     def test_a_row_about_a_container_sits_in_the_machines_containers_card(self):
         page = all_elements(self.client.get(reverse("control_plane:machine", kwargs={"name": MACHINE})))
 
-        # Each row's urgency panel names the rule that raised it; its copy on
-        # the row's open line is the row's too.
-        marks = [
-            element
-            for element in page
-            if element.tag == "dialog" and _ABOUT_A_CONTAINER in element.words and not element.beneath
-        ]
-        self.assertTrue(marks)
-        for mark in marks:
-            row = next(ancestor for ancestor in mark.ancestors if "data-attention-item" in ancestor.attrs)
+        # A row's address holds its key, which opens with the rule that raised it.
+        rows = [element for element in page if _ABOUT_A_CONTAINER in element.attrs.get("data-origin", "")]
+        self.assertTrue(rows)
+        for row in rows:
             self.assertIsNotNone(_in_card(row))
             section = next(ancestor for ancestor in reversed(row.ancestors) if "aria-labelledby" in ancestor.attrs)
             self.assertEqual(section.attrs["aria-labelledby"], "containers-heading")
@@ -72,7 +66,7 @@ class ProblemRowTests(TestCase):
                 return problem_counts(web_principal(self.owner))
 
         def listed(url):
-            return self.client.get(reverse("action_items"), {"about": url}).context["action_doing"]
+            return self.client.get(reverse("action_items"), {"about": url}).context["view"].waiting[0]
 
         counts = counted()
         self.assertTrue(counts)

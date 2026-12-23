@@ -6,11 +6,11 @@ from datetime import datetime
 from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
+from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES, TailnetDeviceRecord, TailnetDnsRecord
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_adapters.tls import TLSUnreachable
 from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
+lazy from hq.domains.control_plane.observations.host import HostPerimeterRecord
 lazy from hq.platform.core.network import parse_ip
 
 from .connections.lifecycle import Lifecycle
@@ -29,7 +29,7 @@ lazy from .connections.reachable import unfinished_work
 lazy from .connections.rows import connection_rows
 lazy from .derived_inputs import drift_near
 lazy from .estate import zone_read
-lazy from .facts import connection_facts, snapshots_of
+lazy from .facts import connection_facts, last_held
 lazy from .history import near
 lazy from .infrastructure import declared_resources
 lazy from .moments import when
@@ -43,22 +43,16 @@ UNREACHABLE = "unreachable"
 PATH_DENIED = "path-denied"
 
 
-def _inventory_of(kind: str) -> tuple[Any, ...]:
-    """Snapshots of one kind, from the join engine's one read of the inventory."""
-
-    return snapshots_of(kind)
-
-
-def perimeter_unchecked(record: dict[str, Any]) -> str:
+def perimeter_unchecked(record: HostPerimeterRecord) -> str:
     """Why a perimeter reading proves nothing, or "" when it tried something.
 
     No address or no port means no connection was attempted, so "nothing
     answered" is not evidence of a shut perimeter.
     """
 
-    if not record.get("public_addresses"):
+    if not record.public_addresses:
         return "no public address"
-    if not record.get("ports_checked"):
+    if not record.ports_checked:
         return "no port to try"
     return ""
 
@@ -68,21 +62,17 @@ def _perimeter_facts() -> dict[str, tuple[tuple[str, str], ...]]:
 
     found: dict[str, tuple[tuple[str, str], ...]] = {}
 
-    for snapshot in _inventory_of(PERIMETER_KIND):
-        for record in snapshot.records:
-            connection_ref = str(record.get("connection_ref", "")).strip()
-            if not connection_ref:
-                continue
-            entries: list[tuple[str, str]] = []
-            unchecked = perimeter_unchecked(record)
-            if unchecked:
-                entries.append(("perimeter-unchecked", unchecked))
-            unit = str(record.get("firewall_unit", "")).strip()
-            if unit and unit != "active":
-                entries.append(("firewall-unit", unit))
-            entries.extend(("answers-publicly", str(port)) for port in record.get("answered_publicly") or ())
-            if entries:
-                found[connection_ref] = tuple(entries)
+    for _snapshot, record in last_held(HostPerimeterRecord, connected=True):
+        if not record.connection_ref:
+            continue
+        entries: list[tuple[str, str]] = []
+        if unchecked := perimeter_unchecked(record):
+            entries.append(("perimeter-unchecked", unchecked))
+        if record.firewall_unit not in ("", "active"):
+            entries.append(("firewall-unit", record.firewall_unit))
+        entries.extend(("answers-publicly", str(port)) for port in record.answered_publicly)
+        if entries:
+            found[record.connection_ref] = tuple(entries)
     return found
 
 
@@ -110,10 +100,9 @@ def _tailnet_reach() -> tuple[set[str], set[str]]:
 
     addresses: set[str] = set()
     routes: set[str] = set()
-    for snapshot in _inventory_of(TAILNET_KIND):
-        for record in snapshot.records:
-            addresses.update(str(item) for item in record.get("addresses") or ())
-            routes.update(str(route) for route in record.get("enabled_routes") or () if str(route) not in EXIT_ROUTES)
+    for _snapshot, device in last_held(TailnetDeviceRecord, connected=True):
+        addresses.update(device.addresses)
+        routes.update(route for route in device.enabled_routes or () if route not in EXIT_ROUTES)
     return addresses, routes
 
 
@@ -121,11 +110,10 @@ def _resolvers_off(addresses: set[str]) -> list[str]:
     """The global resolvers the tailnet's DNS reading names that are no device's address."""
 
     return [
-        str(address)
-        for snapshot in _inventory_of("tailscale.dns")
-        for record in snapshot.records
-        for address in record.get("nameservers") or ()
-        if parse_ip(str(address)) is not None and str(address) not in addresses
+        address
+        for _snapshot, record in last_held(TailnetDnsRecord, connected=True)
+        for address in record.nameservers
+        if parse_ip(address) is not None and address not in addresses
     ]
 
 

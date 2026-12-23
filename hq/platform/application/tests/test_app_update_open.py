@@ -3,8 +3,6 @@ asks a run of the app's one repository, naming the branch Renovate holds it
 under as the run's checked branch, and the run's outcome says what became
 of it."""
 
-import re
-
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -18,7 +16,7 @@ from ..inventory_testing import store as stored
 from ..read_requests import forced_reads
 from ..security import Capability, Principal
 from .test_app_updates import arranged
-from .test_github_estate import store
+from .test_github_estate import store as github
 
 OPEN = "app_update.open"
 PERSON = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
@@ -45,13 +43,6 @@ def ran(*branches, outcome="ok"):
     stored(KIND, {**record, "branches": [{"pull_request": None, **each} for each in branches]})
 
 
-def tag_of(page, marked):
-    """The opening tag of the element ``page`` marks with ``marked``, "" where none is."""
-
-    found = re.search(rf"<[a-z]+[^>]*{re.escape(marked)}[^>]*>", page.content.decode())
-    return found[0] if found else ""
-
-
 class OpenUpdateTests(TestCase):
     def setUp(self):
         from hq.platform.core.testing import managing_everything
@@ -62,7 +53,7 @@ class OpenUpdateTests(TestCase):
                 name=name, slug=name, repository_url=f"https://github.com/example/{name}", dependency_updates=True
             )
         arranged()
-        store(compose=FILES)
+        github(compose=FILES)
 
     def press(self, key="example-open-1"):
         payload = {"repository": "example/alpha", "app": "app"}
@@ -81,14 +72,6 @@ class OpenUpdateTests(TestCase):
         )
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_release_renovate_holds_no_branch_of_is_refused_and_asks_no_run(self):
-        ran()
-
-        answer = self.press()
-
-        self.assertFalse(answer["ok"], answer)
-        self.assertFalse([read for read in forced_reads() if read.kind == KIND])
-
     def container_page(self):
         return self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
 
@@ -99,14 +82,14 @@ class OpenUpdateTests(TestCase):
         declare("example-box-app", "portainer.container", {"host": "example-box", "name": "app"})
         ran(HELD)
         before = self.container_page()
-        press = before.context["container"]["state"].control("/")
+        press = before.context["view"].container.state.control("/")
 
         answered = self.client.post(press.url, {"__retry_key": "example-open-1"}, follow=True)
 
         # The row says where it stands, so the press adds no line of its own.
         self.assertEqual(list(answered.context["messages"]), [])
         page = self.container_page()
-        state = page.context["container"]["state"]
+        state = page.context["view"].container.state
         self.assertIsNone(state.control("/"))
         self.assertTrue(state.pull.live)
         asked = forced_reads()

@@ -152,12 +152,25 @@ func LockKey(key string) string {
 	return key
 }
 
-// tailnetLock is tailnet lock as this machine's daemon states it. A daemon
-// that does not answer is a failed read, never an empty lock.
-func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLockRecord, error) {
-	answer, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/tka/status")
+// tailnetAnswer is what this machine's tailnet daemon answers at path. A host
+// with no daemon has none; one whose daemon is stopped, or does not answer as
+// it should, is a failed read of what it says, never of no tailnet.
+func (c *Controller) tailnetAnswer(ctx context.Context, path, what string) ([]byte, error) {
+	answer, err := Tailnet(ctx, c.Tailscaled, path)
+	if unreached, ok := errors.AsType[*net.OpError](err); ok && unreached.Op == "dial" && !enabled(c.TailscaledUnit) {
+		return nil, errNotHere
+	}
 	if err != nil {
-		return nil, fmt.Errorf("the tailnet daemon did not say its lock status: %w", err)
+		return nil, fmt.Errorf("the tailnet daemon did not say its %s: %w", what, err)
+	}
+	return answer, nil
+}
+
+// tailnetLock is tailnet lock as this machine's daemon states it.
+func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLockRecord, error) {
+	answer, err := c.tailnetAnswer(ctx, "/localapi/v0/tka/status", "lock status")
+	if err != nil {
+		return nil, err
 	}
 	var status tailnetLockStatus
 	if err := json.Unmarshal(answer, &status); err != nil {
@@ -246,15 +259,11 @@ func (node *tailnetNode) record(login string) runtime.TailscaleDeviceRecord {
 }
 
 // tailnetDevices is the tailnet as this machine's daemon states it, this
-// machine first. A host with no daemon has none; one whose daemon does not
-// answer as it should is a failed read, never an empty tailnet.
+// machine first.
 func (c *Controller) tailnetDevices(ctx context.Context) ([]runtime.TailscaleDeviceRecord, error) {
-	answer, err := Tailnet(ctx, c.Tailscaled, "/localapi/v0/status")
-	if unreached, ok := errors.AsType[*net.OpError](err); ok && unreached.Op == "dial" {
-		return nil, errNotHere
-	}
+	answer, err := c.tailnetAnswer(ctx, "/localapi/v0/status", "status")
 	if err != nil {
-		return nil, fmt.Errorf("the tailnet daemon did not say its status: %w", err)
+		return nil, err
 	}
 	var status struct {
 		Self *tailnetNode           `json:"Self"`
@@ -328,10 +337,14 @@ var (
 // firewall is whether the firewall requires HQ's port to arrive on the
 // tailnet interface, distilled from the input chain: one boolean and the
 // rule behind it, where the ruleset is a map of every way into the machine.
+// A chain that cannot be listed is no firewall only where no unit loads one.
 func (c *Controller) firewall(ctx context.Context) ([]runtime.HostFirewallRecord, error) {
 	chain, err := c.Command(ctx, "nft", "list", "chain", "inet", "host_filter", "input").Output()
-	if err != nil {
+	if err != nil && !enabled(c.NftablesUnit) {
 		return nil, errNotHere
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the firewall's input chain could not be read: %w", err)
 	}
 	return []runtime.HostFirewallRecord{ReadFirewall(chain, c.Now())}, nil
 }
