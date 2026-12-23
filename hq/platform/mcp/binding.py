@@ -14,7 +14,7 @@ from django.conf import settings
 from pydantic import BaseModel, ValidationError
 from pydantic_core import InitErrorDetails
 
-from hq.platform.application import agent_admission
+from hq.platform.application import agent_admission, automation_adoption
 from hq.platform.application.access import ANYONE
 from hq.platform.application.input_errors import misnamed, takes
 from hq.platform.application.moments import Span
@@ -78,12 +78,17 @@ class Tool:
 
         return self.requires.admits(principal)
 
+    def _admit(self) -> None:
+        # Served from the procedures adopted now, whichever process adopted them.
+        automation_adoption.catch_up()
+        self.requires.check(current_principal())
+
     async def call(self, arguments: Mapping[str, Any]) -> Any:
         """The handler's answer, once the caller is one ``requires`` admits and
         the arguments pass its model, whose refusal never quotes the input, or
         the refusal for one that ran too long."""
 
-        self.requires.check(current_principal())
+        await sync_to_async(self._admit)()
         try:
             bound = self.arguments.model_validate(dict(arguments))
         except ValidationError as exc:

@@ -1,7 +1,7 @@
 package providers
 
 import (
-	"errors"
+	"strings"
 	"testing"
 )
 
@@ -58,24 +58,17 @@ volumes:
 }
 
 func TestComposeEditRefusesWhatItCannotSay(t *testing.T) {
-	for _, test := range []struct {
-		name, file, service, set string
-		remove                   []string
-		want                     error
+	for name, test := range map[string]struct {
+		file, set, remove, want string
 	}{
-		{"a service the file does not declare", composeBefore, "worker", "user: \"1000:1000\"", nil, errNoService},
-		{"a service written as a flow mapping", "services:\n  app: {image: example/app}\n", "app", "user: \"1\"", nil, errNoService},
-		{"a service with a key that is not a string", "services:\n  app:\n    image: example/app\n    1: x\n", "app", "user: \"1\"", nil, errNoService},
-		{"an edit the file already holds", composeBefore, "app", "user: \"0:0\"", nil, errUnchanged},
-		{"a key it removes the service lacks", composeBefore, "app", "", []string{"network_mode"}, errUnchanged},
+		"a service written as a flow mapping":       {"services:\n  app: {image: example/app}\n", "user: \"1\"", "", errNoService.Error()},
+		"a service with a key that is not a string": {"services:\n  app:\n    image: example/app\n    1: x\n", "user: \"1\"", "", errNoService.Error()},
+		"an edit the file already holds":            {composeBefore, "user: \"0:0\"", "", errUnchanged.Error()},
+		"a key it removes the service lacks":        {composeBefore, "", "network_mode", errUnchanged.Error()},
+		"a key both set and removed":                {composeBefore, "user: \"1\"", "user", "both set and removed"},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := composeEdit([]byte(test.file), test.service, test.set, test.remove); !errors.Is(err, test.want) {
-				t.Errorf("err %v, want %v", err, test.want)
-			}
-		})
-	}
-	if _, err := composeEdit([]byte(composeBefore), "app", "user: \"1\"", []string{"user"}); err == nil {
-		t.Error("a key both set and removed is refused")
+		if _, err := composeEdit([]byte(test.file), "app", test.set, []string{test.remove}); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want %s", name, err, test.want)
+		}
 	}
 }

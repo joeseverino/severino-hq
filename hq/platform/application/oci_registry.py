@@ -7,14 +7,13 @@ than a controller. Every host here is named by someone else, so each request is
 checked before it is made (docs/Derived-Facts.md#containers-and-images).
 """
 
-import json
 import re
 import urllib.parse
 from typing import Any
 
 import httpx2
 
-from .http_read import UNREACHABLE, fetch
+from .http_read import Answer, OutsideService
 from .images import DOCKER_HUB, ImageRef
 from .reach import public_host
 from .url_query import with_query
@@ -46,6 +45,9 @@ class RegistryPrivate(RegistryReadError):
     def of(cls, image: ImageRef) -> RegistryPrivate:
         # The fact alone: the refusal's status adds nothing a reader acts on.
         return cls(f"The registry keeps {image.name} private")
+
+
+REGISTRY = OutsideService("the registry", RegistryReadError)
 
 
 def _checked(request: httpx2.Request) -> None:
@@ -204,46 +206,31 @@ def _get(
     method: str = "GET",
     limit: int = MAX_RESPONSE_BYTES,
 ) -> tuple[dict[str, Any], httpx2.Response, str]:
-    response, body = _request(f"https://{host}{path}", token, accept, method, limit)
-    challenge = response.headers.get("WWW-Authenticate", "") or ""
-    if response.status_code == 401 and not token and challenge.lower().startswith("bearer"):
+    answer = _request(f"https://{host}{path}", token, accept, method, limit)
+    challenge = answer.response.headers.get("WWW-Authenticate", "") or ""
+    if answer.response.status_code == 401 and not token and challenge.lower().startswith("bearer"):
         token = _anonymous_token(challenge, image)
-        response, body = _request(f"https://{host}{path}", token, accept, method, limit)
-    if not response.is_success:
-        raise RegistryReadError(f"The registry returned HTTP {response.status_code} for {image.name}.")
-    return ({} if method == "HEAD" else _json(body, limit)), response, token
+        answer = _request(f"https://{host}{path}", token, accept, method, limit)
+    if not answer.response.is_success:
+        raise RegistryReadError(f"The registry returned HTTP {answer.response.status_code} for {image.name}.")
+    return ({} if method == "HEAD" else answer.json_object()), answer.response, token
 
 
 def _request(
     url: str, token: str, accept: str = "application/json", method: str = "GET", limit: int = MAX_RESPONSE_BYTES
-) -> tuple[httpx2.Response, bytes]:
+) -> Answer:
     headers = {"Accept": accept}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    try:
-        return fetch(
-            method,
-            url,
-            headers=headers,
-            timeout=TIMEOUT_SECONDS,
-            limit=limit,
-            follow_redirects=True,
-            on_request=(_checked,),
-        )
-    except UNREACHABLE as exc:
-        raise RegistryReadError(f"Could not reach the registry: {exc}") from exc
-
-
-def _json(body: bytes, limit: int) -> dict[str, Any]:
-    if len(body) > limit:
-        raise RegistryReadError("The registry's answer was too large.")
-    try:
-        found = json.loads(body)
-    except ValueError as exc:
-        raise RegistryReadError("The registry's answer was not JSON.") from exc
-    if not isinstance(found, dict):
-        raise RegistryReadError("The registry's answer was not a JSON object.")
-    return found
+    return REGISTRY.ask(
+        url,
+        method=method,
+        headers=headers,
+        timeout=TIMEOUT_SECONDS,
+        limit=limit,
+        follow_redirects=True,
+        on_request=(_checked,),
+    )
 
 
 def _anonymous_token(challenge: str, image: ImageRef) -> str:
@@ -253,10 +240,10 @@ def _anonymous_token(challenge: str, image: ImageRef) -> str:
         raise RegistryReadError(f"The registry offers no anonymous access to {image.name}.")
     query = {"service": fields.get("service", ""), "scope": f"repository:{image.repository}:pull"}
     url = with_query(realm, {key: value for key, value in query.items() if value})
-    response, raw = _request(url, "")
-    if not response.is_success:
+    answer = _request(url, "")
+    if not answer.response.is_success:
         raise RegistryPrivate.of(image)
-    body = _json(raw, MAX_RESPONSE_BYTES)
+    body = answer.json_object()
     token = str(body.get("token") or body.get("access_token") or "")
     if not token:
         raise RegistryReadError(f"The registry gave no anonymous token for {image.name}.")

@@ -5,7 +5,6 @@ with a Cloudflare Access service token, and reflects it locally, as the GitHub
 metadata refresh reflects a repo's `last_push_at`. Idempotent, keyed by slug.
 """
 
-import json
 from urllib.parse import urlsplit
 
 import httpx2
@@ -14,12 +13,15 @@ from django.utils.text import Truncator
 
 from hq.domains.content.models import TOPIC_LENGTH, ContentItem
 from hq.domains.projects.models import Project
-from hq.platform.application.http_read import UNREACHABLE, fetch, redirect_target
+from hq.platform.application.http_read import OutsideService, redirect_target
 from hq.platform.application.moments import moment
 
 
 class ContentSyncError(RuntimeError):
     """Raised when the content index cannot be fetched or is malformed."""
+
+
+INDEX = OutsideService("the content index", ContentSyncError)
 
 
 def _parse_date(value):
@@ -57,26 +59,17 @@ def fetch_content_index(url: str | None = None, timeout: int = 10) -> object:
     if client_id and client_secret:
         headers["CF-Access-Client-Id"] = client_id
         headers["CF-Access-Client-Secret"] = client_secret
-    try:
-        response, raw = fetch(
-            "GET",
-            url,
-            headers=headers,
-            timeout=timeout,
-            limit=MAX_INDEX_BYTES,
-            follow_redirects=True,
-            on_response=(_same_origin_redirects,),
-        )
-    except UNREACHABLE as exc:
-        raise ContentSyncError(f"Content index fetch failed: {exc}") from exc
-    if not response.is_success:
-        raise ContentSyncError(f"Content index HTTP {response.status_code}")
-    if len(raw) > MAX_INDEX_BYTES:
-        raise ContentSyncError("Content index is larger than an index can be.")
-    try:
-        return json.loads(raw.decode())
-    except ValueError as exc:
-        raise ContentSyncError(f"Content index fetch failed: {exc}") from exc
+    answer = INDEX.ask(
+        url,
+        headers=headers,
+        timeout=timeout,
+        limit=MAX_INDEX_BYTES,
+        follow_redirects=True,
+        on_response=(_same_origin_redirects,),
+    )
+    if not answer.response.is_success:
+        raise ContentSyncError(f"Content index HTTP {answer.response.status_code}")
+    return answer.json()
 
 
 def index_project() -> Project | None:

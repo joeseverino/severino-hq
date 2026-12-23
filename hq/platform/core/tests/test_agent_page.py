@@ -14,7 +14,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import agent_access, denials, pocket_id_manager, roles
 from hq.platform.application.capability_policy import Rule, field_name
 from hq.platform.application.linked_accounts import SIGN_IN
-from hq.platform.application.markup_testing import all_elements, select, within
+from hq.platform.application.markup_testing import all_elements, press, select, within
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, agent_grant, agent_grantable
@@ -177,26 +177,14 @@ class AgentDeviceTests(TestCase):
     def asked(self):
         return [prompt.attrs["data-prompt"] for prompt in select(self.page(), "data-prompt")]
 
-    def press(self, device, sends):
-        """Press the button on the device's row or prompt that sends ``sends``, as a browser would."""
-
-        page = self.page()
-        inside = [
-            element
-            for attribute, value in (("id", f"device-{device.pk}"), ("data-prompt", f"device-{device.pk}"))
-            for element in within(page, attribute, value)
-        ]
-        button = next(each for each in inside if each.tag == "button" and each.attrs.get("name") == sends)
-        form = next(each for each in reversed(button.ancestors) if each.tag == "form")
-        held = [each for each in inside if each.tag == "input" and form in each.ancestors]
-        sent = {each.attrs["name"]: each.attrs.get("value", "") for each in (*held, button) if each.attrs.get("name")}
-        return self.client.post(form.attrs["action"], sent)
+    def press(self, device, sends, *, on="id"):
+        return press(self.client, self.page(), on, f"device-{device.pk}", sends)
 
     def test_a_device_waiting_for_the_reader_asks_until_approved_and_its_block_is_undone(self):
         device = self.device(whose=self.person)
         self.assertEqual(self.asked(), [f"device-{device.pk}"])
 
-        self.press(device, "approved")
+        self.press(device, "approved", on="data-prompt")
         device.refresh_from_db()
         self.assertEqual((device.approved_by, self.standing(device), self.asked()), (self.person, "approved", []))
 

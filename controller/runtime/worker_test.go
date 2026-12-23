@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type bridgeCall struct {
@@ -209,35 +210,11 @@ func (observing) Glance(context.Context, GlancePlan) (GlanceObservations, error)
 	return GlanceObservations{{PanelID: GlancePanelIDInfrastructure}, {PanelID: GlancePanelIDWeather}}, nil
 }
 
-// Every observation is returned with the as_of of the plan it answers, which
-// is how HQ tells a request the reading began after from one made during it.
-func TestGlanceObservationsCarryTheirPlansMoment(t *testing.T) {
-	w, b, p := newWorker()
-	w.Providers = observing{p}
-	asOf := "2026-01-02T03:04:05.000006+00:00"
-	b.Responses["glance-plan"] = GlancePlan{OK: true, Panels: []GlancePanelID{GlancePanelIDInfrastructure, GlancePanelIDWeather}, AsOf: asOf}
-	if code, err := w.Glances(t.Context()); code != 0 || err != nil {
-		t.Fatalf("%d %v", code, err)
-	}
-	var reported GlanceObservations
-	for _, c := range b.Calls {
-		if c.Action == "glance" {
-			reported = c.Payload.(GlanceObservations)
-		}
-	}
-	if len(reported) != 2 {
-		t.Fatalf("reported %v", reported)
-	}
-	for _, observation := range reported {
-		if observation.AsOf != asOf {
-			t.Errorf("%v", observation)
-		}
-	}
-}
-
 // A glance pass reads again while HQ still waits on a panel, which after a
 // reported reading is a request made during it, and a bounded number of
 // times. It asks HQ for nothing else, and a report HQ refused is not repeated.
+// Every observation carries the as_of of the plan it answers, which is how HQ
+// tells a request the reading began after from one made during it.
 func TestAGlancePassReadsWhileHQWaitsOnAPanel(t *testing.T) {
 	waiting, settled := GlancePlan{Panels: []GlancePanelID{GlancePanelIDInfrastructure}, AsOf: "2026-01-02T03:04:05+00:00"}, GlancePlan{Panels: []GlancePanelID{}}
 	read := []string{"glance-plan", "glance"}
@@ -263,16 +240,24 @@ func TestAGlancePassReadsWhileHQWaitsOnAPanel(t *testing.T) {
 			if code, err := w.Glances(t.Context()); code != tc.code || (err != nil) != (tc.code != 0) || !slices.Equal(b.actions(), tc.want) {
 				t.Errorf("%d %v %v", code, err, b.actions())
 			}
+			for _, call := range b.Calls {
+				reported, _ := call.Payload.(GlanceObservations)
+				if call.Action == "glance" && len(reported) != 2 || slices.ContainsFunc(reported, func(o GlanceObservation) bool { return o.AsOf != waiting.AsOf }) {
+					t.Errorf("reported %+v for the plan of %s", reported, waiting.AsOf)
+				}
+			}
 		})
 	}
 }
 
 // A pass sweeps after its work whatever became of it, stops its queue at the
-// first operation that failed, and exits as the work did.
+// first operation that failed, and exits as the work did. What it reports is
+// cut to what HQ takes.
 func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 	sweep := []string{"sweep-due", "connections", "inventory", "analytics", "schedule"}
 	two := []Pending{pending("first"), pending("second")}
 	unavailable := errors.New("report unavailable")
+	long := func(text string) bool { return utf8.RuneCountInString(text) > ReportTextLimit }
 	for name, tc := range map[string]struct {
 		pending           []Pending
 		refused, unheard  error
@@ -280,7 +265,7 @@ func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 		before, afterward []string
 	}{
 		"nothing to do":      {nil, nil, nil, 0, []string{"claim"}, []string{"claim", "steps"}},
-		"a provider refused": {two, &ProviderError{Message: "Provider refused.", Status: Object{"partial": true}}, nil, 1, []string{"claim", "report"}, []string{"steps"}},
+		"a provider refused": {two, &ProviderError{Message: strings.Repeat("é", ReportTextLimit+50), Status: Object{"partial": true}}, nil, 1, []string{"claim", "report"}, []string{"steps"}},
 		"a report not taken": {two, nil, unavailable, 1, []string{"claim", "report"}, []string{"steps"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -294,7 +279,8 @@ func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 				t.Error("the snapshot outlived its sweep")
 			}
 			for _, call := range b.Calls {
-				if report, ok := call.Payload.(ControllerReport); ok && (report.Success != (tc.refused == nil) || report.ObservedGeneration != 7) {
+				if report, ok := call.Payload.(ControllerReport); ok && (report.Success != (tc.refused == nil) || report.ObservedGeneration != 7 ||
+					long(report.Message) || slices.ContainsFunc(report.Conditions, func(c Condition) bool { return long(c.Message) })) {
 					t.Errorf("reported %+v", report)
 				}
 			}
@@ -401,23 +387,20 @@ func TestQueueIsBoundedBeforeAndAfterSweep(t *testing.T) {
 }
 func TestNetworkFailureIsRetriedAndOnlyPartialOutageForgiven(t *testing.T) {
 	bad := ConnectionRecord{ConnectionRef: "a", OK: false, Failure: "network", Detail: "no answer", Probed: true}
-	good := ConnectionRecord{ConnectionRef: "b", OK: true, Probed: true}
+	good, recovered := ConnectionRecord{ConnectionRef: "b", OK: true, Probed: true}, ConnectionRecord{ConnectionRef: "a", OK: true, Probed: true}
 	refused := ConnectionRecord{ConnectionRef: "c", OK: false, Failure: "credential", Probed: true}
 	for _, tc := range []struct {
 		name        string
 		rounds      [][]ConnectionRecord
 		code, calls int
 	}{
-		{"recovered", [][]ConnectionRecord{{bad}, {good}}, 0, 2},
+		{"recovered", [][]ConnectionRecord{{bad}, {recovered}}, 0, 2},
 		{"partial", [][]ConnectionRecord{{bad, good}, {bad, good}}, 0, 2},
 		{"total", [][]ConnectionRecord{{bad}, {bad}}, 1, 2},
 		{"credential", [][]ConnectionRecord{{refused, good}}, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, p := newWorker()
-			if tc.name == "recovered" {
-				tc.rounds[1] = []ConnectionRecord{{ConnectionRef: "a", OK: true, Probed: true}}
-			}
 			p.Rounds = tc.rounds
 			code, err := w.Run(t.Context(), false)
 			if err != nil || code != tc.code || p.ProbeCalls != tc.calls {
@@ -463,10 +446,15 @@ func TestASealedValueThatDoesNotOpenFailsOnlyItsAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	unlent, err := NewOpener("")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, opener := range map[string]Unsealer{
-		"no seed for its key": empty,
-		"no keys lent":        nil,
-		"keys unreadable":     Unopenable{Err: errors.New("the sealing keys could not be read")},
+		"no directory of keys": unlent,
+		"no seed for its key":  empty,
+		"no keys lent":         nil,
+		"keys unreadable":      Unopenable{Err: errors.New("the sealing keys could not be read")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, b, p, v := sealedPending(t)

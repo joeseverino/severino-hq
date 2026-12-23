@@ -159,7 +159,7 @@ func (r *Registry) githubApp(c githubConnection) (GitHubApp, error) {
 	if err != nil {
 		return GitHubApp{}, err
 	}
-	key, err := readSigningKey(path)
+	key, err := r.appKey(path)
 	if err != nil {
 		return GitHubApp{}, &ProviderError{Message: "the signing key for " + c.ref + " cannot be read"}
 	}
@@ -173,6 +173,30 @@ func (r *Registry) githubJWT(_ context.Context, c githubConnection) (string, err
 		return "", err
 	}
 	return app.jwt(r.Now())
+}
+
+// appKeyFile is a key this controller has read, and the file it was read from.
+type appKeyFile struct {
+	file os.FileInfo
+	key  *rsa.PrivateKey
+}
+
+// appKey is the key at path, read again only once the file there is another:
+// the renderer replaces it whole, and it is told apart before it is read.
+func (r *Registry) appKey(path string) (*rsa.PrivateKey, error) {
+	file, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	held, _ := r.appKeys.Load(path)
+	if held, ok := held.(appKeyFile); ok && os.SameFile(held.file, file) && held.file.ModTime().Equal(file.ModTime()) {
+		return held.key, nil
+	}
+	key, err := readSigningKey(path)
+	if err == nil {
+		r.appKeys.Store(path, appKeyFile{file, key})
+	}
+	return key, err
 }
 
 // readSigningKey is the RSA key a PKCS#8 PEM file holds, as the secrets

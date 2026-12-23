@@ -402,6 +402,19 @@ func planned(pass *githubPass) string {
 	return strings.ReplaceAll(string(plan), `Z"`, `+00:00"`)
 }
 
+// settled is the estate once HQ holds what it answers of example/app and reads
+// it in full again: as it is, then with its updates left to another.
+func settled(t *testing.T) []*estate {
+	updated, plain := newEstate(t), newEstate(t)
+	pass := updated.controller().githubRepositories(t.Context())
+	for _, e := range []*estate{updated, plain} {
+		e.declare([]byte(`{"github_repositories":` + planned(&pass) + `}`))
+		e.declared.GithubRepositories.Held[0].Fingerprint = ""
+	}
+	plain.declared.DependencyUpdates.Owners = []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/shared"}}}
+	return []*estate{updated, plain}
+}
+
 // A read spends on what moved, not on how many pull requests are open: each
 // stays under the round's ceiling, whatever its open pull requests and their
 // failing jobs number, a job's why is asked once, and once HQ holds what
@@ -421,7 +434,10 @@ func TestARepositoryReadSpendsInProportionToWhatChanged(t *testing.T) {
 			if i == 0 {
 				first[size] = spent
 			}
-			pass, settled[size] = read, spent
+			before := settled[[2]int{0, 0}]
+			if pass, settled[size] = read, spent; spent == before {
+				break
+			}
 		}
 		if settled[size] != settled[[2]int{0, 0}] {
 			t.Errorf("%v: once HQ holds what was read, a read spent %d, a repository with no pull requests %d", size, settled[size], settled[[2]int{0, 0}])

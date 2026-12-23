@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -47,26 +48,14 @@ func (r *Registry) runAction(ctx context.Context, kind runtime.ResourceKind, act
 	return handler(ctx, spec, observed, apply)
 }
 
+// An action is refused a spec with a member the contract does not name, never
+// run without it.
 func TestActionsDecodeOnceAtTheBoundary(t *testing.T) {
 	r := New(runtime.Environment{}, supplied(), nil)
-	ctx := t.Context()
-	bad := Object{"consumers": "not a list"}
-	if res, err := r.runAction(ctx, runtime.ResourceKindTLSCertificate, "renew", bad, nil, false); err != nil || !res.Changed {
-		t.Fatalf("a renewal plan answers without reading the spec: %v %+v", err, res)
-	}
-	for _, action := range []struct {
-		kind runtime.ResourceKind
-		name string
-	}{{runtime.ResourceKindTLSCertificate, "renew"}, {runtime.ResourceKindTLSCertificate, "reconcile"}, {runtime.ResourceKindTLSUploadedCertificate, "delete"}} {
-		_, err := r.runAction(ctx, action.kind, action.name, bad, nil, true)
-		if err == nil || err.Error() != certificateSpecInvalid {
-			t.Errorf("%s/%s: %v", action.kind, action.name, err)
+	for key := range r.actions {
+		_, err := r.runAction(t.Context(), key.kind, key.action, Object{"unnamed": 7}, nil, true)
+		if err == nil || !strings.Contains(err.Error(), "unnamed") && err.Error() != certificateSpecInvalid {
+			t.Errorf("%v: %v", key, err)
 		}
-	}
-	if _, err := r.runAction(ctx, runtime.ResourceKindAdGuardRewrite, "reconcile", Object{"domain": 5}, nil, true); err == nil {
-		t.Error("an AdGuard spec that does not decode is refused with the decoder's error")
-	}
-	if _, err := decodePayload[runtime.NPMProxyHostSpec](Object{"unnamed": 7}); err == nil {
-		t.Error("a member the contract does not name is refused, never dropped")
 	}
 }

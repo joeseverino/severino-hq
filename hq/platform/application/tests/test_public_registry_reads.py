@@ -12,7 +12,7 @@ from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailabl
 from hq.platform.application.inventory_testing import store
 
 from ..images import affected
-from ..osv import OSVReadError, finding, matches, query_of
+from ..osv import finding, matches, query_of
 from ..public_registry import read_upstream, wanted_images
 from .network import Response, answering
 
@@ -148,11 +148,8 @@ class ReadUpstreamTests(SimpleTestCase):
         def unreachable(request):
             raise httpx2.ConnectError("connection refused")
 
-        with answering(unreachable):
-            with self.assertRaises(LookupUnavailable):
-                read_upstream("example/app")
-            with self.assertRaisesMessage(OSVReadError, "Could not reach OSV"):
-                matches(["pkg:npm/a@1"])
+        with answering(unreachable), self.assertRaises(LookupUnavailable):
+            read_upstream("example/app")
 
 
 class MatchTests(SimpleTestCase):

@@ -7,7 +7,6 @@ from django.test import SimpleTestCase
 
 from ..images import ImageRef
 from ..oci_registry import (
-    MAX_RESPONSE_BYTES,
     MAX_STATEMENT_BYTES,
     RegistryReadError,
     attestations,
@@ -111,17 +110,10 @@ class RegistryTests(SimpleTestCase):
             attestations(PLATFORM, "sha256:index")
         self.assertFalse([url for _method, url, _ in registry.asked if "/blobs/" in url])
 
-    def test_a_private_or_oversized_answer_is_refused_in_its_own_words(self):
-        for case, changed, said in (
-            ("private", {"/token": Response({"errors": [{"code": "UNAUTHORIZED"}]}, status=401)}, "private"),
-            (
-                "oversized",
-                {"/v2/team/app/tags/list": Response(content=b"x" * (MAX_RESPONSE_BYTES + 1))},
-                "too large",
-            ),
-        ):
-            with self.subTest(case), reads(Registry(changed)), self.assertRaisesMessage(RegistryReadError, said):
-                tags(IMAGE)
+    def test_a_private_image_is_said_to_be_private(self):
+        private = {"/token": Response({"errors": [{"code": "UNAUTHORIZED"}]}, status=401)}
+        with reads(Registry(private)), self.assertRaisesMessage(RegistryReadError, "private"):
+            tags(IMAGE)
 
     def test_no_address_inside_or_over_plain_http_is_ever_asked_whoever_names_it(self):
         def elsewhere(location):

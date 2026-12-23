@@ -64,8 +64,9 @@ func TestAListIsReadToItsEnd(t *testing.T) {
 					}
 				}
 				said := list == queryLog
-				for name, read := range pagedEstate(t, list, true).sweep(group, nil) {
-					said = said || len(read.told(good[name])) > 0
+				endless := pagedEstate(t, list, true)
+				for _, s := range group {
+					said = said || len(endless.sweep([]subject{s}, nil)[s.name].told(good[s.name])) > 0
 				}
 				if !said {
 					t.Errorf("%s never ends, and nothing says so", list)
@@ -106,8 +107,7 @@ func pageOf(request string) (list, page string, paged bool) {
 	return list, "", list == queryLog || asked.Has("list-type") && !asked.Has("max-keys") || strings.HasSuffix(list, "/registrations")
 }
 
-// morePages is a page its provider says another follows: full of what the
-// estate gave for a list with no end, and otherwise of nothing HQ reads.
+// morePages is a page its provider says another follows, full of nothing HQ reads.
 func morePages(t *testing.T, list string, given []byte, endless bool) []byte {
 	t.Helper()
 	if strings.Contains(list, " r2.") {
@@ -121,24 +121,19 @@ func morePages(t *testing.T, list string, given []byte, endless bool) []byte {
 	if list == queryLog {
 		size = adguardQueryPage
 	}
-	full := func(items any, unread Object) []any {
-		if item := items.([]any)[0]; endless {
-			return slices.Repeat([]any{item}, size)
-		}
-		return slices.Repeat([]any{unread}, size)
-	}
+	full := func(unread Object) []any { return slices.Repeat([]any{unread}, size) }
 	switch page := page.(type) {
 	case []any: // GitHub's installations, each of which HQ reads
 		if endless {
-			given, _ = json.Marshal(full(page, nil))
+			given, _ = json.Marshal(full(nil))
 		}
 		return given
 	case map[string]any:
 		switch {
 		case page["repositories"] != nil:
-			page["repositories"] = full(page["repositories"], Object{"full_name": ""})
+			page["repositories"] = full(Object{"full_name": ""})
 		case page["data"] != nil:
-			page["data"] = full(page["data"], Object{"time": page["oldest"], "question": Object{"name": "elsewhere.example.net"}})
+			page["data"] = full(Object{"time": page["oldest"], "question": Object{"name": "elsewhere.example.net"}})
 		default:
 			page["result_info"] = Object{"total_pages": 1_000_000, "cursor": "next"}
 			if !endless {

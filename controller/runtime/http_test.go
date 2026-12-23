@@ -3,52 +3,45 @@ package runtime
 import (
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestRedirectDropsCredentialsOnSameOriginRead(t *testing.T) {
-	seen := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/first" {
-			if r.Header.Get("Authorization") != "Bearer example" {
-				t.Error("initial credential missing")
-			}
-			http.Redirect(w, r, "/last", http.StatusFound)
-			return
-		}
-		seen = true
-		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
-			t.Error("redirect received credentials")
-		}
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer server.Close()
-	h := &HTTPClient{}
-	_, err := h.Request(t.Context(), server.URL+"/first", "GET", map[string]string{"Authorization": "Bearer example", "X-Api-Key": "example"}, nil)
-	if err != nil || !seen {
-		t.Fatalf("%v reached=%v", err, seen)
-	}
-}
-func TestRedirectRefusesDifferentOriginAndAllWrites(t *testing.T) {
+// A redirect is followed for a read, on the host asked, without the headers
+// the request carried: one to another host is refused, and so is any write's.
+func TestOnlyAReadIsRedirectedAndOnlyOnItsOwnHostWithNoCredential(t *testing.T) {
 	for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
-		t.Run(method, func(t *testing.T) {
-			landed := false
-			target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { landed = true }))
-			defer target.Close()
-			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
-			}))
-			defer origin.Close()
-			_, err := (&HTTPClient{}).Request(t.Context(), origin.URL, method, nil, nil)
-			var provider *ProviderError
-			if landed || !errors.As(err, &provider) || provider.Failure != "address" {
-				t.Fatalf("landed=%v error=%v", landed, err)
+		for _, elsewhere := range []bool{false, true} {
+			var landed http.Header
+			last := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				landed = r.Header.Clone()
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			})
+			other := httptest.NewServer(last)
+			to := "/last"
+			if elsewhere {
+				to = other.URL + to
 			}
-		})
+			routes := http.NewServeMux()
+			routes.Handle("/first", http.RedirectHandler(to, http.StatusTemporaryRedirect))
+			routes.Handle("/last", last)
+			asked := httptest.NewServer(routes)
+			_, err := (&HTTPClient{}).Request(t.Context(), asked.URL+"/first", method, map[string]string{"Authorization": "Bearer example", "X-Api-Key": "example"}, nil)
+			asked.Close()
+			other.Close()
+			if method == "GET" && !elsewhere {
+				if err != nil || landed == nil || landed.Get("Authorization") != "" || landed.Get("X-Api-Key") != "" {
+					t.Errorf("a read redirected on its own host arrived with %v: %v", landed, err)
+				}
+				continue
+			}
+			if refused, ok := errors.AsType[*ProviderError](err); landed != nil || !ok || refused.Failure != FailureClassAddress {
+				t.Errorf("%s redirected, to another host %t: landed %t, %v", method, elsewhere, landed != nil, err)
+			}
+		}
 	}
 }
 
@@ -102,46 +95,16 @@ func TestMissingCABundleFailsClosed(t *testing.T) {
 	}
 }
 
-// The upload a provider receives for plain names is exactly the documented
-// multipart/form-data framing: each part's disposition, its PEM type, its
-// bytes, in order.
-func TestMultipartIsTheDocumentedFraming(t *testing.T) {
-	parts := Multipart{
+// An upload is read back as the parts that were given, in order, each a PEM
+// file. A name that holds a quote, a backslash or a line break stays inside
+// its own header, so there is no part the caller did not send.
+func TestAnUploadIsReadBackAsItsParts(t *testing.T) {
+	sent := Multipart{
 		{Field: "certificate", Filename: "certificate.pem", Content: []byte("leaf\n")},
-		{Field: "certificate_key", Filename: "certificate_key.pem", Content: []byte("key\n")},
-	}
-	body, contentType, err := parts.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
-		t.Fatalf("content type %q", contentType)
-	}
-	boundary := params["boundary"]
-	want := "--" + boundary + "\r\n" +
-		"Content-Disposition: form-data; name=\"certificate\"; filename=\"certificate.pem\"\r\n" +
-		"Content-Type: application/x-pem-file\r\n\r\n" +
-		"leaf\n\r\n" +
-		"--" + boundary + "\r\n" +
-		"Content-Disposition: form-data; name=\"certificate_key\"; filename=\"certificate_key.pem\"\r\n" +
-		"Content-Type: application/x-pem-file\r\n\r\n" +
-		"key\n\r\n" +
-		"--" + boundary + "--\r\n"
-	if string(body) != want {
-		t.Fatalf("body:\n%q\nwant:\n%q", body, want)
-	}
-}
-
-// A name that holds a quote, a backslash or a line break stays inside its
-// own header: the receiver reads back the names and bytes that were given,
-// and no part the caller did not send.
-func TestMultipartNamesCannotEndTheirHeader(t *testing.T) {
-	hostile := []MultipartFile{
 		{Field: `cert"; filename="other.pem`, Filename: `a"b\c.pem`, Content: []byte("one")},
 		{Field: "key", Filename: "x.pem\"\r\nX-Injected: yes\r\n\r\ninjected", Content: []byte("two")},
 	}
-	var received []MultipartFile
+	var received Multipart
 	var types, injected []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reader, err := r.MultipartReader()
@@ -167,57 +130,28 @@ func TestMultipartNamesCannotEndTheirHeader(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &HTTPClient{}
-	if _, err := client.Request(t.Context(), server.URL, "POST", nil, Multipart(hostile)); err != nil {
+	if _, err := client.Request(t.Context(), server.URL, "POST", nil, sent); err != nil {
 		t.Fatal(err)
 	}
-	if len(received) != len(hostile) {
-		t.Fatalf("received %d parts, sent %d", len(received), len(hostile))
+	if len(received) != len(sent) {
+		t.Fatalf("received %d parts, sent %d", len(received), len(sent))
 	}
-	for i, sent := range hostile {
-		got := received[i]
-		if got.Field != sent.Field || string(got.Content) != string(sent.Content) {
-			t.Errorf("part %d: field %q content %q", i, got.Field, got.Content)
-		}
+	// A line break cannot be carried in a header: it arrives percent-encoded.
+	sent[2].Filename = `x.pem"%0D%0AX-Injected: yes%0D%0A%0D%0Ainjected`
+	if !reflect.DeepEqual(received, sent) {
+		t.Errorf("received %q, sent %q", received, sent)
+	}
+	for i := range sent {
 		if types[i] != partContentType || injected[i] != "" {
 			t.Errorf("part %d: content type %q, injected header %q", i, types[i], injected[i])
 		}
-	}
-	if received[0].Filename != `a"b\c.pem` {
-		t.Errorf("filename %q", received[0].Filename)
-	}
-	// A line break cannot be carried in a header: it arrives percent-encoded.
-	if want := `x.pem"%0D%0AX-Injected: yes%0D%0A%0D%0Ainjected`; received[1].Filename != want {
-		t.Errorf("filename %q, want %q", received[1].Filename, want)
-	}
-}
-
-// A download link is followed once and only to https: a link that is not
-// is refused before anything is read from it.
-func TestDownloadFollowsOnlyAnHTTPSLink(t *testing.T) {
-	served := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/logs" {
-			http.Redirect(w, r, "/signed", http.StatusFound)
-			return
-		}
-		served = true
-		_, _ = w.Write([]byte("log"))
-	}))
-	defer server.Close()
-	h := &HTTPClient{}
-	_, err := h.Download(t.Context(), server.URL+"/logs", map[string]string{"Authorization": "Bearer example"}, 1<<10, func(io.Reader) error {
-		t.Error("an http link was read")
-		return nil
-	})
-	if provider, ok := errors.AsType[*ProviderError](err); !ok || provider.Failure != FailureClassAddress || served {
-		t.Fatalf("err %v, served %v", err, served)
 	}
 }
 
 // The host serving a download link gets only the User-Agent, even on the
 // asking host's own name, where Go's client would send its Authorization,
 // and the answer is the asking host's, whose headers say what a rate limit
-// has left.
+// has left. A link that is not https is refused before anything is read.
 func TestADownloadLinkGetsNoHeaderButTheUserAgent(t *testing.T) {
 	var got http.Header
 	signed := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +161,11 @@ func TestADownloadLinkGetsNoHeaderButTheUserAgent(t *testing.T) {
 	defer signed.Close()
 	asking := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Ratelimit-Remaining", "41")
-		http.Redirect(w, r, signed.URL+"/signed", http.StatusFound)
+		link := signed.URL + "/signed"
+		if r.URL.Path == "/plain" {
+			link = strings.Replace(link, "https:", "http:", 1)
+		}
+		http.Redirect(w, r, link, http.StatusFound)
 	}))
 	defer asking.Close()
 	h := &HTTPClient{Transport: signed.Client().Transport}
@@ -244,5 +182,12 @@ func TestADownloadLinkGetsNoHeaderButTheUserAgent(t *testing.T) {
 		if name != "User-Agent" && name != "Accept-Encoding" {
 			t.Errorf("the link's host got %s", name)
 		}
+	}
+	_, err = h.Download(t.Context(), asking.URL+"/plain", nil, 1<<10, func(io.Reader) error {
+		t.Error("an http link was read")
+		return nil
+	})
+	if provider, ok := errors.AsType[*ProviderError](err); !ok || provider.Failure != FailureClassAddress {
+		t.Errorf("an http link: %v", err)
 	}
 }

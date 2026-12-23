@@ -397,7 +397,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		if !apply {
 			return result(true, applied, "Planned", "Pocket ID signs HQ's API's tokens with another algorithm; applying sets "+signing+".", ""), nil
 		}
-		before, since := api.AccessTokenSigningAlg, time.Now().UTC().Format(time.RFC3339)
+		before, since := api.AccessTokenSigningAlg, r.Now().UTC().Format(time.RFC3339)
 		alg := pocketidapi.PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg(signing)
 		written, err := json200(client.PATCHApiAdminApisIDWithResponse(ctx, api.ID, pocketidapi.PATCHApiAdminApisIDJSONRequestBody{AccessTokenSigningAlg: &alg}))
 		if err != nil {

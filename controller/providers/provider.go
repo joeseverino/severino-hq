@@ -185,9 +185,11 @@ type Registry struct {
 	actions  map[actionKey]Action
 	readers  map[string]Reader
 	// turns is where in its provider's turn each kind is read, when not first.
-	turns      map[string]readTurn
-	held       map[string]heldSource
-	probes     map[runtime.ConnectionProvider]Probe
+	turns  map[string]readTurn
+	held   map[string]heldSource
+	probes map[runtime.ConnectionProvider]Probe
+	// appKeys is each GitHub App's signing key read so far, by its file (appKey).
+	appKeys    sync.Map
 	snapshotMu sync.Mutex
 	// githubLedger is what this sweep has spent of each GitHub App
 	// installation's hourly allowance (github_limit.go).
@@ -244,10 +246,7 @@ func mustSpec(kind runtime.ResourceKind, held reflect.Type) {
 	if held.Name() != "" && held.NumField() > 0 && held.Field(0).Anonymous {
 		held = held.Field(0).Type
 	}
-	name := strings.NewReplacer(".", "", "_", "").Replace(string(kind)) + "spec"
-	if strings.ToLower(held.Name()) != name || held.PkgPath() != reflect.TypeFor[runtime.Inventory]().PkgPath() {
-		panic(held.String() + " is not the contract's spec of " + string(kind))
-	}
+	runtime.MustBe(kind, "Spec", held)
 }
 
 // read declares the kind's reader by the type its records are, which is the

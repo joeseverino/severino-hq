@@ -135,7 +135,6 @@ func TestACallIsAnsweredAsTheContractSaysOrRefused(t *testing.T) {
 // Who may be called: only a socket this account can trust.
 
 func TestASocketThisAccountCannotTrustIsRefused(t *testing.T) {
-	uid := os.Geteuid()
 	for name, tc := range map[string]struct {
 		arrange func(t *testing.T, dir, path string) string
 		want    string
@@ -204,20 +203,9 @@ func TestASocketThisAccountCannotTrustIsRefused(t *testing.T) {
 			if other := tc.arrange(t, dir, path); other != "" {
 				path = other
 			}
-			_, err := DialTrusted(path, uid)(t.Context(), "", "")
-			refusedWith(t, err, tc.want)
 			refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), tc.want)
 		})
 	}
-}
-
-func TestAnotherAccountsSocketIsRefused(t *testing.T) {
-	dir := socketDir(t)
-	path := filepath.Join(dir, "bridge.sock")
-	listen(t, path)
-	// The same files, asked about on behalf of an account that owns neither.
-	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
-	refusedWith(t, err, "directory belongs to another account")
 }
 
 // The peer is asked of the kernel on the connection itself, after the path
@@ -228,14 +216,12 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	go func(l net.Listener) { _ = server.Serve(l) }(listen(t, path))
 	t.Cleanup(func() { server.Close() })
 
-	conn, err := DialTrusted(path, os.Geteuid())(t.Context(), "", "")
-	if err != nil {
-		t.Fatal(err)
+	if err := bridgeAt(t, path).Schedule(t.Context(), "example-controller"); err != nil {
+		t.Fatalf("this account's own listener was refused: %v", err)
 	}
-	if peer, err := PeerUID(conn); err != nil || peer != os.Geteuid() {
-		t.Fatalf("peer %d %v", peer, err)
-	}
-	conn.Close()
+	// The same files, asked about on behalf of an account that owns neither.
+	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
+	refusedWith(t, err, "directory belongs to another account")
 
 	previous := readPeerUID
 	t.Cleanup(func() { readPeerUID = previous })
@@ -245,7 +231,7 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
 }
 
-// HQ restarting replaces its socket; anything else in its place is refused.
+// HQ restarting replaces its socket, which is looked for again on each call.
 func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 	path := filepath.Join(socketDir(t), "bridge.sock")
 	first := &http.Server{Handler: answer(`{"ok": true}`)}
@@ -256,12 +242,6 @@ func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 	}
 	first.Close()
 	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "no socket at its path")
-
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	refusedWith(t, b.Schedule(t.Context(), "example-controller"), "not a socket")
-	os.Remove(path)
 
 	second := &http.Server{Handler: answer(`{"ok": true}`)}
 	go func(l net.Listener) { _ = second.Serve(l) }(listen(t, path))

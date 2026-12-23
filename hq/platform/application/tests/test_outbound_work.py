@@ -8,16 +8,19 @@ request that reached it would be refused. The host's own work, offered to
 nobody, is driven through what its units ask for and its cadence.
 """
 
+import json
 import os
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import CommandError, call_command
 from django.http import HttpResponse
 from django.test import (
     RequestFactory,
@@ -104,9 +107,7 @@ class Registry:
         return list(self.listed) if self.listed else None
 
 
-@override_settings(ROOT_URLCONF=__name__)
-@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
-class ComposedExample(TestCase):
+class Composed:
     """The example plugin installed beside whatever the suite already loads."""
 
     def setUp(self):
@@ -134,6 +135,31 @@ class ComposedExample(TestCase):
 
     def press(self, subject="first-note", **extra):
         return self.client.post(self.route, form_keyed({"subject": subject, "next": self.page}), **extra)
+
+
+@override_settings(ROOT_URLCONF=__name__)
+@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
+class ComposedExample(Composed, TestCase):
+    pass
+
+
+@override_settings(ROOT_URLCONF=__name__)
+@modify_settings(INSTALLED_APPS={"append": EXAMPLE})
+class AShellWaitsForItsWorkTests(Composed, TransactionTestCase):
+    def call(self):
+        asked = {"tool": "execute_capability", "arguments": {"name": example.LOOKUP, "target": "first-note"}}
+        output = StringIO()
+        with mock.patch("sys.stdin", StringIO(json.dumps(asked))):
+            call_command("hq_call", stdout=output)
+        return json.loads(output.getvalue())
+
+    def test_hq_call_says_how_the_work_it_started_ended(self):
+        answer = self.call()
+        self.assertEqual((answer["standing"]["state"], answer["result"]["seen"]), ("done", 2))
+
+        self.registry.listed = ()
+        with self.assertRaisesMessage(CommandError, "The registry lists nothing for this note."):
+            self.call()
 
 
 class AnExtensionActionAnswersAtOnceTests(ComposedExample):
@@ -239,15 +265,6 @@ class TheCapabilityIsDerivedTests(ComposedExample):
             held.run()
 
         self.assertEqual(self.registry.asked, ["first-note"])
-
-    def test_a_command_line_waits_for_the_work_because_nothing_outlives_it(self):
-        result = execute_capability(example.LOOKUP, {}, principal=cli_principal(), target="first-note")
-
-        self.assertEqual((result["ok"], result["result"]["seen"]), (True, 2))
-        self.assertEqual(Job.objects.get().state, "succeeded")
-
-        job = run_now(example.LOOKUP, "second-note", principal=cli_principal())
-        self.assertEqual((job.state, self.registry.asked), ("succeeded", ["first-note", "second-note"]))
 
 
 class NothingLiftsTheRuleTests(ComposedExample):

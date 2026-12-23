@@ -5,7 +5,6 @@ import threading
 from datetime import timedelta
 from unittest import mock
 
-from django.contrib.auth.models import AnonymousUser
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
@@ -18,7 +17,7 @@ from hq.platform.application.outbound_work import declared_work
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.request import context as request_context
 from hq.platform.application.resource_operations import enqueue
-from hq.platform.application.security import CONTROLLER_INTERFACE
+from hq.platform.application.security import CONTROLLER_INTERFACE, internal_principal, web_principal
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.audit import ROUTINE_EVENTS, record_event
 from hq.platform.core.bindings import operation_context
@@ -61,7 +60,7 @@ class StartedJobTests(TransactionTestCase):
     def test_it_starts_once_its_request_commits_and_ends_as_its_work_did(self):
         person = operator()
         with transaction.atomic():
-            job = start("example.later", "Later", lambda progress: {"rows": 7}, requested_by=person)
+            job = start("example.later", "Later", lambda progress: {"rows": 7}, principal=web_principal(person))
             # Its thread could not see the row yet.
             self.assertEqual(Job.objects.get(pk=job.pk).state, Job.State.QUEUED)
         self.wait(job)
@@ -69,16 +68,17 @@ class StartedJobTests(TransactionTestCase):
         self.assertEqual((job.state, job.result, job.percent), (Job.State.SUCCEEDED, {"rows": 7}, 100))
         # A worker thread has no request, so the row must be told whose work it was.
         self.assertEqual((job.requested_by, audited(job).user), (person, person))
-        nobody = start("example.nobody", "Nobody", lambda progress: {}, requested_by=AnonymousUser())
+        nobody = start("example.nobody", "Nobody", lambda progress: {}, principal=internal_principal(SCHEDULER))
         self.assertIsNone(self.wait(nobody).requested_by)
 
     def test_two_of_a_kind_never_run_at_once(self):
         gate = threading.Event()
         self.addCleanup(gate.set)
-        first = start("example.solo", "First", lambda progress: gate.wait(5) and {})
-        for begin in (start, run):
-            with self.subTest(begin=begin.__name__), self.assertRaises(RecordConflict):
-                begin("example.solo", "Second", lambda progress: {})
+        first = start(
+            "example.solo", "First", lambda progress: gate.wait(5) and {}, principal=internal_principal(SCHEDULER)
+        )
+        with self.assertRaises(RecordConflict):
+            run("example.solo", "Second", lambda progress: {})
         gate.set()
         self.wait(first)
         self.assertEqual(run("example.solo", "Third", lambda progress: {}).state, Job.State.SUCCEEDED)
@@ -89,7 +89,7 @@ class StartedJobTests(TransactionTestCase):
             self.assertRaises(RuntimeError),
             self.assertLogs("severino.jobs", "ERROR") as logged,
         ):
-            start("example.unstarted", "Unstarted", lambda progress: {})
+            start("example.unstarted", "Unstarted", lambda progress: {}, principal=internal_principal(SCHEDULER))
 
         job = Job.objects.get()
         self.assertEqual(job.state, Job.State.FAILED)

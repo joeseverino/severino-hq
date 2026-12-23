@@ -36353,10 +36353,6 @@
           "message": {
             "$ref": "#/components/schemas/AskedMessage"
           },
-          "result": {
-            "description": "What the work answered, where the call waited for it to end, as a command line does.",
-            "type": "object"
-          },
           "standing": {
             "$ref": "#/components/schemas/StandingAnswer"
           },

@@ -51,7 +51,7 @@ type RebootReading struct {
 // cannot tell is there or not, or an answer logind did not give, is an error,
 // so nothing stands in for a reading that was not taken.
 func ReadReboot(flag string, born func(path string) (time.Time, error), scheduled []byte, now time.Time) (RebootReading, error) {
-	action, at, err := ParseScheduledShutdown(scheduled)
+	action, at, err := scheduledShutdown(scheduled)
 	if err != nil {
 		return RebootReading{}, err
 	}
@@ -96,11 +96,11 @@ func rebootPackages(path string) []string {
 	return packages
 }
 
-// ParseScheduledShutdown is what busctl --json=short says of the
+// scheduledShutdown is what busctl --json=short says of the
 // ScheduledShutdown property: the action and its time, or nothing when none
 // is scheduled. A dry- action does nothing when its time comes, so it is
 // nothing scheduled too.
-func ParseScheduledShutdown(answer []byte) (action string, at time.Time, err error) {
+func scheduledShutdown(answer []byte) (action string, at time.Time, err error) {
 	var property struct {
 		Type string            `json:"type"`
 		Data []json.RawMessage `json:"data"`

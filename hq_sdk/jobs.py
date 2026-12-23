@@ -2,9 +2,10 @@
 
 The extension owns the work and the host owns its running, so no extension
 invents a thread of its own that leaves no record when the process restarts
-under it. ``start(kind, label, work, requested_by=...)`` runs ``work(progress)``
+under it. ``start(kind, label, work, principal=...)`` runs ``work(progress)``
 and stores what it returns on the job; one job of a kind is live at a time, held
-by the database, so a second start is refused as a conflict. A page asks for
+by the database, so a second start is refused as a conflict. The work starts once the call that
+asked for it commits, and ``hq_call`` waits for it to end. A page asks for
 the ``live`` job of its kind, or the ``latest``, never the model's rows.
 """
 

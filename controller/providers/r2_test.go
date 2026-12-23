@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	r2KeyID     = "example-access-key-id"
 	r2SecretKey = "example-secret-access-key"
 	r2Name      = "example-backups"
 )
@@ -78,7 +77,7 @@ func TestTheLentArchiveIsCopiedOnce(t *testing.T) {
 				t.Errorf("wrote %+v", wrote)
 			}
 			if slices.ContainsFunc(e.asked, func(a asked) bool {
-				return !strings.HasPrefix(a.credential, "AWS4-HMAC-SHA256 Credential="+r2KeyID+"/") || !strings.Contains(a.credential, "/auto/s3/aws4_request")
+				return !strings.HasPrefix(a.credential, "AWS4-HMAC-SHA256 Credential="+e.r2KeyID()+"/") || !strings.Contains(a.credential, "/auto/s3/aws4_request")
 			}) {
 				t.Errorf("asked unsigned: %+v", e.asked)
 			}

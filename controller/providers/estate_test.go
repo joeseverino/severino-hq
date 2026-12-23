@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	_ "embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -49,8 +48,14 @@ import (
 //go:embed testdata/estate.json
 var estateJSON []byte
 
-var estateAnswers = sync.OnceValues(func() (answers replies, err error) {
-	return answers, json.Unmarshal(estateJSON, &answers)
+var estateAnswers = sync.OnceValue(func() replies {
+	var said replies
+	if err := json.Unmarshal(estateJSON, &said); err != nil {
+		panic(err)
+	}
+	e := estate{answers: replies{}}
+	e.say(said)
+	return e.answers
 })
 
 // estate is one installation with a connection of every provider, each
@@ -66,7 +71,6 @@ type estate struct {
 	held runtime.Connections
 	// declared is what HQ tells the controller at the start of a run.
 	declared runtime.ControllerRegistry
-	r2       *httptest.Server
 	// refuse is which requests are answered 403.
 	refuse func(asked) bool
 	// paged has a list say it has more pages than the estate gives it.
@@ -93,8 +97,12 @@ type answered struct {
 
 // asked is one request the estate was asked: its name, what it sent, the
 // credential it came with, and what holds it: the version a conditional write
-// names, or the grant of the GitHub token it is made under.
-type asked struct{ request, sent, credential, holds string }
+// names, or the grant of the GitHub token it is made under. spent is what the
+// App's installation has spent once it is answered.
+type asked struct {
+	request, sent, credential, holds string
+	spent                            int
+}
 
 func (a asked) String() string { return fmt.Sprintf("%s %.90q", a.request, a.sent) }
 
@@ -126,9 +134,10 @@ const composedCommit = "1111111111111111111111111111111111111111"
 var estateNow = time.Unix(1_900_000_000, 0)
 
 // githubKey is the key every estate's GitHub App signs with. GitHub is not
-// asked to check it, so the smallest RSA key Go signs with will do.
+// asked to check it, so the smallest RSA key that signs a SHA-256 digest will
+// do, which main_test.go has Go allow.
 var githubKey = sync.OnceValue(func() *rsa.PrivateKey {
-	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	key, err := rsa.GenerateKey(rand.Reader, 512)
 	if err != nil {
 		panic(err)
 	}
@@ -178,29 +187,13 @@ var appKeys = sync.OnceValue(func() map[string]string {
 
 func newEstate(t *testing.T, over ...replies) *estate {
 	t.Helper()
-	e := &estate{t: t, left: 4000, given: map[string][]byte{}, answers: replies{}, refuse: func(ask asked) bool { return strings.Contains(ask.request, refusedRef) }}
-	answers, err := estateAnswers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, said := range append([]replies{answers}, over...) {
+	e := &estate{t: t, left: 4000, given: map[string][]byte{}, answers: maps.Clone(estateAnswers()), refuse: func(ask asked) bool { return strings.Contains(ask.request, refusedRef) }}
+	for _, said := range over {
 		e.say(said)
 	}
 
-	e.r2 = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		sent, _ := io.ReadAll(req.Body)
-		if digest := sha256.Sum256(sent); req.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(digest[:]) {
-			t.Errorf("%s was not signed over what it sent", req.URL)
-		}
-		answer, err := e.answer(asked{request: named(req.Method + " r2.example.com" + req.URL.RequestURI()), sent: string(sent),
-			credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-None-Match")})
-		if err != nil {
-			panic(http.ErrAbortHandler)
-		}
-		w.WriteHeader(answer.Status)
-		_, _ = w.Write(answer.Body)
-	}))
-	t.Cleanup(e.r2.Close)
+	r2Estates.Store(e.r2KeyID(), e)
+	t.Cleanup(func() { r2Estates.Delete(e.r2KeyID()) })
 
 	// What root read, one record each unless the estate says; null where this
 	// host has none.
@@ -214,7 +207,7 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		}
 	}
 	maps.DeleteFunc(held, func(_, document string) bool { return document == "null" })
-	ca := directory(t, map[string]string{"ca.pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: e.r2.Certificate().Raw}))})
+	ca := directory(t, map[string]string{"ca.pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r2Server().Certificate().Raw}))})
 	out := t.TempDir()
 	e.env = runtime.Environment{SSHDir: directory(t, appKeys()), Held: directory(t, held), CAFile: filepath.Join(ca, "ca.pem"), Out: out,
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
@@ -235,6 +228,33 @@ func newEstate(t *testing.T, over ...replies) *estate {
 	return e
 }
 
+// r2Estates is each estate by the access key its R2 connection signs with.
+var r2Estates sync.Map
+
+func (e *estate) r2KeyID() string { return fmt.Sprintf("example-access-key-id-%p", e) }
+
+// r2Server is R2 for every estate: a server of its own, since the controller
+// reaches a bucket over its own TLS and holds no other client to it.
+var r2Server = sync.OnceValue(func() *httptest.Server {
+	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		credential := req.Header.Get("Authorization")
+		key, _, _ := strings.Cut(strings.TrimPrefix(credential, "AWS4-HMAC-SHA256 Credential="), "/")
+		held, _ := r2Estates.Load(key)
+		e := held.(*estate)
+		sent, _ := io.ReadAll(req.Body)
+		if digest := sha256.Sum256(sent); req.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(digest[:]) {
+			e.t.Errorf("%s was not signed over what it sent", req.URL)
+		}
+		answer, err := e.answer(asked{request: named(req.Method + " r2.example.com" + req.URL.RequestURI()), sent: string(sent),
+			credential: credential, holds: req.Header.Get("If-None-Match")})
+		if err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(answer.Status)
+		_, _ = w.Write(answer.Body)
+	}))
+})
+
 // say has the estate answer as said from now on.
 func (e *estate) say(said replies) {
 	for request, answer := range said {
@@ -254,7 +274,7 @@ func (e *estate) connections() runtime.Connections {
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		connections.Connection{Ref: "r2", Provider: string(runtime.ConnectionProviderR2),
-			S3Bucket: &connections.S3Bucket{URL: e.r2.URL, Bucket: r2Name, AccessKeyID: r2KeyID, SecretAccessKey: secret.New(r2SecretKey)}},
+			S3Bucket: &connections.S3Bucket{URL: r2Server().URL, Bucket: r2Name, AccessKeyID: e.r2KeyID(), SecretAccessKey: secret.New(r2SecretKey)}},
 	)
 }
 
@@ -351,6 +371,9 @@ func (e *estate) answer(ask asked) (answered, error) {
 
 func (e *estate) reply(ask asked, good func() answered) (answered, error) {
 	e.mu.Lock()
+	if ask.spent = e.spending(); ask.spends() {
+		ask.spent++
+	}
 	e.asked = append(e.asked, ask)
 	bad := e.fault
 	e.mu.Unlock()
@@ -381,7 +404,8 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 	at, query, _ := strings.Cut(ask.request, "?")
 	switch {
 	case strings.HasPrefix(at, "POST api.github.com/app/installations/"):
-		return []byte(`{"$status":201,"$body":{"token":"` + githubToken + base64.RawURLEncoding.EncodeToString([]byte(ask.sent)) + `","expires_at":"2030-01-01T00:00:00Z"}}`), true
+		token, _ := json.Marshal(githubToken + ask.sent)
+		return fmt.Appendf(nil, `{"$status":201,"$body":{"token":%s,"expires_at":"2030-01-01T00:00:00Z"}}`, token), true
 	case at == "GET api.github.com/rate_limit":
 		left := e.left - e.spending()
 		core := fmt.Sprintf(`{"limit":5000,"remaining":%d,"reset":%d,"used":%d}`, left, githubReset, 5000-left)
@@ -418,8 +442,14 @@ func (e *estate) spent() int {
 }
 
 func (e *estate) spending() int {
-	return len(slices.DeleteFunc(slices.Clone(e.asked), func(a asked) bool { return !a.spends() }))
+	if len(e.asked) == 0 {
+		return 0
+	}
+	return e.asked[len(e.asked)-1].spent
 }
+
+// credentials is each one sent so far and found struck out.
+var credentials sync.Map
 
 // RoundTrip answers an API as reply says.
 func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -430,13 +460,14 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	ask := asked{request: requestName(req, sent), sent: string(sent), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
 	// What this process reports and logs has every secret it learned struck out.
-	if _, credential, sent := strings.Cut(ask.credential, " "); sent && strings.Contains(mask.Text("refused "+credential), credential) {
-		e.t.Errorf("%s was sent a credential no report strikes out", ask.request)
+	if _, struck := credentials.LoadOrStore(ask.credential, true); !struck {
+		if _, credential, sent := strings.Cut(ask.credential, " "); sent && strings.Contains(mask.Text("refused "+credential), credential) {
+			e.t.Errorf("%s was sent a credential no report strikes out", ask.request)
+		}
 	}
 	header := http.Header{"Content-Type": {"application/json"}}
-	if token, minted := strings.CutPrefix(ask.credential, "Bearer "+githubToken); minted {
-		grant, _ := base64.RawURLEncoding.DecodeString(token)
-		ask.holds = string(grant)
+	if grant, minted := strings.CutPrefix(ask.credential, "Bearer "+githubToken); minted {
+		ask.holds = grant
 		resource := "core"
 		if strings.Contains(ask.request, "/graphql?") {
 			resource = "graphql"
@@ -576,9 +607,14 @@ type subject struct {
 // reading is what one read of a subject came to: its records as HQ is sent
 // them, or why there are none, and the parts of it refused.
 type reading struct {
-	said    any
+	sent    []byte
 	refused []runtime.RefusedPart
 	err     error
+}
+
+func (r reading) said() (value any) {
+	_ = json.Unmarshal(r.sent, &value)
+	return value
 }
 
 // groups is every kind the registry reads, by its provider and in the turn it
@@ -630,15 +666,14 @@ func (e *estate) sweep(group []subject, bad *fault) map[string]reading {
 	for _, s := range group {
 		ledger := &refusals{}
 		said, err := s.read(context.WithValue(ctx, refusalKey{}, ledger), c)
-		got := reading{refused: ledger.entries, err: err}
 		sent, encoding := json.Marshal(said)
-		if err := errors.Join(encoding, json.Unmarshal(sent, &got.said)); err != nil {
-			e.t.Fatal(err)
+		if encoding != nil {
+			e.t.Fatal(encoding)
 		}
-		if strings.Contains(fmt.Sprintf("%s %v %+v", sent, err, ledger.entries), neverSaid) {
+		if bytes.Contains(sent, []byte(neverSaid)) || strings.Contains(fmt.Sprint(err, ledger.entries), neverSaid) {
 			e.t.Errorf("%s says a secret its provider answers: %s, %v", s.name, sent, err)
 		}
-		found[s.name] = got
+		found[s.name] = reading{sent, ledger.entries, err}
 	}
 	return found
 }
@@ -661,28 +696,45 @@ func answeredBadly(t *testing.T, faults func(request string, answer []byte) []sp
 	for provider, group := range newEstate(t).groups() {
 		t.Run(provider, func(t *testing.T) {
 			t.Parallel()
-			e := newEstate(t)
-			good := e.sweep(group, nil)
-			for name, read := range good {
-				if records, list := read.said.([]any); read.err != nil || read.said == nil || list && len(records) == 0 {
-					t.Fatalf("the estate reads nothing of %s: %v, refused %+v", name, read.err, read.refused)
+			// Each request is spoiled for the subjects that ask it, read
+			// together, where HQ holds what it can of the rest if it is still
+			// asked then: what HQ holds is not read again beside each fault.
+			type standing struct {
+				*estate
+				good   map[string]reading
+				askers []subject
+			}
+			asked := map[string]standing{}
+			estates := []*estate{newEstate(t)}
+			if provider == "github" {
+				estates = append(estates, settled(t)...)
+			}
+			for _, e := range estates {
+				good := e.sweep(group, nil)
+				for name, read := range good {
+					if sent := string(read.sent); read.err != nil || sent == "null" || sent == "[]" {
+						t.Fatalf("the estate reads nothing of %s: %v, refused %+v", name, read.err, read.refused)
+					}
+				}
+				askers := map[string][]subject{}
+				for _, s := range group {
+					e.sweep([]subject{s}, nil)
+					for _, request := range slices.Compact(slices.Sorted(slices.Values(e.requests()))) {
+						askers[request] = append(askers[request], s)
+					}
+				}
+				for request, group := range askers {
+					asked[request] = standing{e, good, group}
 				}
 			}
-			// Each request is spoiled for the subjects that ask it, read together.
-			askers := map[string][]subject{}
-			for _, s := range group {
-				e.sweep([]subject{s}, nil)
-				for _, request := range slices.Compact(slices.Sorted(slices.Values(e.requests()))) {
-					askers[request] = append(askers[request], s)
-				}
-			}
-			for request, group := range askers {
+			for request, at := range asked {
 				t.Run(request, func(t *testing.T) {
 					t.Parallel()
 					own := newEstate(t)
-					for _, bad := range faults(request, e.given[request]) {
+					own.declared = at.declared
+					for _, bad := range faults(request, at.given[request]) {
 						bad.fault.request = request
-						own.sweptBadly(group, good, bad, alone)
+						own.sweptBadly(at.askers, at.good, bad, alone)
 					}
 				})
 			}
@@ -700,8 +752,8 @@ func (e *estate) sweptBadly(group []subject, good map[string]reading, bad spoile
 		if classes := read.told(good[name]); len(classes) > 0 {
 			told[name] = classes
 		}
-		for _, part := range read.refused {
-			if records, _ := read.said.([]any); len(records) > 0 {
+		if bytes.HasPrefix(read.sent, []byte("[{")) {
+			for _, part := range read.refused {
 				alone.Store(part.Part, true)
 			}
 		}
@@ -712,20 +764,22 @@ func (e *estate) sweptBadly(group []subject, good map[string]reading, bad spoile
 			if bad.classes != nil && !slices.ContainsFunc(classes, func(class runtime.FailureClass) bool { return slices.Contains(bad.classes, class) }) {
 				e.t.Errorf("%s says %s as %q: %v %+v", s.name, bad.how, classes, read.err, read.refused)
 			}
-		} else if at := unlike(s.name, good[s.name].said, read.said, len(told) > 0); at != "" && !s.tally {
-			e.t.Errorf("%s reads %s as an answer: %s", s.name, bad.how, at)
+		} else if !s.tally && !bytes.Equal(read.sent, good[s.name].sent) {
+			if at := unlike(s.name, good[s.name].said(), read.said(), len(told) > 0); at != "" {
+				e.t.Errorf("%s reads %s as an answer: %s", s.name, bad.how, at)
+			}
 		}
 	}
 }
 
 // told is the class of each failure the reading says that good did not.
-func (got reading) told(good reading) []runtime.FailureClass {
+func (r reading) told(good reading) []runtime.FailureClass {
 	classes := []runtime.FailureClass{}
-	if got.err != nil {
-		class, _, _ := runtime.Classify(got.err)
+	if r.err != nil {
+		class, _, _ := runtime.Classify(r.err)
 		classes = append(classes, class)
 	}
-	for _, part := range got.refused {
+	for _, part := range r.refused {
 		if !slices.Contains(good.refused, part) {
 			classes = append(classes, part.Refusal)
 		}

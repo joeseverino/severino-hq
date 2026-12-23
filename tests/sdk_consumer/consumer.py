@@ -115,7 +115,7 @@ def no_progress() -> dict[str, Any]:
 def work() -> None:
     jobs.reap()  # type: ignore[attr-defined]
 
-    jobs.start("example.import", "Import", no_progress)  # type: ignore[arg-type]
+    jobs.start("example.import", "Import", no_progress, principal=capabilities.cli_principal())  # type: ignore[arg-type]
     jobs.start("example.import", "Import")  # type: ignore[call-arg]
     # A job's state is one the host declares, never a word written by hand.
     jobs.latest("example.import", state="succeeded")  # type: ignore[arg-type]
@@ -175,6 +175,7 @@ def looking_up(progress: jobs.Progress, *, subject: str, principal: capabilities
 
 def declared_words(spec: capabilities.CapabilitySpec) -> None:
     outbound.OutboundWork("example.sweep", "Sweep", "", "", looking_up, offered="no")  # type: ignore[arg-type]
+    outbound.OutsideService("Example", RuntimeError).ask("https://example.com/", timeout=5)  # type: ignore[call-arg]
     capabilities.CapabilitySpec(
         "example.note.set",
         "Keep a note.",

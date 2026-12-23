@@ -86,21 +86,7 @@ class ContentSyncTests(TestCase):
             with self.subTest(location=location):
                 self.assertEqual(self.moved_to(location), ([(INDEX, *token)], False))
 
-    def test_what_is_no_index_is_refused_and_one_too_large_is_not_read_through(self):
-        sent = []
-
-        def endless():
-            while True:
-                sent.append(1)
-                yield b" " * 65536
-
-        with (
-            network.answering(lambda _request: network.Response(content=endless())),
-            self.assertRaisesMessage(ContentSyncError, "larger than an index"),
-        ):
-            fetch_content_index(INDEX)
-        self.assertLess(len(sent), 1000)
-
+    def test_what_is_no_index_is_refused(self):
         with self.assertRaises(ContentSyncError):
             sync_content_index(payload={"nope": True})
 

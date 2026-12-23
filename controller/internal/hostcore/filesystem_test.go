@@ -23,64 +23,36 @@ tmpfs /home tmpfs ro,size=4k 0 0
 /dev/sdd1 /mnt/example\040disk ext4 rw,relatime 0 0
 `
 
+// beneath is a mount beneath a directory a later one covers.
+const beneath = "/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /home/example ext4 rw 0 0\ntmpfs /home tmpfs ro 0 0\n"
+
 func TestEachRealFilesystemIsReadOnceWhereItCanBeReached(t *testing.T) {
-	got := Mounts([]byte(table))
-
-	want := []string{"/", "/boot", "/srv/data", "/mnt/example disk"}
-	if !slices.Equal(got, want) {
-		t.Errorf("Mounts = %q, want %q", got, want)
-	}
-}
-
-func TestAMountBeneathACoveredOneIsCoveredToo(t *testing.T) {
-	got := Mounts([]byte("/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /home/example ext4 rw 0 0\ntmpfs /home tmpfs ro 0 0\n"))
-
-	if !slices.Equal(got, []string{"/"}) {
-		t.Errorf("Mounts = %q, want only the root", got)
-	}
-}
-
-func TestTheReadingSaysEachFilesystemsSpace(t *testing.T) {
-	space := map[string][2]uint64{"/": {59 << 20, 29 << 30}, "/boot": {800 << 20, 1 << 30}}
-	statfs := func(path string) (free, total uint64, err error) {
-		said, ok := space[path]
-		if !ok {
-			return 0, 0, errors.New("no such filesystem")
+	for mounts, want := range map[string][]string{table: {"/", "/boot", "/srv/data", "/mnt/example disk"}, beneath: {"/"}} {
+		if got := Mounts([]byte(mounts)); !slices.Equal(got, want) {
+			t.Errorf("Mounts = %q, want %q", got, want)
 		}
-		return said[0], said[1], nil
-	}
-
-	found, err := ReadFilesystems([]byte(table), statfs)
-
-	want := []Filesystem{{Mount: "/", FreeBytes: 59 << 20, TotalBytes: 29 << 30}, {Mount: "/boot", FreeBytes: 800 << 20, TotalBytes: 1 << 30}}
-	if err != nil || !slices.Equal(found, want) {
-		t.Errorf("read %+v (%v), want %+v", found, err, want)
-	}
-}
-
-func TestNoFilesystemReadIsNoReading(t *testing.T) {
-	refused := func(string) (free, total uint64, err error) { return 0, 0, errors.New("refused") }
-
-	if data, err := ReadFilesystems([]byte(table), refused); err == nil {
-		t.Errorf("a table statfs answered nothing for reads as %+v", data)
 	}
 }
 
 // Whatever a mount table holds, statfs is asked once of each real
 // filesystem's reachable point and of nothing else, and the reading names
-// exactly the filesystems it answered for.
+// exactly the filesystems it answered for, with their space. None answered
+// for is no reading.
 func FuzzReadFilesystems(f *testing.F) {
 	f.Add([]byte(table))
-	f.Add([]byte("/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /home/example ext4 rw 0 0\ntmpfs /home tmpfs ro 0 0\n"))
+	f.Add([]byte(beneath))
+	f.Add([]byte("/dev/sda2 /ab ext4 rw 0 0\n/dev/sda3 /abcde xfs rw 0 0\n"))
 	f.Add([]byte("/dev/sda2 /a\\134b ext4 rw 0 0\n/dev/sda3 /a\\04 xfs rw 0 0\n/dev/sda4 /a\\ zfs rw 0 0\n"))
 	f.Add([]byte("/dev/sda2 /srv ext4 rw 0 0\n/dev/sda3 /srv/ ext4 rw 0 0\r\n/dev/sda4 / btrfs rw"))
 	f.Fuzz(func(t *testing.T, mounts []byte) {
 		points := Mounts(mounts)
 		asked := map[string]int{}
-		// Every third path answers for no space, as a filesystem statfs
-		// cannot read does.
+		// Every third path answers for no space, and every sixth is refused.
 		statfs := func(path string) (free, total uint64, err error) {
 			asked[path]++
+			if len(path)%6 == 0 {
+				return 1, 1, errors.New("refused")
+			}
 			return uint64(len(path)), uint64(len(path) % 3), nil
 		}
 		found, err := ReadFilesystems(mounts, statfs)
@@ -97,11 +69,8 @@ func FuzzReadFilesystems(f *testing.F) {
 		if len(asked) != 0 {
 			t.Fatalf("statfs was asked of %v, which the table does not mount", asked)
 		}
-		if err != nil {
-			if len(answered) != 0 {
-				t.Fatalf("refused a table statfs answered for: %v", err)
-			}
-			return
+		if (err != nil) != (len(answered) == 0) {
+			t.Fatalf("statfs answered for %q, and the reading is %+v, %v", answered, found, err)
 		}
 		if len(found) != len(answered) {
 			t.Fatalf("read %d filesystems of the %d statfs answered for", len(found), len(answered))

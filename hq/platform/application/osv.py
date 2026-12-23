@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, unquote
 
 lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding
 
-from .http_read import UNREACHABLE, fetch
+from .http_read import OutsideService
 
 API = "https://api.osv.dev/v1"
 TIMEOUT_SECONDS = 20
@@ -47,6 +47,9 @@ _ECOSYSTEMS = {
 
 class OSVReadError(Exception):
     """OSV could not be read, in words a person can act on."""
+
+
+OSV = OutsideService("OSV", OSVReadError)
 
 
 def _parsed(purl: str) -> tuple[str, str, str, str, dict[str, str]] | None:
@@ -112,20 +115,13 @@ def _read(method: str, path: str, content: bytes | None = None) -> Any:
     body."""
 
     headers = {} if content is None else {"Content-Type": "application/json"}
-    try:
-        response, body = fetch(
-            method, f"{API}{path}", headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, content=content
-        )
-    except UNREACHABLE as exc:
-        raise OSVReadError(f"Could not reach OSV: {exc}") from exc
-    if not response.is_success:
-        raise OSVReadError(f"OSV returned HTTP {response.status_code}.")
-    if len(body) > MAX_RESPONSE_BYTES:
-        raise OSVReadError("OSV's answer was too large.")
-    try:
-        return json.loads(body)
-    except ValueError as exc:
-        raise OSVReadError("OSV's answer was not JSON.") from exc
+    url = f"{API}{path}"
+    answer = OSV.ask(
+        url, method=method, headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, content=content
+    )
+    if not answer.response.is_success:
+        raise OSVReadError(f"OSV returned HTTP {answer.response.status_code}.")
+    return answer.json()
 
 
 def _unordered(purl: str) -> bool:

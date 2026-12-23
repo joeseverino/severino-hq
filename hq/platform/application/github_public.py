@@ -5,13 +5,12 @@ Shared by everything HQ reads about public GitHub data from the web process
 controller's (``control_plane.provider_adapters.github_app``), never this.
 """
 
-import json
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
 from pydantic import Field
 
-from .http_read import UNREACHABLE, fetch
+from .http_read import OutsideService
 from .reasons import Checked, Reason
 lazy from .web_addresses import https_url
 
@@ -26,37 +25,27 @@ class GitHubReadError(Exception):
     """GitHub could not be read, in words a person can act on."""
 
 
+GITHUB = OutsideService("GitHub", GitHubReadError)
+
+
 def get(path: str, *, accept: str = JSON, missing_ok: bool = False) -> Any:
     """``path`` from GitHub's API. A redirect is followed, as GitHub answers
     for a renamed repository."""
 
     headers = {"Accept": accept, "X-GitHub-Api-Version": "2022-11-28"}
-    try:
-        response, body = fetch(
-            "GET",
-            f"{API}{path}",
-            headers=headers,
-            timeout=TIMEOUT_SECONDS,
-            limit=MAX_RESPONSE_BYTES,
-            follow_redirects=True,
-        )
-    except UNREACHABLE as exc:
-        raise GitHubReadError(f"Could not reach GitHub: {exc}") from exc
-    status = response.status_code
+    answer = GITHUB.ask(
+        f"{API}{path}", headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, follow_redirects=True
+    )
+    status = answer.response.status_code
     if missing_ok and status == 404:
         return None
-    if status in (403, 429) and response.headers.get("X-RateLimit-Remaining") == "0":
+    if status in (403, 429) and answer.response.headers.get("X-RateLimit-Remaining") == "0":
         raise GitHubReadError(
             "GitHub's hourly limit for anonymous reads is used up. The last read shows until it resets."
         )
-    if not response.is_success:
+    if not answer.response.is_success:
         raise GitHubReadError(f"GitHub API returned HTTP {status}.")
-    if len(body) > MAX_RESPONSE_BYTES:
-        raise GitHubReadError("GitHub's answer was too large.")
-    try:
-        return json.loads(body)
-    except ValueError as exc:
-        raise GitHubReadError("GitHub's answer was not JSON.") from exc
+    return answer.json()
 
 
 def github_repository(repository_url: str) -> tuple[str, str] | None:

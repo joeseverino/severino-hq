@@ -10,7 +10,7 @@ from typing import Annotated, Any, TypedDict
 from unittest import mock
 
 from django.core.management import CommandError, call_command
-from django.test import SimpleTestCase
+from django.test import TestCase
 from pydantic import create_model
 
 from hq.platform.application.json_schemas import Written
@@ -66,7 +66,7 @@ ITEM = {
 SAID = {name: ITEM[name] for name in ("label", "count", "schema", "by_name")} | {"link": {"url": "/example/"}}
 
 
-class AnswerDefaultTests(SimpleTestCase):
+class AnswerDefaultTests(TestCase):
     def answered(self, result: Any) -> Any:
         """``result``, returned by a tool answering ``ExampleAnswer``, as MCP
         and the operator's shell each answer it, held to be the same."""

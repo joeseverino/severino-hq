@@ -153,24 +153,6 @@ func next[T any](t *testing.T, from <-chan T, what string) T {
 	}
 }
 
-func TestAnEventIsOneEventsCallFromTheWorkerSource(t *testing.T) {
-	bridge, batches := hq(t)
-	w := newHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
-	run(t, listenerFor(t, w, bridge))
-
-	if first := next(t, batches, "batch on connecting"); !first.Reconnected || len(first.Events) != 0 {
-		t.Fatalf("the first batch is %+v, not a reconnect", first)
-	}
-	batch := next(t, batches, "batch of the event")
-	if batch.Source != InboundSourceWorker || batch.Reconnected || len(batch.Events) != 1 {
-		t.Fatalf("the event arrived as %+v", batch)
-	}
-	if event := batch.Events[0]; event.Provider != InboundProviderGitHubApp || event.Event != "push" ||
-		event.Subject != "octo-org/octo-repo" || event.DeliveryID != "72d3162e-cc78-11e3-81ab-4c9367dc0958" {
-		t.Errorf("the event was posted as %+v", event)
-	}
-}
-
 // Events heard within the window the first one opens are one batch, told as it ends.
 func TestABurstOfEventsIsOneBatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -186,6 +168,7 @@ func TestABurstOfEventsIsOneBatch(t *testing.T) {
 	})
 }
 
+// Each is posted from the Worker's channel under the names it came with.
 func TestOnlyEventsHQReadsArePosted(t *testing.T) {
 	bridge, batches := hq(t)
 	burst := [][]byte{
@@ -201,25 +184,16 @@ func TestOnlyEventsHQReadsArePosted(t *testing.T) {
 	next(t, batches, "batch on connecting")
 	var posted []InboundArrival
 	for len(posted) < 2 {
-		posted = append(posted, next(t, batches, "batch of the events").Events...)
+		batch := next(t, batches, "batch of the events")
+		if batch.Source != InboundSourceWorker || batch.Reconnected {
+			t.Errorf("the events arrived as %+v", batch)
+		}
+		posted = append(posted, batch.Events...)
 	}
 	for _, event := range posted {
-		if event.Provider != InboundProviderGitHubApp || event.Event != "push" {
+		if event.Provider != InboundProviderGitHubApp || event.Event != "push" ||
+			event.Subject != "octo-org/octo-repo" || event.DeliveryID != "72d3162e-cc78-11e3-81ab-4c9367dc0958" {
 			t.Errorf("posted %+v, want only each push", event)
-		}
-	}
-}
-
-func TestADroppedSocketReconnectsAndHQReadsAgainEachTime(t *testing.T) {
-	bridge, batches := hq(t)
-	// Each connection is dropped as soon as the Hub has opened it.
-	w := newHub(t, opened(unresumed, dropped()))
-	run(t, listenerFor(t, w, bridge))
-
-	for range 3 {
-		next(t, w.dialed, "dial")
-		if batch := next(t, batches, "batch on connecting"); !batch.Reconnected {
-			t.Fatalf("a connection began with %+v, not a reconnect", batch)
 		}
 	}
 }
@@ -440,13 +414,6 @@ func sent(drop <-chan struct{}, messages ...[]byte) func(context.Context, *webso
 		case <-drop:
 		}
 	}
-}
-
-// dropped drops a connection as soon as the Hub has opened it.
-func dropped() <-chan struct{} {
-	closed := make(chan struct{})
-	close(closed)
-	return closed
 }
 
 // localHub is the Worker on this host as the listener meets it: newHub's

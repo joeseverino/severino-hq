@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"maps"
@@ -51,11 +50,11 @@ func (e *estate) handed() map[string]map[string]any {
 			e.t.Errorf("%s: %v %v", file, handoff, err)
 		}
 		for _, run := range handoff.Runs {
-			grant, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(run["token"].(string), githubToken))
+			grant := strings.TrimPrefix(run["token"].(string), githubToken)
 			var held githubapi.AppsCreateInstallationAccessTokenJSONBody
-			_ = json.Unmarshal(grant, &held)
+			_ = json.Unmarshal([]byte(grant), &held)
 			for _, ask := range e.asked {
-				if ask.sent == string(grant) {
+				if ask.sent == grant {
 					run["minted"] = ask.request
 				}
 			}

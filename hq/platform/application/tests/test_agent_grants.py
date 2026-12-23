@@ -15,13 +15,12 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.command_forms import CONFIRMATION
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
-from hq.platform.application.markup_testing import all_elements, select
+from hq.platform.application.markup_testing import all_elements, press, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable, agent_principal, agent_subject
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import audit_operation
 from hq.platform.core.testing import OPERATOR, declare, operator
-from hq.platform.core.tests.test_agent_page import _submit
 from hq.platform.mcp.security import token_scopes
 
 AGENT = "example-agent"
@@ -122,7 +121,7 @@ class GrantPageTests(TestCase):
         subject = self.refused()
         self.assertEqual(self.row(subject).attrs["data-admission"], "not_granted")
 
-        _submit(self.client, self.client.get(reverse("agent_policy")), "data-agent", subject, pressing="delegated")
+        press(self.client, self.client.get(reverse("agent_policy")), "data-agent", subject, "delegated")
 
         self.assertEqual(self.grants(), {AGENT: {"delegated": True, "machine": []}})
         self.assertEqual(self.row(subject).attrs["data-admission"], "granting")

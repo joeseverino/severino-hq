@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -32,19 +33,23 @@ import (
 )
 
 // The App's JWT verifies against the key the connection names and stands for
-// ten minutes, GitHub's most. A key that does not read, or a name that leaves
-// the key directory, is refused without what it holds.
+// ten minutes, GitHub's most. A key that does not read, a name that leaves the
+// key directory, or a key replaced by either is refused without what it holds.
 func TestTheAppSignsAsItsConnectionSays(t *testing.T) {
 	e := newEstate(t)
-	signed := func() (string, error) {
-		r := e.controller().Registry
+	signed := func(r *Registry) (string, error) {
 		c, err := r.githubConnection("")
 		if err != nil {
 			return "", err
 		}
 		return r.githubJWT(t.Context(), c)
 	}
-	jwt, err := signed()
+	e.env.SSHDir = t.TempDir()
+	if err := os.CopyFS(e.env.SSHDir, os.DirFS(directory(t, appKeys()))); err != nil {
+		t.Fatal(err)
+	}
+	c := e.controller()
+	jwt, err := signed(c.Registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,9 +75,25 @@ func TestTheAppSignsAsItsConnectionSays(t *testing.T) {
 		"a key that does not read":       githubAppConnection("other", "1"),
 	} {
 		e.held = supplied(app)
-		if _, err := signed(); err == nil || strings.Contains(err.Error(), "not a key") {
+		if _, err := signed(e.controller().Registry); err == nil || strings.Contains(err.Error(), "not a key") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The same file unwritten since is not read again: it no longer holds a
+	// key, and its time says nothing changed.
+	path := filepath.Join(e.env.SSHDir, "hq-app.key")
+	file, err := os.Stat(path)
+	if err := errors.Join(err, os.Chmod(path, 0o600), os.WriteFile(path, nil, 0o600), os.Chtimes(path, file.ModTime(), file.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signed(c.Registry); err != nil {
+		t.Errorf("a key this controller holds was read again: %v", err)
+	}
+	if err := os.Rename(filepath.Join(e.env.SSHDir, "other.key"), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signed(c.Registry); err == nil {
+		t.Error("a key replaced since it was read still signs")
 	}
 }
 

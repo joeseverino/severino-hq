@@ -1440,7 +1440,7 @@ the rest:
 | Derived | What it is |
 | --- | --- |
 | The job | `run` is called on a job's own thread, where reaching out is allowed. One job of a name is live at a time, held by the database, so a second press or caller starts nothing. |
-| The capability | `notes.lookup`, with the subject as its target. The API, MCP, the command center and `hq_call` ask through it with the same authorization, approval policy and denial record as any command, and are answered at once with the job's id. A command line waits for the work, because nothing there outlives the command. |
+| The capability | `notes.lookup`, with the subject as its target. The API, MCP, the command center and `hq_call` ask through it with the same authorization, approval policy and denial record as any command, and are answered at once with the job's id. `hq_call` then waits for the work and says how it ended, because nothing there outlives the command. |
 | The route | The control posts to `jobs:ask`, and while the job is live its page asks for it again as jobs change. The extension has no URL, view, template or script for either. |
 | The control | `ask("notes.lookup", note.slug)` is the shared Ask (`partials/_ask.html`), in the work's own words, standing as the stored job does: live work is followed, failed work says why until asked for again. It may stand among a page's actions. One query. |
 | The audit entries | Who asked, how it ended, how long it took, and the `seen`, `created`, `updated` and `skipped` counts the work returns. |
@@ -1497,6 +1497,11 @@ Three rules keep the work honest:
 A management command a timer runs calls `run_now("notes.lookup",
 principal=...)`: the same job row, rule and audit entry, run to its end on the
 calling thread. It is refused inside a request.
+
+The work reads another service's JSON by asking an `OutsideService`, built from
+the service's name and the error the work raises. An answer that never came,
+runs past the `limit` or is not JSON is that error, in the same words for every
+service, and the status is the work's own to judge.
 
 The SDK exports nothing that enters one of HQ's declared outbound exceptions or
 leaves the request, and a test holds that. A credential the work uses is still

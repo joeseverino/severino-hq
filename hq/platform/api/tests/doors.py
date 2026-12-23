@@ -19,7 +19,7 @@ from contextlib import AbstractContextManager, asynccontextmanager, contextmanag
 from dataclasses import dataclass, field
 from threading import local
 from typing import Any, override
-from unittest import TestCase
+from unittest import TestCase, mock
 from urllib.parse import urlencode
 
 import httpx2
@@ -33,7 +33,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 
 from hq.config.asgi import MCP_DOOR, admit_agent
-from hq.platform.application import tokens
+from hq.platform.application import automation_adoption, tokens
 from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION, Principal, cli_principal
 from hq.platform.core.doorway import BoundDoor
 from hq.platform.core.management.commands.hq_call import answered
@@ -290,7 +290,8 @@ DOORS: tuple[Door, ...] = (API, MCP, SHELL, SDK)
 
 class At:
     """One door as one caller asks through it. Entered, it is a subtest named
-    for the door, and what the door wrote is rolled back on leaving."""
+    for the door, in a process that has read no adopted catalog yet, as a
+    shell's has not, and what the door wrote is rolled back on leaving."""
 
     def __init__(self, case: TestCase, door: Door, caller: Caller | None) -> None:
         self.case, self.door, self.caller = case, door, caller
@@ -313,7 +314,8 @@ class At:
 
     @contextmanager
     def _within(self) -> Iterator[At]:
-        with self.case.subTest(door=self.name), transaction.atomic():
+        fresh = mock.patch.object(automation_adoption._THIS_PROCESS, "known", None)
+        with self.case.subTest(door=self.name), fresh, transaction.atomic():
             yield self
             transaction.set_rollback(True)
 

@@ -132,10 +132,6 @@ INTERACTIVE_INTERFACES = frozenset({WEB_INTERFACE, DEVICE_INTERFACE})
 # Operators: a person, or the host's own shell.
 OPERATOR_INTERFACES = INTERACTIVE_INTERFACES | {CLI_INTERFACE}
 
-# The interfaces with no thread that outlives the request: work asked for
-# there runs to its end before the answer, since nothing would be left to run it.
-WAITING_INTERFACES = frozenset({CLI_INTERFACE})
-
 # HQ reading its own records, on nobody's behalf (``internal_principal``).
 INTERNAL_INTERFACE = "internal"
 
