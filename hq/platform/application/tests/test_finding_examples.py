@@ -13,6 +13,8 @@ from django.db import transaction
 from django.http import QueryDict
 from django.test import TestCase, override_settings, tag
 
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import WHOLE, StoredPart
 from hq.platform.core.testing import connection
 
 from .. import hq_self
@@ -68,13 +70,10 @@ def _written(value: Any) -> Any:
     return value
 
 
-def _store(readings, *, failed: bool = False) -> None:
+def _store(readings) -> None:
     for kind, reading in readings.items():
-        records, fields = (reading.records, dict(reading.fields)) if isinstance(reading, Stored) else (reading, {})
-        records = [_written(record) for record in records]
-        if failed:
-            records, fields = [], {**fields, "reachable": False, "error": "unreachable"}
-        store(kind, *records, **fields)
+        records, fields = (reading.records, reading.fields) if isinstance(reading, Stored) else (reading, {})
+        store(kind, *(_written(record) for record in records), **fields)
 
 
 def a_controller() -> None:
@@ -99,7 +98,7 @@ class Walked:
         self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
         self.topology = derived.derive_topology(principal=operator)
         self.raised: tuple[Finding, ...] = raised_findings(principal=operator, rule=rule.name)
-        self.detected = rule.detect(_estate(self.topology, operator))
+        self.detected = rule.says(rule.detect(_estate(self.topology, operator)))
         # An item's own key, and each of what it says beneath it.
         queue = work_queue() if beside else ()
         self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
@@ -107,29 +106,41 @@ class Walked:
 
 
 @contextmanager
+def standing(example: Example) -> Iterator[None]:
+    """``example``'s estate stored for the block to read, nothing derived of
+    it kept, and taken back after it."""
+
+    with transaction.atomic():
+        a_controller()
+        _store(example.readings)
+        with (
+            _entered(example.given() if example.given else None),
+            override_settings(**example.settings),
+            uncached(),
+        ):
+            yield
+        transaction.set_rollback(True)
+
+
+@contextmanager
 def walking(
     rule: FindingRule,
     example: Example,
     *,
-    failed: bool = False,
     raising: Exception | None = None,
     unserved: Topology | None = None,
     beside: bool = False,
 ) -> Iterator[Walked]:
-    """``example``'s estate as it stands, for the block to read what else it
+    """``example``'s estate, ``standing``, for the block to read what else it
     holds of the findings there from the one projection they were derived in;
     ``unserved``, with every name in the map it is given serving no site."""
 
-    a_controller()
-    _store(example.readings, failed=failed)
     with (
-        _entered(example.given() if example.given else None),
-        override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
+        override_settings(**({"SEVERINO_STRICT_PRINT": False} if raising else {})),
         rules_testing.raising(rule, raising) if raising else nullcontext(),
         mock.patch.object(derived, "derive_topology", return_value=_serving_nothing(unserved))
         if unserved
         else nullcontext(),
-        uncached(),
         projection_scope(),
     ):
         yield Walked(rule, example, beside=beside)
@@ -146,6 +157,29 @@ def _serving_nothing(topology: Topology) -> Topology:
             replace(node, answers=False, pageviews=None) if node.kind in NAME_KINDS else node for node in topology.nodes
         ),
     )
+
+
+def _unread(row: ProviderInventory) -> dict[str, dict[str, Any]]:
+    """Each way a read of ``row``'s kind fails, as it is stored: at every
+    connection, its last records kept; and at each one that listed these
+    records and never answered before, while another answers with none."""
+
+    listed_by = {str(record.get("connection_ref") or "") for record in row.records} or {""}
+    refused = [
+        StoredPart(
+            part=WHOLE,
+            connection_ref=ref or "example-second",
+            scope="",
+            refusal="",
+            reason="unreachable",
+            detail="",
+        )
+        for ref in sorted(listed_by)
+    ]
+    return {
+        "every connection": {"reachable": False, "error": "unreachable"},
+        "one connection": {"records": [], "refused_parts": refused},
+    }
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -237,38 +271,51 @@ class EveryRuleTests(TestCase):
                 rule = rules[examples.rule]
                 # What it raises of a reading that failed, where that is what it is about.
                 of_failure = {raised.said for example in examples.fires if _fails(example) for raised in example.raises}
+                spoke: set[str] = set()
                 beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
                     fires = index < len(examples.fires)
-                    with self.subTest(rule=rule.name, example=index), transaction.atomic():
+                    with self.subTest(rule=rule.name, example=index), standing(example):
                         walked = self._walk(rule, example, beside=fires)
                         others = _others(rule, walked.every)
-                        transaction.set_rollback(True)
-                    if fires:
-                        with self.subTest(rule=rule.name, example=index, names="unserved"), transaction.atomic():
-                            quieted |= self._walk_unserved(rule, example, walked)
-                            transaction.set_rollback(True)
+                        if fires:
+                            with self.subTest(names="unserved"):
+                                quieted |= self._walk_unserved(rule, example, walked)
+                        spoke |= self._walk_unread(rule, walked, of_failure, examples.unread)
                     if fires and (beside is None or len(others) > len(beside[2])):
                         beside = (index, example, others)
+                with self.subTest(rule=rule.name):
+                    self.assertEqual(spoke, examples.unread, "each kind it is said to speak without, it speaks without")
                 if beside is not None:
-                    with self.subTest(rule=rule.name, example=beside[0], detector="raises"), transaction.atomic():
+                    with self.subTest(rule=rule.name, example=beside[0], detector="raises"), standing(beside[1]):
                         self._walk_raising(rule, beside[1], beside[2])
-                        transaction.set_rollback(True)
                     walked_beside |= bool(beside[2])
-                    if example.readings and not _fails(example):
-                        with self.subTest(rule=rule.name, example=index, readings="failed"), transaction.atomic():
-                            with walking(rule, example, failed=True) as walked:
-                                pass
-                            transaction.set_rollback(True)
-                            self.assertLessEqual(
-                                {finding.said for finding in walked.found},
-                                of_failure | {raised.said for raised in example.raises},
-                                "a reading that failed raises nothing it would not raise read, but what it "
-                                "raises of the failure",
-                            )
         self.assertTrue(walked_beside, "some rule raises beside another rule's findings")
         self.assertTrue(self.kept_from, "some reader is told a press is an operator's")
         self.assertTrue(quieted, "some rule's finding about a name is quiet once the name serves nothing")
+
+    def _walk_unread(self, rule: FindingRule, read: Walked, of_failure: set[str], without: frozenset[str]) -> set[str]:
+        """The standing estate walked again with each kind it holds unread in
+        turn, each way a read fails (``_unread``): ``rule`` raises nothing it
+        would not raise read, but what it raises of the failure. The kinds of
+        ``without`` it raised something without."""
+
+        spoke = set()
+        held = ProviderInventory.objects.filter(connected=True, reachable=True)
+        for row in tuple(held):
+            stored = ProviderInventory.objects.filter(kind=row.kind)
+            for way, failed in _unread(row).items():
+                stored.update(**failed)
+                found = {finding.said for finding in raised_findings(principal=cli_principal(), rule=rule.name)}
+                stored.update(**{field: getattr(row, field) for field in failed})
+                if not (new := found - {finding.said for finding in read.found}):
+                    continue
+                if row.kind in without:
+                    spoke.add(row.kind)
+                    continue
+                with self.subTest(unread=row.kind, way=way):
+                    self.assertLessEqual(new, of_failure, "a kind HQ could not read is never taken for nothing there")
+        return spoke
 
     def _walk_unserved(self, rule: FindingRule, example: Example, served: Walked) -> bool:
         """``example`` walked again with every name in it serving no site: a
@@ -348,8 +395,7 @@ class EveryRuleTests(TestCase):
         causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
         standing = {finding_key(finding) for finding in walked.every}
         for finding in found:
-            self.assertIn(finding.severity, rule.bars)
-            self.assertIn(rule.bars[finding.severity].lower(), finding_why(finding, rule).lower())
+            self.assertIn(finding.crossed.bar.lower(), finding_why(finding, rule).lower())
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
                 finding.offered or finding.subject or finding.subject_link or finding.primary,
@@ -375,13 +421,13 @@ class EveryRuleTests(TestCase):
             if finding_key(item) not in standing:
                 continue
             row = estate_rows((item,), cli_principal())[0]
-            status, why = Tone(row["status"]), held_back(item)
+            status, why = Tone(row["tone"]), held_back(item)
             self.assertEqual(
                 item_key(_section(item), finding_key(item)) in walked.queued,
                 status.acted_on and not why,
                 f"queued exactly when its row, drawn {status}, asks someone to act and is held back by nothing",
             )
-            self.assertEqual(why in {fact["value"] for fact in row["facts"]}, bool(why), "its row says why it waits")
+            self.assertEqual(why in {fact["value"] for fact in row["evidence"]}, bool(why), "its row says why it waits")
 
 
 def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:

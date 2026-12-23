@@ -335,14 +335,15 @@ class Listed[T]:
             yield from inner
 
     def __iter__(self) -> Iterator[T]:
-        return (each for _, each in self.joined())
+        # Most runs hold nothing, and every cell is asked for several of its own.
+        return (each for _, each in self.joined()) if self.items else iter(())
 
     def __bool__(self) -> bool:
         # Construction drops empty runs, so a presence check need not flatten them.
         return bool(self.items)
 
     def __len__(self) -> int:
-        return sum(1 for _ in self)
+        return sum(1 for _ in self) if self.items else 0
 
     def __str__(self) -> str:
         """The run as text, where only text goes (a title, a tooltip, an

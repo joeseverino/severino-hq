@@ -19,9 +19,13 @@ from django.urls import URLResolver, get_resolver, get_urlconf
 lazy from annotated_types import MaxLen
 lazy from pydantic.fields import FieldInfo
 
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.providers import PROVIDERS
+
 from .command_fields import Upload, upload_of
 from .forms import FileField
 from .integrations import held_graph
+from .projection import projected
 from .routes import routed
 lazy from .hq_self import hq_hostnames
 lazy from .service_declarations import declarations
@@ -125,9 +129,21 @@ def proxy_body_mib() -> int:
     return math.ceil(largest_request() / MIB)
 
 
-def proxies_in_front() -> frozenset[str]:
-    """The keys of the proxy records declared for one of HQ's names, which
-    must let through every request HQ takes."""
+def refuses_over(record: ManagedResource) -> int | None:
+    """The body limit, in MiB, over which the proxy ``record`` declares in
+    front of HQ refuses a request HQ takes: 0 where it lets every one
+    through, as no limit does, and None where it is no proxy in front of HQ."""
+
+    provider = PROVIDERS.get(record.kind)
+    if provider is None or not provider.body_limit or record.key not in _proxies_in_front():
+        return None
+    limit = int(record.spec.get(provider.body_limit) or 0)
+    return limit if limit < proxy_body_mib() else 0
+
+
+@projected
+def _proxies_in_front() -> frozenset[str]:
+    """The keys of the proxy records declared for one of HQ's names."""
 
     declared = declarations().declared
     return frozenset(claim.resource_key for name in hq_hostnames() for claim in declared.get(name, {}).get("proxy", ()))

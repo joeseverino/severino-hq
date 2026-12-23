@@ -12,23 +12,27 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from hq.domains.control_plane.names import is_hostname, normalized_hostname
+from hq.domains.control_plane.names import in_zone, is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_spec, record_spec
+from hq.domains.control_plane.reading_parts import WHOLE, RefusedPart
 from hq.platform.core.network import host_of, split_endpoint
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
+from .checks import Reading
 from .entity_links import EntityLink, entity_link, kind_label, record_name
-from .facts import Joined, Subject, readings, refusals_about, snapshots_of
+from .facts import Joined, Subject, part_refusals, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import Listed, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
+from .page_reads import here
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
+from .record_errors import worded
 lazy from . import machines, services
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
@@ -40,6 +44,7 @@ lazy from .known_hosts import operator
 lazy from .moments import moment
 lazy from .request import path as request_path
 lazy from .whereabouts import locate, machine_link, whereabouts
+lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
 MAX_ALIASES = 3
@@ -162,15 +167,30 @@ def routed_names() -> tuple[str, ...]:
     return tuple(sorted(name for name in found if name))
 
 
-def answers_at(name: str) -> bool:
+def _answers_at(name: str) -> bool:
     """Whether a DNS record HQ reads or declares answers for ``name``: one of
     its own, or a wildcard at any parent, which answers for names below it
     that hold no record (RFC 4592). Counted wherever one may answer, so a
     check that something answers here never takes it for unrouted."""
 
     routed = read_once("paths.routed", lambda: frozenset(routed_names()))
-    labels = normalized_hostname(name).split(".")
-    return ".".join(labels) in routed or any(f"*.{'.'.join(labels[at:])}" in routed for at in range(1, len(labels)))
+    labels = name.split(".")
+    return name in routed or any(f"*.{'.'.join(labels[at:])}" in routed for at in range(1, len(labels)))
+
+
+def unanswered(hostname: str) -> Reading:
+    """Whether nothing answers at ``hostname``. Only a name in a domain HQ
+    knows can be said to have no record, once everything that could hold one
+    was read; what answers below a wildcard is no one name's to say."""
+
+    name = normalized_hostname(hostname)
+    if "*" in name:
+        return Reading.unavailable(worded("HQ cannot tell what answers under a wildcard"))
+    if _answers_at(name):
+        return Reading.unmet()
+    if not any(in_zone(name, zone) for zone in read_once("paths.zones", zone_names)):
+        return Reading.unavailable(worded("That name is in no domain HQ reads"))
+    return Reading.met() if reads_every_route("dns", name=name) else Reading.unavailable()
 
 
 def _edge_served(kind: str) -> tuple[str, ...]:
@@ -179,11 +199,57 @@ def _edge_served(kind: str) -> tuple[str, ...]:
     return readings().hostnames(fronted_as=kind)
 
 
-def reads_every_route() -> bool:
-    """Whether every kind that can route a name was read, so a name or a
-    container nothing routes to is known to be unrouted, not merely unseen."""
+def reads_every_route(*facets: str, name: str = "") -> bool:
+    """Whether the routes this install has of ``facets`` were read whole
+    (``reads_routes``), and one kind at least of each, so ``name``, or a
+    container, nothing routes to is known to be unrouted, not merely unseen."""
 
-    return not any(why_unread(kind) for facet in ("dns", "proxy") for kind in _kinds(facet))
+    return reads_routes(*facets, name=name) and not any(
+        all(map(why_unread, _kinds(facet))) for facet in facets or _ALSO_ROUTED
+    )
+
+
+def reads_routes(*facets: str, name: str = "") -> bool:
+    """Whether each kind of ``facets``, else DNS and proxies, this install has
+    that can route a name was read whole: for a claim that stands on its own
+    evidence where the install has no proxy, or no DNS, for HQ to read."""
+
+    return all(
+        reads_whole((*_kinds(facet), *_reading_kinds(_ALSO_ROUTED[facet])), name=name)
+        for facet in facets or _ALSO_ROUTED
+    )
+
+
+# The readings that route a name for a facet beside the kinds HQ declares.
+_ALSO_ROUTED = {"dns": lambda spec: spec.fronted_as, "proxy": lambda spec: spec.facet == "proxy" or spec.forwards}
+
+
+@projected
+def reads_whole(kinds: tuple[str, ...], *, name: str = "", addresses: tuple[str, ...] = (), through: str = "") -> bool:
+    """Whether each of ``kinds`` this install has was read through every
+    connection that reads it, or the one ``through`` names, so what none lists
+    is known not to be there: a read one connection or one zone refused lists
+    less than there is, unless it is another's than ``name``'s or the
+    machine's at ``addresses``."""
+
+    held = tuple(kind for kind in kinds if here((kind,)))
+    return not any(map(why_unread, held)) and not any(
+        _hides(refused, name, addresses)
+        for refused in part_refusals(held)
+        if not through or refused.connection_ref in ("", through)
+    )
+
+
+def _hides(refused: RefusedPart, name: str, addresses: tuple[str, ...]) -> bool:
+    """Whether ``refused`` could have held a record about ``name`` or the
+    machine at ``addresses``. A part of a proxy's reading is routes of its
+    own; any other's part is only more of a record that was read."""
+
+    if refused.part.name != WHOLE and refused.kind not in _reading_kinds(lambda spec: spec.facet == "proxy"):
+        return False
+    if refused.address:
+        return not addresses or refused.holds(addresses)
+    return not name or refused.covers(name)
 
 
 def _about(hostname: str, **filters: Any) -> tuple[Joined, ...]:

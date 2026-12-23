@@ -26,6 +26,7 @@ from hq.platform.application.moments import (
     Span,
     days_away,
     span,
+    the_last,
     when,
     when_day,
     when_exact,
@@ -47,6 +48,7 @@ from hq.platform.application.ui import (
     line_chart,
     measured,
     stacked_bar_chart,
+    urgencies,
 )
 
 __all__ = [
@@ -101,6 +103,8 @@ __all__ = [
     "span",
     "stacked_bar_chart",
     "summed",
+    "the_last",
+    "urgencies",
     "when",
     "when_day",
     "when_exact",

@@ -10,6 +10,7 @@ row whose words its reader may not be told (``audit_specs.told``) tells none.
 
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from django.utils.text import Truncator
 
 from hq.platform.application.labels import short_digests
@@ -21,11 +22,13 @@ lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
+lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.outbound_work import job_names
+lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
 
-lazy from .audit import derived_fields
+lazy from .audit import audited_labels, audited_subjects, derived_fields, subject_of
 lazy from .models import AuditLog
 
 # What a value whose words never reach the log is stored as.
@@ -187,3 +190,39 @@ def message_of(row: AuditLog) -> str:
         # A list of changes opens with the first one's name.
         said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said
     return said or changes_said(row.object_type, changes)
+
+
+def subject_reference(stored: str) -> Reference:
+    """The thing a row's stored ``subject`` names, as ``subject_of`` stored it."""
+
+    return Reference.parse(stored) or Reference(Kind.RESOURCE, stored)
+
+
+def subject_key(event: AuditLog) -> str:
+    """The key of the record ``event`` is about: the one it stored, else, for a
+    row written before rows named one, its object's while that object exists."""
+
+    if event.subject or not event.object_id:
+        return event.subject
+    labels = audited_labels()
+    for model in audited_subjects():
+        if labels[model] == event.object_type:
+            try:
+                return subject_of(model._default_manager.filter(pk=event.object_id).first()) or ""
+            except ValueError, ValidationError:  # an id its model's key cannot hold
+                return ""
+    return ""
+
+
+def who(event: AuditLog) -> Attribution:
+    """Who did ``event``, through which door or agent, and who approved it."""
+
+    metadata = event.metadata or {}
+    return Attribution(
+        event.actor_label,
+        # The metadata ``interface`` is generated from, so a row not yet saved says it too.
+        str(metadata.get("interface") or ""),
+        through=str(metadata.get("actor") or ""),
+        approved_by=str(metadata.get("approved_by") or ""),
+        approval=str(metadata.get("approval") or ""),
+    )

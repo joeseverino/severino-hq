@@ -143,20 +143,34 @@ def _required_at(top: Path, commit: str, manifest: str) -> int | None:
         return None
 
 
+def _released(top: Path) -> str:
+    """The line ``top``'s repository releases from: its default branch, as last fetched."""
+
+    return f"refs/remotes/origin/{default_branch(top)}"
+
+
+def _is_released(repository: Path, commit: str) -> bool:
+    return git(repository, "merge-base", "--is-ancestor", commit, _released(repository)) is not None
+
+
 def moved_past(repository: Path, commit: str) -> int | None:
     """When the host first moved past ``commit`` of ``repository``, or None while nothing has.
 
     An extension's commit is made against the host it lands beside, and may use what that host
     added at the same plugin API, so the commits that fit ``commit`` are those made before the
-    host moved on from it: the earliest commit made on it. A commit named is read on HEAD's own
-    line where it is on it, which every clone of the tree holds alike. A tree's ``HEAD`` is read from the shared history it stands on, the newest of its
+    host moved on from it: the earliest commit made on it. A commit named is read on the line the
+    host releases from, else on HEAD's own, where it is on it, which every clone of the tree holds
+    alike. A tree's ``HEAD`` is read from the shared history it stands on, the newest of its
     commits on a branch or remote but its own branch, past which the rest are its own work."""
 
     sha = (git(repository, "rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip()
     if not sha:
         return None
     unshared: list[str] = []
-    line = "HEAD" if git(repository, "merge-base", "--is-ancestor", sha, "HEAD") is not None else "--all"
+    if _is_released(repository, sha):
+        line = _released(repository)
+    else:
+        line = "HEAD" if git(repository, "merge-base", "--is-ancestor", sha, "HEAD") is not None else "--all"
     if commit == "HEAD":
         line = "--all"
         own = (git(repository, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
@@ -176,15 +190,17 @@ def moved_past(repository: Path, commit: str) -> int | None:
     return min(times, default=None)
 
 
-def matching_commit(top: Path, manifests: list[str], api: int, before: int | None = None) -> str | None:
-    """The newest commit on ``top``'s HEAD, made before ``before`` when given, at which every manifest
+def matching_commit(
+    top: Path, manifests: list[str], api: int, before: int | None = None, line: str = "HEAD"
+) -> str | None:
+    """The newest commit on ``top``'s ``line``, made before ``before`` when given, at which every manifest
     requires ``api``, or None.
 
     A run of commits at one API ends where a commit changes a manifest's api_version, so the
     commits worth asking are the newest and, for each such change, the commit before it and the change."""
 
     bounded = () if before is None else (f"--before={before - 1}",)
-    if not (newest := (git(top, "rev-list", "-1", *bounded, "HEAD") or "").strip()):
+    if not (newest := (git(top, "rev-list", "-1", *bounded, line) or "").strip()):
         return None
     changes = git(top, "log", "--format=%H", "-G", "api_version", newest, "--", *manifests)
     if changes is None:
@@ -337,6 +353,7 @@ def pick(
     where: str,
     *,
     before: int | None = None,
+    released: bool = False,
     as_they_stand: bool = True,
     host: Path | None = None,
     environ: Mapping[str, str] = os.environ,
@@ -347,7 +364,8 @@ def pick(
     composed at that branch, as CI composes a coordinated change. Where every
     package requires ``api`` and ``as_they_stand``, the trees are composed as
     they stand; otherwise each repository's newest commit requiring ``api``
-    (before ``before``), or no extension where none does.
+    (before ``before``, and for a ``released`` host on the line it releases
+    from), or no extension where none does.
     """
 
     plugins, sources = _named(environ)
@@ -390,7 +408,7 @@ def pick(
         required = sorted({str(package.required) for package in behind if package.required != api})
         stands = f" (as it stands it requires API {', '.join(required)})" if required else ""
         made = " made before HQ moved on from it" if before is not None else ""
-        commit = matching_commit(top, manifests, api, before)
+        commit = matching_commit(top, manifests, api, before, _released(top) if released else "HEAD")
         if commit is None:
             return Pick(
                 (),
@@ -436,7 +454,14 @@ def at_commit(commit: str, environ: Mapping[str, str] = os.environ) -> Pick:
         return int(spoken(f"{commit[:12]}:{PLUGINS}", source))
 
     try:
-        return pick(speaks, commit[:12], before=moved_past(ROOT, commit), as_they_stand=False, environ=environ)
+        return pick(
+            speaks,
+            commit[:12],
+            before=moved_past(ROOT, commit),
+            released=_is_released(ROOT, commit),
+            as_they_stand=False,
+            environ=environ,
+        )
     except Unspoken as said:
         return Pick((), (), str(said))
 

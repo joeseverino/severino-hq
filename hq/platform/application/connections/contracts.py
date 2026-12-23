@@ -7,7 +7,7 @@ plain records, so a declaration costs the declaring module nothing.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
@@ -31,9 +31,6 @@ if TYPE_CHECKING:
 #           narrower: a login key, an admin token; evidence exists, least
 #           privilege does not
 #   none    keyless; there is no credential, so there is no grant to prove
-#
-# Left blank, the ability has declared nothing, and HQ says so rather than
-# calling it authorized because nobody asked.
 GrantModel = Literal["scoped", "coarse", "none"]
 GRANT_MODELS: tuple[str, ...] = get_args(GrantModel)
 
@@ -54,12 +51,16 @@ class ConnectionAbility:
     name: str
     label: str
     summary: str
+    _: KW_ONLY
+    # How authority is proven. A keyless ability needs no scope; a
+    # whole-account one may still name what its account must hold.
+    grant: GrantModel
     # Given as its value's string too, as an extension may write it.
     effect: Effect = Effect.READ
     required_scopes: tuple[str, ...] = ()
-    # Blank, or how authority is proven. A keyless ability needs no scope; a
-    # whole-account one may still name what its account must hold.
-    grant: GrantModel | Literal[""] = ""
+    # Whether a scoped provider asks for no scope here. Said on purpose, since
+    # an ability that names none is satisfied by any credential.
+    asks_no_scope: bool = False
     capability: str = ""
     # Resource kinds this ability governs. The relation is explicit because an
     # ability name describes what a connection can do; it is not inherently a
@@ -72,10 +73,15 @@ class ConnectionAbility:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
-        if self.grant not in ("", *GRANT_MODELS):
+        if self.grant not in GRANT_MODELS:
             raise ValueError(f"Ability {self.name!r} has grant {self.grant!r}, none of {', '.join(GRANT_MODELS)}.")
         if self.grant == "none" and self.required_scopes:
             raise ValueError(f"Ability {self.name!r} is keyless, so it requires no scope.")
+        if self.asks_no_scope is not (self.grant == "scoped" and not self.required_scopes):
+            raise ValueError(
+                f"Ability {self.name!r} names its required_scopes or says asks_no_scope, one of the two, "
+                "where its grant is scoped, and asks_no_scope nowhere else."
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +90,7 @@ class ConnectionLink:
 
     label: Annotated[str, Describe("What it is, by name.")]
     url: Annotated[str, Describe("Its page; empty for none.")] = ""
+    _: KW_ONLY
     # Explicit identity for a ManagedResource dependency. A rendered label is
     # presentation and must never become a join key by coincidence.
     resource_key: Annotated[str, Describe("The key of HQ's record it is; empty when it is none.")] = ""
@@ -95,6 +102,7 @@ class ConnectionFact:
 
     label: Annotated[str, Describe("What the fact is about, in a few words.")]
     value: Annotated[str, Describe("The fact, as the connection reported it.")]
+    _: KW_ONLY
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +116,7 @@ class ConnectionInstance:
     # through it (``credential_sight.read_through``), its state in its lifecycle's word.
     status: Tone = Tone.NEUTRAL
     detail: str = ""
+    _: KW_ONLY
     endpoint: str = ""
     observed_at: datetime | None = None
     granted_scopes: tuple[str, ...] = ()
@@ -125,15 +134,14 @@ class ConnectionInstance:
     controller_id: str = ""
     # The ref audit events name this connection by, or blank.
     connection_ref: str = ""
-    # Each write it is granted that nothing HQ does through it uses. Last, so a
-    # new field never moves a position an extension's call holds.
+    # Each write it is granted that nothing HQ does through it uses.
     surplus_scopes: tuple[str, ...] = ()
     # One of INSTANCE_CREDENTIAL_MODELS, and required: what kind of credential
     # this is, as distinct from which grants it carries (a scoped provider's
     # token whose grants were never enumerated is still a scoped credential).
     # Every reader trusts it, so a connection that does not say is refused as
     # it is made, rather than drawn as one with a secret nobody named.
-    credential_model: str = field(kw_only=True)
+    credential_model: str
 
     @property
     def keyless(self) -> bool:
@@ -159,6 +167,7 @@ class ConnectionSpec(Requires):
     summary: str
     required_capability: Capability | str | tuple[Capability | str, ...]
     instance_provider: Callable[[], tuple[ConnectionInstance, ...]]
+    _: KW_ONLY
     abilities: tuple[ConnectionAbility, ...] = ()
     web_route: str = "control_plane:connections"
     management_route: str = ""

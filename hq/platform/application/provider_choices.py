@@ -8,6 +8,7 @@ these late-bound, as a domain names its providers.
 """
 
 from collections.abc import Set as AbstractSet
+from operator import itemgetter
 
 from hq.domains.control_plane.dns_record_types import DNS_RECORD_TYPES
 from hq.domains.control_plane.models import ManagedResource
@@ -97,18 +98,17 @@ def _install_targets(exclude: AbstractSet[str] = frozenset()):
 def tailnet_device(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
     """The devices the tailnet actually reported, and the credential to use.
 
-    Offered rather than typed: the name has to match what the tailnet calls the
-    device exactly, and that is rarely what anyone would guess: a laptop is
-    whatever its owner typed into it years ago.
+    Read by the tailnet's name and picked by id, since two devices may report
+    one hostname.
     """
 
     devices: dict[str, str] = {}
     for _snapshot, record in last_held(TailnetDeviceRecord):
         if record.name:
             expiry = f"key expires {record.key_expires[:10]}" if record.key_expires else "key expiry disabled"
-            devices[record.name] = str(dotted(record.name, expiry))
+            devices[record.key] = str(dotted(record.label, expiry))
     return {
-        "name": tuple(sorted(devices.items())),
+        "node_id": tuple(sorted(devices.items(), key=itemgetter(1))),
         "connection_ref": _connections_of(TAILNET_KIND),
     }
 

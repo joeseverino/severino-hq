@@ -133,7 +133,6 @@ textarea.code {
   .conn-peer, .conn-peering > .conn-peer:last-child {
     justify-items: center; text-align: center;
   }
-  .conn-link-line { height: 2px; }
 }
 
 .conn-peer-name { font-size: var(--text-md); font-weight: 600; }
@@ -293,8 +292,5 @@ textarea.code {
   .check-ladder.is-route .ladder-statement > *::before { content: none; }
   .check-ladder.is-route > .ladder-rung::before { inset: var(--tick-y) calc(-50% - var(--space-6)) auto 50%; width: auto; height: 2px; }
 }
-
-/* An empty table has nothing to head: the headings wait until there is. */
-.data-table:not(:has(tbody td:not([colspan]))) thead { display: none; }
 
 }

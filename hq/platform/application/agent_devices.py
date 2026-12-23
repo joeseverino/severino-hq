@@ -268,7 +268,7 @@ def set_device_approved(
     user = person(principal)
     approving = command.approved
     with transaction.atomic():
-        row = held(current, None)
+        row = held(current)
         if row.person_id is not None and row.person_id != user.pk:
             raise AuthorizationError(
                 "This agent acts for another account, so only that account can approve its devices."
@@ -290,7 +290,7 @@ def set_device_blocked(
     user = person(principal)
     blocking = command.blocked
     with transaction.atomic():
-        row = held(current, None)
+        row = held(current)
         if (row.blocked_at is not None) == blocking:
             return {"ok": True, "device": str(row.pk), "blocked": blocking}
         row.blocked_at = timezone.now() if blocking else None

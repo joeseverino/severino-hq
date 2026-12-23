@@ -20,7 +20,7 @@ from hq.platform.application.automation_runs import RunCommand
 from hq.platform.application.capabilities import capability_registry, command_spec, describe_capabilities
 from hq.platform.application.contracts import camel as _camel, effect_glossary, pascal as _pascal
 from hq.platform.application.field_masks import FIELD_PATH_PATTERN, WHOLE_RECORD
-from hq.platform.application.findings.derived import Findings
+from hq.platform.application.findings.read import Findings
 from hq.platform.application.held_answer import HELD, AwaitingApproval
 from hq.platform.application.integration_specs import (
     FIELD_MASK,
@@ -335,7 +335,7 @@ class _Builder:
             if capability.subject_resource != resource or not capability.target:
                 continue
             body = {"target": f"{{$response.body#{at}/{identifier}}}"}
-            if STALE_WRITE_KEYWORD in capability.takes and UPDATED_AT in carried:
+            if capability.checks_stale and UPDATED_AT in carried:
                 body[STALE_WRITE_KEYWORD] = f"{{$response.body#{at}/{UPDATED_AT}}}"
             link = _link(_capability_id(capability.name), {}, body)
             if capability.target.query:

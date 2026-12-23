@@ -283,7 +283,7 @@ def _backfill_project_technologies(projects, entry: dict, stats: dict) -> None:
         if project.technologies_used:
             continue
         project.technologies_used = techs
-        project.save(update_fields=["technologies_used", "updated_at"])
+        project.save(update_fields=["technologies_used"])
         changed += 1
 
     if changed:

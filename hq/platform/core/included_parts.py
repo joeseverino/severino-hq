@@ -156,7 +156,6 @@ TOPOLOGY_MAP = _part(
     "The map of how things connect, laid out and filtered by its own script, each node's edges stated from it.",
     purpose=Purpose.FIGURES,
     pieces=("partials/_relation_list.html",),
-    drawing_of="hq/domains/control_plane/topology_views.py",
     rules="""
     **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
     that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
@@ -442,7 +441,6 @@ PARTS = (
         purpose=Purpose.VALUES,
         example=records.DOCUMENT_PICTURE,
         states=records.DOCUMENT_PICTURE_STATES,
-        drawing_of="hq/domains/receipts/views.py",
     ),
     _part(
         "figure_drawing",
@@ -754,7 +752,6 @@ PARTS = (
         narrows what it already holds.
         """,
         example=forms.TOGGLE_SET,
-        drawing_of="hq/domains/control_plane/topology_views.py",
     ),
     TOPOLOGY_MAP,
     _part(

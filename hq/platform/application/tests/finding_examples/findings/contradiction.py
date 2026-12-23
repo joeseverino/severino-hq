@@ -40,6 +40,13 @@ def open_on(*ports: int) -> dict:
     }
 
 
+def an_edge() -> object:
+    """The edge alone, an install that has no proxy and no DNS for HQ to read."""
+
+    declare("edge-1", "machine", {"name": "edge-1", "addresses": ["198.51.100.20"]})
+    return PUBLIC_RANGE
+
+
 def on_estate(read: dict, *declared: tuple[str, str, dict], raises: tuple[Says, ...] = ()) -> Example:
     """``test_paths.estate``, with ``read`` stored over its readings and ``declared`` held as (key, kind, spec)."""
 
@@ -153,7 +160,7 @@ EXAMPLES = (
                 {"cloudflare.access_app": (gate("Old admin", "gone.example.com"),)},
                 raises=(
                     Raised(
-                        on("gone.example.com", "Has an access rule but no DNS record"),
+                        on("gone.example.com"),
                         presses=("infrastructure.access_name.remove",),
                     ),
                 ),
@@ -217,6 +224,17 @@ EXAMPLES = (
                     "portainer.container": (APP, SHOP, {**SHOP, "name": "stray", "ports": [9000]}),
                     "host.perimeter": (open_on(8080, 9000),),
                 },
+                raises=(Raised("stray: Open to the internet on port 9000", severity=Tone.SERIOUS),),
+            ),
+            # No proxy and no DNS to read, only the edge, which serves no
+            # route: the port answers all the same.
+            Example(
+                readings={
+                    "portainer.container": ({**SHOP, "name": "stray", "ports": [9000]},),
+                    "host.perimeter": (open_on(9000),),
+                    "caddy.route": (),
+                },
+                given=an_edge,
                 raises=(Raised("stray: Open to the internet on port 9000", severity=Tone.SERIOUS),),
             ),
         ),

@@ -1,6 +1,6 @@
 """Facts: every label and its value a page shows, each declared (``tables.Fact``) and drawn by one part."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sized
 from typing import Annotated, Any, Literal
 
 from django import template
@@ -27,6 +27,15 @@ def _declared(items: Iterable[Any] | None) -> tuple[Fact, ...]:
     return held
 
 
+@register.filter
+def band(cells: Sized) -> str:
+    """``data-band="{{ items|band }}"``: how many cells a band holds, which the
+    stylesheet counts into whole rows (figures.css), one way for every count past six."""
+
+    held = len(cells)
+    return str(held) if held <= 6 else "many"
+
+
 def facts(
     context: Any,
     *,
@@ -39,10 +48,10 @@ def facts(
         ),
     ] = "list",
     size: Annotated[
-        Literal["small", "regular", "large", "lead"],
+        Literal["small", "regular", "large", "lead", "glance"],
         Describe(
             "How large a band sets its values: small figures read across, status facts, the headline "
-            "figures a page is read for, or headline figures led by the first."
+            "figures a page is read for, headline figures led by the first, or the readings beside a page's title."
         ),
     ] = "regular",
     label: Annotated[str, Describe("What the whole is, for a reader, when nothing on the page heads it.")] = "",
@@ -50,10 +59,15 @@ def facts(
 ) -> dict[str, Any]:
     """Facts as their declarations say them, one that says nothing left out."""
 
+    held = [drawn for fact in items if (drawn := drawn_facts.drawn_fact(fact, context))]
+    # A lead of three or four stands ahead of the rest, and of four one with nothing drawn beside it shares its row.
+    led = size == "lead" and len(held) in (3, 4)
     return {
-        "facts": [drawn for fact in items if (drawn := drawn_facts.drawn_fact(fact, context))],
+        "facts": held,
         "layout": layout,
         "size": size,
+        "led": led,
+        "halved": led and len(held) == 4 and not drawn_facts.drawn_long(held[0]["fact"]),
         "label": label,
         "heading": drawn_facts.drawn_heading(Cell.saying(heading), context) if heading else "",
     }
@@ -82,7 +96,8 @@ FACTS = Part(
     `size` sets the values: `small`, an even grid of small centered figures read across, as a
     forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
     figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-    a row of its own where the band has no room for it beside them. Under 24rem a band reads as a list, each fact a row of its own, its
+    a row of its own where the band has no room for it beside them; `glance`, the readings beside a
+    page's title. Under 24rem a band reads as a list, each fact a row of its own, its
     value beside its label; a value holding an identifier stays there only while it fits whole, and
     takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
     row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
@@ -113,7 +128,7 @@ FACTS = Part(
     figure the same size, in its contributor's order. Overview cards fit their available width, placing three domains side by side
     when space permits; empty contributors take no space.
 
-    A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside
+    A band of facts beside a page's title (`glance`, the dashboard's) stands on the page's ground: beside
     the title while its facts fit there, and on a line of its own under it, from the page's edge,
     where not. Fewer than four readings take a column each as wide as four would, so two stand
     together rather than at the far ends of the head.
@@ -201,7 +216,6 @@ FACTS = Part(
     """,
     classes=("fact-cut",),
     draws=(OUTSIDE, STEP),
-    marked_in=drawn_facts,
     partial="partials/_facts.html",
     pieces=("partials/_fact.html", "core/_glance_panel.html"),
     about="Every label and its value a page shows, each a `Fact` its view declares.",

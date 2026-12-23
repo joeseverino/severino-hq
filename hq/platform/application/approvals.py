@@ -406,7 +406,7 @@ def _record(row: ApprovalRequest, state: str, **fields: Any) -> None:
     row.decided_at = timezone.now()
     for name, value in fields.items():
         setattr(row, name, value)
-    row.save(update_fields=("state", "decided_at", *fields, "updated_at"))
+    row.save(update_fields=("state", "decided_at", *fields))
     close_ended(row)
 
 
@@ -563,11 +563,11 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
     if spec is None:
         return _RETIRED
     try:
-        command = validate_command(spec, held.payload, held.target or None)
+        command = validate_command(spec, held.payload, held.target or None, drawn=True)
         named = capabilities.named_by(spec, command, held.target or None)
         acting = _acting(held, principal)
-        refused = capabilities.unmet(spec, named, acting, command)
-        if refused is None and moved(held, spec, command):
+        refused = capabilities.unmet(spec, named, acting, command, drawn=True)
+        if refused is None and moved(held, spec, command, drawn=True):
             return MOVED
         refused = refused or unoffered(spec.name, named, acting)
     except HostRefusal, PydanticValidationError:
@@ -839,7 +839,7 @@ def baseline_of(resource: ManagedResource) -> dict[str, Any]:
     }
 
 
-def change_asked(spec, command: Any, target: Any) -> Change | None:
+def change_asked(spec, command: Any, target: Any, *, drawn: bool = False) -> Change | None:
     """What a held call would change, which it is measured against: shared by
     hold and approve, whose fingerprints must match. None for a read, or a
     record HQ holds no more.
@@ -849,13 +849,13 @@ def change_asked(spec, command: Any, target: Any) -> Change | None:
     if not spec.effect.changes:
         return None
     try:
-        current = capabilities.acted_on(spec, command, target)
+        current = capabilities.acted_on(spec, command, target, drawn=drawn)
         if spec.change is not None:
             change = spec.change(command, current)
             return change if isinstance(change, Change) else None
         if spec.subject_resource == DECLARATIONS and current is not None:
             return Change(kind=current.kind, key=current.key, read=baseline_of(current))
-        return _record_asked(spec, target)
+        return _record_asked(spec, target, current)
     except RecordNotFound:
         return None
 
@@ -879,19 +879,19 @@ def overtake(capability: str, command: Any, filed: Flow | None, result: Mapping[
         _settle(held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals"))
 
 
-def moved(held: ApprovalRequest, spec, command: Any) -> bool:
+def moved(held: ApprovalRequest, spec, command: Any, *, drawn: bool = False) -> bool:
     """Whether what ``held`` acts on no longer measures as it did when it was
     asked, so approving it would apply something other than its card shows:
     the press settles it stale (``_apply``), and no page offers its
     approval (``offers``)."""
 
     target = held.target or None
-    current = change_asked(spec, command, target)
+    current = change_asked(spec, command, target, drawn=drawn)
     baseline = current.baseline if current is not None else {}
     return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or ended_under(held)
 
 
-def _record_asked(spec, target: Any) -> Change:
+def _record_asked(spec, target: Any, current: Any) -> Change:
     """A record's baseline is its canonical read, taken internally: it is shown
     to the person deciding, never returned to the caller.
     """
@@ -916,7 +916,7 @@ def _record_asked(spec, target: Any) -> Change:
         # A field is as its save keeps it, whole, over what the read tells of it:
         # each reader is told theirs as it is said (``approval_review.preview``).
         kept = spec.keeps
-        held = {**baseline, **(to_jsonable_python(kept.read(spec.target.record(target))) if kept else {})}
+        held = {**baseline, **(to_jsonable_python(kept.read(current)) if kept else {})}
         sent = {key: held[key] for key in capability_fields(spec) if key in held}
         baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
     return Change(kind=kind, key=str(target), read=baseline)

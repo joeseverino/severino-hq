@@ -12,7 +12,7 @@ failed.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Final
@@ -172,6 +172,7 @@ class ReadCadence:
 
     every: timedelta
     stale_after: timedelta
+    _: KW_ONLY
     # Read only when a page opens, so ``stale_after`` counts from an
     # unanswered ask, never from the reading.
     on_open: bool = False
@@ -312,6 +313,7 @@ class Freshness:
     observed_at: datetime | None
     # Its kind's cadence: how often it is read, and how old it may get.
     read: ReadCadence
+    _: KW_ONLY
     # An ask for a reading taken on open went unanswered, so asking again is due.
     unanswered: bool = False
     # What reads its kind, which a reading never taken names.
@@ -406,14 +408,14 @@ def freshness(
     found = cadence(kind)
     unanswered = found.on_open and asked_at is not None and reached(asked_at + found.stale_after)
     if observed_at is None:
-        return Freshness(NEVER, None, found, unanswered, reader(kind))
+        return Freshness(NEVER, None, found, unanswered=unanswered, by=reader(kind))
     if (failed or unanswered) if found.on_open else reached(observed_at + found.stale_after):
         state = STALE
     elif reached(observed_at + found.every):
         state = DUE
     else:
         state = CURRENT
-    return Freshness(state, observed_at, found, unanswered, reader(kind))
+    return Freshness(state, observed_at, found, unanswered=unanswered, by=reader(kind))
 
 
 def record_age(resource: ManagedResource) -> Freshness:

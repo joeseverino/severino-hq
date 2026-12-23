@@ -321,16 +321,6 @@
      in the line beneath (cards.css). */
   --row-words: 30ch;
   --stack-gap: var(--space-9);
-  /* The widest a chart drawing with type inside it renders. Its SVG scales
-     with its card, so uncapped its axis type and marks inflate in a wide card
-     and two charts on one page stop matching. Bar and line charts draw their
-     type as HTML over the plot, so they are exempt.
-
-     There is deliberately no matching floor, which would only ever add a
-     scrollbar: a flow keeps a chart's card wide enough. Label
-     collision is instead measured: `Chart.half_at` sums the width the labels
-     need, and a container query asks how wide the card is. */
-  --chart-max: 640px;
   /* How far along one mark is, as a share, set on the element by the script
      that draws it (connection.js): this declaration is the default a mark
      falls back to before it is set, and the reason the property is a

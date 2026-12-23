@@ -10,7 +10,7 @@ Estate, about the machine's own node.
 from datetime import timedelta
 
 from .answer_clock import reached
-from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import Do, Yours
 from .labels import say
 from .moments import Span, moment, when
@@ -32,6 +32,12 @@ def _holds_something(machine) -> bool:
     )
 
 
+_SERVES_NOTHING = Level(
+    Tone.ATTENTION, f"a machine that serves no name or role has been away for {Span(OFFLINE_AFTER)}"
+)
+_SERVES = Level(Tone.SERIOUS, f"a machine that serves a name or a role has been away for {Span(OFFLINE_AFTER)}")
+
+
 def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for machine in estate_reading().machines:
@@ -45,10 +51,8 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
         serves = served_on(machine.name)
         found.append(
             Finding(
-                rule=OFFLINE,
                 subject=Kind.MACHINE.of(machine.name),
-                claim="Offline",
-                severity=Tone.SERIOUS if serves or machine.roles or machine.runs_hq else Tone.ATTENTION,
+                crossed=_SERVES if serves or machine.roles or machine.runs_hq else _SERVES_NOTHING,
                 gist=say(t"Last seen {when(seen)}{t'; it serves {counted(len(serves), "name")}' if serves else ''}."),
                 evidence=(("Last seen by Tailscale", when(seen)), *((("Role", what),) if what else ())),
                 primary=opens("Open machine", machine.url),
@@ -62,16 +66,13 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         OFFLINE,
         "Machines offline",
-        Tone.ATTENTION,
+        (_SERVES_NOTHING, _SERVES),
         _offline,
+        claim="Offline",
         remedy=Yours(
             Do("Bring it back at the machine: power, network, then Tailscale.", label="Restore machine"),
             "HQ has no power or console access to machines.",
         ),
-        bars={
-            Tone.SERIOUS: f"a machine that serves a name or a role has been away for {Span(OFFLINE_AFTER)}",
-            Tone.ATTENTION: f"a machine that serves no name or role has been away for {Span(OFFLINE_AFTER)}",
-        },
         clears="Tailscale sees the machine again",
         domain="hq.estate",
         gathered=True,

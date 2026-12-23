@@ -154,7 +154,7 @@ class PartRefusalTests(SimpleTestCase):
 
         # A cell its row's open line copies holds no field, which the copy would draw twice.
         copied = Cell(field=object(), parts=Listed(Cell("since", shows="more"), join="spaced"))
-        editor = RowEditor(Distance(), "example-01", "Correct", "/example/distance/", "Save", {"miles": "3.10"})
+        editor = RowEditor(Distance(), "example-01", "Correct", "/example/distance/", "Save", initial={"miles": "3.10"})
         request = RequestFactory().get("/example/runs/?edit=example-01")
         for table, refusal, said in (
             (

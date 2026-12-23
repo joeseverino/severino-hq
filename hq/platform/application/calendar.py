@@ -10,7 +10,7 @@ entries (``calendars.models.Entry``) and which sources each has unchecked.
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -62,6 +62,7 @@ class CalendarEvent:
     title: str
     starts: date
     ends: date | None = None
+    _: KW_ONLY
     detail: str = ""
     url: str = ""
     state: str = ""
@@ -161,6 +162,7 @@ class CalendarSource:
     id: str
     label: str
     events: Callable[[date, date], Iterable[CalendarEvent]]
+    _: KW_ONLY
     description: str = ""
     # The source's own page: where its records are listed in full.
     url: str = ""
@@ -188,6 +190,7 @@ class SubscribedEvent:
 
     calendar: str
     title: str
+    _: KW_ONLY
     location: str = ""
     url: str = ""
     uid: str = ""

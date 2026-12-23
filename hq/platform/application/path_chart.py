@@ -1,5 +1,6 @@
 """A drawing in its own coordinate system, rendered by the shared chart frame."""
 
+from dataclasses import KW_ONLY
 from typing import ClassVar
 
 from .display_words import display
@@ -13,6 +14,7 @@ class PathSegment:
     path: str
     band: int
     tooltip: str = ""
+    _: KW_ONLY
 
 
 @display
@@ -22,6 +24,7 @@ class PathMarker:
     x: float
     y: float
     label: str
+    _: KW_ONLY
 
 
 @display
@@ -32,6 +35,7 @@ class PathScale:
     y: float
     length: float
     label: str
+    _: KW_ONLY
 
     @property
     def end(self) -> float:

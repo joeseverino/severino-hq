@@ -25,7 +25,7 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.model import Finding, opens
+from .findings.model import Finding, Level, opens
 from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
 from .labels import dotted, lower_first, say
@@ -345,7 +345,7 @@ def row(instance: Instance) -> Finding | None:
     return Finding(
         rule=instance.spec.name,
         subject=instance.key,
-        severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
+        crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
         primary=instance.spec.opens(instance.row),
@@ -379,9 +379,8 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
         rule=workflow,
         subject=key,
         part=str(held.pk) if among else "",
-        severity=Tone.ATTENTION,
+        crossed=Level(Tone.ATTENTION, "An agent asked for this change. " + HELD),
         claim=title(held),
-        why="An agent asked for this change. " + HELD,
         gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
         primary=opens("", waits_for_person(held).url),

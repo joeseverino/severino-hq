@@ -8,7 +8,7 @@ runs (docs/Security.md#what-a-page-reads-under).
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack, overload, override
 from urllib.parse import urlsplit
@@ -33,7 +33,8 @@ lazy from .capabilities import command_spec
 lazy from .command_routes import runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
-lazy from .page_reads import remedy
+lazy from .page_reads import page_here, remedy
+lazy from .plugins import NavigationItem
 lazy from .refusal_status import Refusal, refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
@@ -42,7 +43,7 @@ lazy from .security import WEB_INTERFACE, AuthorizationError, Capability, Princi
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
-    from .dashboard import QueueItem
+    from .findings.told import Told
     from .page_body import Asked, Body, Part, Section, Split
     from .tables import Cell, Filling, Row, Said
 
@@ -75,6 +76,7 @@ class PageDialog:
     title: str
     body: tuple[Body, ...]
     lede: str = ""
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         if not PAGE_DIALOG_ID.match(self.id):
@@ -113,6 +115,7 @@ class PageAction:
 
     label: str
     url: str
+    _: KW_ONLY
     primary: bool = False
     modal: PageDialog | str = ""
     # What a usable control does, where its words alone do not say.
@@ -563,7 +566,7 @@ class PageMixin(FragmentMixin, ContextMixin):
 
         return None
 
-    def problems(self) -> tuple[QueueItem, ...]:
+    def problems(self) -> tuple[Told, ...]:
         """The page's cut of the queue, framed above what it shows."""
 
         return ()
@@ -750,9 +753,9 @@ class Offering:
     crumb it draws.
     """
 
-    def __init__(self, user: User | None) -> None:
+    def __init__(self, user: User | None, principal: Principal | None = None) -> None:
         self.user = user
-        self._principal: Principal | None = None
+        self._principal = principal
         self._routes: dict[str, Callable[..., Any] | None] | None = None
 
     def __call__(self, url: str | Promise) -> bool:
@@ -768,6 +771,18 @@ class Offering:
         view = _route_in(self._routes, name)
         return view is None or self.opens(view)
 
+    def lists(self, name: str) -> bool:
+        """Whether HQ lists the page ``name`` routes to: one they may open, that shows
+        a thing of HQ's own or of a tool the install has."""
+
+        return self.route(name) and page_here(name)
+
+    @property
+    def menu(self) -> tuple[NavigationItem, ...]:
+        """The navigation's pages, in its order."""
+
+        return tuple(item for item in domain_navigation() if self.lists(item.route))
+
     def opens(self, view: Callable[..., Any]) -> bool:
         if authorizes_itself(view):
             return True
@@ -778,9 +793,7 @@ class Offering:
     def reader(self) -> Principal | None:
         """Them as the principal their presses are offered to; None for nobody."""
 
-        if self.user is None:
-            return None
-        if self._principal is None:
+        if self._principal is None and self.user is not None:
             self._principal = web_principal(self.user)
         return self._principal
 

@@ -228,14 +228,8 @@ SILENCED_SYSTEM_CHECKS = ["security.W021"] + ([] if SECURE_SSL_REDIRECT else ["s
 # Where the browser sends a policy violation. One path, named once, because the
 # policy references it and the URLconf has to route it.
 SEVERINO_CSP_REPORT_PATH = "/csp-report/"
-# What happens when a request reaches for a network, a process or a timer
-# (hq.platform.core.outbound): "refuse" raises before the call leaves; "report"
-# logs it as outbound.in_request and lets it go, for a composition whose
-# extensions have not yet moved such work to a job.
-SEVERINO_OUTBOUND_IN_REQUEST = "refuse"
-
 # Django owns the browser security boundary. A script runs only when HQ
-# rendered its tag: each carries the response's nonce (file_rules), and
+# rendered its tag: each carries the response's nonce, and
 # 'strict-dynamic' makes the nonce, and scripts a nonced one adds, all a CSP3
 # browser trusts, so a same-origin file cannot run as script just by being
 # here. 'self' is for a browser without 'strict-dynamic'. A response that took
@@ -554,6 +548,11 @@ SEVERINO_STRICT_PRINT = DEBUG or RUNNING_TESTS
 # keyed on it from then on, and logs it. A command whose handler refuses for
 # what it does not declare fails there too (``capabilities.UndeclaredRefusal``).
 SEVERINO_STRICT_READS = RUNNING_TESTS
+# Whether a request that reaches for a network, a process or a timer is refused
+# before the call leaves (``core.outbound``). On where a developer sees it, and
+# in the walk a release's rehearsal makes of its pages, so a release that waits
+# is never promoted; a served page is answered, and the call kept as its error.
+SEVERINO_STRICT_REQUESTS = DEBUG or RUNNING_TESTS or sys.argv[1:2] == ["page_costs"]
 if RUNNING_TESTS:
     from hq.config.warning_policy import enforce as _enforce_warning_policy
 

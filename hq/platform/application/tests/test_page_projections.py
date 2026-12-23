@@ -75,6 +75,7 @@ def populate():
     store("tailscale.policy", [POLICY])
     store("tailscale.device", [DEVICE])
     store("tailscale.dns", [{"record": "dns", "nameservers": ["100.64.0.5"]}])
+    store("host.tailnet_lock", [{"record": "lock", "enabled": False}])
     # The credential reads devices but was refused users: a missing permission.
     store("tailscale.user", [], reachable=False, refusal="permission", error="Forbidden")
     connection("tailscale", "example-tailnet", endpoint="https://api.example.com", observed_at=NOW)
@@ -93,7 +94,7 @@ class TailnetProjectionTests(TestCase):
         self.assertIsInstance(found, TailnetContext)
         read = list_resource("tailnet", principal=cli_principal())
         self.assertEqual(read["count"], 1)
-        self.assertEqual(found.as_dict(), read["items"][0])
+        self.assertEqual(found.as_dict(cli_principal()), read["items"][0])
 
     def test_the_read_carries_what_the_page_shows_and_what_it_does_not(self):
         (tailnet,) = list_resource("tailnet", principal=cli_principal())["items"]

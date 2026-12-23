@@ -9,12 +9,11 @@ sweep cannot answer says so rather than guessing.
 
 import json
 import re
-from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND, HostTailnetLockRecord
+from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND, HostTailnetLockRecord, LockedOutDevice
 from hq.domains.control_plane.observations.tailscale import (
     PolicyAppConnector,
     PolicyDns,
@@ -30,9 +29,11 @@ from hq.domains.control_plane.observations.tailscale import (
     TailnetReachRule,
 )
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
+lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 
 from .arrivals import Arrival
+from .checks import Need, Reading
 from .moments import span
 from .tone import Tone
 from .ui import ended
@@ -41,6 +42,7 @@ lazy from .arrivals import arrivals
 lazy from .facts import last_held, records_of, stored_snapshots
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
+lazy from .paths import reads_whole
 lazy from .tailnet_ports import port_on, port_order
 
 # The settings row naming the tailnet's resolvers, by address.
@@ -56,9 +58,7 @@ SIGNING_DEVICES = "Signing devices"
 
 
 class Device(TailnetDeviceRecord):
-    """A tailnet device as it was read, with what HQ's other readings say of it.
-
-    ``name`` is unique among the devices read (``devices``)."""
+    """A tailnet device as it was read, with what HQ's other readings say of it."""
 
     # Names the policy gives this device's addresses, which is the policy's
     # decision and no property of the device.
@@ -79,6 +79,13 @@ class Device(TailnetDeviceRecord):
         """
 
         return frozenset({self.user or "", *(self.tags or ()), *self.aliases} - {""})
+
+    @property
+    def selector(self) -> str:
+        """What a policy rule names this one device by: an alias the policy
+        gives one of its addresses, else its tailnet address."""
+
+        return self.aliases[0] if self.aliases else self.tailnet_address
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -111,8 +118,7 @@ class Verdict:
 
 
 def devices() -> dict[str, Device]:
-    """Every device the last sweep described, by the name HQ tells it apart by:
-    the hostname it reports, or the tailnet's own label where several report one."""
+    """Every device the last sweep described, by its key."""
 
     # Every reading, from the one query that already fetches them together.
     # The policy names addresses and the device reading names devices; only
@@ -123,25 +129,37 @@ def devices() -> dict[str, Device]:
             if alias and address:
                 aliases_at.setdefault(address, []).append(alias)
     arrived = arrivals()
-    held = [(row, record) for row, record in last_held(TailnetDeviceRecord) if record.name]
-    sharing = Counter(record.name for _row, record in held)
     found: dict[str, Device] = {}
-    for row, record in held:
-        name = record.name if sharing[record.name] == 1 else record.label
-        # Where the tailnet gave no label of its own, the id still tells them apart.
-        name = name if name not in found else record.key
+    for row, record in last_held(TailnetDeviceRecord):
+        if not record.name:
+            continue
         aliases = {alias for address in record.addresses for alias in aliases_at.get(address, ())}
-        found[name] = Device.model_construct(
+        found[record.key] = Device.model_construct(
             **{
                 **vars(record),
-                "name": name,
                 "aliases": tuple(sorted(aliases)),
-                "reached_hq": arrived.get(name),
+                "reached_hq": arrived.get(record.key),
                 "observed_at": row.observed_at,
                 "controller_id": row.controller_id,
             }
         )
     return found
+
+
+def routes_waiting(declared: ManagedResource) -> Reading:
+    """Whether the device ``declared`` keeps settings of offers a route the
+    tailnet has not approved, as its last read said: one that offers none is
+    known to only while that read stands."""
+
+    device = devices().get(str(declared.spec.get("node_id", "")))
+    if device is not None and device.unapproved_routes:
+        return Reading.met()
+    if device is None or device.advertised_routes is None or not reads_whole((TAILNET_KIND,)):
+        return Reading.unavailable()
+    return Reading.unmet()
+
+
+ROUTES_WAITING = Need("routes-waiting", routes_waiting, "The device offers no route that waits for approval")
 
 
 def observed_addresses() -> dict[str, str]:
@@ -229,7 +247,7 @@ def ports() -> tuple[int, ...]:
 
 
 def may_reach(source: str, target: str, port: int, known: dict[str, Device] | None = None) -> Verdict:
-    """Whether the policy admits ``source`` to ``target`` on ``port``.
+    """Whether the policy admits ``source`` to ``target`` on ``port``, each a device's key.
 
     Three answers, not two. "Cannot say" is a real outcome and is kept distinct
     from "not allowed": a device nothing has swept, or a port nobody asked
@@ -241,19 +259,23 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
     who_answers = known.get(target)
     if who_asks is None or who_answers is None:
         missing = source if who_asks is None else target
-        return Verdict(allowed=False, known=False, detail=f"{missing} was not in the last read of the tailnet.")
+        return Verdict(
+            allowed=False,
+            known=False,
+            detail=ended(f"No device in the last read of the tailnet has the ID {missing}"),
+        )
     if not who_asks.principals:
         return Verdict(
             allowed=False,
             known=False,
-            detail=f"{source} has no user or tag, so no rule can match it.",
+            detail=f"{who_asks.label} has no user or tag, so no rule can match it.",
         )
     reach = who_answers.reaching(port)
     if reach is None:
         return Verdict(
             allowed=False,
             known=False,
-            detail=f"Port {port} on {target} was not checked.",
+            detail=f"Port {port} on {who_answers.label} was not checked.",
         )
     # The sweep stored Tailscale's own answer for each device and port, with
     # groups already flattened to the users in them, so this is set membership.
@@ -265,9 +287,7 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
         return Verdict(
             allowed=True,
             known=True,
-            detail=ended(
-                f"Allowed: {', '.join(as_devices(matched, owners))} to {owners.get(target, target)} on {port}" + where
-            ),
+            detail=ended(f"Allowed: {', '.join(as_devices(matched, owners))} to {who_answers.label} on {port}" + where),
             via=matched,
             rules=reach.rules,
             reaches=not where,
@@ -276,7 +296,7 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
         allowed=False,
         known=True,
         detail=f"No rule allows {', '.join(as_devices(sorted(who_asks.principals), owners))} "
-        f"to {owners.get(target, target)} on {port:d}. Allowed: "
+        f"to {who_answers.label} on {port:d}. Allowed: "
         f"{ended(', '.join(as_devices(reach.who, owners)))}",
         rules=reach.rules,
     )
@@ -370,8 +390,8 @@ class Policy:
         return tuple(rows)
 
     @property
-    def locked_out(self) -> tuple[str, ...]:
-        """Machines tailnet lock is currently filtering out of the tailnet."""
+    def locked_out(self) -> tuple[LockedOutDevice, ...]:
+        """Devices tailnet lock is currently filtering out of the tailnet."""
 
         return self.lock.locked_out if self.lock else ()
 
@@ -570,7 +590,8 @@ def posture_facts() -> tuple[tuple[str, str], ...]:
     # until a signing key vouches for it, and the coordination server holds
     # none of those keys. Tailscale will not run device approval beside it, so
     # approval read as off under lock asks for something that cannot be on.
-    if found.settings.devicesApprovalOn is False and not (found.lock and found.lock.enabled):
+    unlocked = not found.lock.enabled if found.lock else reads_whole((TAILNET_LOCK_KIND,))
+    if found.settings.devicesApprovalOn is False and unlocked:
         entries.append(("devices-join-unapproved", "Off"))
     rules: tuple[PolicyGrant | PolicySSHRule, ...] = (*found.grants, *found.ssh_rules)
     named = {name for rule in rules for name in (*rule.src, *rule.dst)}

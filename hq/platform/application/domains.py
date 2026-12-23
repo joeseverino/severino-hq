@@ -8,7 +8,7 @@ nothing here names an extension (``test_domains`` holds it).
 """
 
 import itertools
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from typing import Any
@@ -35,7 +35,7 @@ from .projection import projected
 from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
-lazy from .github_public import repository_key
+lazy from .github_public import RepositoryKey, repository_key
 lazy from .integrations import held_graph
 lazy from .security import Capability, Principal, could_hold
 
@@ -156,7 +156,7 @@ def host_traffic(hosts: Collection[str]) -> dict[str, dict[str, int]]:
 
 
 @projected
-def by_repository() -> dict[str, Any]:
+def by_repository() -> dict[RepositoryKey, Any]:
     """Every record that names a GitHub repository, by its ``repository_key``.
 
     Read once per projection. Look one up with ``repository_key`` of the other
@@ -276,21 +276,28 @@ def _navigation(
         key=lambda item: (item.order, item.label),
     )
     entries: dict[str, NavigationItem] = {}
+    titles = _titles(resolver)
     for item in ordered:
-        entries.setdefault(item.route, item)
-
-    # Resolve the first match even when it has no static title. A later
-    # route of the same name must never supply its title instead.
-    pending = set(entries)
-    for view in routed(resolver):
-        name = view.name
-        if name in pending:
-            pending.remove(name)
-            if title := getattr(getattr(view.pattern.callback, "view_class", None), "page_title", ""):
-                entries[name] = replace(entries[name], label=title)
-            if not pending:
-                break
+        entries.setdefault(item.route, replace(item, label=titles.get(item.route) or item.label))
     return tuple(entries.values())
+
+
+@kept
+def _titles(resolver: URLResolver) -> Mapping[str, str]:
+    """Each routed page's own title, by its route's name; "" where the page says none until it is drawn."""
+
+    titles: dict[str, str] = {}
+    for found in routed(resolver):
+        # The first route of a name answers for it, titled or not.
+        titles.setdefault(found.name, getattr(found.view, "page_title", ""))
+    return titles
+
+
+def page_name(route: str) -> str:
+    """What the page at ``route`` is called wherever HQ lists it: the navigation's name for it, else its own title."""
+
+    named = (item.label for item in domain_navigation() if item.route == route)
+    return next(named, "") or _titles(get_resolver(get_urlconf())).get(route, "")
 
 
 @derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)

@@ -17,7 +17,7 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTI
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters import USES
-from hq.domains.control_plane.providers import PROVIDERS, registry_label, resource_home
+from hq.domains.control_plane.providers import PROVIDERS, ProviderSpec, registry_label, resource_home
 lazy from hq.domains.control_plane.names import normalized_hostname
 
 from ..answer_fields import Permitted, RequiredPermissions, SchemaVersion, WebRoute
@@ -129,7 +129,8 @@ def _machines_reached(row, known, located) -> tuple[tuple[str, str], ...]:
 def _one_name(resource) -> str:
     """The one name a declaration stands for, or "" when it is not one thing.
 
-    Read from the provider: its hostnames, else an identity of a single value.
+    Read from the provider: its hostnames, else the words for its identity,
+    else an identity of a single value.
     """
 
     provider = PROVIDERS.get(resource.kind)
@@ -139,6 +140,8 @@ def _one_name(resource) -> str:
     try:
         if provider.hostnames is not None:
             names = tuple(provider.hostnames(spec))
+        elif provider.worded_fields:
+            names = tuple(spec[field] for field in provider.worded_fields)
         elif provider.identity is not None:
             names = tuple(provider.identity(spec))
         else:
@@ -274,18 +277,20 @@ def unfinished_work() -> dict[tuple[str, str], tuple[str, ...]]:
     return found
 
 
-def _change_grant(kind: str, providers: tuple[str, ...]) -> dict:
+def _change_grant(kind: str, spec: ProviderSpec) -> dict:
     """How a change of ``kind`` proves its authority, from the credentials of
     the providers it acts through: what a scoped one is issued with to change
-    things (``ConnectionKind.writes``), else the whole account."""
+    things (``ConnectionKind.writes``), else the whole account. A kind that is
+    only declared changes nothing at them, so it asks a scoped one for nothing."""
 
-    held = [CONNECTION_KINDS[provider] for provider in providers if provider in CONNECTION_KINDS]
+    held = [CONNECTION_KINDS[provider] for provider in (*spec.connection_providers, spec.issued_by) if provider]
     writes = {each.writes for each in held if each.credential == "scoped"}
     if len(writes) > 1:
         raise ValueError(f"{kind} acts through scoped credentials that need different permissions to change it.")
     if writes:
-        return {"grant": "scoped", "required_scopes": tuple(writes.pop())}
-    return {"grant": "coarse"} if held else {}
+        needed = tuple(writes.pop())
+        return {"grant": "scoped", "required_scopes": needed, "asks_no_scope": spec.declaration_only and not needed}
+    return {"grant": "coarse"}
 
 
 def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, tuple[str, ...]]]:
@@ -300,7 +305,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             effect=Effect.DESTRUCTIVE if spec.destructive else Effect.INFRASTRUCTURE_CHANGE,
             governs_kinds=(kind,),
             subject_resource="infrastructure",
-            **_change_grant(kind, spec.connection_providers),
+            **_change_grant(kind, spec),
         )
         for kind, spec in sorted(PROVIDERS.items())
         if spec.connection_providers or spec.issued_by
@@ -315,6 +320,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             effect=Effect.READ,
             subject_resource=observer.subject_resource,
             required_scopes=observer.requires,
+            asks_no_scope=observer.asks_no_scope,
             grant=carried.credential,
         )
         for carried in CONNECTION_KINDS.values()
@@ -328,7 +334,8 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             summary=ended(f"Reads {reading.label}"),
             effect=Effect.READ,
             required_scopes=tuple(reading.requires),
-            grant=held.credential if (held := CONNECTION_KINDS.get(reading.provider)) else "",
+            asks_no_scope=reading.asks_no_scope,
+            grant=reading.credential or CONNECTION_KINDS[reading.provider].credential,
         )
         for kind, reading in sorted(OBSERVATIONS.items())
         if reading.provider
@@ -443,10 +450,10 @@ class AbilityDescription(TypedDict):
     ]
     grant: NotRequired[
         Annotated[
-            str | None,
+            str,
             Describe(
                 f"How HQ proves the credential allows it: {listed(GRANT_MODELS)}, where `scoped` is checked against "
-                "`required_scopes`; null where the connection says nothing."
+                "`required_scopes`."
             ),
         ]
     ]
@@ -494,7 +501,7 @@ def _ability(ability: ConnectionAbility, *, whole: bool) -> AbilityDescription:
         described |= {
             "summary": ability.summary,
             "required_scopes": list(ability.required_scopes),
-            "grant": ability.grant or None,
+            "grant": ability.grant,
             "capability": ability.capability or None,
             "governs_kinds": list(ability.governs_kinds),
             "subject_resource": ability.subject_resource or None,

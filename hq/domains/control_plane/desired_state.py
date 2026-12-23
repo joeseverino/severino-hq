@@ -64,7 +64,8 @@ def write_desired(
     The generation moves when what it asks for moved: a field, what the spec
     resolves to, or ``new_material`` behind the same spec. A record never
     fingerprinted takes its first without moving, since HQ is adopting it, or
-    every existing one would queue a reconcile.
+    every existing one would queue a reconcile. What moved only through
+    something else it names is HQ's to note, not a change to the record.
     """
 
     was, fingerprinted = _authored(record), record.desired_fingerprint
@@ -74,13 +75,14 @@ def write_desired(
     if spec is not None:
         record.spec = validate_spec(record.kind, spec)
     record.desired_fingerprint = _fingerprint(record)
-    moved = new_material or _authored(record) != was or fingerprinted not in ("", record.desired_fingerprint)
     created = record._state.adding
+    changed = created or new_material or _authored(record) != was
+    moved = changed or fingerprinted not in ("", record.desired_fingerprint)
     if moved and not created:
         record.generation += 1
     record.full_clean()
-    record.save()
-    return moved or created
+    record.save(update_fields=None if changed else ("desired_fingerprint", "generation"))
+    return moved
 
 
 def advance_dependents() -> list[str]:

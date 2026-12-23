@@ -148,7 +148,7 @@ EXAMPLES = (
                 CHECK_FAILED,
                 raises=(
                     Raised(
-                        on("Release aaaaaaa", "Went live with a check failed"),
+                        on("Release aaaaaaa"),
                         evidence=(("Went live", "2\N{NO-BREAK SPACE}hours ago"),),
                     ),
                 ),

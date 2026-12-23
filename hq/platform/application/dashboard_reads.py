@@ -9,7 +9,8 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
-from .dashboard import listed_item, operating_snapshot
+from .dashboard import operating_snapshot
+from .findings.told import ACTION_ITEM
 from .projection import MAX_PAGE_SIZE, page_of
 from .resources import PageNumber, ResourceQuery, readable, resource_registry
 from .security import Principal
@@ -72,7 +73,7 @@ def read_dashboard(*, limit: int, principal: Principal) -> dict[str, Any]:
 
     snapshot = operating_snapshot(principal=principal)
     return {
-        **page_of(snapshot["priority"], limit, each=listed_item),
+        **page_of(snapshot["priority"], limit, each=ACTION_ITEM.of),
         "generated_at": snapshot["generated_at"],
         "upstreams": snapshot["upstreams"],
         "year": snapshot["year"],

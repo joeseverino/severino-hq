@@ -1,11 +1,9 @@
 from django.conf import settings
 lazy from django.utils.functional import SimpleLazyObject
 
-from hq.platform.application.domains import domain_navigation
 from hq.platform.core import source
 lazy from hq.platform.application.agent_access import pause_drawn
 lazy from hq.platform.application.appearance import THEME_CHOICES, theme_for
-lazy from hq.platform.application.page_reads import page_here
 lazy from hq.platform.application.pages import offering_for
 lazy from hq.platform.application.posture import TAILNET_TOOLS, asked
 lazy from hq.platform.application.request.channel import channel_for_request
@@ -27,9 +25,8 @@ def nav(request):
     A flat ordered sequence of links (``kind="item"``) and dropdowns
     (``kind="group"``), so the bar stays a fixed handful of controls however
     many sections exist. The entries derive from ``application.domains``, where
-    a section declares itself once; this decides only which is active, and
-    leaves out a section its reader may not open (``pages.offering_for``) or
-    that shows only what a tool the install lacks reads (``page_reads.page_here``).
+    a section declares itself once, and are those HQ lists for the reader
+    (``Offering.menu``); this decides only which is active.
     """
     match = request.resolver_match
     # None on a page no route answered.
@@ -40,10 +37,7 @@ def nav(request):
     entries: list[dict] = []
     groups: dict[str, dict] = {}
     exact = sectioned = ""
-    offers = offering_for(request)
-    for nav_item in domain_navigation():
-        if not (offers.route(nav_item.route) and page_here(nav_item.route)):
-            continue
+    for nav_item in offering_for(request).menu:
         item = {
             "label": nav_item.label,
             # The route's name: the bar reverses it.

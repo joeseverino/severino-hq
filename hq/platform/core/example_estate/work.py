@@ -45,6 +45,8 @@ from hq.platform.application import (
     deploy_outcomes,
     inbound_testing,
     outbound_work,
+    public_registry,
+    reading_due,
     release_snapshots,
     unit_timers,
 )
@@ -54,6 +56,7 @@ from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
+from hq.platform.application.host_work import read_here
 from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
@@ -111,6 +114,8 @@ OPTED_IN = (UPDATED, APPS)
 HELD_APPS = tuple(name for name, _port, _image in CONTAINERS if name != "hq")
 # How many runs of each piece of HQ's own work on a clock to show.
 RUNS = 3
+# How long until the next of each.
+NEXT_IN = timedelta(minutes=7)
 # The states the latest run of the first scheduled kinds is left in, one each.
 LIVE = (Job.State.RUNNING, Job.State.QUEUED)
 CONTENT_SYNC = "content.sync"
@@ -718,7 +723,8 @@ def jobs():
     for declared, every in clocked:
         for run in range(RUNS, 0, -1):
             work = _described if declared.name == CONTENT_SYNC and run == 1 else _nothing
-            _ran(declared, every * run - timedelta(minutes=7), work)
+            _ran(declared, every * run - NEXT_IN, work)
+    _looked_up()
     # A timer's run under way and one waiting its turn, so a page draws work in both states.
     now = timezone.now()
     for (declared, _every_run), state in zip(clocked, LIVE, strict=False):
@@ -732,6 +738,16 @@ def jobs():
             started_at=now if running else None,
             heartbeat_at=now if running else None,
         )
+
+
+def _looked_up():
+    """What the last registry refresh read, each due again when the next is."""
+
+    public_registry.list_subjects()
+    reading_due.declare(read_here())
+    for kind, every in read_here().items():
+        taken = reading_due.take(kind, every, 1000, timezone.now() - timedelta(days=1) + NEXT_IN)
+        reading_due.stored(taken, taken.subjects)
 
 
 def _nothing(_progress):

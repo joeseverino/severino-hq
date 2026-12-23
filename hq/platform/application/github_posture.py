@@ -23,7 +23,7 @@ from .answer_clock import reached
 from .checks import Check as _Check, Examples, Reading
 from .findings.steps import Do
 from .github_estate import Repository, repositories
-from .github_public import repository_key
+from .github_public import RepositoryKey, repository_key
 from .labels import prose
 from .moments import Span
 from .record_errors import Sentence
@@ -538,7 +538,7 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
 FOLLOWS_HOST = "It calls HQ's own workflows at their main branch, which requiring pinning would refuse."
 
 
-def _host() -> str:
+def _host() -> RepositoryKey:
     """``owner/name`` of the repository HQ is built from; "" when it says none."""
 
     return repository_key(settings.SEVERINO_HQ_SOURCE)

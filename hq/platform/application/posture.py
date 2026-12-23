@@ -17,7 +17,7 @@ lazy from hq.domains.control_plane.providers import registry_label
 
 from .action_links import ActionLink
 from .checks import Check, Counted, Reading, Standing, tallied
-from .findings.model import opens
+from .findings.model import Level, opens
 from .findings.standard import Measured, Per, Standard
 from .findings.steps import Do, Yours
 from .standards import Measurement, measure
@@ -213,11 +213,11 @@ def _scope(inputs) -> Reading:
     by: dict[str, list] = {}
     for pair in pairs:
         by.setdefault("keyless" if pair[1].keyless_use else pair[1].authority, []).append(pair)
-    unread = (named("not checked", by.get("undeclared", ())), named("not reported", by.get("unknown", ())))
+    unread = named("not reported", by.get("unknown", ()))
     whole = named("with nothing narrower offered", by.get("whole_account", ()))
     passed = (named("checked", by.get("proven", ())), named("need no key", by.get("keyless", ())))
-    counts = tuple(each for each in (*unread, whole, *passed) if each.names)
-    if any(each.names for each in unread):
+    counts = tuple(each for each in (unread, whole, *passed) if each.names)
+    if unread.names:
         return Reading.unavailable(
             evidence=tallied(counts),
             detail="HQ cannot confirm these credentials are limited to what it needs.",
@@ -400,7 +400,7 @@ def _connections() -> ActionLink:
 POSTURE_STANDARD = Standard(
     name="posture-unmet",
     title="A check of HQ's standard is not met",
-    severity=Tone.ATTENTION,
+    levels=(Level(Tone.ATTENTION, "a check of HQ's standard is not met"),),
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
@@ -408,7 +408,6 @@ POSTURE_STANDARD = Standard(
         Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
         "HQ does not change these settings.",
     ),
-    bars={Tone.ATTENTION: "a check of HQ's standard is not met"},
     primary=_connections,
 )
 RULES = (POSTURE_STANDARD.rule(read_through="connections"),)

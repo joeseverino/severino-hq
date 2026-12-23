@@ -8,8 +8,8 @@ from pydantic import Field
 
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, who
-lazy from hq.platform.core.audit_words import called, message_of, titled, withheld
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels
+lazy from hq.platform.core.audit_words import called, message_of, titled, who, withheld
 
 from . import history
 from .answer_fields import PageUrl

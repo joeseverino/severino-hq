@@ -50,7 +50,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
@@ -58,12 +58,12 @@ from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core import queue_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
-lazy from hq.platform.application.attention import standings_of
+lazy from hq.platform.application.attention import raised, standings_of
 lazy from hq.platform.application.cadence import ControllerSweepCommand
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
-lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
+lazy from hq.platform.application.findings.repository import POSTURE, PROJECTS
 lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
@@ -149,7 +149,7 @@ def _chips(names) -> Cell:
 
 
 # A repository HQ's GitHub App was not given: only a refresh reads it, by its public page.
-NOT_READ_BY_APP = Unreadable("the GitHub App does not read it")
+NOT_READ_BY_APP = Unreadable("not connected")
 
 
 def _repository(row) -> tuple[Cell, ...]:
@@ -385,7 +385,7 @@ def _advisories(repo) -> Cell:
             Cell.state(Severity.of(item.get("severity"))),
             parts=Listed(
                 Cell(item["id"], item["url"], external=True),
-                Cell(Quoted(Truncator(item["summary"]).chars(90))),
+                Cell(quoted=Truncator(item["summary"]).chars(90)),
                 _published(item["published"]),
                 join="spaced",
             ),
@@ -399,12 +399,12 @@ def _advisories(repo) -> Cell:
 
 
 def _starred(repo) -> Cell:
-    description = Quoted(Truncator(repo["description"]).chars(110))
+    description = Truncator(repo["description"]).chars(110)
     return Cell(
         repo["name"],
         repo["url"],
         external=True,
-        lines=quiet(description),
+        lines=(Cell(quoted=description, muted=True),) if description else (),
     )
 
 
@@ -633,7 +633,7 @@ class PostureView(PageMixin, TemplateView):
 
     def _failing(self) -> Section | None:
         principal = web_principal(self.request.user)
-        unmet = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
+        unmet = (resolved(finding, principal) for finding in raised(PROJECTS) if finding.rule == POSTURE)
         ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
         rows = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         if not rows:

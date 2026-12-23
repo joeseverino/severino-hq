@@ -8,19 +8,25 @@ them. The plugin check crawls the pages an extension reaches the same way
 (``installed_pages``).
 
 Every page it reaches must answer, and each must have one heading, no form inside a form, no id used
-twice, and no em dash or count that disagrees with its noun ("1 resources",
-"account(s)") in what it says. No answer, a fragment's included, writes a
-style: HQ's policy takes one only from a sheet of its own origin.
+twice, a place for each link that names one, and no em dash or count that disagrees with its noun ("1 resources",
+"account(s)") in what it says. No template asks a record for a name it has not got, which Django
+draws as nothing. No answer, a fragment's included, writes a style: HQ's policy takes one only from
+a sheet of its own origin.
 """
 
+import logging
 import re
 from collections import deque
+from collections.abc import Mapping
+from dataclasses import is_dataclass
 from html.parser import HTMLParser
+from unittest import mock
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
+from django.template import VariableDoesNotExist
 from django.test import Client, TestCase, override_settings, tag
 from django.urls import resolve
 from django.views.generic.base import TemplateResponseMixin
@@ -200,6 +206,31 @@ def _onward(links, seen: set[str]):
         yield parts.path
 
 
+def _leads_nowhere(href: str, at: str, crawled: Mapping[str, _Page]) -> bool:
+    """Whether a link on the page ``at`` names a place, by its id, that the page it opens lacks."""
+
+    parts = urlsplit(href)
+    if parts.scheme or parts.netloc or parts.query or not parts.fragment:
+        return False
+    opened = crawled.get(parts.path or at)
+    return opened is not None and parts.fragment not in opened.ids
+
+
+class _NotThere(logging.Handler):
+    """Each name a template asked a record for that its type has not got, as
+    Django logs the lookup it then draws as nothing: a field renamed or
+    dropped, and still drawn from."""
+
+    def __init__(self, found: set[str]):
+        super().__init__(logging.DEBUG)
+        self.found = found
+
+    def emit(self, record):
+        error = record.exc_info[1]
+        if isinstance(error, VariableDoesNotExist) and is_dataclass(held := error.params[1]):
+            self.found.add(f"a template asks {type(held).__qualname__} for {error.params[0]}, which it has not got")
+
+
 class Crawl:
     """Every page the signed-in ``client`` reaches from the routes that take no argument."""
 
@@ -247,7 +278,9 @@ class Crawl:
         return True
 
 
+# The machine API configured, so the guide to adding an agent is drawn whole.
 @tag("walk")
+@override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE)
 class RenderedPageTests(Crawl, SignedInTestCase):
     # The failure is the list of what the pages got wrong, said whole.
     maxDiff = None
@@ -265,9 +298,14 @@ class RenderedPageTests(Crawl, SignedInTestCase):
 
     def test_every_page_keeps_the_rules(self):
         problems: list[str] = []
-        crawled = set()
+        crawled: dict[str, _Page] = {}
+        missing: set[str] = set()
+        lookups = logging.getLogger("django.template")
+        self.enterContext(mock.patch.multiple(lookups, handlers=[_NotThere(missing)], propagate=False))
+        self.addCleanup(lookups.setLevel, lookups.level)
+        lookups.setLevel(logging.DEBUG)
         for path, page in self.crawl(problems):
-            crawled.add(path)
+            crawled[path] = page
             text = " ".join(" ".join(page.text).split())
             if page.h1 != 1:
                 problems.append(f"{path}: {page.h1} h1 elements")
@@ -291,9 +329,15 @@ class RenderedPageTests(Crawl, SignedInTestCase):
             )
             if BRACKETED.search(text):
                 problems.append(f"{path}: plural in brackets: {BRACKETED.search(text).group()!r}")
+        problems.extend(
+            f"{path}: links to {href}, a place that page does not have"
+            for path, page in crawled.items()
+            for href in sorted(set(page.links))
+            if _leads_nowhere(href, path, crawled)
+        )
         reached = {resolve(path).view_name for path in crawled}
         self.assertEqual({route.name for route in routed() if self.expects(route)} - reached, set())
-        self.assertEqual(problems, [])
+        self.assertEqual([*problems, *sorted(missing)], [])
 
 
 def _declares_no_get(route) -> bool:

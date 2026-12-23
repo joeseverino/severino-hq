@@ -37,6 +37,7 @@ from .whereabouts import Origin, Whereabouts, locate, machine_for, whereabouts
 lazy from . import dashboard
 lazy from .exposure import exposure_of_name
 lazy from .findings import contradiction as contradiction_findings
+lazy from .findings.told import Told
 lazy from .paths import path_to
 lazy from .security import Principal
 lazy from .service_health import service_health
@@ -226,10 +227,11 @@ def alias_summary(aliases: Sequence[str]) -> str:
     return f"Records for {len(aliases)} other names"
 
 
-def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[dashboard.QueueItem]:
+def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[Told]:
     """A service's faults as the queue's row, in the words of the finding they raise."""
 
-    return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),), reader)
+    found = contradiction_findings.wiring_incomplete(hostname, tuple(faults))
+    return dashboard.estate_rows(contradiction_findings.WIRING_INCOMPLETE.says((found,)), reader)
 
 
 def _served_over_tls() -> frozenset[str]:

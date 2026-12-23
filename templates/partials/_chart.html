@@ -73,6 +73,6 @@ one frame draws both. `data_open` draws its data's fold open.
     {% endsection %}
   {% endif %}
 {% comment %}A line chart of one series is named by its heading, so only bars or several lines carry a legend.{% endcomment %}
-{% aside %}{% if chart.note %}{% muted %}{{ chart.note }}{% endmuted %}{% endif %}{% if not chart.empty %}{% if chart.stacked or chart.series|length > 1 %}{% include "partials/_chart_legend.html" with drawing=chart only %}{% endif %}{% endif %}
+{% aside %}{% if chart.spatial %}{% if chart.note %}{% muted %}{{ chart.note }}{% endmuted %}{% endif %}{% elif not chart.empty %}{% if chart.stacked or chart.series|length > 1 %}{% include "partials/_chart_legend.html" with drawing=chart only %}{% endif %}{% endif %}
 {% empty %}{% if chart.spatial %}No path recorded.{% else %}Not enough data to chart yet.{% endif %}
 {% endsection %}

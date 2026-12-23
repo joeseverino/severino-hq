@@ -157,13 +157,13 @@ class CommandViewTests(SignedInTestCase):
     def test_search_starts_a_command_only_one_page_can_press_from_that_page_and_lists_a_page_once(self):
         operator = Principal("operator", "web", frozenset(Capability))
         found = {item.name: item for item in command_center("approval.approve", principal=operator)["commands"]}
-        listed = [item.url for item in command_center("", principal=operator)["resources"] if item.url]
+        listed = [item.url for item in command_center("", principal=operator)["pages"]]
 
         self.assertEqual(found["approval.approve"].url, reverse("action_items"))
         self.assertTrue(found["approval.approve"].destination_label)
         self.assertEqual(len(listed), len(set(listed)))
         # A page is found by any resource it shows.
-        jobs = [item.url for item in command_center("runs", principal=operator)["resources"]]
+        jobs = [item.url for item in command_center("runs", principal=operator)["pages"]]
         self.assertIn(reverse("jobs:list"), jobs)
 
     # ----- what it refuses

@@ -37,7 +37,7 @@ from .adoption import Live, live_read, require_writable
 from .approval_subjects import DECLARATIONS, Change, Declaration
 from .checks import require
 from .command_fields import AmongNow, Checked, Choices, Describe, stored_in
-from .command_target import Target
+from .command_target import Target, stored
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import command_adapter
 from .labels import any_of, capfirst
@@ -438,17 +438,20 @@ def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
 def managed(*kinds: str) -> Target[ManagedResource]:
     """A record HQ manages, one of ``kinds`` where a command takes only those."""
 
-    def find(key: str | int) -> ManagedResource | None:
+    find = stored(ManagedResource, "key", **({"kind__in": kinds} if kinds else {}))
+
+    def shared(key: str | int) -> ManagedResource | None:
         # From the one read of them all, so a page of presses sends no statement for each.
         return next(
             (each for each in declared_resources() if each.key == str(key) and (not kinds or each.kind in kinds)), None
         )
 
     if not kinds:
-        return Target(noun="record", find=find, resource=DECLARATIONS)
+        return Target(noun="record", find=find, shared=shared, resource=DECLARATIONS)
     return Target(
         noun=any_of(PROVIDERS[kind].label for kind in kinds),
         find=find,
+        shared=shared,
         resource=DECLARATIONS,
         query=(("kind", kinds[0]),) if len(kinds) == 1 else (("kinds", ",".join(kinds)),),
     )
@@ -507,16 +510,13 @@ def save_managed_resource(
     *,
     consented: Consented,
     current: ManagedResource | None = None,
-    expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ResourceSaved:
     """Write one declaration a run the capability runner consented to authored, and apply it.
 
     An update writes the fields it was ``sent`` over the record as locked, and
     the spec is validated and judged as it will be written. A field not sent
-    is the locked row's, never the read made before the lock; a caller that
-    must not write over a change since its read sends ``expected_updated_at``,
-    which refuses the write instead.
+    is the locked row's, never the read made before the lock.
     """
 
     return _save(
@@ -524,7 +524,6 @@ def save_managed_resource(
         principal=consent(consented).principal,
         consented=consented,
         current=current,
-        expected_updated_at=expected_updated_at,
         sent=sent,
     )
 
@@ -583,13 +582,12 @@ def _save(
     principal: Principal,
     consented: Consented | None,
     current: ManagedResource | None = None,
-    expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ResourceSaved:
     """One declaration written, authored under ``consented`` or adopted with none."""
 
     created = current is None
-    resource = ManagedResource() if current is None else held(current, expected_updated_at)
+    resource = ManagedResource() if current is None else held(current)
     # HQ's copy as the change found it, which an apply by hand may only replace.
     replaced = {} if created else dict(resource.spec)
     if not created:

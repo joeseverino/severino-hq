@@ -198,13 +198,12 @@ A key to press is said in a `.keyboard-only`, which a touch screen hides;
 divided by hairlines each cell draws itself. So a wrapped row keeps its
 dividers at any width and a short last row ends in plain surface.
 
-A band of a fixed count lays out as whole even rows (never 3+1). A band counts
-its own cells (not a dialog a cell opens, not its note) and takes the tracks
-for that count, two to six (the `--tracks-*` tokens in figures.css). A lone
-cell takes the band, so no page says how many it holds.
+A band of a fixed count lays out as whole even rows (never 3+1). It takes the
+tracks for its count, two to six (the `--tracks-*` tokens in figures.css), and
+a lone cell takes the band.
 
-A part that draws a band marks its box `data-band` (the facts and the
-insights), and the one band rule in `css/app/figures.css` draws every one;
+A part that draws a band says its count on its box, `data-band="{{ items|band }}"`
+(the facts and the insights), so no page says how many it holds, and the one band rule in `css/app/figures.css` draws every one;
 its cells keep their own padding. Too narrow for two cells, a band reads as a
 list: label left, value right.
 
@@ -245,8 +244,7 @@ one.
 reference is one document under the site header: no page head and no footer, the title spoken alone, the document
 filling the view edge to edge and scrolled as the page scrolls
 (`[data-document-page]`, page.css), bringing its own gutters. The page fills
-`{% block document %}`; `lint:file-rules` fails any other template that
-empties the footer and any other rule that fills the view from the column.
+`{% block document %}`.
 
 **One menu.** `.overflow-menu` for "more actions", the user menu and a fact's
 panel (a dashboard reading's among them) are one primitive: a `[data-menu]`
@@ -434,8 +432,6 @@ A press answers "Refresh requested." (`integration_specs.requested`).
 Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
 it goes live with `asks.APPLIES_SHORTLY`, beside the
 save button, so a field's note says only what the change does.
-*Gate:* `hq/platform/application/tests/test_action_words.py`, and the
-lint:ast-grep rules it names.
 
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command

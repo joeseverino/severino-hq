@@ -14,7 +14,7 @@ from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
 from hq.platform.application.labels import Listed, capfirst, dotted, lower_first, restates
-from hq.platform.application.moments import Span, moment
+from hq.platform.application.moments import moment, the_last
 from hq.platform.application.page_body import Choice, Section, Switch
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pieces import Partial
@@ -496,7 +496,7 @@ def _traffic(node) -> Fact:
     if node.pageviews is None:
         return Fact("Traffic")
     views, visits = counted(node.pageviews, "pageview"), counted(node.visits, "visit")
-    return Fact("Traffic", f"{views} from {visits}", f"in the last {Span(timedelta(days=HOST_TRAFFIC_DAYS))}")
+    return Fact("Traffic", f"{views} from {visits}", f"in {the_last(timedelta(days=HOST_TRAFFIC_DAYS))}")
 
 
 def _reading(node) -> Fact:

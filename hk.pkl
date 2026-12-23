@@ -76,7 +76,7 @@ hooks {
         glob = List("hq/platform/core/plugin_validation.py") + toolchain
         check = "uv run python -m hq.platform.core.plugin_validation . hq/platform/application hq/domains"
       }
-      // The scans read every language a command line sits in, so the step
+      // An endpoint can sit in a file of any language, so the step
       // is handed every file and reads those that are text.
       ["source-scans"] {
         glob = List("**/*")
@@ -89,7 +89,7 @@ hooks {
       // The rules a file keeps on its own, which the extension check holds
       // an extension's files to as well; each rule names the files it reads.
       ["file-rules"] {
-        glob = List("**/*.html", "**/*.css", "**/*.js", "hq/**/*.py")
+        glob = List("**/*.html", "**/*.css", "hq/**/*.py")
         // The inbound-events Worker's pages are HQ's templates rendered, and
         // the rules read those templates.
         exclude = List("worker/public/**")
@@ -99,12 +99,7 @@ hooks {
         // and the declarations its rules read their words from.
         glob = List(
           "hq/platform/application/file_rules.py",
-          "hq/platform/application/ui.py",
-          "hq/platform/application/tone.py",
-          "hq/platform/application/infrastructure.py",
-          "hq/platform/application/connections/lifecycle.py",
           "hq/platform/application/table_layout.py",
-          "hq/platform/application/interface_text.py",
           "hq/platform/core/example_estate/automation.py"
         ) + toolchain
         check = "uv run python -m hq.platform.application.file_rules . templates static hq tests examples"

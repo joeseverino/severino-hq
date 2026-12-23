@@ -12,7 +12,7 @@ from hq.domains.control_plane.observations.cloudflare import (
     workers_dev_address,
 )
 
-from .findings.model import Finding, FindingEstate, FindingRule
+from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import Do, Runs, Yours
 from .references import Kind
 from .tone import Tone
@@ -66,18 +66,14 @@ def _behind_access(address: str) -> bool:
 def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
-            rule=ON_WORKERS_DEV,
             subject=_subject(estate, worker),
             part=worker.name,
             part_label=f"Worker {worker.name}",
-            claim="Also reachable on workers.dev",
-            severity=Tone.ATTENTION,
             gist=ended(f"{worker.domains[0]} also answers at {get_text_list(list(hosted), 'and')}"),
             evidence=(
                 ("Custom domains", get_text_list(list(worker.domains), "and")),
                 ("workers.dev", get_text_list(list(hosted), "and")),
             ),
-            reads=WORKER_KIND,
         )
         for worker in workers.workers()
         if worker.domains and (hosted := _hosted(worker))
@@ -88,8 +84,15 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ON_WORKERS_DEV,
         "Worker also on workers.dev",
-        Tone.ATTENTION,
+        (
+            Level(
+                Tone.ATTENTION,
+                "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs",
+            ),
+        ),
         _on_workers_dev,
+        claim="Also reachable on workers.dev",
+        reads=WORKER_KIND,
         gathered=True,
         remedy=Runs(
             "infrastructure.worker.workers_dev.close",
@@ -99,9 +102,6 @@ RULES: tuple[FindingRule, ...] = (
                 "Closing it is held for an operator who may.",
             ),
         ),
-        bars={
-            Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"
-        },
         clears="the Worker is reachable only at its custom domains",
         unserved_names=True,
         tools=("cloudflare_api",),

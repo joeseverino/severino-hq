@@ -78,22 +78,22 @@ if [ "${usage_demo:-false}" = true ]; then
     exec uv run python -u -m http.server --bind "$host" --directory "$site" "$port"
 fi
 
-# The checkout and each extension's sources are watched for changes, but for
-# what this server never runs: other worktrees, the environment, var/. The
-# list is split on spaces, so a path with one is refused rather than
-# half-watched.
+# The list of watched folders is split on spaces, so a path with one is refused
+# rather than half-watched.
 case "$root${PYTHONPATH:-}" in
     *' '*) die "The checkout or PYTHONPATH holds a path with a space, which the reload list cannot carry: $root:${PYTHONPATH:-}" ;;
 esac
-reload_dirs="$root"
+# The folders the server's code and templates come from, and each extension's
+# sources. Never the checkout whole: the system hands a watcher every change
+# under what it watches, and the checkout holds each worktree and test database.
+reload_dirs="$root/hq $root/hq_sdk $root/hq_bridge $root/templates"
 for dir in $(printf '%s' "${PYTHONPATH:-}" | tr ':' ' '); do
     reload_dirs="$reload_dirs $dir"
 done
-reload_skipped="$root/.claude/worktrees $root/.venv $root/var"
 if [ "${usage_reload:-}" = false ]; then
     serving="without reload: a change takes a restart"
 else
-    serving="reloading on changes to Python and templates in $reload_dirs, but for $reload_skipped"
+    serving="reloading on changes to Python and templates in $reload_dirs"
 fi
 
 if [ "${usage_plan:-false}" = true ]; then
@@ -172,20 +172,12 @@ if [ "$profile" = scratch ]; then
     export HQ_DEV_SEED
 fi
 
-# Uvicorn watches with watchfiles (the dev group), the reloader that reads
-# --reload-dir and --reload-exclude.
+# Uvicorn watches with watchfiles (the dev group), the reloader that reads --reload-dir.
 set --
 if [ "${usage_reload:-}" != false ]; then
     set -- --reload
     for dir in $reload_dirs; do
         set -- "$@" --reload-dir "$dir"
-    done
-    # Uvicorn reads an exclude that is no directory as a pattern, which an
-    # absolute path cannot be.
-    for dir in $reload_skipped; do
-        if [ -d "$dir" ]; then
-            set -- "$@" --reload-exclude "$dir"
-        fi
     done
 fi
 # The environment's own interpreter, which uv has synced by now: `uv run`

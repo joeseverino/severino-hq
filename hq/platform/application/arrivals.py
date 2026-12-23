@@ -167,7 +167,7 @@ def _arrival(request, address: str) -> dict[str, Any]:
     forwarding = forwarding_of(request)
     return {
         "address": address,
-        "device": device.name if device is not None else "",
+        "device": device.key if device is not None else "",
         "channel": forwarding.channel.id,
         "carried": device.peer_path if device is not None else "",
         "forwarded_by": forwarding.peer if forwarding.trusted else "",
@@ -219,7 +219,7 @@ class Arrival:
 
 
 def arrivals() -> dict[str, Arrival]:
-    """Each current arrival by its device name, else its address."""
+    """Each current arrival by its device's key, else its address."""
 
     found: dict[str, Arrival] = {}
     for _snapshot, item in last_held(ArrivalRecord):

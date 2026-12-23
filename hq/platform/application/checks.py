@@ -6,7 +6,7 @@ so a press drawn unusable and a call refused read one declaration.
 """
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
 from .labels import Listed, dotted, say
@@ -295,6 +295,7 @@ class Need:
     test: Callable[[Any], Reading | bool]
     # The sentence a call is refused with, less its period.
     unmet: Sentence
+    _: KW_ONLY
     # Whether it applies to a given record; every record when None.
     applies: Callable[[Any], bool] | None = field(default=None, kw_only=True)
 

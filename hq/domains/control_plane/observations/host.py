@@ -42,6 +42,18 @@ class TailnetLockSigner(ObservationRecord):
     metadata: dict[str, str] = Field(default={}, max_length=16)
 
 
+class LockedOutDevice(ObservationRecord):
+    """A device tailnet lock filters out of the tailnet."""
+
+    # Tailscale's stable id, as the device reading carries it.
+    node_id: str
+    dns_name: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.dns_name.partition(".")[0] or self.node_id
+
+
 class HostTailnetLockRecord(ObservationRecord):
     """Tailnet lock as the controller's own machine sees it: `tailscale lock
     status`, with each key it trusts to sign."""
@@ -50,8 +62,7 @@ class HostTailnetLockRecord(ObservationRecord):
     enabled: bool = False
     node_key_signed: bool = False
     signers: tuple[TailnetLockSigner, ...] = Field(default=(), max_length=64)
-    # The machines lock filters out of the tailnet, by name.
-    locked_out: tuple[str, ...] = ()
+    locked_out: tuple[LockedOutDevice, ...] = ()
 
 
 class HostPerimeterRecord(ObservationRecord):
@@ -617,6 +628,7 @@ OBSERVATIONS = (
         HostFirewallRecord,
         title=lambda record: record.interface,
         relation="Firewall on interface",
+        credential="none",
     ),
     ObservationSpec(
         PERIMETER_KIND,
@@ -633,6 +645,7 @@ OBSERVATIONS = (
         HostRenderStatusRecord,
         title=lambda record: record.renderer,
         relation="Credentials refreshed by",
+        credential="none",
     ),
     ObservationSpec(
         UNIT_KIND,
@@ -641,6 +654,7 @@ OBSERVATIONS = (
         HostUnitRecord,
         title=lambda record: str(record.title or SystemdName(record.unit).said),
         relation="HQ units on",
+        credential="none",
     ),
     ObservationSpec(
         TAILNET_LOCK_KIND,
@@ -650,6 +664,7 @@ OBSERVATIONS = (
         title=lambda record: "On" if record.enabled else "Off",
         relation="Tailnet lock seen from",
         relations=frozendict({"keys": "Signs for tailnet lock"}),
+        credential="none",
     ),
     ObservationSpec(
         FILESYSTEM_KIND,
@@ -659,6 +674,7 @@ OBSERVATIONS = (
         title=lambda record: record.mount,
         describe=lambda record: f"{human_bytes(record.free_bytes)} free of {human_bytes(record.total_bytes)}",
         relation="Disk space on",
+        credential="none",
     ),
     ObservationSpec(
         REBOOT_KIND,
@@ -667,6 +683,7 @@ OBSERVATIONS = (
         HostRebootRecord,
         title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
         relation="Restart state of",
+        credential="none",
     ),
     ObservationSpec(
         EDGE_REBOOT_KIND,
@@ -683,6 +700,7 @@ OBSERVATIONS = (
         HostRehearsalRecord,
         title=lambda record: short_commit(record.revision),
         relation="Release rehearsed on",
+        credential="none",
     ),
     ObservationSpec(
         HEALTH_KIND,

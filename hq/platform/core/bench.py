@@ -508,20 +508,22 @@ def _resource(kind: str, key: str, spec: dict[str, Any], now: datetime, **fields
     )
 
 
+def _device_spec(name: str) -> dict[str, str]:
+    return {"node_id": f"n-{name}", "name": name, "connection_ref": "example-tailscale"}
+
+
 def _machines(now: datetime) -> tuple[list[ManagedResource], list[dict[str, Any]]]:
     hosts = [(f"lab-{index}", f"192.0.2.{10 + index}") for index in range(1, 7)]
     hosts.append(("edge-1", EDGE_ADDRESS))
     resources = [_resource("machine", name, {"name": name, "addresses": [address]}, now) for name, address in hosts]
-    resources += [
-        _resource("tailscale.device", f"device-{name}", {"name": name, "connection_ref": "example-tailscale"}, now)
-        for name, _ in hosts
-    ]
+    resources += [_resource("tailscale.device", f"device-{name}", _device_spec(name), now) for name, _ in hosts]
     resources += [
         _resource("network", f"network-{index}", {"name": f"lan-{index}", "cidr": f"192.0.2.{index * 64}/26"}, now)
         for index in range(3)
     ]
     devices = [
         {
+            "node_id": f"n-{name}",
             "name": name,
             "online": index % 4 != 0,
             "tags": ["tag:server"],

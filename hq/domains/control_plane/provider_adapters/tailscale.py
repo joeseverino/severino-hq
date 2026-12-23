@@ -53,13 +53,12 @@ class TailnetDeviceSpec(ProviderModel):
             title="Tailscale",
         )
     )
-    # Named as the tailnet names it, often not what HQ calls the machine: the
-    # two join on the address they share, and HQ's name here would leave the
-    # controller guessing which device was meant.
-    name: RequiredText = Field(
-        max_length=200,
-        title="Device",
-        description="The device name, as the tailnet reports it.",
+    # A device's hostname is its own to choose, and several may choose one.
+    node_id: Annotated[
+        RequiredText, Describe(api="Tailscale's id for the device, or its name where the tailnet reading has no id.")
+    ] = Field(max_length=200, title="Device")
+    name: Annotated[RequiredText, Describe(api="The tailnet's name for the device. Nothing finds it by this.")] = Field(
+        max_length=200, title="Name"
     )
     key_expiry_disabled: bool = Field(
         default=False,
@@ -92,7 +91,7 @@ class TailnetPolicySpec(ProviderModel):
 class TailnetDeviceStatus(ProviderModel):
     """A device as its reconcile left it."""
 
-    name: str
+    node_id: str
     online: bool
     key_expires: str
     key_expiry_disabled: bool
@@ -101,7 +100,7 @@ class TailnetDeviceStatus(ProviderModel):
 class TailnetRoutes(ProviderModel):
     """The routes a device advertises, and those approved."""
 
-    name: str
+    node_id: str
     advertised_routes: list[str]
     enabled_routes: list[str]
 
@@ -114,8 +113,8 @@ class TailnetPolicyStatus(ProviderModel):
 
 
 def _tailnet_device_identity(spec: dict[str, Any]) -> tuple[str, ...]:
-    name = str(spec.get("name", ""))
-    return (name,) if name else ()
+    node_id = str(spec.get("node_id", ""))
+    return (node_id,) if node_id else ()
 
 
 # What a tailnet device declaration is *about* its machine, used to qualify its
@@ -144,7 +143,7 @@ def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tup
             "Never expires" if status.get("key_expiry_disabled") else expiry_phrase(str(status.get("key_expires", "")))
         )
     return (
-        ReadoutRow("Device", "", str(spec.get("name", "")), ("name",)),
+        ReadoutRow("Device", "", str(spec.get("name", "")), ("name", "node_id")),
         ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
         ReadoutRow("Node key", wanted, observed, ("key_expiry_disabled",)),
     )
@@ -158,13 +157,14 @@ def _tailnet_device_from_record(record: readings.TailnetDeviceRecord) -> dict[st
     """A tailnet device, as the declaration that would reproduce it.
 
     Key expiry is read back, since a quietly wrong expiry is what the reading
-    exists to catch: a device adopted with its name alone would assert a
+    exists to catch: a device adopted without it would assert a
     ``key_expiry_disabled`` no sweep confirmed. No expiry is the setting, not an
     unknown date, the same reading a reconcile makes.
     """
 
     return {
-        "name": record.name,
+        "node_id": record.key,
+        "name": record.label,
         "key_expiry_disabled": not record.key_expires,
     }
 
@@ -197,8 +197,8 @@ DEVICE = ProviderSpec(
             "tailscale",
         ),
     ),
-    # The tailnet's name for the machine, which the machine catalog knows it by.
-    stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
+    # The device's id, which its machine's node answers to.
+    stands_for=lambda _key, spec: ("machine", str(spec.get("node_id", ""))),
     connection_providers=("tailscale",),
     console=lambda record: tailscale_machine(record.get("addresses") or ()),
     readout=_tailnet_device_readout,
@@ -206,6 +206,7 @@ DEVICE = ProviderSpec(
     # When its node key expires, which the readout says.
     observed_fields=("key_expires",),
     identity=_tailnet_device_identity,
+    worded_fields=("name",),
     key_hint=_tailnet_device_key_hint,
     choices="hq.platform.application.provider_choices:tailnet_device",
     # HQ did not create the device and cannot delete it: running

@@ -140,7 +140,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     sorting = {"table": {"selected_sort": table.sorted_by or ""}}
     rows = any(group.rows for group in groups)
     return {
-        "box": _box(table, groups) if rows else "",
+        "box": _box(table, groups, laid.controls) if rows else "",
         "empty": "" if rows else _empty(table, empty),
         "table": table,
         "headings": [_heading(sorting, column, facts, laid) for column, facts in headings] if table.headed else [],
@@ -154,7 +154,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     }
 
 
-def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
+def _box(table: DataTable, groups: list[DrawnGroup], controls: str) -> SafeString:
     """The attributes of the box a table fits past its classes (``data_table``'s rules).
 
     A box that scrolls is a stop for the keyboard, named so the stop says what
@@ -167,12 +167,13 @@ def _box(table: DataTable, groups: list[DrawnGroup]) -> SafeString:
     region = table.region
     edits = any(row.row.editor for group in groups for row in group.rows)
     return format_html(
-        "{}{}{}{}",
+        "{}{}{}{}{}",
         format_html(' role="group" aria-label="{}" tabindex="0"', table.label)
         if region["pane"] or region["chart"]
         else "",
         mark_safe(" data-chart") if region["chart"] else "",
         mark_safe(" data-long") if table.long else "",
+        format_html(' data-controls="{}"', controls) if controls else "",
         format_html(' id="table-{}" data-fragment=""', slugify(table.label)) if edits else "",
     )
 
@@ -247,7 +248,10 @@ def _heading(sorting: dict[str, Any], column: dict[str, Any], facts: CellFacts, 
 
 def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
     footer = row is table.footer
-    cells = [_cell(_name(cell) if at == 0 and not footer else cell, context) for at, cell in enumerate(row.cells)]
+    cells = [
+        _cell(_name(cell, headed=table.headed) if at == 0 and not footer else cell, context)
+        for at, cell in enumerate(row.cells)
+    ]
     for drawn_cell, column in zip(cells, table.columns, strict=False):
         drawn_cell.facts.classes = tuple(name for name in column.css.split() if name in _CELL_CLASSES)
         drawn_cell.quiet |= footer or not table.headed or column_kind(column.kind, column.css) == "control"
@@ -333,21 +337,32 @@ def _is_one_place(cells: list[DrawnCell]) -> bool:
     return links == [True]
 
 
-def _name(cell: Cell) -> Cell:
+def _name(cell: Cell, *, headed: bool) -> Cell:
     """The cell of the column that names each row (the grid's `name` track)
     as the row's name, where its value is words or a link to its record's
     page: so every table names its rows alike, and no table declares it. A
-    row's label, an identifier drawn as code, a sentence, a muted note, a
-    moment, an amount or a state names nothing."""
+    row's label in a table with no headings, an identifier drawn as code, a
+    sentence, a muted note, a moment, an amount or a state names nothing."""
 
-    plain = not (cell.header or cell.readout or cell.muted or cell.quoted or cell.role == "prose")
+    plain = not ((cell.header and not headed) or cell.readout or cell.muted or cell.quoted or cell.role == "prose")
     return replace(cell, name=True) if plain and (cell.text or cell.link) else cell
 
 
 def _actions(row: Row) -> CellFacts:
-    return CellFacts(
-        classes=("row-actions",), says_nothing=not row.controls, controls=row.controls, presses=row.controls
-    )
+    return CellFacts(classes=("row-actions",), says_nothing=not row.controls, controls=row.controls, presses=_asks(row))
+
+
+def _asks(row: Row) -> str:
+    """What the presses ``_row_actions.html`` draws for a row ask of a narrow
+    box (``table_layout.CONTROLS``); a gap's link stands in place of its own."""
+
+    icons = len(row.order.presses if row.order else ()) + bool(row.mark)
+    own = 0 if row.gap else bool(row.editor) + len(row.actions) + len(row.asks)
+    if icons + own + bool(row.put_away) > 2:
+        return "crowded"
+    if own or row.gap or row.put_away:
+        return "labeled"
+    return "icons" if icons else ""
 
 
 def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:

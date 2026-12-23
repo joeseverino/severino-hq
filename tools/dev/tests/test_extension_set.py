@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from tools.dev.extension_set import for_tree
+from tools.dev.extension_set import at_commit, for_tree
 
 
 class CoordinatedBranchTests(SimpleTestCase):
@@ -28,6 +28,7 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.commit(self.host, "hq/platform/application/plugins.py", "PLUGIN_API_VERSION = 2\n")
         self.git(self.host, "remote", "add", "origin", str(self.work / "remote"))
         self.publish("main")
+        self.git(self.host, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         self.git(self.host, "switch", "-q", "-c", "pass/x")
         self.commit(self.host, "notes.txt", "coordinated\n")
         self.publish("pass/x")
@@ -191,3 +192,13 @@ class CoordinatedBranchTests(SimpleTestCase):
         moved = self.git(self.host, "commit-tree", "-m", "on", "-p", "HEAD", "HEAD^{tree}", at=later + 100)
         self.git(self.host, "update-ref", "refs/heads/moved-on", moved)
         self.assertIn("# first", self.imported(self.picked().sources[0]))
+
+    def test_a_released_host_is_composed_with_what_its_extensions_released(self):
+        self.declare(self.extensions, 2, "released")
+        self.git(self.extensions, "update-ref", "refs/remotes/origin/main", "HEAD")
+        # The checkout goes on at the same API, using what the released host lacks.
+        self.git(self.extensions, "switch", "-q", "-c", "ahead")
+        self.declare(self.extensions, 2, "ahead")
+        with mock.patch("tools.dev.extension_set.ROOT", self.host):
+            picked = at_commit("origin/main", self.environ)
+        self.assertIn("# released", self.imported(picked.sources[0]))

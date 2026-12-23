@@ -14,8 +14,8 @@ from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import READER, connection, declare, operator
 
 from ..exposure import GATED, OPEN, PRIVATE, UNKNOWN, UNROUTED, exposure_of_name, status_at
-from ..findings.derived import findings
-from ..paths import hq_path, path_to, reads_every_route, routed_names, why_unread
+from ..findings.read import findings
+from ..paths import hq_path, path_to, routed_names, why_unread
 from ..projection import projection_scope
 from ..published_sites import public_sites
 from ..security import cli_principal
@@ -131,6 +131,8 @@ def estate():
             "enabled": True,
         },
     )
+    for kind in ("cloudflare.tunnel", "npm.stream", "npm.redirect", "npm.dead_host"):
+        store(kind)
 
 
 def steps(path):
@@ -498,17 +500,13 @@ class HqHealthTests(TestCase):
 
 
 class RoutedNamesTests(TestCase):
-    """The names HQ knows a record for, and whether it knows them all."""
+    """The names HQ knows a record for."""
 
-    def test_a_declared_name_the_last_read_missed_is_known_and_all_are_only_once_every_routing_kind_answered(self):
+    def test_a_declared_name_the_last_read_missed_is_known(self):
         estate()
         declare("declared-rewrite", "adguard.rewrite", {"domain": "declared.example.com", "answer": "100.64.0.10"})
         with projection_scope():
             self.assertLessEqual({"declared.example.com", "app.example.com"}, set(routed_names()))
-            self.assertTrue(reads_every_route())
-        ProviderInventory.objects.filter(kind="caddy.route").delete()
-        with projection_scope():
-            self.assertFalse(reads_every_route())
 
 
 class RouteLadderTests(TestCase):

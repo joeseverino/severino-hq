@@ -1,6 +1,5 @@
 """The search index: what it holds of each record, how it ranks, and who it answers."""
 
-import sqlite3
 from datetime import timedelta
 from unittest import mock
 
@@ -59,7 +58,7 @@ class IndexTests(TestCase):
 
         table = SearchDocument._meta.db_table
         before = revisions.read().counts[table]
-        project.save(update_fields=["updated_at"])
+        project.save()
         self.assertEqual(revisions.read().counts[table], before)
 
         project.name, project.technologies_used = "Command center", "Python"
@@ -89,6 +88,19 @@ class IndexTests(TestCase):
         self.assertFalse(SearchDocument.objects.filter(scope="example.retired").exists())
         # Every row already stands as drawn, so a second pass writes nothing.
         self.assertEqual((reproject()["created"], reproject()["updated"]), (0, 0))
+
+    def test_no_word_a_change_takes_out_lingers_in_the_index(self):
+        # A row's own delete scrubs its words, and a redraw's are scrubbed at its end.
+        first, second = (
+            SearchDocument.objects.create(scope="projects", object_id=each, title=f"Quartermaster {each}")
+            for each in ("one", "two")
+        )
+        first.delete()
+        with search_backend.scrubbed_after():
+            second.delete()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM search_index_fts_data WHERE instr(block, CAST('uartermast' AS BLOB))")
+            self.assertEqual(cursor.fetchone(), (0,))
 
     def test_a_structured_field_is_indexed_as_words_on_one_line_each(self):
         """The snippet under a result is cut out of the body, a fixed number of
@@ -127,14 +139,6 @@ class IndexTests(TestCase):
         self.assertIn("Zone ID: example-id", lines)
         self.assertNotIn("example-dns", " ".join(lines))
         self.assertEqual(hits("infrastructure", "example-dns"), ["example-zone"])
-
-    def test_fts_secure_delete_is_configured_when_supported(self):
-        if sqlite3.sqlite_version_info < (3, 42, 0):
-            self.skipTest("SQLite runtime predates FTS5 secure-delete")
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT v FROM search_index_fts_config WHERE k = 'secure-delete'")
-            row = cursor.fetchone()
-        self.assertEqual(row, (1,))
 
 
 class RankTests(TestCase):
@@ -202,7 +206,7 @@ class RankTests(TestCase):
 
 class ResultTests(TestCase):
     def test_a_result_is_named_and_linked_as_its_record_and_shows_the_words_that_matched(self):
-        node = declare("example-tailnet-node", "tailscale.device", {"name": "Example node"})
+        node = declare("example-tailnet-node", "tailscale.device", {"node_id": "nNODE", "name": "Example node"})
         doc = DocumentationRecord.objects.create(
             doc_id="rb-example-lighthouse",
             title="Example lighthouse",

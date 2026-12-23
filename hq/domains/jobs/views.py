@@ -168,11 +168,14 @@ class RunView(RecordPageMixin, TemplateView):
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
     @cached_property
+    def work(self):
+        return OperationRequest.objects.select_related("instance").get(pk=self.record["id"])
+
+    @cached_property
     def workflow(self):
         """The workflow the run is a step of, as a link to its page."""
 
-        work = OperationRequest.objects.select_related("instance").get(pk=self.record["id"])
-        return workflow_for(work, user=self.request.user)
+        return workflow_for(self.work, user=self.request.user)
 
     @override
     def get_page_trail(self):
@@ -187,7 +190,7 @@ class RunView(RecordPageMixin, TemplateView):
 
     @override
     def body(self):
-        return run_sections(self.record, workflow=self.workflow, user=self.request.user)
+        return run_sections(self.work, self.record, workflow=self.workflow, user=self.request.user)
 
     @override
     def problems(self):

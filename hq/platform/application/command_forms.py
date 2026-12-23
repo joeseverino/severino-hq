@@ -24,7 +24,7 @@ from .contracts import Effect
 from .describe import meanings
 from .forms import FieldWords, ListField, ReadAt, UploadField, mark
 from .input_errors import posted_field_error
-from .integration_specs import IDEMPOTENCY_FIELD, STALE_WRITE_KEYWORD, capability_schema, command_schema
+from .integration_specs import IDEMPOTENCY_FIELD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
@@ -634,8 +634,8 @@ def _command_page_controls(
             empty_label = "Choose one…" if target_options else NOTHING_TO_CHOOSE
             target = forms.ChoiceField(choices=(("", empty_label), *grouped_choices(target_options)), **options)
         controls = {"__target": target, **controls}
-        if STALE_WRITE_KEYWORD in spec.takes:
-            # Filled from the record a chosen target loads, for a command
-            # that refuses a write over a change made since.
+        if spec.checks_stale:
+            # Filled from the record a chosen target loads, so a write over a
+            # change made since is refused.
             controls["__expected_updated_at"] = ReadAt()
     return {**controls, "next": forms.CharField(required=False, widget=forms.HiddenInput())}

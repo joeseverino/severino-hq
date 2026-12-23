@@ -11,7 +11,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from hq.platform.core.audit import record_event
+from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.models import AuditLog
 from hq.platform.core.write_bounds import RowCap
 
@@ -49,9 +49,10 @@ def record_violation(*, directive: str, blocked: str, document: str, source: str
         ).exists()
         if already or not CSP_REPORTS.admits():
             return
-        record_event(
-            action=AuditLog.Action.FAILED,
-            type_label=_LABEL,
-            message=ended(f"The browser refused {blocked or 'a resource'} under {directive}"),
-            metadata={"directive": directive, "blocked": blocked, "document": document, "source": source},
+        refused = Outcome(
+            ended(f"The browser refused {blocked or 'a resource'} under {directive}"),
+            ok=False,
+            detail={"directive": directive, "blocked": blocked, "document": document, "source": source},
+            filed_under=_LABEL,
         )
+        work_ended(None, refused)

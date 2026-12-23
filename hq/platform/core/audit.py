@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cache, partial
 from logging import getLogger
-from typing import Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack, overload
 from uuid import UUID
 
 from django.core.serializers.json import DjangoJSONEncoder
@@ -25,8 +25,7 @@ from django.db.models.signals import post_delete, post_init, post_save
 from django.dispatch import receiver
 from django.utils.text import Truncator
 lazy from django.apps import apps
-lazy from django.contrib.auth.base_user import AbstractBaseUser
-lazy from django.db.models import Max, Model, Q, QuerySet
+lazy from django.db.models import Max, Q, QuerySet
 lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
@@ -39,10 +38,14 @@ lazy from hq.platform.application.request.identity import signed_in
 
 from . import database, speculation, tracing
 from .attribution import OperationContext, bound
-from .audit_words import REDACTED, changes_said
+from .audit_words import REDACTED, changes_said, who
 from .facets import Facet, Timing, as_metadata as facet_metadata
 from .models import AuditLog, object_type_label
 from .sqlite.base import Stale
+
+if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.db.models import Model
 
 logger = getLogger("severino.audit")
 
@@ -65,11 +68,13 @@ _tallies: ContextVar[tuple[list[AuditLog], ...]] = ContextVar("hq_audit_tallies"
 
 # The object type of an event about one connection.
 CONNECTION_AUDIT_TYPE = "Connection"
+# That of an event about work the controller does.
+OPERATION_AUDIT_TYPE = "Infrastructure operation"
 
 # Machine records of HQ looking, as (action, object type). The only events
 # `prune_routine` removes, after SEVERINO_AUDIT_ROUTINE_DAYS.
 ROUTINE_EVENTS: frozenset[tuple[str, str]] = frozenset(
-    {(AuditLog.Action.OBSERVED, CONNECTION_AUDIT_TYPE), (AuditLog.Action.OBSERVED, "Background job")}
+    (AuditLog.Action.OBSERVED, looked) for looked in (CONNECTION_AUDIT_TYPE, OPERATION_AUDIT_TYPE, "Background job")
 )
 # The security record: people, access and change. Never pruned.
 SECURITY_ACTIONS: frozenset[str] = frozenset(
@@ -371,6 +376,7 @@ def register_audit(
     redact_for: Callable[[Any], Iterable[str]] | None = None,
     subject: Callable[[Any], Reference] | None = None,
     named: Callable[[Any], str] | None = None,
+    own: Callable[[Any], bool] | None = None,
     required: bool = False,
 ) -> None:
     """Register a model so create/update/delete events land in the audit log.
@@ -380,7 +386,8 @@ def register_audit(
     for one instance. `connection` gives an instance's connection_ref,
     `observation` the fields that only record HQ looking, `subject` the thing
     a row is about, `named` what a person calls an instance whose own name is
-    a key they do not know it by. `required` fails the save with its row, for
+    a key they do not know it by, `own` whether HQ made an instance of its own
+    accord, which is no event: what came of it is. `required` fails the save with its row, for
     a change that must not commit unrecorded.
     """
 
@@ -412,6 +419,9 @@ def register_audit(
 
     @receiver(post_save, sender=model, weak=False, dispatch_uid=AUDIT_DISPATCH_UID)
     def _on_save(instance, created, **kwargs):
+        if created and own is not None and own(instance):
+            instance._audit_snapshot = _capture(instance, names)
+            return
         changes = {}
         if not created:
             changes = _changes(
@@ -435,13 +445,13 @@ def register_audit(
             if not moved or (moved <= derived and not instance.__dict__.get("audit_said")):
                 instance._audit_snapshot = _capture(instance, names)
                 return
-        record_event(
-            action=AuditLog.Action.CREATED if created else AuditLog.Action.UPDATED,
-            obj=instance,
-            type_label=type_label,
+        _record(
+            AuditLog.Action.CREATED if created else AuditLog.Action.UPDATED,
+            type_label,
             # What this save meant, when the one saving it knows, once; else
             # what it moved.
-            message=str(instance.__dict__.pop("audit_said", "") or "") or changes_said(type_label, changes),
+            str(instance.__dict__.pop("audit_said", "") or "") or changes_said(type_label, changes),
+            obj=instance,
             metadata={"changes": changes} if changes else None,
             connection=_connection_of(connection, instance),
             required=required,
@@ -454,11 +464,11 @@ def register_audit(
     def _on_delete(instance, **kwargs):
         # What going away meant, when the one removing it knows: a read request
         # answered, a declaration forgotten. "Deleted" otherwise.
-        record_event(
-            action=AuditLog.Action.DELETED,
+        _record(
+            AuditLog.Action.DELETED,
+            type_label,
+            str(instance.__dict__.get("audit_gone", "") or ""),
             obj=instance,
-            type_label=type_label,
-            message=str(instance.__dict__.get("audit_gone", "") or ""),
             connection=_connection_of(connection, instance),
             required=required,
         )
@@ -509,60 +519,71 @@ def name_of(obj: Model) -> str:
         return ""
 
 
-def subject_reference(stored: str) -> Reference:
-    """The thing a row's stored ``subject`` names, as ``subject_of`` stored it."""
-
-    return Reference.parse(stored) or Reference(Kind.RESOURCE, stored)
-
-
 def audit_events() -> QuerySet[AuditLog]:
     """Queryable audit history without exposing the host model as plugin API."""
 
     return AuditLog.objects.all()
 
 
+class _About(TypedDict, total=False):
+    """What a row says beside its act, its type and its words."""
+
+    obj: Model | None
+    metadata: dict | None
+    facets: Iterable[Facet]
+    user: AbstractBaseUser | None
+    connection: str
+    # What a person calls the object, where its own name is a key and its model registered no ``named``.
+    name: str
+
+
+# An act that changes no row HQ keeps.
+Act = Literal[
+    AuditLog.Action.LOGIN,
+    AuditLog.Action.LOGOUT,
+    AuditLog.Action.LOGIN_FAILED,
+    AuditLog.Action.UPLOADED,
+    AuditLog.Action.EXPORTED,
+    AuditLog.Action.IMPORTED,
+    AuditLog.Action.SETTINGS_CHANGED,
+    AuditLog.Action.VIEWED,
+    AuditLog.Action.DENIED,
+    AuditLog.Action.OBSERVED,
+]
+
+
 # A required event raises rather than return nothing, so its caller is told it
 # has a row; any other may be skipped by a failed write.
 @overload
 def record_event(
-    *,
-    action: str,
-    obj: Model | None = None,
-    type_label: str | None = None,
-    message: str = "",
-    metadata: dict | None = None,
-    facets: Iterable[Facet] = (),
-    user: AbstractBaseUser | None = None,
-    required: Literal[True],
-    connection: str = "",
-    name: str = "",
+    *, action: Act, type_label: str = "", message: str = "", required: Literal[True], **about: Unpack[_About]
 ) -> AuditLog:
     pass
 
 
 @overload
 def record_event(
-    *,
-    action: str,
-    obj: Model | None = None,
-    type_label: str | None = None,
-    message: str = "",
-    metadata: dict | None = None,
-    facets: Iterable[Facet] = (),
-    user: AbstractBaseUser | None = None,
-    required: bool = False,
-    connection: str = "",
-    name: str = "",
+    *, action: Act, type_label: str = "", message: str = "", required: bool = False, **about: Unpack[_About]
 ) -> AuditLog | None:
     pass
 
 
 def record_event(
+    *, action: Act, type_label: str = "", message: str = "", required: bool = False, **about: Unpack[_About]
+) -> AuditLog | None:
+    """Record an act no other row says. A change to a row is written by its
+    model's signal (``register_audit``), one act over many rows by
+    ``record_operation`` and the end of work by ``work_ended``."""
+
+    return _record(action, type_label, message, required=required, **about)
+
+
+def _record(
+    action: AuditLog.Action,
+    type_label: str,
+    message: str,
     *,
-    action: str,
     obj: Model | None = None,
-    type_label: str | None = None,
-    message: str = "",
     metadata: dict | None = None,
     facets: Iterable[Facet] = (),
     user: AbstractBaseUser | None = None,
@@ -572,9 +593,7 @@ def record_event(
 ) -> AuditLog | None:
     """Write an audit row: a change's own (in a transaction that changed a
     row, or ``required``) commits with it or neither does, and any other is
-    best effort, in a savepoint of its own. ``name`` is what a person calls
-    the object, where its own name is a key and its model registered no ``named``.
-    """
+    best effort, in a savepoint of its own."""
 
     # A page fetched on a guess does nothing worth recording, so it does not
     # get as far as recording it.
@@ -688,22 +707,11 @@ def made_in(record: Model) -> tuple[str, str]:
     return ("" if operation == str(record.pk) else operation), chain
 
 
-def made_under[M: Model](operation: Model, model: type[M]) -> QuerySet[M]:
-    """The records of ``model`` whose row was made under ``operation``'s own
-    id, as the step it carries is (``own_operation``): ``made_in`` read the
-    other way."""
-
-    made = AuditLog.objects.filter(
-        object_type=_AUDITED_MODELS[model], action=AuditLog.Action.CREATED, operation_id=str(operation.pk)
-    ).values_list("object_id", flat=True)
-    return model._default_manager.filter(pk__in=[model._meta.pk.to_python(each) for each in made])
-
-
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a piece of work ended: ``seconds`` how long it took where that was
-    measured, ``facets`` what it measured of itself, ``routine`` an end only
-    the scheduler asked for that changed nothing, and ``filed_under`` its row's type where no audit registration names one."""
+    measured, ``facets`` what it measured of itself, ``routine`` an end of work
+    only HQ asked for that changed nothing, and ``filed_under`` its row's type where no audit registration names one."""
 
     message: str
     seconds: float | None = None
@@ -714,21 +722,22 @@ class Outcome:
     filed_under: str = ""
 
 
-def work_ended(row: Model, outcome: Outcome) -> AuditLog | None:
+def work_ended(row: Model | None, outcome: Outcome) -> AuditLog | None:
     """The one row saying how the work ``row`` stands for ended, a job's or a
-    controller's operation's, beside the rows its work wrote.
+    controller's operation's, beside the rows its work wrote; None for work
+    HQ keeps no record of, which ``filed_under`` names.
     Required: an end that cannot be recorded does not commit."""
 
-    model = type(row)
-    return record_event(
-        action=AuditLog.Action.FAILED
+    model: Any = type(row)
+    return _record(
+        AuditLog.Action.FAILED
         if not outcome.ok
         else AuditLog.Action.OBSERVED
         if outcome.routine
         else AuditLog.Action.DONE,
+        _AUDITED_MODELS.get(model) or outcome.filed_under,
+        outcome.message,
         obj=row,
-        type_label=_AUDITED_MODELS.get(model) or outcome.filed_under,
-        message=outcome.message,
         # How long it took as a number, comparable with the last run's.
         facets=(
             *(() if outcome.seconds is None else (Timing(duration_ms=round(outcome.seconds * 1000)),)),
@@ -746,20 +755,6 @@ def _signed_in(context: OperationContext) -> Any:
     # (``asgiref.sync._restore_context``), and comparing the lazy user would
     # load it from the session on the event loop's thread.
     return signed_in(request_context.current()) or (context.person() if context.person else None)
-
-
-def who(event: AuditLog) -> Attribution:
-    """Who did ``event``, through which door or agent, and who approved it."""
-
-    metadata = event.metadata or {}
-    return Attribution(
-        event.actor_label,
-        # The metadata ``interface`` is generated from, so a row not yet saved says it too.
-        str(metadata.get("interface") or ""),
-        through=str(metadata.get("actor") or ""),
-        approved_by=str(metadata.get("approved_by") or ""),
-        approval=str(metadata.get("approval") or ""),
-    )
 
 
 def bound_who() -> Attribution:
@@ -821,57 +816,24 @@ def emit_line(event: str, line: dict[str, Any]) -> None:
     )
 
 
-@overload
 def record_operation(
     operation: str,
     message: str,
     *,
-    action: str = AuditLog.Action.UPDATED,
-    metadata: dict | None = None,
-    facets: Iterable[Facet] = (),
-    required: Literal[True],
-) -> AuditLog:
-    pass
-
-
-@overload
-def record_operation(
-    operation: str,
-    message: str,
-    *,
-    action: str = AuditLog.Action.UPDATED,
-    metadata: dict | None = None,
-    facets: Iterable[Facet] = (),
+    action: Literal[
+        AuditLog.Action.CREATED, AuditLog.Action.UPDATED, AuditLog.Action.DELETED
+    ] = AuditLog.Action.UPDATED,
     required: bool = False,
+    **about: Unpack[_About],
 ) -> AuditLog | None:
-    pass
+    """Record one act that changed many rows, or a row no signal writes, which its own rows do not say.
 
-
-def record_operation(
-    operation: str,
-    message: str,
-    *,
-    action: str = AuditLog.Action.UPDATED,
-    metadata: dict | None = None,
-    facets: Iterable[Facet] = (),
-    required: bool = False,
-) -> AuditLog | None:
-    """Record one summary event for a bulk or multi-row operation.
-
-    ``facets`` is the typed form and the one to prefer: a bulk operation is
-    exactly the event whose "how much changed" should be comparable with every
-    other one. ``metadata`` remains for facts no facet covers, and still wins
-    on a key collision, as it does in ``record_event``.
+    ``facets`` is the typed form of what it moved and the one to prefer, so
+    "how much changed" is comparable with every other; ``metadata`` is for
+    what no facet covers, and wins on a key collision.
     """
 
-    return record_event(
-        action=action,
-        type_label=operation,
-        message=message,
-        metadata=metadata,
-        facets=facets,
-        required=required,
-    )
+    return _record(action, operation, message, required=required, **about)
 
 
 def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:

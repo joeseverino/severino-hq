@@ -112,10 +112,11 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 Every one collects versioned assets and runs Uvicorn with reload on the
 production ASGI path, through `tools/dev/serve.py`, which answers a loopback
 host on both 127.0.0.1 and ::1, so `localhost` loads in every browser. It
-watches this checkout and each extension's sources through watchfiles (the
-`dev` group): a Python file or a template restarts it. Nothing under `.claude/worktrees`, `.venv` or `var/` does, so another
-worktree's edits leave it running. The extension set is the one
-`mise.local.toml` names ([The extension set](#the-extension-set)).
+watches the folders its code comes from (`hq/`, `hq_sdk/`, `hq_bridge/`,
+`templates/`) and each extension's sources through watchfiles (the `dev`
+group): a Python file or a template restarts it, a test module does not. The
+extension set is the one `mise.local.toml` names
+([The extension set](#the-extension-set)).
 
 A server migrates its database before it starts, and each worker a reload
 starts applies the migrations it ships that the database has not recorded
@@ -445,9 +446,7 @@ name). A whole-suite run leaves the tag out; a run that asks for a tag no test
 carries fails.
 
 A source test that reads the whole tree leaves the parsing out of the test
-worker, which would hold every tree it parsed for the rest of the run, and the
-`tree-parsed-apart` rule refuses an `ast.parse` in a loop over a tree walk
-outside the modules run through `apart`:
+worker, which would hold every tree it parsed for the rest of the run:
 
 - A check that is one match is a rule in `tools/lint/ast-grep/rules`, with its
   cases in `rule-tests/`.

@@ -47,7 +47,7 @@ WORK_QUEUE = _part(
       request's Approve and Reject); the owner's named page is its button only where no press would
       run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
       never a button beside a press. A step you take is read in the open row, never as the words of
-      a link to somewhere it is not done (`dashboard._queue_item`). Where its only step is a command run by hand, its
+      a link to somewhere it is not done (`findings.told.told_to`). Where its only step is a command run by hand, its
       one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
       its items share; else, where two or more items each press one command at an address of its
       own, one press in that command's words and how many it runs ("Approve 4"), which runs each
@@ -95,7 +95,7 @@ WORK_QUEUE = _part(
     how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
     open.
 
-    Several items of one family (`Finding.family`) fold under a row saying how bad, what kind
+    Several findings of one rule, a family, fold under a row saying how bad, what kind
     and how many, which opens to their rows: on the queue page (`queue_table`) and
     wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
     filter being by rule.
@@ -123,7 +123,7 @@ WORK_QUEUE = _part(
     state refuses now is its refused press, whose panel says why, and one the reader may never take is
     left out, saying why among the row's facts.
 
-    **A family folds.** An owner names what kind of matter an item is (`Finding.family`, "Image
+    **A family folds.** A finding's family is its rule's title ("Image
     advisories"), in the words it would head a list with. Several open items of one family from one
     domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
     can be dismissed whole. A family of one is the item alone.

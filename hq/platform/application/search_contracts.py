@@ -1,7 +1,7 @@
 """Transport-neutral contracts for records projected into global search."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, Self
 lazy from datetime import date
 
@@ -89,6 +89,7 @@ class SearchDefinition:
     model: type[Model]
     identifier_field: str
     fields: tuple[str, ...]
+    _: KW_ONLY
     label: str = ""
     title_field: str = ""
     badge_field: str = ""

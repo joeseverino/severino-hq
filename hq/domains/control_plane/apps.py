@@ -25,14 +25,15 @@ class ControlPlaneConfig(AppConfig):
             AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
             audit_subject as approval_subject,
         )
+        from hq.platform.application.doors import is_hq
         from hq.platform.application.entity_links import record_name
         from hq.platform.application.references import Kind, Reference
         from hq.platform.application.run_readings import declare
-        from hq.platform.core.audit import register_audit
+        from hq.platform.core.audit import OPERATION_AUDIT_TYPE, register_audit
 
-        # The stored readings' model lives in a module only its store imports,
-        # so the app registers it here.
-        from . import provider_inventory  # noqa: F401
+        # The stored readings and when each is next due live in modules only
+        # their stores import, so the app registers them here.
+        from . import provider_inventory, reading_due  # noqa: F401
         from .models import (
             ApprovalRequest,
             CapabilityRule,
@@ -60,7 +61,12 @@ class ControlPlaneConfig(AppConfig):
         )
         register_audit(
             OperationRequest,
-            "Infrastructure operation",
+            OPERATION_AUDIT_TYPE,
+            # A worker taking it up: how it ended has a row of its own (``controller._end``).
+            observation=("state", "claimed_by", "claimed_at"),
+            own=lambda operation: (
+                operation.approval_id is None and is_hq(operation.requested_actor, operation.requested_interface)
+            ),
             connection=lambda operation: _resource_connection(operation.resource),
             subject=lambda operation: Reference(Kind.RESOURCE, operation.resource.key),
         )

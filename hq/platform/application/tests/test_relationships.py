@@ -104,7 +104,7 @@ def estate(size):
 class NoRawKindsTests(TestCase):
     def test_the_machine_page_names_its_declarations_by_label(self):
         estate(1)
-        declare("example-host-0-tailnet", TAILNET_KIND, {"name": "example-host-0", "key_expiry_disabled": False})
+        declare("example-host-0-tailnet", TAILNET_KIND, {"node_id": "example-host-0", "name": "example-host-0"})
         login(self.client)
 
         page = self.client.get(reverse("control_plane:machine", args=["example-host-0"]))

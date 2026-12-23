@@ -11,7 +11,7 @@ import inspect
 import logging
 from annotationlib import Format
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, NotRequired, TypedDict
@@ -80,6 +80,7 @@ class OutboundWork:
     # Called as run(progress), with each of RUN_KEYWORDS it names; returns what the job stores
     # as its result, or raises jobs.Failed with a sentence saying why it failed.
     run: Callable[..., dict[str, Any] | None]
+    _: KW_ONLY
     # The kind of record it is about, for work about one; its run is handed the name.
     target: Target[Any] | None = None
     # The resource it writes to, where that is not its target's.
@@ -94,6 +95,9 @@ class OutboundWork:
     # succeeded, HQ starts it. Such work keeps a reading current, so its
     # button says what every read again says (``freshness.READ_AGAIN``).
     every: timedelta | None = None
+    # When what it reads is next due, for work whose readings each hold that
+    # moment (``reading_due``), in place of ``every`` since it last succeeded.
+    owed: Callable[[], datetime | None] | None = None
     # What its button says where that is shorter than the label.
     verb: str = ""
     # False for work only a timer or HQ itself asks for: no capability, control
@@ -266,7 +270,7 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
             find=partial(_name_held, work.target.find),
             shared=partial(_name_held, work.target.drawn),
         ),
-        work.subject_resource,
+        subject_resource=work.subject_resource,
         needs=work.needs,
         execution_notes=(
             *work.execution_notes,
@@ -462,7 +466,7 @@ def start_due() -> datetime | None:
 
     waiting = []
     for work in declared_work().values():
-        if work.every is None or (at := due_at(work.name, work.every)) is None:
+        if work.every is None or (at := due_at(work.name, work.every, work.owed)) is None:
             continue
         if at > timezone.now():
             waiting.append(at)

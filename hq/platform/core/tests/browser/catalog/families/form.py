@@ -129,8 +129,7 @@ ENTRIES = {
     # The filter bar ({% filter_bar %}) narrowed, with its way back, its
     # count and a fact about what shows; holding a part back, with the one
     # link that shows it, its choices folded under the id it is given; with one choice and nothing narrowed; and with
-    # labeled choices asking another page, its verb its own. A new option of
-    # the tag comes with an entry here (test_part_catalog).
+    # labeled choices asking another page, its verb its own.
     "form/filter-bar": Example(
         '{% filter_bar search="Filter example records" query="example" keep=kept autofocus=True filtered=True '
         'clear="#" shown=3 total=12 %}'

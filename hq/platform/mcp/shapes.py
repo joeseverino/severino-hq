@@ -85,7 +85,7 @@ def answer_schema(kind: Any) -> Schema:
 class _Whole(PublishedSchema):
     """Every part of an answer typed, a ``Written`` one too, and open as an answer is."""
 
-    closes_typed_dicts = False
+    closed = False
 
 
 def whole_schema(kind: Any) -> Schema:

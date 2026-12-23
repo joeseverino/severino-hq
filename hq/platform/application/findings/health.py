@@ -16,7 +16,7 @@ from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
-from .model import FindingRule
+from .model import FindingRule, Level
 from .steps import ByHand, Do, Plays, Why, Yours
 
 SOURCES = "/etc/apt/sources.list.d"
@@ -63,10 +63,8 @@ def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
 
 
 _sources_disabled = OnEachMachine(
-    rule="package-source-disabled",
     row=HostHealth,
     picked=lambda row: bool(row.sources_disabled),
-    severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: (
         # The upgrade renames the file with this suffix; the source is the name before it.
         f"Package source {rows[0].sources_disabled[0].removesuffix('.disabled')} disabled"
@@ -80,10 +78,8 @@ _sources_disabled = OnEachMachine(
 )
 
 _security_waiting = OnEachMachine(
-    rule="security-upgrades-waiting",
     row=HostHealth,
     picked=lambda row: row.security_waited,
-    severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
     gist=lambda rows: ended(f"{counted(rows[0].upgrades_waiting, 'upgrade waits', 'upgrades wait')} in all"),
     evidence=lambda row: (("All upgrades waiting", f"{row.upgrades_waiting:,}"),),
@@ -96,7 +92,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "package-source-disabled",
         "Package source disabled",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a package source is disabled, so its packages no longer update"),),
         _sources_disabled,
         gathered=True,
         remedy=Yours(
@@ -106,15 +102,13 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "Whether to turn the source back on is yours to judge.",
         ),
-        bars={Tone.ATTENTION: "a package source is disabled, so its packages no longer update"},
     ),
     FindingRule(
         "security-upgrades-waiting",
         "Security upgrades waiting",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "security upgrades still wait a reading after one first stated them"),),
         _security_waiting,
         gathered=True,
         remedy=Plays(Do("Install the waiting upgrades.", label="Install upgrades")),
-        bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),
 )

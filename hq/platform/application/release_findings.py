@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.github import Deployment
 
 from . import release_measures
 from .action_links import ActionLink, read_link
-from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import Do, Yours
 from .labels import short_commit
 from .moments import when
@@ -51,12 +51,8 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
         return ()
     return (
         Finding(
-            rule=CHECK_FAILED,
-            subject="",
             part=release.sha,
-            claim="Went live with a check failed",
             subject_link=_subject(release),
-            severity=Tone.ATTENTION,
             evidence=(("Went live", when(release.ended_at)),),
             since=release.ended_at,
         ),
@@ -81,12 +77,9 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     others = len(pages) - len(named)
     return (
         Finding(
-            rule=SERVER_ERRORS,
-            subject="",
             part=release.sha,
             claim=f"{counted(total, 'server error', 'server errors')} since it went live",
             subject_link=_subject(release),
-            severity=Tone.ATTENTION,
             gist=ended(
                 get_text_list(
                     [f"{counted(page['errors'], 'error')} on {page['path'] or 'HQ'}" for page in named]
@@ -123,12 +116,9 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
     others = len(heavier) - len(named)
     return (
         Finding(
-            rule=HEAVIER,
-            subject="",
             part=commit,
             claim=f"{counted(len(heavier), 'page')} heavier than the release before",
             subject_link=_subject(release),
-            severity=Tone.NEUTRAL,
             gist=ended(f"On {named[0][0]}: {named[0][1]}")
             if len(heavier) == 1
             else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
@@ -144,8 +134,9 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         CHECK_FAILED,
         "Releases live with a check failed",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "the release production runs went live with a check failed"),),
         _check_failed,
+        claim="Went live with a check failed",
         remedy=Yours(
             Do(
                 "Read the failed check in the Deploy run's log on GitHub, then fix it.",
@@ -153,7 +144,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ reads that a check failed, not which.",
         ),
-        bars={Tone.ATTENTION: "the release production runs went live with a check failed"},
         clears="a release goes live with every check passing",
         domain="hq.self",
         gathered=True,
@@ -162,13 +152,12 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         SERVER_ERRORS,
         "Server errors since a release",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a page answered with a server error since the release production runs went live"),),
         _server_errors,
         remedy=Yours(
             Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks"),
             "HQ records each error, not its cause.",
         ),
-        bars={Tone.ATTENTION: "a page answered with a server error since the release production runs went live"},
         clears="a release goes live and no page has answered with a server error since",
         domain="hq.errors",
         gathered=True,
@@ -178,7 +167,13 @@ RULES: tuple[FindingRule, ...] = (
         "Pages heavier than the release before",
         # A note on the release's page: what a page costs is the developer's
         # to change, never the operator's.
-        Tone.NEUTRAL,
+        (
+            Level(
+                Tone.NEUTRAL,
+                "a page in the live release's rehearsal makes more queries than in the release before, "
+                f"or draws over {release_measures.GROWTH} more bytes, once or per row",
+            ),
+        ),
         _pages_heavier,
         remedy=Yours(
             Do(
@@ -187,12 +182,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ measures what a page cost, not which change made it cost more.",
         ),
-        bars={
-            Tone.NEUTRAL: (
-                "a page in the live release's rehearsal makes more queries than in the release before, "
-                f"or draws over {release_measures.GROWTH} more bytes, once or per row"
-            )
-        },
         clears=(
             f"no page in the live release's rehearsal makes more queries or draws over {release_measures.GROWTH} "
             "more bytes than in the release before, or the release before measured no page"

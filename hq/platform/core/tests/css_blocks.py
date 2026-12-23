@@ -98,15 +98,7 @@ def blocks_of(text: str) -> list[Block]:
 
 
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
-_CLASS = re.compile(r"\.(-?[_a-zA-Z][\w-]*)")
 _DATA = re.compile(r"\[\s*(data-[\w-]+)")
-
-
-def named(selector: str) -> list[str]:
-    """The classes and data attributes ``selector`` names."""
-
-    bare = _QUOTED.sub('""', selector)
-    return [*_CLASS.findall(bare), *_DATA.findall(bare)]
 
 
 def written(name: str, words: frozenset[str]) -> bool:

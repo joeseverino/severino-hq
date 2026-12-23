@@ -162,7 +162,7 @@ def store_certificate(
     plaintext is worse than none, because the operator would believe otherwise.
     """
 
-    resource = held(current, None)
+    resource = held(current)
     details = inspect(command.fullchain, command.private_key)
     set_secret(resource, PRIVATE_KEY_SLOT, command.private_key, principal)
 

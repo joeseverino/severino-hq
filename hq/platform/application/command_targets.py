@@ -23,7 +23,7 @@ from .record_errors import RecordNotFound
 from .resources import ResourceError, get_resource, list_resource, resource_registry
 from .security import AuthorizationError, Capability, Principal
 lazy from . import references
-lazy from .domains import domain_navigation
+lazy from .domains import page_name
 lazy from .page_reads import here
 
 
@@ -100,8 +100,7 @@ def as_here(spec: CapabilitySpec) -> CapabilitySpec:
 
 def starting_page(spec: CapabilitySpec) -> tuple[str, str] | None:
     """``(label, url)`` of the page a person starts a ``reached_from``
-    command from, called what the navigation or its records call it, or
-    ``None`` for one the page of whatever it acts on sends."""
+    command from, or ``None`` for one the page of whatever it acts on sends."""
 
     route = spec.reached_from
     if not route or route == ON_ITS_PAGE:
@@ -118,14 +117,9 @@ def target_page(spec: CapabilitySpec, target: str) -> str:
 
 
 def page_named(route: str) -> tuple[str, str]:
-    """``(label, url)`` of the page at ``route``, called what the navigation
-    or its records call it."""
+    """``(label, url)`` of the page at ``route``."""
 
-    named = (
-        *(item.label for item in domain_navigation() if item.route == route),
-        *(resource.label for resource in held_graph().resources.values() if resource.web_route == route),
-    )
-    return (named[0] if named else "", route_url(route))
+    return page_name(route), route_url(route)
 
 
 def record_options(

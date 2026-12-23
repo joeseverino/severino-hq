@@ -11,7 +11,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from hq.platform.application.cadence import ask
 from hq.platform.application.markup_testing import text
 from hq.platform.application.outbound_work import declared_work
 from hq.platform.application.record_errors import RecordConflict
@@ -138,9 +141,14 @@ class EndTests(TestCase):
             record_event(action=AuditLog.Action.UPDATED, type_label="example.record", message="Changed one")
             return {}
 
+        def asking(progress):
+            ask(reads=(REPOSITORY_KIND,))
+            return {}
+
         person = operator()
         for work, asked, who, routine in (
             (nothing, {"actor": SCHEDULER}, SCHEDULER, True),
+            (asking, {"actor": SCHEDULER}, SCHEDULER, True),
             (counted, {"actor": SCHEDULER}, SCHEDULER, False),
             (changed, {"actor": SCHEDULER}, SCHEDULER, False),
             (nothing, {"actor": "operator", "requested_by": person}, "operator", False),
@@ -237,16 +245,25 @@ class JobsPageTests(TestCase):
     def setUp(self):
         operator(self.client, "owner", email="owner@example.test")
 
-    def applied(self, key: str, interface: str, state: str, result=None, *, ready_since=None, hours_ago=0) -> str:
-        """An apply of a new record asked through ``interface`` and ended in ``state``, as its id."""
+    def asked(self, key: str, interface: str, conditions=()) -> OperationRequest:
+        """An apply of a new record, asked through ``interface``."""
 
-        ready = {"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": str(ready_since)}
         spec = {"domain": f"{key}.example.com", "answer": "192.0.2.10"}
-        record = declare(key, "adguard.rewrite", spec, conditions=[ready] if ready_since else [])
+        record = declare(key, "adguard.rewrite", spec, conditions=list(conditions))
         asked = {"requested_actor": "example", "requested_interface": interface, "input": {"generation": 1}}
-        operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
-        ended = {"completed_at": timezone.now() - timedelta(hours=hours_ago), "result": result or {}}
-        OperationRequest.objects.filter(pk=operation.pk).update(state=state, **ended)
+        with operation_context(interface=interface, actor="example", operation="example.ask"):
+            operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
+        return operation
+
+    def applied(self, key: str, interface: str, *, changed: bool, conditions=()) -> str:
+        """One applied well by a worker, which said whether it ``changed`` anything, as its id."""
+
+        operation = self.asked(key, interface)
+        worker = {"controller_id": "example-controller"}
+        bridge_client.call("claim", capability=["adguard.rewrite:reconcile"], **worker)
+        said = {"status": {}, "conditions": list(conditions), "message": "Applied.", "changed": changed}
+        report = {"success": True, "observed_generation": 1, **said}
+        bridge_client.call("report", report, operation=str(operation.pk), **worker)
         return str(operation.pk)
 
     def test_what_failed_last_is_named_until_it_goes_well(self):
@@ -266,7 +283,9 @@ class JobsPageTests(TestCase):
 
         def failed_apply(key: str, ready_hours_ago: int) -> None:
             since = (now - timedelta(hours=ready_hours_ago)).isoformat()
-            self.applied(key, "web", OperationRequest.State.FAILED, ready_since=since, hours_ago=2)
+            ready = {"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": since}
+            failed = {"state": OperationRequest.State.FAILED, "completed_at": now - timedelta(hours=2)}
+            OperationRequest.objects.filter(pk=self.asked(key, "web", [ready]).pk).update(**failed)
 
         # A record that has read ready since its apply failed says it went well.
         failed_apply("example-mended", ready_hours_ago=1)
@@ -283,18 +302,26 @@ class JobsPageTests(TestCase):
             str(Job.objects.create(kind="example.sync", label="Sync", **{**done, **said}).pk)
             for said in ({"note": "Synced 3 pages."}, {"state": Job.State.FAILED}, {"actor": "example"})
         }
-        well = OperationRequest.State.SUCCEEDED
         degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
-        self.applied("example-unchanged", CONTROLLER_INTERFACE, well, {"changed": False})
+        self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
         stays |= {
-            self.applied("example-changed", CONTROLLER_INTERFACE, well, {"changed": True}),
-            self.applied("example-problem", CONTROLLER_INTERFACE, well, {"changed": False, "conditions": [degraded]}),
-            self.applied("example-asked", "web", well, {"changed": False}),
+            self.applied("example-changed", CONTROLLER_INTERFACE, changed=True),
+            self.applied("example-problem", CONTROLLER_INTERFACE, changed=False, conditions=[degraded]),
+            self.applied("example-asked", "web", changed=False),
         }
 
         listed = {row["id"] for row in self.client.get(reverse("jobs:list")).context["object_list"]}
 
         self.assertEqual(listed, stays)
+
+    def test_a_run_hq_asked_itself_for_names_who_asked_and_lists_how_it_ended(self):
+        # Its ask leaves no audit row, so the page has both from the run itself.
+        run = self.applied("example-own", CONTROLLER_INTERFACE, changed=True)
+
+        page = text(self.client.get(reverse("jobs:run", kwargs={"pk": run})))
+
+        self.assertRegex(page, r"Asked by\s+example")
+        self.assertRegex(page, r"Audit entries.*Applied")
 
     def test_a_job_is_named_as_declared_and_never_by_its_kind(self):
         Job.objects.create(kind="sessions.clear", label="sessions.clear", state=Job.State.SUCCEEDED)

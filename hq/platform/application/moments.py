@@ -93,6 +93,7 @@ def stamp_day(value: object) -> date | None:
 DAY_FORMAT = "M\xa0j"
 DAY_YEAR_FORMAT = "M\xa0j,\xa0Y"
 CLOCK_FORMAT = "g:i\xa0A"
+HOUR_FORMAT = "f\xa0A"
 CLOCK_EXACT_FORMAT = "g:i:s\xa0A"
 MOMENT_YEAR_FORMAT = f"{DAY_YEAR_FORMAT}, {CLOCK_FORMAT}"
 WEEKDAY_FORMAT = "l"
@@ -137,6 +138,13 @@ def clock(value: datetime) -> str:
     """The time of day a moment falls at here: "7:00 PM", "7:30 PM"."""
 
     return _written(_local(value), CLOCK_FORMAT)
+
+
+def hour_of(value: datetime) -> str:
+    """The hour a reading covers, by when it starts: "10 AM", its minutes
+    said only where a zone's hours start off the hour."""
+
+    return _written(_local(value), HOUR_FORMAT)
 
 
 def when_at(value: date) -> str:
@@ -463,6 +471,13 @@ def in_units(count: int, unit: str) -> str:
     return f"{count:,}\xa0{unit if count == 1 else UNITS[unit]}"
 
 
+def the_last(length: timedelta) -> str:
+    """The stretch of time up to now, one unit of it uncounted: "the last 46 days", "the last year"."""
+
+    count, unit = _rung(length)
+    return f"the last {unit if count == 1 else in_units(count, unit)}"
+
+
 def _rung(length: timedelta) -> tuple[int, str]:
     if length.days > DAYS_SAID_AS_DAYS:
         end = _COUNTED_FROM + length
@@ -489,29 +504,22 @@ def days_away(days: int) -> str:
     return Figure(near.get(days) or (f"in {said}" if days > 0 else f"{said} ago"), days)
 
 
-def expiry_words(when: date | int) -> Phrase:
-    """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
+def expiry_words(when: date) -> Phrase:
+    """When something runs out, from today: "expires in 3 days", "expires today", "expired yesterday", "expired 4 days ago".
 
-    ``when`` is the moment it runs out, a day read as its start, or the days
-    left as ``days_until`` counts them. A past expiry is a past tense, never a count below nothing.
+    A day is read as its start. A past expiry is a past tense, never a count below nothing.
     """
 
-    return Phrase(_expiry_words(when)) if isinstance(when, int) else Reworded(_expiry_words, when)
+    return Reworded(_expiry_words, when)
 
 
-def _expiry_words(when: date | int) -> str:
-    if isinstance(when, int):
-        days = when
-    else:
-        days = days_until(when if isinstance(when, datetime) else datetime.combine(when, datetime.min.time()))
-    if days > 0:
-        return f"expires in {span(days)}"
-    if days == 0:
-        return "expires today"
-    # days_until counts a moment past by under a day as -1, so the whole days
-    # since are one fewer, truncated as ``ago`` truncates an age.
-    since = -days - 1
-    return f"expired {span(since)} ago" if since else "expired today"
+def _expiry_words(when: date) -> str:
+    ends = when if isinstance(when, datetime) else timezone.make_aware(datetime.combine(when, datetime.min.time()))
+    left = days_until(ends)
+    from_today = (_local(ends).date() - today()).days
+    if left <= 0:
+        return f"expired {days_away(from_today)}"
+    return f"expires in {span(left)}" if from_today else "expires today"
 
 
 def since_when(value: date) -> Figure | Phrase:

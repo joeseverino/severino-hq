@@ -14,7 +14,7 @@ from hq.domains.control_plane.bridge_names import FailureClass
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application.json_schemas import MESSAGE
-from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event
+from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, record_operation
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
@@ -248,8 +248,6 @@ def _record_probe(row: ProviderConnection) -> None:
 def _record_manages(row: ProviderConnection) -> None:
     """Whether a connection may make records managed. Kept, never pruned."""
 
-    # A provider's own setting, as a read found it, which no row's signal writes.
-    # ast-grep-ignore: row-change-recorded-by-its-signal
     record_event(
         action=AuditLog.Action.SETTINGS_CHANGED,
         obj=row,
@@ -310,12 +308,11 @@ def forget_connection(
         row = ProviderConnection.objects.select_for_update().get(pk=current.pk)
         require((UNREPORTED,), row)
         # No signal writes a connection's rows, which the controller's reports keep.
-        # ast-grep-ignore: row-change-recorded-by-its-signal
-        record_event(
+        record_operation(
+            CONNECTION_AUDIT_TYPE,
+            "Forgotten",
             action=AuditLog.Action.DELETED,
             obj=row,
-            type_label=CONNECTION_AUDIT_TYPE,
-            message="Forgotten",
             metadata={"controller_id": row.controller_id, "provider": row.provider},
             connection=ref,
             name=entity_link(Kind.CONNECTION, ref).label,

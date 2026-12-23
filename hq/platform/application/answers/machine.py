@@ -105,6 +105,9 @@ class OpeningPart(TypedDict):
 class PresencePart(TypedDict):
     online: Annotated[bool, Describe("Whether the tailnet says it is online now.")]
     last_seen: Annotated[str | None, Describe("When the tailnet last saw it, as reported; null when not said.")]
+    node_id: Annotated[
+        str, Describe("Tailscale's id for its device, or the device's name where the tailnet reading has no id.")
+    ]
     tailnet_name: Annotated[str, Describe("What the tailnet calls it.")]
     dns_name: Annotated[str, Describe("Its MagicDNS name.")]
     tailnet_address: Annotated[str, Describe("Its address on the tailnet.")]

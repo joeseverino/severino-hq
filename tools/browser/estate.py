@@ -182,7 +182,7 @@ def is_report(path):
 _TOOLBAR_BOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
 _DEFAULT_SORT = re.compile(r'<select name="sort"[^>]*>.*?<option value="([^"]*)" selected>', re.DOTALL)
 _SORT_LINK = re.compile(r'<a class="table-sort-link"[^>]* href="([^"]+)"')
-_QUEUE_CHOICES = re.compile(r'<select name="(status|source)"[^>]*>(.*?)</select>', re.DOTALL)
+_QUEUE_CHOICES = re.compile(r'<select name="(severity|source)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]+)"')
 _PRESSED_TOGETHER = """(rows) => rows.slice(0, 2).map((row) => {
   row.querySelector(".row-gutter").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
@@ -506,7 +506,7 @@ class ExampleEstateControlTests(BrowserGate):
                 urgency.select_option(chosen)
                 with self.page.expect_navigation():
                     self.page.locator(self.css(SELECTORS["queue_apply"])).click()
-                self.assertIn(("status", chosen), parse_qsl(urlsplit(self.page.url).query))
+                self.assertIn(("severity", chosen), parse_qsl(urlsplit(self.page.url).query))
                 self.assertEqual(urgency.input_value(), chosen)
                 rows = self.page.locator(self.css(SELECTORS["decisions"]))
                 shown = rows.count()

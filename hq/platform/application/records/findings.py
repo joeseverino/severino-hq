@@ -15,7 +15,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 
 from ..entity_links import EntityLink
-from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
+from ..findings.model import Finding, FindingEstate, FindingRule, Level, Notice, opens
 from ..findings.steps import Remedy
 from ..labels import say
 from ..quoted import Quoted
@@ -47,7 +47,7 @@ class Backlog:
     # tells of, read when it is raised.
     occurrence: Callable[[], date | str] | None = None
 
-    def found(self, rule: str) -> tuple[Finding, ...]:
+    def found(self) -> tuple[Finding, ...]:
         named = self.named() if self.named is not None else ()
         count = len(named) if self.named is not None else self.count() if self.count is not None else 0
         if not count:
@@ -57,10 +57,7 @@ class Backlog:
         names = Quoted(", ".join(f"{link.label} ({link.detail})" if link.detail else link.label for link in first))
         return (
             Finding(
-                rule=rule,
-                subject="",
                 claim=counted(count, self.one, self.many),
-                severity=Tone.ATTENTION,
                 gist=say(t"{names}{t' and {counted(more, "other")}' if more > 0 else ''}.") if names else "",
                 evidence=((self.counts, f"{count:,}"),),
                 primary=opens(self.opens_as, with_query(reverse(self.route), self.query)),
@@ -75,9 +72,15 @@ def backlog(rule: str, title: str, held: Backlog, *, remedy: Remedy, bar: str) -
     """The rule of a section's backlog: one finding when the section holds records to work on, none when it holds none."""
 
     def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
-        return held.found(rule)
+        return held.found()
 
-    return FindingRule(rule, title, Tone.ATTENTION, detect, remedy=remedy, bars={Tone.ATTENTION: bar})
+    return FindingRule(
+        rule,
+        title,
+        (Level(Tone.ATTENTION, bar),),
+        detect,
+        remedy=remedy,
+    )
 
 
 def named(records) -> tuple[EntityLink, ...]:

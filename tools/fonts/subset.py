@@ -29,7 +29,7 @@ WEIGHTS = (400, 700)
 
 # Latin-1, the typographic punctuation HQ's copy uses on purpose (RUF001-003 in
 # pyproject.toml), the minus sign amounts are written with, and the arrows and
-# symbols templates draw. tools/fonts/tests holds everything HQ ships to it.
+# symbols templates draw. A character left out is drawn in the fallback face.
 CODEPOINTS = frozenset(
     (
         *range(0x20, 0x7F),

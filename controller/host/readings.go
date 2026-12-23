@@ -174,12 +174,12 @@ func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLock
 	}
 	lock := runtime.HostTailnetLockRecord{
 		Record: "lock", Enabled: status.Enabled, NodeKeySigned: status.NodeKeySigned,
-		Signers: []runtime.TailnetLockSigner{}, LockedOut: []string{},
+		Signers: []runtime.TailnetLockSigner{}, LockedOut: []runtime.LockedOutDevice{},
 	}
 	for _, peer := range status.FilteredPeers {
-		lock.LockedOut = append(lock.LockedOut, cmp.Or(peer.Name, peer.StableID))
+		lock.LockedOut = append(lock.LockedOut, runtime.LockedOutDevice{NodeID: peer.StableID, DNSName: strings.TrimSuffix(peer.Name, ".")})
 	}
-	slices.Sort(lock.LockedOut)
+	slices.SortFunc(lock.LockedOut, func(a, b runtime.LockedOutDevice) int { return cmp.Compare(a.NodeID, b.NodeID) })
 	for _, trusted := range status.TrustedKeys {
 		lock.Signers = append(lock.Signers, runtime.TailnetLockSigner{
 			Key: LockKey(trusted.Key), Kind: trusted.Kind, Metadata: trusted.Metadata, Votes: trusted.Votes,

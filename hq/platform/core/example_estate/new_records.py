@@ -35,7 +35,10 @@ ASKED = {
         "portainer.container",
         {"connection_ref": PORTAINER, "host": MACHINE, "name": "photo-library", "on_demand": True},
     ),
-    "tablet": ("tailscale.device", {"connection_ref": TAILSCALE, "name": "e-reader", "key_expiry_disabled": True}),
+    "tablet": (
+        "tailscale.device",
+        {"connection_ref": TAILSCALE, "node_id": "nExample120CNTRL", "name": "e-reader", "key_expiry_disabled": True},
+    ),
 }
 
 

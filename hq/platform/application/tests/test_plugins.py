@@ -20,7 +20,7 @@ from hq.platform.core.testing import operator
 
 from ..composed_providers import answered_by
 from ..domains import domain_navigation
-from ..findings.model import Finding, Notice
+from ..findings.model import Finding, Level, Notice
 from ..findings.steps import Do
 from ..plugin_testing import importable, raising
 from ..plugins import (
@@ -330,7 +330,7 @@ class PluginContractSourceTests(SimpleTestCase):
 
 
 def wrong(claim: str, severity: str = "serious", rule: str = "example-a") -> Finding:
-    return Finding(rule=rule, subject="", part=claim, severity=severity, claim=claim, gist="Example.")
+    return Finding(rule=rule, part=claim, crossed=Level(severity), claim=claim, gist="Example.")
 
 
 class AttentionContractTests(DatabaseTestCase):
@@ -356,7 +356,7 @@ class AttentionContractTests(DatabaseTestCase):
             sibling(identifier="example.b", name="Bbb", findings=(urgent,)),
         )
         # Severity must beat source ordering, or the urgent item hides below.
-        self.assertEqual([(e["label"], e["source"]) for e in gathered], [("B urgent", "Bbb"), ("A watch", "Aaa")])
+        self.assertEqual([(e["title"], e["source"]) for e in gathered], [("B urgent", "Bbb"), ("A watch", "Aaa")])
 
     def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
         """A page that lists the queue's items lists what Needs you shows its
@@ -374,7 +374,7 @@ class AttentionContractTests(DatabaseTestCase):
             set_items_aside(SetAsideCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
 
         self.assertEqual(self._gather(found, reader=dismissing), [])
-        self.assertEqual([e["label"] for e in self._gather(found, reader=other)], ["Dismissed"])
+        self.assertEqual([e["title"] for e in self._gather(found, reader=other)], ["Dismissed"])
 
 
 class ComposedPluginTestKitTests(TestCase):
@@ -415,7 +415,7 @@ class AttentionOrderTests(SimpleTestCase):
         finding = Finding(
             rule="example",
             subject=title,
-            severity=status,
+            crossed=Level(status),
             claim=title,
             gist="Example.",
             since=since,

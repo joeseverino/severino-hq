@@ -950,10 +950,10 @@ def reject(command: RejectProposal, *, principal: Principal, current: Decided) -
         return {"ok": True, "rejected": False, "message": "Already rejected."}
     if command.playbook is not None:
         proposal.rejected_playbooks = [*proposal.rejected_playbooks, command.playbook]
-        proposal.save(update_fields=("rejected_playbooks", "updated_at"))
+        proposal.save(update_fields=("rejected_playbooks",))
     else:
         proposal.rejected_at = timezone.now()
-        proposal.save(update_fields=("rejected_at", "updated_at"))
+        proposal.save(update_fields=("rejected_at",))
     automation_sources.preview_decided(proposal)
     return {"ok": True, "rejected": True, "message": "Rejected."}
 

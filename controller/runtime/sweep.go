@@ -6,12 +6,16 @@ import (
 	"slices"
 )
 
+// sweep reads what HQ says is due and reports it. Without a verdict it reads
+// nothing: HQ would not take the report either, and the reads would spend an
+// allowance others share.
 func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	verdict, err := w.Bridge.SweepDue(ctx, w.ID)
 	if err != nil {
-		w.logger().Warn("sweep policy unavailable", slog.Any("error", err))
-		verdict = SweepVerdict{Due: true, Read: SweepRead{EveryKind: true}, Steps: SweepSteps}
-	} else if !verdict.Due {
+		w.logger().Warn("sweep skipped: HQ did not say what is due", slog.Any("error", err))
+		return nil
+	}
+	if !verdict.Due {
 		return nil
 	}
 	ctx, closeSnapshot := w.Providers.BeginSnapshot(ctx)

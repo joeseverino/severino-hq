@@ -236,10 +236,9 @@ def update_receipt(
     *,
     principal: Principal,
     current: Receipt,
-    expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptSaved:
-    receipt = _save(held(current, expected_updated_at), command, sent=sent)
+    receipt = _save(held(current), command, sent=sent)
     return {"ok": True, "created": False, "receipt": serialize_receipt(receipt), "message": _said(receipt, "updated")}
 
 
@@ -248,13 +247,12 @@ def replace_receipt(
     command: ReceiptUploadCommand,
     *,
     current: Receipt,
-    expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptUploaded:
     """The ``receipt.replace`` capability, which authorizes it."""
 
     upload, sha256 = _received(command.file)
-    receipt = _save(held(current, expected_updated_at), command, sent=sent, upload=upload)
+    receipt = _save(held(current), command, sent=sent, upload=upload)
     return {
         "ok": True,
         "created": False,

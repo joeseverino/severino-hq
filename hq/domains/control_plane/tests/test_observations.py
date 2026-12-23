@@ -14,8 +14,9 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNREA
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_type
 from hq.platform.application import adoption, zones
+from hq.platform.application.host_work import read_here
 from hq.platform.application.inventory import record_inventory
-from hq.platform.application.public_registry import READERS
+from hq.platform.application.public_registry import SOURCES
 from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import managing_everything
@@ -108,9 +109,7 @@ class RecordTests(SimpleTestCase):
 
 class ReadOnTheClockTests(SimpleTestCase):
     def test_every_reading_hq_takes_itself_has_a_reader(self):
-        scheduled = {kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "hq" and not spec.on_open}
-
-        self.assertEqual(set(READERS), scheduled)
+        self.assertEqual(set(SOURCES), set(read_here()))
 
 
 class SweepTests(TestCase):

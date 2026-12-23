@@ -5,12 +5,12 @@ from unittest import TestCase
 
 from hq.platform.application.action_links import Press
 from hq.platform.application.dashboard import estate_rows
-from hq.platform.application.findings.derived import offered_finding, serialize_finding
+from hq.platform.application.findings.derived import offered_finding
 from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.told import AGENT_FINDING, FINDING, told
 from hq.platform.application.security import WEB_INTERFACE, Principal, cli_principal
 from hq.platform.application.ui import ended
 from hq.platform.core.testing import MCP_READER
-from hq.platform.mcp.finding_actions import agent_finding
 
 # An agent granted everything, whose calls HQ may still hold for a person.
 GRANTED = replace(cli_principal(), actor="example-agent", interface="mcp")
@@ -32,34 +32,31 @@ def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
     case.assertEqual([each[:-1] for each in offers[GRANTED]], [each[:-1] for each in offers[OPERATOR]])
     kept = [press for press in presses if not press.spec.permitted_to(MCP_READER)]
     case.assertFalse({press.capability for press in kept} & {name for name, *_ in offers[MCP_READER]})
-    told = [getattr(step, "text", "") for step in offered_finding(finding, MCP_READER).steps]
-    case.assertLessEqual({ended(f"An operator can {press.wanted}") for press in kept}, set(told))
+    said = [getattr(step, "text", "") for step in offered_finding(finding, MCP_READER).steps]
+    case.assertLessEqual({ended(f"An operator can {press.wanted}") for press in kept}, set(said))
     return len(kept)
 
 
 def _read(case: TestCase, finding: Finding, reader: Principal) -> list[tuple[str, str, bool]]:
     """Each press ``reader`` is offered for ``finding``, as every door says it: its command, its refusal, whether it is held."""
 
-    shown = offered_finding(finding, reader)
-    doors = {
-        "row": (row := estate_rows((finding,), reader)[0])["steps"],
-        "API": serialize_finding(shown)["steps"],
-    }
-    links = {
-        door: [step["link"] for step in steps if step["kind"] == "press" and step["link"]["capability"]]
-        for door, steps in doors.items()
-    }
+    (row,), (api,), (agent,) = (
+        estate_rows((finding,), reader),
+        told((finding,), reader, FINDING),
+        told((finding,), reader, AGENT_FINDING),
+    )
     said = {
-        door: [(each["capability"], each["refusal"], each["held"]) for each in held] for door, held in links.items()
+        door: [
+            (press["capability"], press["refusal"], press["held"]) for press in shown["presses"] if press["capability"]
+        ]
+        for door, shown in (("row", row), ("API", api))
     }
     said["MCP"] = [
-        (step["call"]["arguments"]["name"], step["refusal"], step["held"])
-        for step in agent_finding(shown)["steps"]
-        if step["kind"] == "press"
+        (call["arguments"]["name"], call["refusal"], call["held"]) for call in agent["calls"] if call["does"] == "press"
     ]
-    beneath = [estate_rows((each,), reader)[0]["steps"] for each in finding.consequences]
+    beneath = [estate_rows((each,), reader)[0]["presses"] for each in finding.consequences]
     case.assertEqual(
-        [each["steps"] for each in row["consequences"]], beneath, "what follows from it is offered as it is"
+        [each["presses"] for each in row["consequences"]], beneath, "what follows from it is offered as it is"
     )
     for door, offered in said.items():
         case.assertEqual(offered, said["row"], f"{door} offers {reader.actor} what its row does")

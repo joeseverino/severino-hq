@@ -16,7 +16,6 @@ from .findings.model import Finding, FindingEstate
 from .findings.steps import Do
 from .reach import TAILNET
 from .tailnet import HQ_ADMITS_ONLY_NAMED
-from .tone import Tone
 from .ui import counted
 lazy from .policy_links import PolicyNames
 
@@ -47,16 +46,14 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
             uses += f" and {counted(len(routes), 'subnet route', 'subnet routes')}"
         found.append(
             Finding(
-                rule="trusted-wider-than-tailnet",
                 subject=node.id,
                 claim=f"HQ trusts all of {', '.join(map(str, wide))}, and the tailnet uses {uses}",
-                severity=Tone.NEUTRAL,
                 evidence=(
                     *(("Trusted", str(network)) for network in wide),
                     *(("Device address", _device(owners, address)) for address in addresses),
                     *(("Subnet route", route) for route in routes),
                 ),
-                fixes=(
+                steps=(
                     Do(
                         "Set this where HQ is deployed, then restart HQ",
                         value=f"SEVERINO_TRUSTED_NETWORKS={narrowed(wide, addresses, routes)}",

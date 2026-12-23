@@ -7,7 +7,7 @@ What the schema's keywords already say stays out.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, TypeAliasType, Union, get_args, get_origin, get_type_hints
 
@@ -27,6 +27,7 @@ class Describe:
     ``Describe(api="The term's id; null for none.")``."""
 
     text: str = ""
+    _: KW_ONLY
     api: str = ""
     examples: tuple[Any, ...] = ()
 

@@ -159,20 +159,16 @@ def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> S
 
 
 @transaction.atomic
-def rename_subscription(
-    command: RenameCommand, *, principal: Principal, current: ManagedResource, expected_updated_at: str | None = None
-) -> SubscriptionSaved:
+def rename_subscription(command: RenameCommand, *, principal: Principal, current: ManagedResource) -> SubscriptionSaved:
     del principal
-    resource = held(current, expected_updated_at)
+    resource = held(current)
     name = command.name.strip()
     say_on_save(resource, f"Renamed the calendar {resource.spec.get('name', '')} to {name}")
     write_desired(resource, {"name": name})
     return {"ok": True, "calendar": resource.key, "name": name, "message": f"Renamed to “{name}”."}
 
 
-def remove_subscription(
-    command: DeleteCommand, *, principal: Principal, current: ManagedResource, expected_updated_at: str | None = None
-) -> RecordDeleted:
+def remove_subscription(command: DeleteCommand, *, principal: Principal, current: ManagedResource) -> RecordDeleted:
     """Unsubscribe: the record goes, and with it its sealed address and its events."""
 
     del principal
@@ -182,7 +178,6 @@ def remove_subscription(
         command=command,
         type_name="subscribed calendar",
         called="Calendar",
-        expected_updated_at=expected_updated_at,
     )
 
 
@@ -261,7 +256,7 @@ class _About:
         self.found: dict[tuple[str, str], str | None] = {}
 
     def of(self, calendar: str, record: FeedEventRecord) -> dict[str, str]:
-        event = SubscribedEvent(calendar, record.title, record.location, record.url, record.uid)
+        event = SubscribedEvent(calendar, record.title, location=record.location, url=record.url, uid=record.uid)
         for target in self.kinds:
             named = target.declared.in_feeds
             identity = named(event).strip() if named else ""

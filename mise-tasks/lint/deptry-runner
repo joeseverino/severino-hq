@@ -5,8 +5,8 @@
 #MISE sources=["hq_runner/**/*.py", "hq_bridge/**/*.py", "mise-tasks/lint/deptry-runner", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
 #MISE outputs=[]
 
-# lint:deptry holds hq_runner to every runtime dependency, which the worker's
-# image does not install. This pass holds it to the runner group alone, as uv
+# The worker's image installs none of the runtime dependencies lint:deptry holds
+# HQ to. This pass holds the worker to the runner group alone, as uv
 # locks it with what that group brings, so an import of anything else (django,
 # pydantic, a package of theirs) is a finding.
 set -eu
@@ -17,8 +17,8 @@ uv export --locked --quiet --only-group runner --no-hashes --no-header --no-anno
     --format requirements.txt --output-file "${scratch}/runner.txt"
 
 # An empty config has no [project], so deptry reads the requirements file in
-# its place. An unused one is no finding here: lint:deptry judges what the
-# project declares. opentelemetry is loaded by hq_runner/tracing.py only while
+# its place. An unused one is no finding here: that file names all the group
+# brings, most of it imported by the group alone. opentelemetry is loaded by hq_runner/tracing.py only while
 # OTEL_EXPORTER_OTLP_ENDPOINT is set, which development alone sets.
 uv run deptry hq_runner hq_bridge --config /dev/null --known-first-party hq_bridge --requirements-files "${scratch}/runner.txt" \
     --extend-exclude 'hq_runner/tests/' --ignore DEP002 --per-rule-ignores DEP003=opentelemetry

@@ -40,7 +40,7 @@ from ..moments import Span, length, moment
 from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url
-from .model import Finding, FindingEstate, FindingRule, Notice, opens
+from .model import Finding, FindingEstate, FindingRule, Level, Notice, opens
 from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
@@ -66,16 +66,17 @@ def _named(one: str, many: str, names: list[str]) -> str:
     return f"{one if len(names) == 1 else many}: {shown}" if names else ""
 
 
-def _about(repo: Repository, rule: str, part: str = "", **fields: Any) -> Finding:
+def _about(repo: Repository, part: str = "", **fields: Any) -> Finding:
     return Finding(
-        rule=rule,
-        subject="",
         part=f"{repo.name}:{part}" if part else repo.name,
         part_label=repo.short,
         observed_at=repo.observed_at,
-        reads=REPOSITORY_KIND,
         **fields,
     )
+
+
+# Where a finding of a repository stands once the reading it is drawn from is old.
+LAST_KNOWN = Level(Tone.ATTENTION, "its repository was last read too long ago to know that it still stands")
 
 
 def _as_read(repo: Repository, found: Said) -> Finding:
@@ -85,7 +86,7 @@ def _as_read(repo: Repository, found: Said) -> Finding:
     if not repo.reading.stale:
         return finding
     # It tells of the reading it is drawn from; one with no time is the same unread reading until one arrives.
-    return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"), held=False)
+    return replace(finding, claim=was, crossed=LAST_KNOWN, notice=Notice(repo.observed_at or "unread"), held=False)
 
 
 def _each(
@@ -101,16 +102,19 @@ def _each(
     return detect
 
 
+WAITS = Level(Tone.ATTENTION, "a run waits on a reviewer")
+WAITED_LONG = Level(Tone.SERIOUS, f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}")
+
+
 def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     for run in repo.waiting or ():
         started = moment(run.get("created_at", ""))
         where = ", ".join(run.get("environments") or ()) or "an environment"
         finding = _about(
             repo,
-            WAITING_RULE,
             str(run.get("id")),
             claim=f"Deploy to {where} needs your approval",
-            severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
+            crossed=WAITED_LONG if started and reached(started + WAITING_SERIOUS_AFTER.value) else WAITS,
             gist=ended(f"Commit {short_commit(run.get('sha'))} of {repo.short}"),
             evidence=(
                 *((("Run", name),) if (name := run.get("name")) else ()),
@@ -121,6 +125,9 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             held=True,
         )
         yield finding, f"Deploy to {where} was waiting for your approval"
+
+
+FAILS = Level(Tone.SERIOUS, "a workflow's latest run on the default branch fails, or a check on its newest commit")
 
 
 def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
@@ -137,14 +144,13 @@ def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
     sha = repo.head.get("sha", "")
     finding = _about(
         repo,
-        FAILING,
         claim=f"Failing on {repo.default_branch}",
-        severity=Tone.SERIOUS,
+        crossed=FAILS,
         gist=". ".join(part for part in (_named("Failing job", "Failing jobs", failing), *said) if part),
         evidence=(("Failing", ", ".join(failing) or "1 check"),),
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
-        fixes=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
+        steps=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
         follows=failed_on(estate, sha, tuple(run.url for run in runs)),
     )
     yield finding, f"Was failing on {repo.default_branch}"
@@ -175,14 +181,16 @@ def _next_step(failure: JobFailure) -> Advice | None:
     return None
 
 
+REFUSED = Level(Tone.SERIOUS, "the last deploy refused its image's signature")
+
+
 def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if repo.production is None or repo.production_verified is not False:
         return
     finding = _about(
         repo,
-        UNVERIFIED,
         claim="Its last deploy refused an unsigned image",
-        severity=Tone.SERIOUS,
+        crossed=REFUSED,
         primary=opens("Open deploy", web_url(repo.production.url) or repo.url),
     )
     yield finding, "Its last deploy had refused an unsigned image"
@@ -215,6 +223,10 @@ def _updates_url(repo: Repository) -> str:
     return f"{project.get_absolute_url()}#updates" if project else ""
 
 
+HIGH = Level(Tone.ATTENTION, "a high severity alert is open")
+CRITICAL = Level(Tone.SERIOUS, "a leaked credential or a critical alert is open")
+
+
 def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     kinds = repo.alert_links(SERIOUS_ALERTS)
     if not kinds:
@@ -230,21 +242,24 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     parts = _alert_parts(repo)
     finding = _about(
         repo,
-        ALERTS,
         claim=counted(repo.serious_alerts, one, many),
-        severity=Tone.SERIOUS if repo.leaked_credentials or repo.alerts_at("critical") else Tone.ATTENTION,
+        crossed=CRITICAL if repo.leaked_credentials or repo.alerts_at("critical") else HIGH,
         gist=ended("; ".join(f"{counts} from {part.label}" for part, counts in parts)),
         evidence=(
             *((part.label, counts) for part, counts in parts),
             *((("No update open", str(unmatched)),) if unmatched else ()),
         ),
-        fixes=tuple(_SETTLES[part] for part, _counts in parts),
+        steps=tuple(_SETTLES[part] for part, _counts in parts),
         primary=opens("Open updates", updates) if updates else opens("Open alerts", kinds[0].url),
         offers=kinds if updates or len(kinds) > 1 else (),
         # Every one a Dependabot alert no version fixes yet.
         awaiting_fix=unfixed == repo.serious_alerts,
     )
     yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open"
+
+
+LAPSES = Level(Tone.ATTENTION, f"an admission artifact lapses within {ARTIFACT_ATTENTION_DAYS}")
+LAPSES_SOON = Level(Tone.SERIOUS, f"an admission artifact lapses within {ARTIFACT_SERIOUS_DAYS}")
 
 
 def _lapsing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
@@ -260,10 +275,9 @@ def _lapsing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         workflow = PurePosixPath(composed[artifact["name"]].source_workflow).name
         finding = _about(
             repo,
-            LAPSING,
             artifact["name"],
             claim=f"Its admission lapses in {Span(timedelta(days=days))}",
-            severity=Tone.SERIOUS if days <= ARTIFACT_SERIOUS_DAYS.value else Tone.ATTENTION,
+            crossed=LAPSES_SOON if days <= ARTIFACT_SERIOUS_DAYS.value else LAPSES,
             evidence=(("Lapses in", Span(timedelta(days=days))),),
             primary=opens("Open workflow", f"{repo.url}/actions/workflows/{workflow}"),
         )
@@ -309,7 +323,10 @@ def repositories_measured(_estate: FindingEstate | None = None) -> tuple[Measure
 REPOSITORY_STANDARD = Standard(
     name=POSTURE,
     title="Repository checks",
-    severity=Tone.ATTENTION,
+    levels=(
+        Level(Tone.ATTENTION, "a repository misses a check of HQ's standard"),
+        Level(Tone.SERIOUS, "a repository misses a check HQ's standard holds serious"),
+    ),
     checks=STANDARD,
     subjects=repositories_measured,
     raises=Per.CHECK,
@@ -320,10 +337,6 @@ REPOSITORY_STANDARD = Standard(
         ),
         "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
     ),
-    bars={
-        Tone.SERIOUS: "a repository misses a check HQ's standard holds serious",
-        Tone.ATTENTION: "a repository misses a check of HQ's standard",
-    },
     primary=lambda: opens("Open repo checks", reverse("posture")),
     helps=_posture_help,
 )
@@ -333,25 +346,22 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         WAITING_RULE,
         "Deployments awaiting approval",
-        Tone.ATTENTION,
+        (WAITS, WAITED_LONG, LAST_KNOWN),
         _each(_waiting),
         remedy=Yours(
             Do("Approve or reject the run on GitHub.", label="Review run"),
             "Only a required reviewer can approve a deployment.",
         ),
-        bars={
-            Tone.SERIOUS: f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
-            Tone.ATTENTION: "a run waits on a reviewer",
-        },
         clears="a reviewer approves or rejects the run",
         tools=("github_app",),
+        reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
     ),
     FindingRule(
         FAILING,
         "Failing workflows",
-        Tone.SERIOUS,
+        (FAILS, LAST_KNOWN),
         _each(_failing),
         remedy=Yours(
             Do(
@@ -360,7 +370,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ has no command that fixes a failing run.",
         ),
-        bars={Tone.SERIOUS: "a workflow's latest run on the default branch fails, or a check on its newest commit"},
+        reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
@@ -368,7 +378,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         UNVERIFIED,
         "Unverified deploys",
-        Tone.SERIOUS,
+        (REFUSED, LAST_KNOWN),
         _each(_unverified),
         remedy=Yours(
             Do(
@@ -377,7 +387,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ sees that the signature was refused, not why.",
         ),
-        bars={Tone.SERIOUS: "the last deploy refused its image's signature"},
+        reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
@@ -385,16 +395,13 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ALERTS,
         "Security alerts",
-        Tone.ATTENTION,
+        (HIGH, CRITICAL, LAST_KNOWN),
         _each(_alerts),
         remedy=Yours(
             Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts"),
             "HQ has no command that acts on these alerts.",
         ),
-        bars={
-            Tone.SERIOUS: "a leaked credential or a critical alert is open",
-            Tone.ATTENTION: "a high severity alert is open",
-        },
+        reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
@@ -402,17 +409,14 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         LAPSING,
         "Lapsing admissions",
-        Tone.ATTENTION,
+        (LAPSES, LAPSES_SOON, LAST_KNOWN),
         _each(_lapsing),
         remedy=Yours(
             Do("Run the extension's admission workflow again on GitHub.", label="Rerun admission"),
             "HQ has no command that runs a GitHub workflow.",
         ),
-        bars={
-            Tone.SERIOUS: f"an admission artifact lapses within {ARTIFACT_SERIOUS_DAYS}",
-            Tone.ATTENTION: f"an admission artifact lapses within {ARTIFACT_ATTENTION_DAYS}",
-        },
         clears="its admission runs again, which renews the artifact",
+        reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
         tools=("github_app",),

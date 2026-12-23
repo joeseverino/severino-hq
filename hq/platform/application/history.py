@@ -10,7 +10,7 @@ it was first seen. Read only from what is already stored; nothing here polls.
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from hashlib import blake2s
@@ -38,9 +38,10 @@ from django.utils import timezone
 from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
 lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural, subject_reference, who
-lazy from hq.platform.core.audit_words import called, message_of, operation_title, titled
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural
+lazy from hq.platform.core.audit_words import called, message_of, operation_title, subject_reference, titled, who
 lazy from hq.platform.core.models import AuditLog, object_type_label
+lazy from hq.platform.core.tracing import chain_of
 
 from .derivations import written_with
 from .doors import Attribution
@@ -642,15 +643,17 @@ def chain(trace: str, among: QuerySet | None = None) -> tuple[HistoryLine, ...]:
 def chains_made(*work: ApprovalRequest | OperationRequest) -> tuple[HistoryLine, ...]:
     """``chain`` of each chain ``work`` was made in, once, oldest first: a run's
     page draws the press, the approval and the merge that set it going, and
-    what it set going itself. Empty for work no row made."""
+    what it set going itself. Queued work holds its chain; a held change's is
+    that of the row that made it."""
 
     labels = audited_labels()
+    held = {chain_of(getattr(each, "traceparent", "")) for each in work} - {""}
     made = AuditLog.objects.filter(
         object_type__in={labels[type(each)] for each in work},
         object_id__in=[str(each.pk) for each in work],
         action=AuditLog.Action.CREATED,
     ).exclude(trace="")
-    return _chain_of(AuditLog.objects.filter(trace__in=made.values("trace")))
+    return _chain_of(AuditLog.objects.filter(Q(trace__in=held) | Q(trace__in=made.values("trace"))))
 
 
 def _chain_of(rows: QuerySet) -> tuple[HistoryLine, ...]:
@@ -839,6 +842,8 @@ class Acts:
     ids: Iterable[object]
     action: str = ""
     changed: str = ""
+    # Who each record says did it itself, for one no row records.
+    own: Mapping[str, Attribution] = field(default_factory=dict)
 
 
 def who_did_each(*asked: Acts) -> list[dict[str, Attribution]]:
@@ -857,7 +862,7 @@ def who_did_each(*asked: Acts) -> list[dict[str, Attribution]]:
     for key, each in zip(keys, found, strict=True):
         # Kept as a call asking for that part alone keeps it.
         read_once(key, partial(list, (each,)))
-    return [dict(each) for each in found]
+    return [{**acts.own, **each} for acts, each in zip(asked, found, strict=True)]
 
 
 def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[dict[str, Attribution]]:
@@ -894,16 +899,20 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
 def asking(model: type, records: Iterable[Any], *, changed: str = "") -> Acts:
     """The audit rows that created each of ``records`` (or first changed its
     field ``changed``: a decision's), of ``model``, under its audit label,
-    read with others' by ``who_did_each``."""
+    read with others' by ``who_did_each``. Each record holds who asked for it,
+    which answers for work HQ asked itself for: that leaves no row."""
 
-    action = AuditLog.Action.UPDATED if changed else AuditLog.Action.CREATED
-    return Acts((audited_labels()[model],), [record.pk for record in records], action, changed)
+    label, held = audited_labels()[model], list(records)
+    ids = [record.pk for record in held]
+    if changed:
+        return Acts((label,), ids, AuditLog.Action.UPDATED, changed)
+    own = {str(record.pk): Attribution(record.requested_actor, record.requested_interface) for record in held}
+    return Acts((label,), ids, AuditLog.Action.CREATED, own=own)
 
 
 def asked_by(model: type, records: Iterable[Any]) -> dict[str, Attribution]:
     """Who asked for each of ``records`` (a held change, a queued operation),
-    by id, from the audit row that created it; a record no row records is
-    left out."""
+    by id (``asking``)."""
 
     (found,) = who_did_each(asking(model, records))
     return found

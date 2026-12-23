@@ -319,7 +319,7 @@ class Connection:
         """Whether the daemon measurement is provably from HQ's own node."""
 
         return bool(
-            self.facts.serving.verified and self.observer and self.serves and self.observer.name == self.serves.name
+            self.facts.serving.verified and self.observer and self.serves and self.observer.key == self.serves.key
         )
 
     @property

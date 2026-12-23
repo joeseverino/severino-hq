@@ -175,7 +175,7 @@ def _get(url: str, *, timeout: int | None = None, accept: str) -> dict:
     if answer.response.status_code == 404:
         raise LookupNotFound("The registry has no record of that.")
     if answer.response.status_code != 200:
-        raise LookupUnavailable("The registry answered unexpectedly.")
+        raise LookupUnavailable("The registry answered unexpectedly.", retry_at=answer.retry_at)
     return answer.json_object()
 
 

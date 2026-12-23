@@ -123,7 +123,7 @@ func TestTheLockIsReadFromTheDaemonsStatus(t *testing.T) {
 			{Key: "tlpub:0f4e1c9a2b7d3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7", Kind: "25519", Metadata: map[string]string{}, Votes: 1},
 			{Key: "tlpub:ab00000000000000000000000000000000000000000000000000000000000003", Kind: "25519", Metadata: map[string]string{"added-by": "example"}, Votes: 2},
 		},
-		LockedOut: []string{"nexample1", "phone.example.ts.net."},
+		LockedOut: []runtime.LockedOutDevice{{NodeID: "nexample1"}, {NodeID: "nexample2", DNSName: "phone.example.ts.net"}},
 	}}
 	if err != nil || !reflect.DeepEqual(found, want) {
 		t.Errorf("read %+v (%v), want %+v", found, err, want)

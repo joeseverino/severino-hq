@@ -14,10 +14,11 @@ from hq.platform.core.testing import operator
 from .. import plugins
 from ..card_items import Counted
 from ..findings.derived import estate_findings
-from ..findings.model import Finding, FindingRule
+from ..findings.model import Finding, Level
 from ..plugin_testing import installed, providers_derived_again, raising, sibling
 from ..plugins import PLUGIN_API_VERSION, PluginIntegration, PluginManifest
 from ..security import cli_principal
+from ..tone import Tone
 from ..ui import DomainOverview
 
 LOGGER = "severino.composition"
@@ -25,8 +26,7 @@ EVENT = "composition.source.unreadable"
 GOOD_CARD = {"id": "example-good-1", "label": Counted(1, "Good reading", "Good readings"), "url": "/"}
 GOOD_ITEM = Finding(
     rule="example-good",
-    subject="",
-    severity="serious",
+    crossed=Level(Tone.SERIOUS),
     claim="Good source item",
     gist="Look into it.",
     steps=(Do("Look into it.", label="Look into it"),),
@@ -102,16 +102,12 @@ class UnreadableSiblingTests(SimpleTestCase):
         self.assertEqual(plugins.plugin_overviews(), ())
 
 
-def example_rule(name: str, detect) -> FindingRule:
-    return replace(raising(name), detect=detect)
-
-
 GOOD_RULE = raising("example-good", GOOD_ITEM)
 
 
 class UnreadableRuleTests(TestCase):
     def test_a_rule_that_answers_something_other_than_a_finding_is_a_check_that_raised(self):
-        stray = example_rule("example-stray", lambda _estate: (SimpleNamespace(status="urgent"),))
+        stray = replace(raising("example-stray"), detect=lambda _estate: (SimpleNamespace(status="urgent"),))
         with installed(sibling(identifier="example.stray", findings=(stray,))), self.assertRaises(TypeError) as raised:
             estate_findings(principal=cli_principal())
 
@@ -122,22 +118,21 @@ class UnreadableRuleTests(TestCase):
         # item by its key, so it keeps the worse and says why the other went.
         later = Finding(
             rule="example-certificate",
-            subject="",
             part="example.com",
-            severity="attention",
+            crossed=Level(Tone.ATTENTION),
             claim="Lapses in ten days",
             gist="Example.",
             steps=(Do("Look into it.", label="Look into it"),),
         )
-        sooner = replace(later, severity="serious", claim="Lapsed")
-        certificates = example_rule("example-certificate", lambda _estate: (later, sooner))
+        sooner = replace(later, crossed=Level(Tone.SERIOUS), claim="Lapsed")
+        certificates = raising("example-certificate", later, sooner)
         with (
             installed(sibling(identifier="example.broken", findings=(GOOD_RULE, certificates))),
             self.assertLogs(LOGGER, "ERROR") as logs,
         ):
             gathered = plugins.plugin_attention_items("example.broken", reader=operator())
 
-        self.assertEqual(sorted(row["label"] for row in gathered), ["Good source item", "Lapsed"])
+        self.assertEqual(sorted(row["title"] for row in gathered), ["Good source item", "Lapsed"])
         (record,) = logs.records
         self.assertIn("example.broken:finding:example-certificate::example.com", record.getMessage())
 
@@ -149,7 +144,7 @@ class KitNamesARefusedAnswerTests(TestCase):
             "overview": lambda: DomainOverview("Example", "/example/", (Fact("Good reading", "1"),)),
             "findings": lambda: (GOOD_RULE,),
         }
-        twice = example_rule("example-good", lambda _estate: (GOOD_ITEM, replace(GOOD_ITEM, claim="Said again")))
+        twice = raising("example-good", GOOD_ITEM, replace(GOOD_ITEM, claim="Said again"))
         for refused in (
             {},
             {"dashboard": lambda: ({**GOOD_CARD, "tint": "red"},), "overview": lambda: {"description": "Example"}},

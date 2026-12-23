@@ -1,5 +1,6 @@
 """Which action items a person has set aside, how the queue groups the rest, and its page."""
 
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -31,42 +32,46 @@ from ..asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Standing
 from ..dashboard import finding_rows, readable_queue
 from ..decisions import decision
 from ..findings.derived import finding_key
-from ..findings.model import Finding
+from ..findings.model import Finding, Level
+from ..findings.rules import rule_for
 from ..findings.steps import ByHand, Do, Why
 from ..instances import Stands
 from ..projection import projection_scope
 from ..security import cli_principal, web_principal
+from ..tone import Tone
 
 ITEM = {
     "key": "example:widgets",
     "revision": "r1",
     "source_id": "example",
     "source": "Example",
-    "label": "Two widgets need a look",
+    "title": "Two widgets need a look",
     "in_family": "Two widgets need a look",
-    "detail": "",
+    "gist": "",
     "count": 2,
-    "status": "attention",
+    "severity": "attention",
+    "tone": "attention",
     "url": "",
     "action": "",
+    "presses": [],
     "steps": [],
     "no_help_reason": "",
     "read_now": None,
-    "finding": Finding(rule="example", subject="", severity="attention", claim="Example"),
-    "leads_with": "",
+    "finding": Finding(rule="example", crossed=Level(Tone.ATTENTION), claim="Example"),
+    "lead": "",
     "family": "",
     "held": False,
-    "instance": "",
+    "instance": None,
     "consequences": [],
 }
-OTHER = {**ITEM, "key": "example:gadget", "label": "A gadget is stale", "count": 1}
+OTHER = {**ITEM, "key": "example:gadget", "title": "A gadget is stale", "count": 1}
 
 
 def press(capability: str, url: str = "", **fields) -> list[dict]:
-    """The steps of an item whose one press runs ``capability``."""
+    """The presses of an item, the one that runs ``capability``."""
 
     link = {"name": "remedy", "label": "Do it", "effect": "remote_write", "url": url or f"/{capability}/"}
-    return [{"kind": "press", "link": {**link, "method": "POST", "capability": capability, "refusal": "", **fields}}]
+    return [{**link, "method": "POST", "capability": capability, "refusal": "", **fields}]
 
 
 class AsideStateTests(TestCase):
@@ -76,7 +81,7 @@ class AsideStateTests(TestCase):
     def aside(self, *items, user=None) -> list[str]:
         """The keys of ``items`` a person has set aside."""
 
-        return [each["key"] for each in with_aside_state(items, web_principal(user or self.user)) if each["aside"]]
+        return [each["key"] for each in with_aside_state(items, web_principal(user or self.user)) if each["dismissed"]]
 
     def waiting(self, items) -> int:
         """How many of ``items`` wait on the person, as each count of the queue asks it."""
@@ -85,7 +90,7 @@ class AsideStateTests(TestCase):
 
     def test_a_finding_is_what_it_is_about_and_news_only_once_it_is_worse_or_of_more(self):
         def finding(**fields):
-            return Finding(**{"rule": "rule", "subject": "a", "severity": "attention", "claim": "t", **fields})
+            return Finding(**{"rule": "rule", "subject": "a", "crossed": Level(Tone.ATTENTION), "claim": "t", **fields})
 
         first = finding(claim="Expires in 5 days", gist="x", count=2)
         reworded = finding(claim="Expires in 4 days", gist="y", count=2)
@@ -93,7 +98,7 @@ class AsideStateTests(TestCase):
         self.assertEqual(item_key("infra", finding_key(first)), item_key("infra", finding_key(reworded)))
         self.assertEqual(item_revision(first), item_revision(reworded))
         self.assertNotEqual(item_revision(first), item_revision(finding(count=3)))
-        self.assertNotEqual(item_revision(first), item_revision(finding(count=2, severity="serious")))
+        self.assertNotEqual(item_revision(first), item_revision(finding(count=2, crossed=Level(Tone.SERIOUS))))
 
     def test_an_item_stays_aside_for_the_person_who_set_it_until_its_revision_moves(self):
         set_aside(self.user, [ITEM["key"], "example:nothing"], aside=True, current=[ITEM, OTHER])
@@ -120,14 +125,14 @@ class AsideStateTests(TestCase):
 
         # Another word in the draft it tells of is not news.
         ContentItem.objects.filter(slug="a-draft").update(title="A draft, retitled")
-        self.assertEqual([each["aside"] for each in told()[0]], [True])
+        self.assertEqual([each["dismissed"] for each in told()[0]], [True])
 
         ContentItem.objects.create(title="A newer draft", slug="a-newer-draft")
         [item], queue = told()
-        self.assertFalse(item["aside"])
+        self.assertFalse(item["dismissed"])
 
         set_aside(self.user, [item["key"]], aside=True, current=queue)
-        self.assertEqual([each["aside"] for each in told()[0]], [True])
+        self.assertEqual([each["dismissed"] for each in told()[0]], [True])
 
     def test_a_mark_for_a_gone_item_is_forgotten_after_a_while(self):
         set_aside(self.user, [ITEM["key"]], aside=True, current=[ITEM])
@@ -154,7 +159,7 @@ class AsideStateTests(TestCase):
         self.assertEqual((self.aside(ITEM, held), self.waiting([ITEM, held])), ([ITEM["key"]], 1))
 
         def work(state, **fields):
-            return Finding("example", state, f"Work {state}", "attention", "", **fields)
+            return Finding("example", state, f"Work {state}", Level(Tone.ATTENTION), "", **fields)
 
         stands = {
             finding_key(work(state)): Stands(
@@ -163,7 +168,7 @@ class AsideStateTests(TestCase):
             for state in (QUEUED, RUNNING, DONE, FAILED, IDLE)
         }
         following = list(finding_rows("example", "Example", (work(QUEUED), work(RUNNING), work(DONE)), stands))
-        asks = (work(FAILED), work(IDLE, held=True), Finding("example", "x", "Example", "attention", ""))
+        asks = (work(FAILED), work(IDLE, held=True), Finding("example", "x", "Example", Level(Tone.ATTENTION), ""))
 
         self.assertEqual(self.waiting(following), 0)
         self.assertEqual(self.waiting(finding_rows("example", "Example", asks, stands)), 3)
@@ -180,15 +185,15 @@ class GroupTests(SimpleTestCase):
                 item("yours"),
                 # A rule may declare its remedy yours while each of its items carries
                 # a press to approve: what an item asks is read from the item.
-                item("approve", steps=press(approve)),
-                item("waiting", steps=press(run), under_way={"state": "running"}),
-                item("refused", steps=press(approve, refusal="Its checks are not passing.")),
+                item("approve", presses=press(approve)),
+                item("waiting", presses=press(run), under_way={"state": "running"}),
+                item("refused", presses=press(approve, refusal="Its checks are not passing.")),
                 # Refused only until what HQ watches ends (its checks running), it waits.
-                item("checking", steps=press(approve, refusal="Its checks are running.", settles=True)),
-                item("run", steps=press(run)),
-                item("urgent", status="serious"),
+                item("checking", presses=press(approve, refusal="Its checks are running.", settles=True)),
+                item("run", presses=press(run)),
+                item("urgent", severity="serious"),
                 # One that settles on its own at a time, with a press to call it off, waits too.
-                item("scheduled", steps=press(run), until="2026-12-18T08:00:00+00:00"),
+                item("scheduled", presses=press(run), until="2026-12-18T08:00:00+00:00"),
                 item("held", held=True),
             ]
         )
@@ -207,7 +212,7 @@ class GroupTests(SimpleTestCase):
     def test_a_family_whose_items_each_press_one_command_offers_one_press_counting_those_it_runs(self):
         def item(name, refusal=""):
             asked = press("tailnet.routes.approve", f"/updates/{name}/approve/", refusal=refusal, recommended=True)
-            return {**ITEM, "key": f"example:{name}", "family": "Updates", "steps": asked}
+            return {**ITEM, "key": f"example:{name}", "family": "Updates", "presses": asked}
 
         # A refused press is its own row's, and not one the family's runs.
         (group,) = whole([item("a"), item("b"), item("c", refusal="Its checks are not passing.")])
@@ -218,15 +223,14 @@ class GroupTests(SimpleTestCase):
         self.assertEqual(parse_qs(urlsplit(lead.url).query), {"press": ["/updates/a/approve/", "/updates/b/approve/"]})
 
     def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
+        rule = rule_for("tailnet-device-unapproved")
         items = (
             Finding(
-                rule="",
-                subject="",
+                rule=rule.name,
                 part=name,
                 part_label=name,
-                severity="attention",
-                claim="No visitor counts",
-                family="No visitor counts",
+                crossed=rule.levels[0],
+                claim=rule.title,
                 steps=(Do("Turn on analytics.", label="Turn on analytics"),),
             )
             for name in ("example.org", "2 services")
@@ -236,12 +240,12 @@ class GroupTests(SimpleTestCase):
         (entry,) = group["entries"]
 
         # Under a heading that says the claim, a row says it no more.
-        self.assertEqual([item["label"] for item in entry["items"]], ["example.org", "2 services"])
+        self.assertEqual([item["title"] for item in entry["items"]], ["example.org", "2 services"])
 
     def test_a_row_says_each_fact_once(self):
         def said(label, detail, *facts):
             told = [{"label": name, "value": value, "code": False, "url": ""} for name, value in facts]
-            shown = decision({**ITEM, "label": label, "detail": detail, "facts": told})["facts"]
+            shown = decision({**ITEM, "title": label, "gist": detail, "evidence": told})["facts"]
             return [(each["label"], [value["text"] for value in each["values"]]) for each in shown]
 
         self.assertEqual(
@@ -283,8 +287,8 @@ class PageTests(TestCase):
     def shown(self, page, part="doing"):
         view = page.context["view"]
         doing, told = view.waiting
-        parts = {"doing": doing, "told": told, "aside": [item for item in view.queue[1] if item["aside"]]}
-        return [item["label"] for item in parts[part]]
+        parts = {"doing": doing, "told": told, "aside": [item for item in view.queue[1] if item["dismissed"]]}
+        return [item["title"] for item in parts[part]]
 
     def aside(self, *keys, **headers):
         return self.client.post(reverse("action_items_set_aside"), form_keyed({"key": list(keys)}), headers=headers)
@@ -297,7 +301,7 @@ class PageTests(TestCase):
         self.aside(row_value(ITEM))
 
         page = self.page()
-        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([OTHER["label"]], [ITEM["label"]]))
+        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([OTHER["title"]], [ITEM["title"]]))
         self.assertTrue(select(page, "formaction", reverse("action_items_bring_back")))
         # A dismissed item is not one the filters hid, so nothing is counted as hidden.
         self.assertNotContains(page, "data-filter-bar-shown")
@@ -309,12 +313,13 @@ class PageTests(TestCase):
 
         # Bringing back names what it brings back, and restores no row it does not name.
         self.bring_back()
-        self.assertEqual(self.shown(self.page()), [OTHER["label"]])
+        self.assertEqual(self.shown(self.page()), [OTHER["title"]])
         self.bring_back(row_value(ITEM))
         self.assertEqual(len(self.shown(self.page())), 2)
 
     def test_a_rows_address_says_what_raised_it_and_nothing_of_an_item_its_reader_may_not_be_told_of(self):
-        self.queue([ITEM, {**OTHER, "read_capabilities": ["example.not_held"]}])
+        gated = replace(OTHER["finding"], read_capabilities=("example.not_held",))
+        self.queue([ITEM, {**OTHER, "finding": gated}])
 
         (address,) = [row.attrs["data-origin"] for row in elements(self.page(), "tr") if row.attrs.get("data-origin")]
 
@@ -324,7 +329,7 @@ class PageTests(TestCase):
 
     def test_a_command_run_by_hand_is_copied_by_its_rows_one_control_never_pressed_in_its_words(self):
         run = ByHand.on("example-host", "Restart", "systemctl restart example.service", Why.NOT_GRANTED)
-        finding = Finding(rule="", subject="", severity="serious", claim="example.service failed", fixes=run)
+        finding = Finding(rule="", crossed=Level(Tone.SERIOUS), claim="example.service failed", steps=run)
         self.queue(finding_rows("x", "X", (finding,), {}))
         page = self.page()
 
@@ -348,7 +353,7 @@ class PageTests(TestCase):
             reply = self.aside(row_value(ITEM), **{"x-requested-with": "XMLHttpRequest"})
 
         self.assertEqual(reply.status_code, 204)
-        self.assertEqual(self.shown(self.page()), [OTHER["label"]])
+        self.assertEqual(self.shown(self.page()), [OTHER["title"]])
 
     def test_a_row_dismissed_at_an_old_revision_or_malformed_hides_nothing(self):
         self.aside(f"old0 {ITEM['key']}")
@@ -359,7 +364,7 @@ class PageTests(TestCase):
 
     def test_dismissing_a_family_or_all_the_filters_show_leaves_the_rest(self):
         family = [
-            {**ITEM, "key": f"example:advisory:{n}", "label": f"Advisory {n}", "family": "Advisories"} for n in range(3)
+            {**ITEM, "key": f"example:advisory:{n}", "title": f"Advisory {n}", "family": "Advisories"} for n in range(3)
         ]
         self.queue([*family, ITEM, OTHER])
         page = self.page()
@@ -373,18 +378,18 @@ class PageTests(TestCase):
         self.client.post(
             f"{page.context['view'].dismiss_all('doing').url}&family={group['entries'][0]['id']}", form_keyed()
         )
-        self.assertEqual(self.shown(self.page()), [ITEM["label"], OTHER["label"]])
+        self.assertEqual(self.shown(self.page()), [ITEM["title"], OTHER["title"]])
 
         self.client.post(self.page(q="gadget").context["view"].dismiss_all("doing").url, form_keyed())
-        self.assertEqual(self.shown(self.page()), [ITEM["label"]])
+        self.assertEqual(self.shown(self.page()), [ITEM["title"]])
         self.assertContains(self.page(q="gadget"), "data-empty-state")
 
     def test_a_notice_is_kept_apart_from_what_needs_doing_and_out_of_that_count(self):
-        told = {**ITEM, "key": "example:run", "label": "A run drifted", "notice": True}
+        told = {**ITEM, "key": "example:run", "title": "A run drifted", "notice": True}
         self.queue([ITEM, told])
         page = self.page()
 
-        self.assertEqual((self.shown(page), self.shown(page, "told")), ([ITEM["label"]], [told["label"]]))
+        self.assertEqual((self.shown(page), self.shown(page, "told")), ([ITEM["title"]], [told["title"]]))
         self.assertEqual(page.context["profile_action_count"], 1)
         dashboard = plain(self.client.get(reverse("dashboard")).content)
         self.assertIn("1 thing needs you", dashboard)
@@ -393,4 +398,4 @@ class PageTests(TestCase):
         # Dismissing the notices leaves what needs doing where it was.
         self.client.post(page.context["view"].dismiss_all("told").url, form_keyed())
         page = self.page()
-        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([ITEM["label"]], [told["label"]]))
+        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([ITEM["title"]], [told["title"]]))

@@ -42,6 +42,7 @@ lazy from .automation_adoption import prune_proposals
 lazy from .inbound import prune_events
 lazy from .playbook_reach import reachable
 lazy from .public_registry import refresh
+lazy from .reading_due import declare, next_due
 
 
 def prune_audit(_progress: Any = None) -> dict[str, Any]:
@@ -156,6 +157,7 @@ def _reproject_due() -> bool:
 
 
 def _boot_reads(_progress: Any) -> dict[str, Any]:
+    declare(read_here())
     return {"asked": cadence.request_boot_reads()}
 
 
@@ -181,9 +183,10 @@ def start_scheduled() -> datetime | None:
 
 
 # Starts the work whose cadence has come round, and settles what ran out
-# unanswered, on the keeper's turn: a job queued, beating or ended, or an
-# approval asked for or answered, moves when it next has work.
-SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest"), start_scheduled)
+# unanswered, on the keeper's turn: a job queued, beating or ended, an
+# approval asked for or answered, or a reading's due moment moved, moves when
+# it next has work.
+SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest", "control_plane.ReadingDue"), start_scheduled)
 # Starts what a boot leaves to derive and to read, on the keeper's first turn.
 LEFT_BY_START = Duty((), start_due_at_start)
 
@@ -195,18 +198,23 @@ def _own(name: str, label: str, run: Any, every: timedelta | None = None, **rest
     return OutboundWork(name, label, "", "", run, every=every, offered=False, **rest)
 
 
-def _reading(name: str, label: str, run: Any, reads: tuple[str, ...]) -> OutboundWork:
+def _reading(name: str, label: str, run: Any, reads: tuple[str, ...], **rest: Any) -> OutboundWork:
     """Work that takes readings, done as often as the most often read of them
     is (each kind's ``every``), so its clock is the readings' own."""
 
     every = min((spec.every for kind in reads if (spec := OBSERVATIONS[kind]).every is not None), default=None)
-    return _own(name, label, run, every=every, reads=reads)
+    return _own(name, label, run, every=every, reads=reads, **rest)
 
 
-def _read_here() -> tuple[str, ...]:
-    """The readings HQ takes itself on its clock, each from a public registry (``read_by``)."""
+def read_here() -> dict[str, timedelta]:
+    """The readings HQ takes itself on a clock (``read_by``), and how often:
+    when each of their subjects is next read is a row (``reading_due``)."""
 
-    return tuple(kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "hq" and not spec.on_open)
+    return {
+        kind: spec.every
+        for kind, spec in OBSERVATIONS.items()
+        if spec.read_by == "hq" and spec.every is not None and not spec.on_open
+    }
 
 
 def _read_by_run() -> tuple[str, ...]:
@@ -220,13 +228,14 @@ def outbound() -> tuple[OutboundWork, ...]:
     Work without one is started by HQ when it learns something is due
     sooner, or by HQ's start (``due_at_start``)."""
 
+    here = tuple(read_here())
     return (
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
         _own("content.sync", "Content sync", _content_index, every=DAILY),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         # The act it asks of each profile's worker, by that act's name.
         _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),
-        _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
+        _reading(public_registry.REFRESH, "Registry refresh", _public_registry, here, owed=lambda: next_due(here)),
         _reading(automation_runs.READS, "Playbook reads", _run_reads, _read_by_run()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own("hq.start", "Reads at start", _boot_reads, due_at_start=cadence.boot_reads_due),

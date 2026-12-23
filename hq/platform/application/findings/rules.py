@@ -61,6 +61,7 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     opens,
 )
 from .steps import Do, Yours
@@ -126,13 +127,12 @@ def _of_checks_that_raised(_estate: FindingEstate) -> tuple[Finding, ...]:
 COULD_NOT_RUN = FindingRule(
     "check-could-not-run",
     "Checks that could not run",
-    Tone.ATTENTION,
+    (Level(Tone.ATTENTION, "a check failed with an error, so what it would find is unknown"),),
     _of_checks_that_raised,
     remedy=Yours(
         Do("Read the check's error in Errors, then fix its cause.", label="Read error"),
         "HQ records the error, not its cause.",
     ),
-    bars={Tone.ATTENTION: "a check failed with an error, so what it would find is unknown"},
     clears="the check runs without an error",
     domain="hq.errors",
 )
@@ -214,16 +214,15 @@ def detected(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...
         if len(found) != len(answered):
             stray = next(item for item in answered if not isinstance(item, Finding))
             raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
-        return _placed(found, estate.principal or cli_principal())
+        return _placed(declared.says(found), estate.principal or cli_principal())
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)
         return (
             Finding(
                 rule=COULD_NOT_RUN.name,
-                subject="",
                 part=declared.name,
                 claim=f"{declared.title} not checked",
-                severity=COULD_NOT_RUN.severity,
+                crossed=COULD_NOT_RUN.levels[0],
                 gist=ended(f"It raised {type(error).__name__}"),
                 evidence=(("Error", type(error).__name__),),
                 primary=opens("Open errors", reverse("errors:list")),

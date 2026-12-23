@@ -17,7 +17,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import InboundSource
 
 from .cadence import WorkerStanding, controller_standing, every_sweep
-from .connections.credential_sight import Standing
+from .connections.credential_sight import NOT_CONNECTED, Standing
 from .freshness import freshness
 from .moments import Span
 from .read_requests import forced_reads
@@ -27,8 +27,8 @@ from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import WorkRun, controllers_waiting, read_run
 lazy from . import inbound_findings
-lazy from .dashboard import QueueItem
 lazy from .findings.derived import finding_key, raised_findings
+lazy from .findings.told import Told
 lazy from .hq_context.sight_part import sight
 lazy from .problems import About, problems_of
 lazy from .security import Principal
@@ -43,7 +43,7 @@ class ControllerPage:
     # How often a sweep runs, in words; a reading on a clock of its own says
     # its clock on its row.
     sweep_every: str
-    # Every reading HQ's page lists, which the cadence counts.
+    # Every reading HQ's page lists that something is connected to read, which the cadence counts.
     readings: tuple[Standing, ...]
     # Of what every sweep reads, the reading tried longest ago: the one that
     # decides when the next sweep is due, and the one to look at when it is late.
@@ -71,8 +71,8 @@ class ControllerPage:
 def controller_page() -> ControllerPage:
     now = timezone.now()
     verdict: dict[str, Any] = sweep_due()
-    # Every reading tried, as HQ's page lists them, with when.
-    readings = sight().rows
+    readings = tuple(row for row in sight().rows if row.sight.state is not NOT_CONNECTED)
+    # Every one tried, with when.
     tried = tuple((row, at) for row in readings if (at := row.sight.tried_at) is not None)
     age = verdict.get("age_seconds")
     interval = int(verdict.get("interval_seconds") or 0)
@@ -101,7 +101,7 @@ def controller_keys(found: Iterable[Any]) -> list[str]:
     return [finding_key(finding) for finding in found if Kind.CONTROLLER.identity_in(finding.subject)]
 
 
-def controller_problems(principal: Principal) -> tuple[QueueItem, ...]:
+def controller_problems(principal: Principal) -> tuple[Told, ...]:
     """The open problems ``principal`` may read about the controller and the
     event listener its page shows beside it."""
 

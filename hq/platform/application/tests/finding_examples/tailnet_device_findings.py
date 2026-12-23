@@ -111,7 +111,10 @@ EXAMPLES = (
             # Raised though the device reading leaves it out.
             devices(
                 {"name": "example-host"},
-                lock={"enabled": True, "locked_out": ["example-locked"]},
+                lock={
+                    "enabled": True,
+                    "locked_out": [{"node_id": "nLOCKED", "dns_name": "example-locked.example.ts.net"}],
+                },
                 raises=("Locked out of the tailnet",),
             ),
         ),
@@ -124,7 +127,7 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "authorized": False, "addresses": ["100.64.0.8"]},
                 {"name": "example-other"},
-                raises=(on("example-host", "Waiting for tailnet approval"),),
+                raises=(on("example-host"),),
             ),
         ),
         quiet=(SOUND,),
@@ -135,7 +138,7 @@ EXAMPLES = (
             # Tailscale's words, and the command that lists keys.
             devices(
                 {"name": "example-host", "lock_error": "node key not signed"},
-                raises=(on("example-host", "Not signed for tailnet lock"),),
+                raises=(on("example-host"),),
             ),
         ),
         quiet=(SOUND,),
@@ -144,7 +147,7 @@ EXAMPLES = (
         "tailnet-lock-server-signs",
         fires=(
             # A signing server, and how to remove its key.
-            signers(PHONE_KEY, SERVER_KEY, raises=(on("example-server", "Can sign devices onto the tailnet"),)),
+            signers(PHONE_KEY, SERVER_KEY, raises=(on("example-server"),)),
         ),
         quiet=(
             # A signing phone.
@@ -163,25 +166,19 @@ EXAMPLES = (
                 {"name": "example-host", "update_available": True, "client_version": "1.102.3-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
                 given=logged_in("example-host"),
-                raises=(
-                    Raised(on("example-host", "Tailscale update available"), presses=played("tailnet-client-update")),
-                ),
+                raises=(Raised(on("example-host"), presses=played("tailnet-client-update")),),
             ),
             # A client that did not say whether it updates itself is raised as one that does not.
             devices(
                 {"name": "example-host", "os": "linux", "update_available": True, "auto_update": None},
                 given=logged_in("example-host"),
-                raises=(
-                    Raised(on("example-host", "Tailscale update available"), presses=played("tailnet-client-update")),
-                ),
+                raises=(Raised(on("example-host"), presses=played("tailnet-client-update")),),
             ),
             # A device the tailnet calls by its owner's label is the machine HQ lists under its own name.
             devices(
                 {"name": "Someone’s Laptop", "addresses": ["100.64.0.5"], "update_available": True},
                 given=a_ready_laptop_logged_in,
-                raises=(
-                    Raised(on("example-laptop", "Tailscale update available"), presses=played("tailnet-client-update")),
-                ),
+                raises=(Raised(on("example-laptop"), presses=played("tailnet-client-update")),),
             ),
             # A workstation HQ has no login to, set not to update itself: no
             # press, and the commands that update it and keep it updated.
@@ -189,7 +186,7 @@ EXAMPLES = (
                 {"name": "example-workstation", "os": "linux", "update_available": True, "auto_update": False},
                 raises=(
                     Raised(
-                        on("example-workstation", "Tailscale update available"),
+                        on("example-workstation"),
                         steps=(
                             ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),
                             ByHand("Update automatically", "tailscale set --auto-update", Why.OTHER_MACHINE),
@@ -203,7 +200,7 @@ EXAMPLES = (
                 {"name": "example-desktop", "os": "windows", "update_available": True},
                 raises=(
                     Raised(
-                        on("example-desktop", "Tailscale update available"),
+                        on("example-desktop"),
                         steps=(ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),),
                         asks=Doing.YOURS,
                     ),
@@ -214,7 +211,7 @@ EXAMPLES = (
                 {"name": "example-mac", "os": "macOS", "update_available": True},
                 raises=(
                     Raised(
-                        on("example-mac", "Tailscale update available"),
+                        on("example-mac"),
                         steps=(
                             Do(
                                 "Update Tailscale from its menu bar app, or from the App Store.",
@@ -233,7 +230,7 @@ EXAMPLES = (
                 {"name": "example-host", "os": "linux", "client_version": "1.102.4"},
                 raises=(
                     Raised(
-                        on("example-phone", "Tailscale update available"),
+                        on("example-phone"),
                         steps=(Do("Update Tailscale from its app store.", label="Update Tailscale"),),
                         asks=Doing.YOURS,
                     ),
@@ -262,11 +259,14 @@ EXAMPLES = (
             # of a device HQ declares.
             devices(
                 {
+                    "node_id": "nROUTER",
                     "name": "example-router",
                     "advertised_routes": ["192.0.2.0/24", "198.51.100.0/24"],
                     "enabled_routes": ["198.51.100.0/24"],
                 },
-                given=lambda: declare("example-router-tailnet", DEVICES, {"name": "example-router"}, enabled=True),
+                given=lambda: declare(
+                    "example-router-tailnet", DEVICES, {"node_id": "nROUTER", "name": "example-router"}, enabled=True
+                ),
                 raises=(
                     Raised(on("example-router", "Offers 1 unapproved route"), presses=("tailnet.routes.approve",)),
                 ),

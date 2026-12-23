@@ -59,7 +59,7 @@ class DerivedTopologyTests(SentinelMixin, TestCase):
 class OneNodePerThingTests(TestCase):
     def test_each_real_thing_is_one_node_holding_every_record_of_it(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
-        declare("example-host-device", "tailscale.device", {"name": "example-host"})
+        declare("example-host-device", "tailscale.device", {"node_id": "example-host", "name": "example-host"})
         places = {"example-npm": "npm", "example-ssh": "ssh", "example-vault": "onepassword"}
         declare(
             "example-wildcard",

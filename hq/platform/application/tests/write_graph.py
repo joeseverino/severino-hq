@@ -34,7 +34,7 @@ DECLARED_SERVICE = "a declared service"
 # these does not write, and anything may reach them.
 RECORDS_OF_CALLERS = frozenset(
     {
-        "hq.platform.core.audit.record_event",
+        "hq.platform.core.audit._record",
         "hq.platform.application.denials.record_denial",
         "hq.platform.application.denials.record_limited",
         "hq.platform.application.denials.settle",

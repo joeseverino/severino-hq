@@ -14,6 +14,7 @@ from hq.platform.application.request.identity import signed_in
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.web_writes import scripted
+lazy from hq.platform.api.views import no_such_address
 
 from .context_processors import site
 
@@ -68,6 +69,9 @@ def permission_denied(request, exception):
 
 
 def page_not_found(request, exception):
+    # A client of the machine API reads its refusals as JSON alone.
+    if request.path.startswith(reverse("hq_api:root")):
+        return no_such_address()
     return _refused(request, Code.NOT_FOUND, "404.html", MISSING)
 
 

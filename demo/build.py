@@ -29,7 +29,7 @@ lazy from django.contrib.staticfiles.storage import staticfiles_storage
 from demo import first_glance
 from demo.examples import own
 from hq.platform.application.capabilities import capability_registry
-from hq.platform.application.command_center import command_center
+from hq.platform.application.command_center import command_center, connected
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.decisions import item_anchor
 from hq.platform.application.effects import Effect
@@ -180,12 +180,13 @@ def _drawn_sort(page: str) -> str:
 
 def _offered_words(owner) -> set[str]:
     """Each word of the name of everything the command center offers the
-    owner (each command, record kind, connection, view and check), read from
+    owner (each command, page, connection, view and check), read from
     the declarations it searches, so typing one finds what it names; none
     is left out as filler, since a name may start with one."""
 
-    offered = command_center("", principal=web_principal(owner), live=True)
-    return {word for items in offered.values() for item in items for word in _WORD.findall(item.label.lower())}
+    principal = web_principal(owner)
+    offered = (*command_center("", principal=principal).values(), connected(principal))
+    return {word for items in offered for item in items for word in _WORD.findall(item.label.lower())}
 
 
 def _suggested(page: str) -> set[str]:

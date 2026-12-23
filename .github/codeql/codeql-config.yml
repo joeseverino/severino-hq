@@ -23,9 +23,8 @@ query-filters:
   # python-all's AstGenerated.qll) and nothing reads it: Imports/Cyclic.qll
   # takes any import outside a function as import-time (`is_import_time`), so
   # every cycle closed only by a lazy import, which waits for first use, is
-  # reported as one that can fail. The promise the rule makes, no module
-  # imports itself back while it runs, is held lazy-aware by
-  # hq/platform/application/tests/test_import_cycles.py.
+  # reported as one that can fail. HQ's processes import lazily
+  # (hq/config/imports.py), and `lint:imports` counts the modules in a cycle.
   - exclude:
       id: py/unsafe-cyclic-import
   # py/uninitialized-local-variable reads a PEP 695 type parameter (`def

@@ -322,7 +322,7 @@ def _save_unclaimed(operation: OperationRequest) -> None:
 
     for name, value in RELEASED.items():
         setattr(operation, name, value)
-    operation.save(update_fields=(*RELEASED, "state", "completed_at", "result", "updated_at"))
+    operation.save(update_fields=(*RELEASED, "state", "completed_at", "result"))
 
 
 def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: datetime) -> None:
@@ -508,7 +508,7 @@ def request_reconcile(
     consented: Consented,
     current: ManagedResource,
 ) -> OperationAsked:
-    resource = held(current, None)
+    resource = held(current)
     return _queue_operation(
         resource,
         command,
@@ -635,7 +635,7 @@ def request_lifecycle(
     on one.
     """
 
-    resource = held(current, None)
+    resource = held(current)
     # Which verbs exist is the capability registry's to say, so a verb the
     # controller does not implement is refused here rather than queued for
     # work nothing will claim.
@@ -754,7 +754,7 @@ def accept_observed(
     person is accepted only under one's consent.
     """
 
-    resource = held(current, None)
+    resource = held(current)
     consent(consented).require(resource.kind)
     result = save_adopted(
         _live_version(resource),
@@ -771,10 +771,10 @@ def lets_uploads_through(_command: object, current: ManagedResource) -> Change:
     takes, derived from every file field composed (``uploads``), so an upload
     HQ accepts is never refused by the proxy in front of it."""
 
-    field = PROVIDERS[current.kind].body_limit
-    if not field or current.key not in uploads.proxies_in_front():
+    limit = uploads.refuses_over(current)
+    if limit is None:
         raise PolicyError("This record is no proxy in front of HQ.")
-    spec = {**current.spec, field: uploads.proxy_body_mib()}
+    spec = {**current.spec, **({PROVIDERS[current.kind].body_limit: uploads.proxy_body_mib()} if limit else {})}
     return Change(
         kind=current.kind,
         key=current.key,
@@ -795,7 +795,7 @@ def request_removal(
     controller reports the provider is clear.
     """
 
-    resource = held(current, None)
+    resource = held(current)
     if forgotten(resource):
         return _forget_declaration(resource, command, principal=consent(consented).principal)
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.DELETE)
@@ -817,7 +817,7 @@ def request_route_approval(
     to trust that machine with traffic for those addresses.
     """
 
-    resource = held(current, None)
+    resource = held(current)
     return _queue_operation(
         resource,
         command,
@@ -847,7 +847,7 @@ def request_certificate_renewal(
     consented: Consented,
     current: ManagedResource,
 ) -> OperationAsked:
-    resource = held(current, None)
+    resource = held(current)
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 

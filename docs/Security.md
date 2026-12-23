@@ -264,7 +264,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   and by whom. A doc since removed is withheld, since nothing says it was
   safe. A sentence another record's row stores is told as written, so one that
   quotes a doc's title says it, as that record itself does.
-- Routine machine events (a connection probed by a sweep) are deleted after
+- Routine machine events (a connection probed by a sweep, work HQ asked itself
+  for that changed nothing) are deleted after
   30 days (`SEVERINO_AUDIT_ROUTINE_DAYS`) by the daily `audit.prune`
   job. Only the types listed in `hq.platform.core.audit.ROUTINE_EVENTS` are eligible, and
   only when no user is attached. Logins, refusals, settings changes, deletions

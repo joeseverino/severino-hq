@@ -14,6 +14,7 @@ from itertools import batched
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote
 
+from hq.platform.core.errors import UpstreamUnavailable
 lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding
 
 from .outside_service import OutsideService
@@ -45,7 +46,7 @@ _ECOSYSTEMS = {
 }
 
 
-class OSVReadError(Exception):
+class OSVReadError(UpstreamUnavailable):
     """OSV could not be read, in words a person can act on."""
 
 
@@ -120,7 +121,7 @@ def _read(method: str, path: str, content: bytes | None = None) -> Any:
         url, method=method, headers=headers, timeout=TIMEOUT_SECONDS, limit=MAX_RESPONSE_BYTES, content=content
     )
     if not answer.response.is_success:
-        raise OSVReadError(f"OSV returned HTTP {answer.response.status_code}.")
+        raise OSVReadError(f"OSV returned HTTP {answer.response.status_code}.", retry_at=answer.retry_at)
     return answer.json()
 
 

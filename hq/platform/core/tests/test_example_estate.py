@@ -36,7 +36,7 @@ from hq.platform.application.capability_policy import Rule
 from hq.platform.application.connections.rows import connection_rows
 from hq.platform.application.dashboard import work_queue
 from hq.platform.application.facts import part_refusals
-from hq.platform.application.findings.derived import findings
+from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.linked_accounts import linked_login
@@ -198,8 +198,8 @@ class ExampleEstateTests(TestCase):
         raised = " ".join(unquote(row.attrs["data-origin"]) for row in select(page, "data-origin"))
 
         self.assertEqual([node.id for node in nodes if node.kind == "controller"], [])
-        self.assertLessEqual({finding["subject"] for finding in host}, machines)
-        read = {finding["rule"] for finding in host if finding["subject"] == machine}
+        self.assertLessEqual({finding["node"] for finding in host}, machines)
+        read = {finding["rule"] for finding in host if finding["node"] == machine}
         self.assertLessEqual({"filesystem-nearly-full", "reboot-pending"}, read)
         self.assertEqual([rule for rule in read if f"finding:{rule}:{machine}" not in raised], [])
 
@@ -235,9 +235,9 @@ class ExampleEstateTests(TestCase):
             item
             for group in page.context["view"].groups
             for item in group["items"]
-            if held_twice in " ".join((item["label"], *(fact["value"] for fact in item["facts"])))
+            if held_twice in " ".join((item["title"], *(fact["value"] for fact in item["evidence"])))
         ]
-        self.assertIn("expires in 5\xa0days", item["label"])
+        self.assertIn("expires in 5\xa0days", item["title"])
         with projection_scope():
             keys = [item["key"] for item in work_queue()]
         self.assertEqual(sorted({key for key in keys if keys.count(key) > 1}), [])

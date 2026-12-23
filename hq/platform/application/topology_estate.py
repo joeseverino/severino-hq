@@ -50,6 +50,7 @@ lazy from .hq_self import hq_service
 lazy from .machines import declares_host
 lazy from .service_facets import zone_holding
 lazy from .service_list import listed_services
+lazy from .tailnet import devices
 lazy from .zones import zone_reads
 
 # Derived node kinds that only stand for a machine something mentioned: a
@@ -61,7 +62,7 @@ _JOINS_WHEN_KEPT = {"controller": "runs_on", "target": "stands_for", "resource":
 
 @dataclass(frozen=True, slots=True)
 class MachineNodes:
-    """The machine node each name or address stands for, from the machine catalog."""
+    """The machine node each name, address or tailnet device's key stands for, from the machine catalog."""
 
     ids: dict[str, str]
     index: Machines
@@ -90,6 +91,8 @@ def machine_nodes() -> MachineNodes:
     for machine in catalog:
         for name in (machine.name, *machine.aliases):
             ids.setdefault(name, Kind.MACHINE.of(machine.name))
+    # A tailnet device by its key, through the label its machine answers to.
+    ids.update({key: ids.get(device.label, "") for key, device in devices().items()})
     return MachineNodes(ids, index_of(declared=[{"name": item.name, "addresses": item.addresses} for item in catalog]))
 
 

@@ -7,7 +7,7 @@ every page that counts them, with its rule's name. How: docs/Plugins.md,
 Findings.
 """
 
-from hq.platform.application.findings.model import Finding, FindingEstate, FindingRule, Notice, opens
+from hq.platform.application.findings.model import Finding, FindingEstate, FindingRule, Level, Notice, opens
 from hq.platform.application.findings.steps import Do, Runs, Yours
 
 __all__ = [
@@ -15,6 +15,7 @@ __all__ = [
     "Finding",
     "FindingEstate",
     "FindingRule",
+    "Level",
     "Notice",
     "Runs",
     "Yours",

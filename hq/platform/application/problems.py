@@ -17,19 +17,20 @@ from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
 lazy from .attention import readable_by, standings
-lazy from .dashboard import KeptItem, QueueItem, gathered_rows, offered_rows
+lazy from .dashboard import gathered_rows, offered_rows
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
+lazy from .findings.told import Kept, Told
 lazy from .projection import projection_scope
 lazy from .security import Principal
 lazy from .tone import Tone
 
 
 @derivation("attention.by_subject", reads=QUEUE_READS, vary=composed_variant)
-def _by_subject() -> dict[str, tuple[KeptItem, ...]]:
+def _by_subject() -> dict[str, tuple[Kept, ...]]:
     """The queue's open items by the page each is about, in the queue's order."""
 
-    found: dict[str, list[KeptItem]] = {}
+    found: dict[str, list[Kept]] = {}
     for item in gathered_rows(domains.domain_attention_items(), standings()):
         if item["notice"]:
             continue
@@ -38,7 +39,7 @@ def _by_subject() -> dict[str, tuple[KeptItem, ...]]:
     return {url: tuple(items) for url, items in found.items()}
 
 
-def problems_about(url: str, principal: Principal) -> tuple[QueueItem, ...]:
+def problems_about(url: str, principal: Principal) -> tuple[Told, ...]:
     """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first.
 
     ``url`` is the page as ``entity_link`` addresses it, so a caller passes the
@@ -48,13 +49,13 @@ def problems_about(url: str, principal: Principal) -> tuple[QueueItem, ...]:
     return tuple(offered_rows(readable_by(principal, list(_by_subject().get(url, ()))), principal)) if url else ()
 
 
-def _in_card(item: KeptItem, cards: frozenset[str]) -> bool:
+def _in_card(item: Kept, cards: frozenset[str]) -> bool:
     """Whether a card among ``cards`` draws the queue's ``item``: one its rule
     declares, and never an urgent one, which a page draws above everything
     with its subject's own state."""
 
     rule = rule_for(item["rule"])
-    return rule is not None and rule.card in cards and item.get("status") != Tone.SERIOUS
+    return rule is not None and rule.card in cards and item["tone"] != Tone.SERIOUS
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +97,7 @@ class _Part:
             frozenset(filter(None, about.cards)),
         )
 
-    def holds(self, entry: Mapping[str, Any], item: KeptItem) -> bool:
+    def holds(self, entry: Mapping[str, Any], item: Kept) -> bool:
         """Whether the queue's ``item``, drawn from ``entry``, is about this part."""
 
         finding = entry["finding"]
@@ -112,7 +113,7 @@ class _Part:
         )
 
 
-def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, QueueItem], ...]:
+def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
     """The open problems ``principal`` may read about any of several parts of
     a page, each with the first part it is about, in the queue's order."""
 
@@ -129,7 +130,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     return tuple((held[row["key"]], row) for row in offered_rows((told for _name, told in found), principal))
 
 
-def problems_of(about: About, principal: Principal) -> tuple[QueueItem, ...]:
+def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:
     """The open problems ``principal`` may read about a page with no record
     of its own, such as the controller's, in the queue's order."""
 
@@ -153,21 +154,16 @@ def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]
     A press that leads to the page itself, where each part offers its own,
     is left off."""
 
-    def press(step: Mapping[str, Any]) -> tuple[str, str] | None:
-        return (step["link"].get("method", "GET"), step["link"]["url"]) if step["kind"] == "press" else None
+    def at(press: Mapping[str, Any]) -> tuple[str, str]:
+        return (press["method"], press["url"])
 
-    def here(row: Mapping[str, Any], step: Mapping[str, Any]) -> bool:
-        page = (row.get("subject") or {}).get("url", "")
-        return bool(page) and press(step) == ("GET", page)
+    def kept(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        here = (row.get("subject") or {}).get("url", "")
+        presses = [press for press in row["presses"] if not here or at(press) != ("GET", here)]
+        return [press for press in presses if at(press) not in offered] or presses[:1]
 
-    def kept(steps: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-        first = next((step for step in steps if press(step) is not None), None)
-        if all(press(step) in offered for step in steps if press(step) is not None):
-            return [step for step in steps if step is first or press(step) is None]
-        return [step for step in steps if press(step) not in offered]
-
-    offered = {key for row in parts for step in row["steps"] if (key := press(step)) is not None}
-    return tuple({**row, "steps": kept([step for step in row["steps"] if not here(row, step)])} for row in rows)
+    offered = {at(press) for row in parts for press in row["presses"]}
+    return tuple({**row, "presses": kept(row)} for row in rows)
 
 
 def problem_counts(principal: Principal) -> dict[str, int]:

@@ -9,7 +9,7 @@ absence. ``value_tags.absence`` draws one; ``words`` is its plain text.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar
 
@@ -104,6 +104,7 @@ class Unreadable(Absent):
     kind: ClassVar[str] = "unreadable"
 
     why: str
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         if not self.why.strip():
@@ -121,6 +122,7 @@ class NoneHeld(Absent):
     kind: ClassVar[str] = "none"
 
     of: str
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         if not self.of.strip():
@@ -150,6 +152,7 @@ class Summed:
     total: Decimal
     held: int
     of: int
+    _: KW_ONLY
 
     @property
     def whole(self) -> bool:

@@ -402,13 +402,16 @@ EXAMPLES = (
                 given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
             ),
         ),
+        # The key's own list lacks the scope, which only a read that answered disproves.
+        unread=frozenset({"tailscale.policy", "tailscale.settings", "tailscale.user"}),
     ),
     Examples(
         "credential-expiring",
         fires=(
             connected(expires_in=10, raises=(on("Cloudflare API", "Its token expires in 10\xa0days"),)),
             connected(
-                expires_in=-1, raises=(Raised(on("Cloudflare API", "Its token expired today"), severity=Tone.SERIOUS),)
+                expires_in=-1,
+                raises=(Raised(on("Cloudflare API", "Its token expired yesterday"), severity=Tone.SERIOUS),),
             ),
         ),
         quiet=(connected(), connected(expires_in=60)),

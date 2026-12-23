@@ -155,7 +155,9 @@ class AKeptUpdateKeepsTheLockedRowTests(TestCase):
             changed = _read(spec, target)[name]
             if changed == stale[name]:
                 return False
-            with commands_registered(replace(spec, keeps=Kept(lambda *_record: stale, spec.keeps.always_sent))):
+            with commands_registered(
+                replace(spec, keeps=Kept(lambda *_record: stale, always_sent=spec.keeps.always_sent))
+            ):
                 self.assertTrue(_made(spec, dict(sent), target), f"{spec.name} refused an update that sent nothing")
             self.assertEqual(_read(spec, target)[name], changed, f"{spec.name} wrote {name} back as it was read")
             return True

@@ -219,7 +219,7 @@ _DECLARED = {
     # row has no room for them.
     "filter_fold": _S("form.filter-bar [data-filter-bar-fold]", "filter_bar", optional=True),
     # The queue's own filter: a choice of urgency, applied by its button.
-    "queue_urgency": _S("form.filter-bar select[name=status]", "filter_bar"),
+    "queue_urgency": _S("form.filter-bar select[name=severity]", "filter_bar"),
     "queue_apply": _S("form.filter-bar button[type=submit]:not([inert] *)", "filter_bar"),
     # The header's menus, a group's button and the links it opens, and on a
     # phone the drawer that holds them.

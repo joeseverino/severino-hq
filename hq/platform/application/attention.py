@@ -3,11 +3,11 @@
 A domain, a host section or an extension, raises nothing of its own: an item
 is a finding of a rule about its records (``FindingRule.domain``), or a change
 an agent asked for that waits on a person. Each is a ``Finding`` and reaches a
-page worded by ``dashboard.finding_rows``.
+reader through ``findings.told``.
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
@@ -20,10 +20,12 @@ from .action_links import Press
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS, composed_variant
 from .findings.derived import finding_key, raised_findings
-from .findings.model import Finding, FindingRule, opens, written_fact
+from .findings.fold import said_beneath
+from .findings.model import Finding, FindingRule, Level, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .freshness import last_read
 from .infrastructure import ResourceState, declared_resources, resource_health
+from .json_schemas import as_written
 from .labels import capfirst, say
 from .projection import projected
 from .references import Kind
@@ -46,21 +48,21 @@ APPROVALS = "hq.approvals"
 # What a device awaiting a person's approval is raised under.
 APPROVAL = "approval"
 # How a finding's severity reads before the bar its rule declares for it.
-_RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "worth attention once", Tone.NEUTRAL: "a note when"}
+_RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "needs attention once", Tone.NEUTRAL: "a note when"}
 
 
 def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     """What was read, then the bar it crossed: "56 MB of 29 GB free. Free
     space is under 512 MB and 3% of the disk." The one place a
-    finding's reason is worded: its own ``why`` where its detector words
-    one, else from its gist and its rule's ``bars``. A gist that is only when
+    finding's reason is worded, from its gist and the bar of the level it
+    stands at; one no rule raises says that bar alone. A gist that is only when
     its reading was taken is ``observed_at``'s to say, beside the reason."""
 
-    if rule is None or finding.why:
-        return finding.why
+    bar = finding.crossed.bar if finding.crossed else ""
+    if rule is None:
+        return bar
     aged = finding.observed_at is not None and finding.gist == ended(last_read(finding.observed_at))
-    gist = "" if aged else finding.gist
-    bar = rule.bars.get(finding.severity, "")
+    gist = "" if aged else ended(finding.gist)
     if not bar:
         return gist
     crossed = ended(capfirst(bar))
@@ -68,10 +70,10 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     return say(t"{cast(Phrase, gist)} {Phrase(crossed)}") if gist else crossed
 
 
-def rated(severity: str, bar: str) -> str:
-    """A rule's ``bar`` as the clause its severity reads in: "urgent once free space is under 512 MB"."""
+def rated(level: Level) -> str:
+    """A rule's ``level`` as the clause its severity reads in: "urgent once free space is under 512 MB"."""
 
-    return f"{_RATED.get(Tone(severity), _RATED[Tone.ATTENTION])} {bar}"
+    return f"{_RATED.get(level.severity, _RATED[Tone.ATTENTION])} {level.bar}"
 
 
 def raising_domains() -> frozenset[str]:
@@ -223,9 +225,8 @@ def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
         Finding(
             rule=APPROVAL,
             subject=device_anchor(device.pk),
-            severity=Tone.ATTENTION,
+            crossed=Level(Tone.ATTENTION, "An agent called from a device no person has approved. " + DEVICE_HELD),
             claim=wants_to_act(agent_name(device.identity, names), device),
-            why="An agent called from a device no person has approved. " + DEVICE_HELD,
             primary=opens("Open agents", f"{page}#{device_anchor(device.pk)}"),
             since=device.first_seen,
             held=True,
@@ -271,14 +272,20 @@ def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Ite
     follows from it that it may not read, or, where it may not read the item,
     each thing that follows from it that it may, so no reader loses one."""
 
-    consequences = item.get("consequences", ())
-    told = [each for each in consequences if principal.permits(*each.get("read_capabilities", ()))]
-    if not principal.permits(*item.get("read_capabilities", ())):
+    finding, consequences = item["finding"], item["consequences"]
+    told = [each for each in consequences if principal.permits(*each["finding"].read_capabilities)]
+    if not principal.permits(*finding.read_capabilities):
         return told
     if len(told) == len(consequences):
         return [item]
-    untold = [fact for each in consequences if each not in told for fact in each["beneath"]]
-    return [cast(Item, {**item, "facts": [fact for fact in item["facts"] if fact not in untold], "consequences": told})]
+    untold = [
+        written_fact(*fact)
+        for each in consequences
+        if each not in told
+        for fact in said_beneath(each["finding"], finding)
+    ]
+    evidence = [fact for fact in item["evidence"] if fact not in untold]
+    return [cast(Item, {**item, "evidence": evidence, "consequences": told})]
 
 
 def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: Offer, asker: Any) -> Item:
@@ -287,20 +294,19 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
     evidence on, what was asked too, in place of the press it asked; a row
     that is a held request (``held``) says that itself."""
 
-    actions = [*item.get("actions", ()), *map(asdict, offer.actions)]
+    presses = [*map(as_written, offer.actions)]
     withheld = (written_fact("Decision", offer.withheld),) if offer.withheld else ()
-    facts = [*item.get("facts", ()), *withheld]
+    evidence = [*item["evidence"], *withheld]
     if item.get("held"):
-        return cast(Item, {**item, "actions": actions, "facts": facts})
+        return cast(Item, {**item, "presses": presses, "evidence": evidence})
     entry = EntityLink(str(asked(row, who=asker)), url=reverse("approvals:request", args=[row.id]))
     return cast(
         Item,
         {
             **item,
             "held": True,
-            "instance": item["instance"] or instances.filed_in(row) or "",
-            "action": "",
-            "actions": actions,
+            "instance": item["instance"] or instances.filed_in(row),
+            "presses": presses,
             "finding": replace(
                 finding := item["finding"],
                 steps=tuple(
@@ -309,6 +315,6 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
                     if not (isinstance(step, Press) and step.capability == row.capability)
                 ),
             ),
-            "facts": [*facts, written_fact("Asked", entry)],
+            "evidence": [*evidence, written_fact("Asked", entry)],
         },
     )

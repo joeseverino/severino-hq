@@ -20,7 +20,7 @@ from hq.platform.core.testing import operator
 
 from .. import command_targets, references
 from ..findings import derived, rules
-from ..findings.model import Finding, FindingEstate, FindingRule
+from ..findings.model import Finding, FindingEstate, FindingRule, Level
 from ..findings.steps import Do, Yours
 from ..references import Referable, Reference, ReferenceField, Target
 from ..security import Principal, internal_principal
@@ -203,14 +203,9 @@ class GuardedKindTests(TestCase):
         rule = FindingRule(
             "example-about-a-record",
             "Example accounts",
-            Tone.ATTENTION,
-            lambda _estate: (
-                Finding(
-                    rule="example-about-a-record", subject="", claim="Closed", severity=Tone.ATTENTION, about=about
-                ),
-            ),
+            (Level(Tone.ATTENTION, "an account is closed"),),
+            lambda _estate: (Finding(claim="Closed", about=about),),
             remedy=Yours(Do("Reopen it.", label="Reopen"), "Only you know."),
-            bars={Tone.ATTENTION: "an account is closed"},
         )
 
         def told(principal: Principal) -> tuple[Finding, ...]:
@@ -227,9 +222,7 @@ class GuardedKindTests(TestCase):
 
     def test_a_finding_is_about_a_record_only_of_a_kind_that_can_be_named(self):
         with self.assertRaises(ValueError):
-            Finding(
-                rule="example", subject="", claim="Closed", severity=Tone.ATTENTION, about=Reference("machine", "lab-1")
-            )
+            Finding(rule="example", claim="Closed", about=Reference("machine", "lab-1"))
 
 
 class PickerTests(TestCase):

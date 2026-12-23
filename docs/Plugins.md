@@ -123,16 +123,13 @@ holds the boundary with Ruff's `banned-api` over the package's source
 (`tools/pipeline/extension-imports.toml`), which also refuses
 `django.core.cache`: a cache the host cannot see serves a stale answer, so a
 derived read is kept with `hq_sdk.reads.derivation` ([Derived
-reads](#derived-reads)). The check refuses four habits, the first three by the
-host's `cell-read-by-its-text`, `absent-text-read-from-the-text` and
-`page-read-by-what-it-says` rules (`tools/lint/ast-grep/rules`) and the last
-by the host's source check (`hq.platform.core.plugin_validation`):
+reads](#derived-reads)). The check refuses two habits, the first by the host's
+`absent-text-read-from-the-text` rule (`tools/lint/ast-grep/rules`) and the
+second by the host's source check (`hq.platform.core.plugin_validation`):
 
 | Refused | Why | Instead |
 | --- | --- | --- |
-| A test whose `assertContains`, `assertNotContains`, `assertIn` or `assertNotIn` looks for text ending on `</td>` or `</th>` | the host may wrap what a cell says | read the cell's text |
 | A test whose `assertNotContains` or `assertNotIn` over a response's markup says a short word (one to seven letters, digits, `_` or `-`) is absent | a CSRF token, nonce or retry key on the page can hold it by chance | `assertNotContains(response, word, html=True)`, which reads the text between the tags |
-| A test that asserts on, or searches a page for, a literal holding a tag or a `class=` attribute | a shared part's markup changes though the page says the same thing | read the page through `hq_sdk.testing`'s reader (`text`, `texts`, `links`, `hrefs`, `elements`, `select`, `within`), or its `data-` hook |
 | A page sentence that closes on a value with a period written by hand (`f"Renews through {registrar}."`) | a value HQ did not write can end in its own period | say it through `hq_sdk.ui.say(t"Renews through {Quoted(registrar)}.")`, which says the stop once, each value typed (`Code`, `Quoted`, `Phrase`, a figure, a moment) so its case is its own |
 
 The host's own code is held to the same rule.
@@ -154,6 +151,10 @@ whatever it breaks, and a second move fails the gate. An addition passes with no
 pydantic field turning required, a class attribute's default type and a name
 dropped from `__all__` while still importable are not held by it; the
 composed suite runs every extension against the host.
+
+A dataclass `hq_sdk` exports is filled by position only as far as its
+`_: KW_ONLY`, and each field past it is given by name. A new field goes past
+that marker, wherever it reads best, so it moves no position a call holds.
 
 What an export accepts and returns is held by `lint:sdk-breaking` and by mypy
 over the extensions that call it. What an extension must not be able to write
@@ -197,7 +198,8 @@ registration alone: the code saving it calls `say_on_save(row, sentence)`
 written. A field the code derives for its own use (a digest, a counter, a lease)
 is declared `editable=False`, and what moves in it is no change the log records.
 `record_event` is for an act that changes no row: a sign-in, an
-export, a refusal.
+export, a refusal. It takes no created, updated or deleted, which `record_operation`
+records for many rows at once, and no end of work, which the runner records.
 
 Every extension's workflows are the same, because they name nothing about
 the extension. A pull request asks the host to check it, and spends only the
@@ -281,11 +283,11 @@ package of its own, in its own CI (`test:plugin-check`).
 
 The check:
 
-- refuses a test that reads a table cell by its closing tag, by the host's
-  `cell-read-by-its-text` rule (`tools/lint/ast-grep/rules`);
 - refuses a test that asserts a short word absent from a page's markup, where
   a random token can hold it, by the host's `absent-text-read-from-the-text`
-  rule;
+  rule (`tools/lint/ast-grep/rules`);
+- refuses a query added to an address by hand, by the host's
+  `query-added-by-with-query` rule;
 - syncs the package against its lock and lints it;
 - enforces SDK-only imports;
 - type checks it;
@@ -669,8 +671,8 @@ rarely to lead.
 
 **Findings.** A problem is raised the way the host raises its own: a
 `FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,
-each with its `name`, `title`, `severity`, `detect`, its `remedy` and the
-`bars` its severities cross. HQ raises each rule under the extension, so its
+each with its `name`, `title`, `detect`, its `remedy` and each `Level` its
+findings stand at. HQ raises each rule under the extension, so its
 findings reach the findings page, `get_findings`, `/api/v2/findings/`, the
 queue and every page that counts findings, each with its rule's name, and are
 told only to a reader of what the extension declares. A finding about one of
@@ -685,20 +687,15 @@ that capability too. `part` tells apart several findings of one rule about one
 record.
 
 ```python
-from hq_sdk.findings import Do, Finding, FindingRule, Runs, Yours, opens
+from hq_sdk.findings import Do, Finding, FindingRule, Level, Runs, Yours, opens
 from hq_sdk.references import reference_to
 
 
 def _overdue(_estate):
     return tuple(
         Finding(
-            rule="notes-overdue",
-            subject="",
             about=reference_to(note),
-            claim="Overdue",
-            severity=Tone.ATTENTION,
             primary=opens("Open note", note.get_absolute_url()),
-            why="A note past its date is read by nobody.",
         )
         for note in Note.objects.overdue()
     )
@@ -708,17 +705,23 @@ RULES = (
     FindingRule(
         "notes-overdue",
         "Overdue notes",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a note is past its date"),),
         _overdue,
+        claim="Overdue",
         remedy=Yours(Do("Finish the note.", label="Finish it"), "Only you write it."),
-        bars={Tone.ATTENTION: "a note is past its date"},
     ),
 )
 ```
 
+What every finding of a rule shares is its rule's: `title`, `claim` (its line
+about a subject, the title where it has none), each `Level` it stands at with
+the bar that puts it there, `clears` and `remedy`. A detector returns which
+subjects and with what values, and names a level (`crossed`) only where its
+rule has several.
+
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
 command, in the words its declaration gives. A finding that runs a command on
-its own record carries it in `fixes` as `Press(<capability>, target=<identity>)`,
+its own record carries it in `steps` as `Press(<capability>, target=<identity>)`,
 or the fields its route takes as a mapping for a command about no one record,
 pressed for a reader who may run it, in the command's words or its `intent`,
 and drawn with the command's own refusal while it would refuse
@@ -772,13 +775,13 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 
 | Field | For |
 | --- | --- |
-| `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.fixes` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
+| `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (its level's bar says that), a restatement of its claim or how HQ works; empty where the title says it all |
+| `Finding.steps` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
-| `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it |
-| `Finding.clears` | what clears an item a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the why. The plugin check's `threshold-says-what-clears-it` fails a why that names a constant without it |
+| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
+| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the bar. A `Level` one thing clears and its rule's others another says its own `clears` |
 
 An item the queue shows with none of a fix, a step, a remedy, a page or a
 held request's decision is refused when its source is read
@@ -817,10 +820,10 @@ them where no resource does.
 
 A handler is called as `handler(command, *, current)`, `current` being that
 record, read inside the call's transaction; one shared with a create takes
-`current=None`. It is handed `principal` only where it declares it, and a handler that checks for
-a stale write declares `expected_updated_at` to receive the caller's token. An
-outbound work's `run` likewise receives `subject` and `principal` only where
-it names them.
+`current=None`. It is handed `principal` only where it declares it. HQ compares
+a call's `expected_updated_at` with that record's `updated_at` before the
+handler runs, and refuses the call where they differ. An outbound work's `run`
+likewise receives `subject` and `principal` only where it names them.
 
 What that record must hold for the command to run is the command's `needs`,
 each a `Need`:
@@ -986,7 +989,7 @@ declarations, each a query field the API document says.
 | `listing` | to its `ListRead` |
 | `detail` | to its `DetailRead`: the handler that reads one record, the TypedDict it answers and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
-| `web_route` | to the resource's list route, which must reverse without arguments, to link it from the Command Center |
+| `web_route` | to the page the resource is read on, which must reverse without arguments; the Command Center finds that page by the resource's words |
 
 Extensions read through the authorized `list_resource` and `get_resource`; the raw
 registry and handlers are not exported.
@@ -1017,14 +1020,17 @@ dated by the readings HQ declares came through its `kind` where any do. Links ar
 or explicit HTTP(S) URLs. Emit a truthful reduced mode when the gateway works
 anonymously, rather than hiding it.
 
-Say how authority is proven, not only what it permits. Each ability declares a
-`grant`:
+Say how authority is proven, not only what it permits. Each ability declares
+its `grant`, a required keyword:
 
 | `grant` | When |
 | --- | --- |
-| `scoped` | the provider issues narrow permissions, and the ability lists its needs in `required_scopes` |
+| `scoped` | the provider issues narrow permissions, and the ability lists its needs in `required_scopes`, or says `asks_no_scope=True` where the provider asks for none |
 | `coarse` | the credential is the whole account and nothing narrower exists |
 | `none` | the call is keyless |
+
+An ability that leaves it out, or a `scoped` one that says neither, is refused
+as it is made: one with no scope named would be satisfied by any credential.
 
 Each instance says its `credential_model`, a required keyword: one of the same
 words, or `unknown` for one whose kind cannot be told. An instance that leaves it out, or says anything
@@ -1035,10 +1041,9 @@ HQ derives one evidence state per ability and instance:
 
 | Evidence | The ability |
 | --- | --- |
-| `verified`, `coarse` (whole account), `not_applicable` (keyless), `unverified` | stays open |
-| `undeclared` | stays usable under HQ's own authorization, and says so |
+| `verified`, `coarse` (whole account), `not_applicable` (keyless) | stays open |
 | `unknown` | is left undecided |
-| `missing`, `revoked` | is closed; only these two close it |
+| `missing` | is closed; only this closes it |
 
 The same derivation gives each connection's lifecycle (configured, reachable,
 ready, unauthorized, stale, revoked), stale by the cadence of the instance's
@@ -1247,6 +1252,13 @@ command that writes its field say its `violation_error_message` beside that
 field. `has_text(field, name, message)` holds a text to a character besides
 spaces, and `one_of(field, choices, name)` a column to the values its
 `models.Choices` declares. A migration names a rule by `hq_sdk.rules.Rule`.
+
+A model whose records a call may change is a `hq_sdk.timestamps.UpdatedModel`,
+or a `TimestampedModel` where it also says when a record was made. Its
+`updated_at` moves with a save of any field a person sets, and stays on a save
+that names only fields declared `editable=False`. So a field only a sync, a
+check or an import writes is declared `editable=False` and saved by name
+(`update_fields`), and no save names `updated_at`.
 
 | A form field may set | To |
 | --- | --- |

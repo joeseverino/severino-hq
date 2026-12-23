@@ -593,6 +593,10 @@ EXAMPLES = (
         ),
         # With none open, it is current: no registry says otherwise.
         quiet=(NEWEST, local()),
+        # The release is out whatever its project, its repository or its
+        # vulnerabilities would say; unable to match its Compose files, it says
+        # HQ has not read them.
+        unread=frozenset({"github.repository", "portainer.compose_project", "registry.upstream"}),
     ),
     Examples(
         "container-image-unpinned",

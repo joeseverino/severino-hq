@@ -157,7 +157,7 @@ def agent_steps() -> tuple[Step | Press, ...]:
             then=" Choose Public keys, paste agent-public.jwk, press Add public key, and save with Replay protection on.",
         ),
         Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key, intent="Read Pocket ID now"),
-        Do("Press Grant on its row.", label="Grant"),
+        Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
             "Give the agent the values in its row."
             + (" After its first call, approve its device." if placement_posture() else ""),
@@ -185,41 +185,42 @@ def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...
     return tuple((label, value) for label, value in values if value)
 
 
-# Claude Code's Client ID Metadata Document, as docs/Security.md names it.
-CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata"
+@dataclass(frozen=True, slots=True)
+class PersonAgent:
+    """An agent a person signs in: the Client ID Metadata Document that names
+    it (docs/Security.md), and the command that adds HQ to it."""
+
+    name: str
+    document: str
+    adds: str
+
+    def steps(self, mcp_address: str, *, allowed: bool) -> tuple[Do | ByHand, ...]:
+        """What adds HQ to it, in order; its document first where Pocket ID has yet to allow it."""
+
+        allow = Do(
+            "In Pocket ID, under Administration, Configuration, OIDC, add this to Allowed metadata document URLs.",
+            value=self.document,
+            label="Allow document",
+        )
+        add = ByHand("On the agent's machine", self.adds.format(address=mcp_address), Why.OTHER_MACHINE)
+        return (add,) if allowed else (allow, add)
 
 
-def person_agent_steps(mcp_address: str) -> tuple[Step, ...]:
-    """What adds an agent a person signs in, which its metadata document names, in order."""
+PERSON_AGENTS = (
+    PersonAgent(
+        "Claude Code",
+        "https://claude.ai/oauth/claude-code-client-metadata",
+        "claude mcp add --transport http --scope user hq {address} && claude mcp login hq",
+    ),
+    # Its add signs in on its own.
+    PersonAgent("Codex", "https://chatgpt.com/oauth/codex/client.json", "codex mcp add hq --url {address}"),
+)
 
-    reading = pocket_id_reading()
-    allowed = reading is not None and CLAUDE_CODE in reading.status.allowlisted
-    allow = Do(
-        "In Pocket ID, under Administration, Configuration, OIDC, add the agent's document to Allowed metadata "
-        "document URLs. This is Claude Code's.",
-        value=CLAUDE_CODE,
-        label="Allow document",
-    )
-    return (
-        *(() if allowed else (allow,)),
-        *(
-            (
-                ByHand(
-                    "Add HQ to the agent. In Claude Code",
-                    f"claude mcp add --transport http hq {mcp_address}",
-                    Why.OTHER_MACHINE,
-                ),
-            )
-            if mcp_address
-            else ()
-        ),
-        Do("Sign it in, in the browser it opens. It then has a row in Agents.", label="Sign in"),
-        *(
-            (Do("Approve its device under Needs approval, unless it is one you own.", label="Approve"),)
-            if placement_posture()
-            else ()
-        ),
-    )
+
+def allowed_documents() -> tuple[str, ...]:
+    """The metadata documents Pocket ID lets an agent sign in by, as last read."""
+
+    return () if (reading := pocket_id_reading()) is None else tuple(reading.status.allowlisted)
 
 
 def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:

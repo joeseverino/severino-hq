@@ -3,7 +3,7 @@
 import inspect
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
@@ -72,7 +72,8 @@ _NUMERIC_FIELDS = (models.IntegerField, models.FloatField, models.DecimalField)
 def field_kind(model: type[Model] | None, path: str) -> str:
     """The kind of what a model field holds, followed along ``a__b``: a choice,
     a flag or a time is a status, a number is numeric, anything else (or a
-    name no field answers to, such as an annotation) is prose."""
+    name no field answers to, such as an annotation) is prose. A field the
+    database derives holds what its output field does."""
 
     field = None
     for name in path.split("__") if path else ():
@@ -83,6 +84,8 @@ def field_kind(model: type[Model] | None, path: str) -> str:
         except FieldDoesNotExist:
             return "prose"
         model = field.related_model
+    if isinstance(field, models.GeneratedField):
+        field = field.output_field
     if not isinstance(field, models.Field) or field.is_relation:
         return "prose"
     if field.choices or isinstance(field, _STATUS_FIELDS):
@@ -182,6 +185,7 @@ class Below:
 
     label: str
     lines: tuple[Cell, ...]
+    _: KW_ONLY
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -212,6 +216,7 @@ class Cell:
     # or why there is none (``absence``).
     text: str | Absent = field(default="", metadata=quoted_when("readout"))
     url: str = ""
+    _: KW_ONLY
     # Leaves HQ. Rendered so the operator knows before clicking, and so the
     # linked page cannot reach back through window.opener.
     external: bool = False
@@ -224,7 +229,8 @@ class Cell:
     # It shows nothing at all, not even the empty value's mark: the side of a
     # change its row's record already says.
     blank: bool = False
-    # It heads its row (``th scope="row"``), its label in the heading's voice.
+    # It heads its row (``th scope="row"``): the row's name under headings,
+    # and in a table with none its label.
     header: bool = False
     role: Role = ""
     # Its words as a readout draws them, an identifier in code; or as a line
@@ -565,6 +571,7 @@ class RowEditor:
     label: str
     action: str
     verb: str
+    _: KW_ONLY
     initial: Mapping[str, Any] = field(default_factory=dict)
     primary: bool = False
 
@@ -580,6 +587,7 @@ class Field[R = Any]:
     label: str
     # What it says; None for a column whose rows are built whole.
     value: Callable[[R], Said] | None = None
+    _: KW_ONLY
     # What it says in a column too narrow for the whole of it.
     brief: Callable[[R], Said] | None = None
     # The mark before its label as a fact of a band, and what a hover over it says.
@@ -655,6 +663,7 @@ class Fact:
     detail: Said | tuple[Said, ...] = field(default=(), metadata=QUOTED)
     # The page its value opens.
     url: str = ""
+    _: KW_ONLY
     # A mark before the label, by its symbol in ``static/img/icons.svg``.
     icon: str = ""
     # What the value looks like beside it, or, under it, the parts it is made of.
@@ -708,6 +717,7 @@ class Row:
     (``folds``), or the id of the row or group it is folded under."""
 
     cells: tuple[Cell, ...]
+    _: KW_ONLY
     actions: tuple[PageAction | Ask, ...] = ()
     # Its editor: the press that opens it first of its actions, its form on its open line.
     editor: RowEditor | None = None
@@ -758,6 +768,7 @@ class Group:
 
     label: str
     rows: tuple[Row, ...]
+    _: KW_ONLY
     # Its heading says how many things its rows show (``things``).
     counted: bool = False
     folds: str = ""
@@ -850,6 +861,7 @@ class DataTable:
     label: str
     columns: tuple[Field[Any], ...]
     rows: tuple[Row, ...] = ()
+    _: KW_ONLY
     groups: tuple[Group, ...] = ()
     selectable: bool = False
     sorted_by: str | None = None

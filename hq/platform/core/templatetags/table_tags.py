@@ -10,7 +10,6 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Field, Row, check_drop, column_kind
 from hq.platform.core.part_examples import tags
@@ -398,7 +397,7 @@ DATA_TABLE = Part(
 
     **A table is laid out before any script runs.** Nothing is measured to lay a table out:
     `tables.js` only sorts, selects and opens rows, and loads deferred (*Gate:*
-    `test_the_table_script_lays_nothing_out`). A table is a `DataTable` its view declares, never one
+    `lint:js`). A table is a `DataTable` its view declares, never one
     a template writes.
 
     A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
@@ -475,7 +474,6 @@ DATA_TABLE = Part(
     """,
     partial="partials/_data_table.html",
     function=data_table,
-    marked_in=table_layout,
     example=tags.DATA_TABLE,
     states=tags.DATA_TABLE_STATES,
     # Its box, and a row that is open.

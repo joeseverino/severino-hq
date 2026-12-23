@@ -160,10 +160,10 @@ grouping is presentation.
 Every domain's finding rules (`PluginIntegration.findings`), a host
 section's and an extension's alike, raise their `Finding`s under the domain,
 composed with the held requests by `domain_attention_items()`, and each row is built from its finding by
-`dashboard._queue_item`, with nothing between the two.
+`findings.told`, with nothing between the two.
 The dashboard preview, `/action-items/` and the machine snapshot project that
-one queue. Each item carries its finding's `steps`, `no_help_reason` and
-`check` beside its label, evidence, severity, count and URL. Neutral and good
+one queue. Each item carries its finding's `presses`, `steps` and
+`no_help_reason` beside its title, evidence, severity, count and URL. Neutral and good
 findings stay out of the queue; the contributing domain decides whether a
 reading needs a decision.
 
@@ -210,22 +210,16 @@ finding's rule, and the key), and closes on when its reading was taken and
 since when, in the modal's quiet foot line
 (`templates/partials/_origin_panel.html`, from `queue_table.raised_by`). A
 finding's is worded once, by `attention.finding_why`: its first readings, then
-the bar its rule declares for its severity (`FindingRule.bars`, worded from the
-detector's own constants and refused at import when the rule's own severity
-has none), as in "Free on /: 400 MB of 30 GB (1.3%). Free space is under
+the bar of the level it crossed (`FindingRule.levels`, each `Level` worded from the
+detector's own constants and refused at import with no bar), as in "Free on /: 400 MB of 30 GB (1.3%). Free space is under
 512 MB and 3% of the disk." A why never names its rating ("urgent once",
 "which needs attention") or its rule, which the badge beside it already says.
-The ast-grep rule `attention-item-says-why` fails on an extension's `Finding`
-built without one, in host source and, through the plugin check, in an
-extension's.
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
-or `Finding.clears` for one no host rule words), worded from the same constant as its
+or `Level.clears` where one level's differs), worded from the same constant as its
 bar; `queue_table.raised_by` adds it after the why, "Clears once free space is
-back above 2 GB or 10% of the disk." The ast-grep rule
-`threshold-says-what-clears-it` fails a why or a rule's bars that name a
-constant without one. A page draws one panel, and what it says is asked of the
-item's own address as it opens.
+back above 2 GB or 10% of the disk." A page draws one panel, and what it says is
+asked of the item's own address as it opens.
 
 A rule is declared beside the detector that decides it: each module that raises
 findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
@@ -604,9 +598,11 @@ whose cadence (`every=`) has come round, the host's and the extensions', is
 another (`host_work.start_scheduled`): each piece starts on a job of its own
 once that long has passed since it last succeeded, or an hour after an attempt
 that failed since (`runner.due_at`), and a job whose process stopped or an
-approval nobody answered in time is marked as its moment comes. It is settled
-when a job or an approval is written and at the earliest of those moments, so
-no timer asks for it. The last is what a boot leaves to derive and to read
+approval nobody answered in time is marked as its moment comes. The registry
+refresh starts when one of its subjects' stored rows is due
+([Readings HQ takes itself](Derived-Facts.md#readings-hq-takes-itself)). It is
+settled when a job, an approval or such a row is written and at the earliest of
+those moments, so no timer asks for it. The last is what a boot leaves to derive and to read
 (`host_work.LEFT_BY_START`), settled on the first turn: each piece of the
 host's own work that says it is due then (`due_at_start`) starts on a job, and
 one whose kind a job of the last process still holds is tried again as that
@@ -672,7 +668,7 @@ test, a management command).
 
 A reader's own writes are marked by who they are and through which door
 (`derivations.reader`): the sum of the revisions once their change commits, recorded
-by `audit.record_event`, which every change's own audit row passes through. The
+as the change's audit row is written (`audit`). The
 marks live in one process's memory, and that holds because HQ serves every
 reader from one process, web, API and MCP alike, and a change made in a
 request records its row there. A process started afresh knows nobody's writes,
@@ -740,7 +736,10 @@ from changed (`partials/_ask.html` in [Shared UI](Shared-UI.md#each-parts-rules)
 The interpreter holds the rule (`hq/platform/core/outbound.py`). Python raises
 an audit event whenever any library opens a connection, resolves a name,
 starts a process or sleeps. While a request is served, that event raises
-`OutboundInRequest`, so the call never leaves.
+`OutboundInRequest`, so the call never leaves. It raises where a developer sees
+it (`SEVERINO_STRICT_REQUESTS`): in development, under test, and in the walk a
+release's rehearsal makes of its pages. Production answers the page, lets the
+call go and keeps it as that request's error, with the calls that led to it.
 
 A place a request must wait is a named entry in `outbound_allowed.ALLOWED`
 with its reason, entered with `outbound_allowed.allowed("name")`. Each entry
@@ -749,9 +748,7 @@ own thread leaves its request with `outbound_allowed.off_request()`. A
 protected contract (`lint:imports`) lets only those places and the job runner
 import the module.
 
-The setting `SEVERINO_OUTBOUND_IN_REQUEST = "report"` logs
-`outbound.in_request` and lets the call go. It is for a composition whose
-extensions still reach out from a request. An extension moves that work to
+An extension that must reach out declares the work as
 [outbound work](Plugins.md#outbound-work).
 
 `ACTIONS` in `hq/platform/core/bench_requests.py` names each converted action
@@ -767,7 +764,7 @@ Each MCP request runs its synchronous work on a thread of its own, as Django's
 handler gives each web request, so one slow call never queues another agent's.
 The door enters `thread_of_its_own` (`hq/platform/core/outside_requests.py`),
 the one way HQ's work outside Django's request cycle gets that thread and its
-connections checked before and closed after; `lint:ast-grep` holds that nothing
+connections checked before and closed after; `lint:ruff` holds that nothing
 else does it. A listen stream gives its request's thread and connections back
 once admitted, so an open stream holds neither; its brakes each borrow a thread
 for the moment they are asked. The agent limits' counts are kept in the serving
@@ -830,7 +827,10 @@ own `search.reproject` job draws the rows in batches, each in a transaction of
 its own, as Discourse rebakes its posts, while search answers from the rows as
 they stand (`search_index.services.reproject`). It is due from the latest
 `search_index` migration's apply until a reprojection asked for after it
-succeeds (`OutboundWork.due_at_start`). Triggers keep the FTS structure atomic with
+succeeds (`OutboundWork.due_at_start`). The index scrubs a word a change takes
+out as the row is written (FTS5's `secure-delete`), which on a large index is
+nearly all a redraw costs, so a redraw scrubs once at its end, in short steps
+(`SearchBackend.scrubbed_after`). Triggers keep the FTS structure atomic with
 projection writes, and domain-model signals keep the projection atomic with the
 record, so a rollback removes all three changes. The backend is replaceable
 without changing table views, query parameters, CLI output or models.
@@ -891,8 +891,8 @@ and when an extension's instance leaves its provider.
 A permission is something proven. An ability declares how its authority is
 proven, and an instance reports the credential observed. HQ derives
 per-ability evidence and a per-connection lifecycle from the two. It fails
-closed on a missing grant, and names an undeclared one rather than counting it
-as authorized. Every page, count, finding and answer says a connection's state
+closed on a missing permission, and an ability that does not say how it is
+proven cannot be made. Every page, count, finding and answer says a connection's state
 through one function: `connections.lifecycle.connection_standing` for a connection a
 controller reports (its probe, its age, a credential its service refused, and
 whether it is still reported), `connections.catalog.instance_standing` for an
@@ -932,7 +932,8 @@ The Command Center is a projection of that graph:
 
 | Edge | Declared by |
 |---|---|
-| A resource link | `ResourceSpec.web_route` |
+| A page | the navigation (`Offering.menu`), and `ResourceSpec.web_route` for one it leaves out |
+| The words a page is found by, beside its name | each `ResourceSpec` it shows |
 | An operation to its domain | `CapabilitySpec.subject_resource` |
 | An ability to the command it runs, shown as the command's "via" | `ConnectionAbility.capability` |
 

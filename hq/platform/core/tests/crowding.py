@@ -830,7 +830,7 @@ def _unbroken_words(owner):
         user=owner,
         object_type="action_item",
         object_repr="An example action item",
-        message="Marked read from https://hq.example.test/action-items/?q=has+not+been+read&status=&source=",
+        message="Marked read from https://hq.example.test/action-items/?q=has+not+been+read&severity=&source=",
     )
     for index in range(3):
         AuditLog.objects.create(

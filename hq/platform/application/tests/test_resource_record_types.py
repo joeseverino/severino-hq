@@ -64,8 +64,8 @@ def _host_resources() -> dict[str, ResourceSpec]:
 
 
 def _spec(item: type = dict, fields: tuple[str, ...] = (), **types: Any) -> ResourceSpec:
-    listing = ListRead(_notes, BoundedQuery, item, fields)
-    return ResourceSpec("example.notes", "Notes", "Example notes.", "example.read", listing, **types)
+    listing = ListRead(_notes, BoundedQuery, item, fields=fields)
+    return ResourceSpec("example.notes", "Notes", "Example notes.", "example.read", listing=listing, **types)
 
 
 # HQ's releases are those of the repository its build names.

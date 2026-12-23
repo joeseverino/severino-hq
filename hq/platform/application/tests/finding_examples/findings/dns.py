@@ -107,7 +107,7 @@ EXAMPLES = (
                     ),
                 },
                 given=served,
-                raises=(on("idle.example.com", "No device looked it up"), "old.example.com: No device looked it up"),
+                raises=(on("idle.example.com"), "old.example.com: No device looked it up"),
             ),
         ),
         quiet=(

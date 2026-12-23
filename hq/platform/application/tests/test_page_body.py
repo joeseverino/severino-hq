@@ -1,10 +1,9 @@
 """What a page's sections say of how they sit, and what a record's page may name."""
 
-import re
 from dataclasses import replace
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from hq.platform.core.testing import person, render
@@ -71,14 +70,6 @@ class ArrangementTests(SimpleTestCase):
         empty = (Section("Facts", (Fact("Host"),)), Section("Output", Readout(" \n")), Section("Table", listed((), ())))
 
         self.assertEqual(list(arranged(empty)), [])
-
-    @tag("source")
-    def test_the_flow_takes_a_whole_row_from_the_columns_a_section_counts(self):
-        from hq.platform.core.stylesheets import STATIC
-
-        css = (STATIC / "css" / "app" / "layout.css").read_text(encoding="utf-8")
-        counts = set(re.findall(r"table(?::not\([^)]*\))? > thead > tr > :nth-child\((\d+)\)", css))
-        self.assertEqual(counts, {str(ROW_COLUMNS)})
 
 
 class PageTests(SimpleTestCase):

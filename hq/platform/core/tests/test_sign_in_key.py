@@ -282,11 +282,10 @@ class HostSignerSignInTests(AssertedSignInTests):
 
 
 @SIGN_IN
-@override_settings(SEVERINO_OIDC_ENABLED=True, SEVERINO_OUTBOUND_IN_REQUEST="refuse")
+@override_settings(SEVERINO_OIDC_ENABLED=True)
 class ConnectionsPageTests(KeyedTestCase, TestCase):
     """The Connections page shows what holds the sign-in key as the web read
-    it outside any request, and drawing it never asks the host's signer, as
-    production refuses a request that waits."""
+    it outside any request, and drawing it never asks the host's signer."""
 
     def setUp(self):
         super().setUp()

@@ -10,6 +10,7 @@ from ..checks import Break, Check, Reading, Standing
 from ..connections import security as connection_security
 from ..connections.catalog import connection_catalog
 from ..containers import running as containers_running
+from ..findings.model import Level
 from ..findings.standard import Measured, Per, Standard
 from ..findings.steps import Do, Yours
 from ..inventory_testing import store
@@ -88,18 +89,18 @@ class GapTests(SimpleTestCase):
         rows = measurement.notes(READER, {"example-unpinned"})
 
         self.assertEqual(
-            [(row["label"], row["status"]) for row in rows],
+            [(row["title"], row["severity"]) for row in rows],
             [
                 ("Others have access", "neutral"),
                 ("Alerts are off", "neutral"),
                 ("A host port is open by design", "good"),
             ],
         )
-        self.assertEqual(rows[2]["detail"], "It answers DNS.")
+        self.assertEqual(rows[2]["gist"], "It answers DNS.")
         # Its fix is its row's step, and no rule the findings page lists raised it.
         self.assertIn(fix.text, str(rows[1]["steps"]))
         self.assertEqual((rows[1]["action"], rows[1]["url"]), ("", ""))
-        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes(READER)])
+        self.assertIn(("Run by tag", "neutral"), [(row["title"], row["severity"]) for row in measurement.notes(READER)])
 
 
 class RaisesTests(SimpleTestCase):
@@ -128,17 +129,16 @@ class RaisesTests(SimpleTestCase):
             rule = Standard(
                 name="example-standard",
                 title="Example standard",
-                severity=Tone.ATTENTION,
+                levels=tuple(Level(tone, "a check is not met") for tone in Tone),
                 checks=held,
                 subjects=lambda _estate: measured,
                 raises=raises,
                 remedy=Yours(Do("Meet the check.", label="Meet the check"), "HQ does not change it."),
-                bars={Tone.ATTENTION: "a check is not met"},
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")
             return {
                 (found.subject, found.part): (found.said, found.severity, dict(found.evidence).get("Not met in"))
-                for found in rule.detect(None)
+                for found in rule.says(rule.detect(None))
             }
 
         alpha = ("alpha", "alpha")

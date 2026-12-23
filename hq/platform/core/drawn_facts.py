@@ -9,6 +9,7 @@ from typing import Any
 
 from django.utils.safestring import SafeString
 
+from hq.platform.application.drawings import AllocationBar, Trend
 from hq.platform.application.labels import Listed, capfirst, longest_run
 from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, Fact
@@ -50,6 +51,15 @@ def drawn_fact(fact: Fact, context: Any) -> dict[str, Any]:
         # Its presses are all it says, so they stand as its value.
         "asks": said.says_nothing and bool(fact.press),
     }
+
+
+def drawn_long(fact: Fact) -> bool:
+    """Whether a line of readings or a bar of parts is drawn with it, which reads along a row."""
+
+    match fact.drawing:
+        case Trend(marks=drawn) | AllocationBar(drawn=drawn):
+            return bool(drawn)
+    return False
 
 
 def drawn_heading(said: Cell, context: Any) -> SafeString:

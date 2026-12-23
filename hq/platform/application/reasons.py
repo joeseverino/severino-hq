@@ -15,7 +15,7 @@ contract (``automation_manifest``) declares its rules too.
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -43,6 +43,7 @@ class Reason:
 
     kind: str
     words: str
+    _: KW_ONLY
 
     def __post_init__(self) -> None:
         if not _KIND.fullmatch(self.kind):
@@ -109,6 +110,7 @@ class Checked:
 
     check: Callable[..., Any]
     reason: Reason | None = None
+    _: KW_ONLY
     mode: Literal["after", "before", "wrap"] = "after"
 
     def __get_pydantic_core_schema__(self, source: Any, handler: GetCoreSchemaHandler) -> CoreSchema:

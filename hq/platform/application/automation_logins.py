@@ -33,7 +33,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED, AutomationLoginRecord
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
-from .findings.model import FindingRule
+from .findings.model import FindingRule, Level
 from .findings.steps import Do, Yours
 from .labels import dotted
 from .projection import projected
@@ -123,10 +123,11 @@ def _try(principal: Principal, manifest: Any, hosts: list[str]) -> Any:
     return resource, asked_fields(principal, reason="", **LoginsInput(generation=resource.generation, hosts=hosts))
 
 
-def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> str:
+def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> dict[str, Any]:
     """Keep what a try of the logins found, each login's record replacing its
     last; what it found as its run's result says it: the login, by its account
-    else its profile, and how many machines let it in.
+    else its profile, how many machines let it in, and whether any answered
+    other than at its last try.
 
     Refused unless each is a login of the profile the try was asked of, to a
     machine it named: a worker misstates only the logins it was asked to try.
@@ -137,11 +138,14 @@ def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) ->
     if any(record.get("profile") != profile or record.get("machine") not in named for record in records):
         raise ValueError("A try of the logins reports only the logins it was asked to try.")
     now = timezone.now()
+    before = {(held.machine, held.profile): held.outcome for held in records_of(AutomationLoginRecord)}
+    changed = any(before.get((record["machine"], profile)) != record.get("outcome") for record in records)
     for record in records:
         keep(LOGIN_KIND, ("machine", "profile"), record, read_at=now)
     accounts = sorted({str(record.get("user") or profile) for record in records}) or [profile]
     let_in = sum(record.get("outcome") == REACHED for record in records)
-    return str(dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} let in"))
+    said = dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} let in")
+    return {"message": str(said), "changed": changed}
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,10 +257,8 @@ def _fixes(node: Any, row: LoginRow) -> tuple[Do, ...]:
 
 
 _refused = OnEachMachine(
-    rule=RULE,
     row=LoginRow,
     picked=lambda row: row.refused,
-    severity=lambda _rows: Tone.SERIOUS,
     claim=_refuses,
     gist=_blocked,
     evidence=_evidence,
@@ -269,13 +271,12 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Login refused",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a machine refuses the key of a login a playbook runs as"),),
         _refused,
         gathered=True,
         remedy=Yours(
             Do("Authorize the login's key on the machine.", label="Authorize login key"),
             "HQ cannot authorize a key on a machine that refuses its login.",
         ),
-        bars={Tone.SERIOUS: "a machine refuses the key of a login a playbook runs as"},
     ),
 )

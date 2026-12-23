@@ -272,11 +272,10 @@ def _age(row: Standing) -> Cell:
 
 
 def _state(row: Standing) -> Cell:
-    """Its state, in bold unless it reads as it should, as one nobody has
-    asked for does."""
+    """Its state, in the tone the page's head counts it in (``HqSight.behind``)."""
 
-    unasked = row.state == NEVER_SWEPT and not _owed(row)
-    return Cell(row.label, name=row.state != READABLE and not unasked)
+    behind = row.stale or row.failed or _owed(row)
+    return Cell.toned(row.label, Tone.ATTENTION) if behind else Cell(row.label)
 
 
 def _owed(row: Standing) -> bool:

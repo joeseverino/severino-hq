@@ -34,6 +34,7 @@ lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .facts import stored_snapshot
+lazy from .findings.told import ACTION_ITEM
 lazy from .glance import machine_metrics
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
@@ -85,14 +86,14 @@ def list_estate(*, principal: Principal) -> dict[str, Any]:
 
 
 def list_action_items(
-    *, principal: Principal, query: str = "", status: str | None = None, source: str | None = None, limit: int = 50
+    *, principal: Principal, query: str = "", severity: str | None = None, source: str | None = None, limit: int = 50
 ) -> dict[str, Any]:
     """The composed action queue as ``principal`` may read it, filtered the way the action items page filters it."""
 
     with projection_scope():
         queue = dashboard.readable_queue(principal)
-        items = filter_items(queue, query=query, status=status or "", source=source or "")
-    return page_of(items, limit, each=dashboard.listed_item)
+        items = filter_items(queue, query=query, severity=severity or "", source=source or "")
+    return page_of(items, limit, each=ACTION_ITEM.of)
 
 
 # ----- Machines ---------------------------------------------------------------
@@ -105,7 +106,8 @@ def _presence(machine: Any) -> PresencePart | None:
     return row(
         presence,
         PresencePart,
-        tailnet_name=presence.name,
+        node_id=presence.key,
+        tailnet_name=presence.label,
         client_version=presence.client_version or "",
         lan_address=tailnet_sightings().lan_address(presence),
         signs_tailnet_lock=signer_of(machine.name) is not None,

@@ -231,8 +231,8 @@ than styling a page.
   (`hq/platform/core/speculation.py`).
 - Avoid N+1 queries. Prefetch relation panels and add a query-budget regression
   test for a projection that can grow with data or plugins.
-- Scripts are deferred and respect `prefers-reduced-motion`; only those
-  `file_rules.BEFORE_DRAWING` names run before the first frame. Nothing moves
+- Scripts are deferred and respect `prefers-reduced-motion`; only
+  `js/transitions.js` and `js/specimens.js` run before the first frame. Nothing moves
   once a page is drawn: a script fills space the server's HTML already holds.
 
 ## Structural checks
@@ -260,7 +260,8 @@ than styling a page.
     agree the verb too, never a plural chosen by `n != 1`;
   - an amount is `money(value)`, and a figure with its unit or a share as a
     percent `ui.measured` (`|measured` in a template, never `floatformat`);
-  - a moment is `moments.when`, a length of time `moments.Span`, and the
+  - a moment is `moments.when`, a length of time `moments.Span`
+    ("in the last 3 days" is `moments.the_last`), and the
     days to an expiry `expiry.days_until`;
   - a tally of the states a list's rows stand in is `tone.Tally`, and any
     other tally `collections.Counter`;

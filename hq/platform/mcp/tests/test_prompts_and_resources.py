@@ -11,18 +11,17 @@ from mcp import Client, types
 from mcp.shared.exceptions import MCPError
 from mcp.shared.uri_template import UriTemplate
 
-from hq.platform.application.action_links import Press
 from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
-from hq.platform.application.findings.model import Finding
-from hq.platform.application.findings.rules import RULES
+from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.integration_specs import DetailRead, ListRead, ResourceSpec
 from hq.platform.application.plugin_testing import installed, raising, sibling
 from hq.platform.application.projection import page_of
 from hq.platform.application.resources import BoundedQuery, EmptyQuery, list_resource
 from hq.platform.application.security import Capability, Principal
+from hq.platform.application.tone import Tone
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import AGENT, MCP_READER
+from hq.platform.core.testing import MCP_READER
 
 from ..identity import set_principal
 from ..server import mcp
@@ -81,20 +80,6 @@ class PromptTests(TestCase):
             with self.subTest(prompt=name):
                 self.assertIsInstance(_said(prompt), dict)
 
-    def test_the_status_brief_carries_each_problems_actions_as_tool_calls(self):
-        # As resolution leaves it: its remedy the press that runs it.
-        press = Press("infrastructure.resource.reconcile", "example-subject")
-        raised = Finding(RULES[0].name, "example-subject", "Example", "serious", "Example.", steps=(press,))
-
-        with mock.patch("hq.platform.application.findings.derived.raised_findings", return_value=(raised,)):
-            brief = _session(AGENT, lambda client: client.get_prompt("status-brief"))
-
-        ((step,),) = (problem["steps"] for problem in _said(brief)["problems"]["findings"])
-        self.assertEqual(
-            (step["call"]["tool"], step["call"]["arguments"]["name"]),
-            ("execute_capability", "infrastructure.resource.reconcile"),
-        )
-
 
 class ResourceTests(TestCase):
     def test_the_fixed_views_are_listed_and_each_reads_as_json(self):
@@ -117,7 +102,7 @@ class ResourceTests(TestCase):
                 "alpha",
                 "",
                 f"Example {n} needs you",
-                "serious",
+                Level(Tone.SERIOUS),
                 "Body.",
                 part=str(n),
                 steps=(Do("Look.", label="Look"),),

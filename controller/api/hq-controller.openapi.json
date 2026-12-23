@@ -6652,7 +6652,7 @@
           "locked_out": {
             "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LockedOutDevice"
             },
             "type": "array"
           }
@@ -7257,6 +7257,23 @@
           "kind",
           "action",
           "reason"
+        ],
+        "type": "object"
+      },
+      "LockedOutDevice": {
+        "description": "A device tailnet lock filters out of the tailnet.",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "dns_name": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "dns_name"
         ],
         "type": "object"
       },
@@ -12649,7 +12666,7 @@
         "additionalProperties": false,
         "description": "The routes a device advertises, and those approved.",
         "properties": {
-          "name": {
+          "node_id": {
             "type": "string"
           },
           "advertised_routes": {
@@ -12666,7 +12683,7 @@
           }
         },
         "required": [
-          "name",
+          "node_id",
           "advertised_routes",
           "enabled_routes"
         ],
@@ -12921,8 +12938,14 @@
               "resource": "connections"
             }
           },
+          "node_id": {
+            "description": "Tailscale's id for the device, or its name where the tailnet reading has no id.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "name": {
-            "description": "The device name, as the tailnet reports it.",
+            "description": "The tailnet's name for the device. Nothing finds it by this.",
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
@@ -12935,6 +12958,7 @@
         },
         "required": [
           "connection_ref",
+          "node_id",
           "name",
           "key_expiry_disabled"
         ],
@@ -12944,7 +12968,7 @@
         "additionalProperties": false,
         "description": "A device as its reconcile left it.",
         "properties": {
-          "name": {
+          "node_id": {
             "type": "string"
           },
           "online": {
@@ -12958,7 +12982,7 @@
           }
         },
         "required": [
-          "name",
+          "node_id",
           "online",
           "key_expires",
           "key_expiry_disabled"

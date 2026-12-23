@@ -34,23 +34,20 @@ dependencies = [
     "whitenoise==6.12.0",
 ]
 
-# lint:deptry: the code is hq/, hq_sdk/, hq_runner/ and hq_bridge/, which the task names,
+# lint:deptry: the code is what the web image runs, the packages the task names
 # less every tests/ directory. The groups under [dependency-groups] are
-# development dependencies, which DEP002 leaves alone, all but the runner
-# group: the automation worker's own runtime, installed in its image alone.
+# development dependencies, which that code may not import (DEP004), the
+# automation worker's runner group among them: lint:deptry-runner holds the
+# worker to it.
 [tool.deptry]
 known_first_party = ["hq", "hq_sdk", "hq_runner", "hq_bridge"]
 extend_exclude = [".*/tests/"]
-non_dev_dependency_groups = ["runner"]
 [tool.deptry.per_rule_ignores]
 # Runtime dependencies no host code imports, and why each is installed anyway.
 DEP002 = [
     # Django's parallel test runner pickles a failure's traceback with it, in
     # the image as well.
     "tblib",
-    # ansible-runner runs its ansible-playbook as a program; the worker
-    # imports none of it.
-    "ansible-core",
     # WhiteNoise's compressor imports it when it is installed, to write the
     # brotli copy beside each collected asset.
     "brotli",
@@ -309,6 +306,31 @@ allowed_importers = [
 broken_contract_guidance = "Leave the binding to the capability runner or the job runner (attribution.own_operation); work outside both is a door."
 
 [[tool.importlinter.contracts]]
+name = "An audit row is written under the application, by the use case that did the act: no view, MCP or API adapter reaches a writer"
+type = "protected"
+protected_modules = ["hq.platform.core.audit"]
+allowed_importers = [
+  "hq.**.apps",
+  "hq.**.tests",
+  "hq.domains.*.services",
+  "hq.domains.calendars.feeds",
+  "hq.domains.jobs.runner",
+  "hq.platform.application",
+  "hq.platform.core.append_only",
+  "hq.platform.core.attribution",
+  "hq.platform.core.audit_words",
+  "hq.platform.core.bench",
+  "hq.platform.core.bindings",
+  "hq.platform.core.example_estate",
+  "hq.platform.core.management",
+  "hq.platform.core.oidc",
+  "hq.platform.core.seeds",
+  "hq.platform.core.signals",
+  "hq_sdk.audit",
+]
+broken_contract_guidance = "Call the application function that does or reads the thing, which records it; what a row says is read through audit_words."
+
+[[tool.importlinter.contracts]]
 name = "Only the binding, the attribution core and a door set the bound operation, and the database backend reads it to name a write lock's holder"
 type = "protected"
 protected_modules = ["hq.platform.core.bound_operation"]
@@ -353,6 +375,17 @@ allowed_importers = [
   "hq.platform.core.example_estate.**",
 ]
 broken_contract_guidance = "Read a stored snapshot through facts (stored_snapshot, stored_snapshots, every_snapshot, kinds_tried); a write goes through inventory.record_inventory. A type annotation imports it under TYPE_CHECKING."
+
+[[tool.importlinter.contracts]]
+name = "Only reading_due moves a reading's due moment, so a read that is taken, ends or is asked for moves it one way"
+type = "protected"
+protected_modules = ["hq.domains.control_plane.reading_due"]
+allowed_importers = [
+  "hq.**.tests",
+  "hq.domains.control_plane.apps",
+  "hq.platform.application.reading_due",
+]
+broken_contract_guidance = "Take, settle, ask and list readings through hq.platform.application.reading_due."
 
 [[tool.importlinter.contracts]]
 name = "Only the bridge's events action says an event happened, so no other door can force a read by claiming one; the host's jobs prune what was told"
@@ -449,7 +482,7 @@ tools = [
     # Holds the runtime dependencies to what host code imports (lint:deptry).
     "deptry==0.25.1",
     "django-stubs==6.1.3",
-    # Writes the served font from its source (tools/fonts), and the font tests read it.
+    # Writes the served font from its source (tools/fonts).
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.5.0",
@@ -559,8 +592,14 @@ check-typed-exception = true
 "django.contrib.admin".msg = "HQ mounts no admin, whose forms would write around the capability runner's authorization and audit: write through a capability."
 "django.urls.include".msg = "Only hq/config/urls.py mounts a URL configuration: declare the mount (a domain's Mount, a manifest's url_prefix and urlconf) and it builds the path()."
 "django.urls.reverse".msg = "Resolve a route with hq.platform.application.routes.reverse, Django's remembered for the life of the process."
+"django.db.close_old_connections".msg = "Work outside a request gets its connections and thread from hq.platform.core.outside_requests: connections_of_its_own() on a thread Django did not start, thread_of_its_own() around an ASGI handler."
+"django.db.connection.close".msg = "Work outside a request gets its connections and thread from hq.platform.core.outside_requests: connections_of_its_own() on a thread Django did not start, thread_of_its_own() around an ASGI handler."
+"django.db.connections.close_all".msg = "Work outside a request gets its connections and thread from hq.platform.core.outside_requests: connections_of_its_own() on a thread Django did not start, thread_of_its_own() around an ASGI handler."
+"asgiref.sync.ThreadSensitiveContext".msg = "Work outside a request gets its connections and thread from hq.platform.core.outside_requests: connections_of_its_own() on a thread Django did not start, thread_of_its_own() around an ASGI handler."
 
 [tool.ruff.lint.per-file-ignores]
+# The one helper that gives work outside a request its connections and thread.
+"hq/platform/core/outside_requests.py" = ["TID251"]
 # OperationRequest distinguishes unknown legacy attribution (NULL) from a machine's known empty person key.
 "hq/domains/control_plane/models.py" = ["DJ001"]
 # An entrypoint's imports are lazy so they wait for lazily(), which must run before

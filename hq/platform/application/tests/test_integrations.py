@@ -124,6 +124,7 @@ class IntegrationGraphTests(TestCase):
                     "missing.read",
                     "Read missing data",
                     "Read through a dangling edge.",
+                    grant="none",
                     capability="example.unknown",
                     subject_resource="example.unknown",
                 ),
@@ -170,7 +171,9 @@ class IntegrationGraphTests(TestCase):
             Capability.READ,
             lambda: (),
             abilities=tuple(
-                ConnectionAbility(f"lookup.{name}", f"Look up {name}", "Look it up.", capability=spec.name)
+                ConnectionAbility(
+                    f"lookup.{name}", f"Look up {name}", "Look it up.", grant="none", capability=spec.name
+                )
                 for name, spec in zip(("name", "address"), capabilities, strict=True)
             ),
         )
@@ -190,7 +193,7 @@ class IntegrationGraphTests(TestCase):
             lambda effect: CapabilitySpec(
                 "example.bad.read", "Bad effect.", effect, Capability.READ, SyntheticCommand, execute_synthetic
             ),
-            lambda effect: ConnectionAbility("example.bad", "Bad", "Bad effect.", effect=effect),
+            lambda effect: ConnectionAbility("example.bad", "Bad", "Bad effect.", grant="none", effect=effect),
         ):
             with self.assertRaises(ValueError):
                 build("maybe_writes")
@@ -341,7 +344,7 @@ class ConnectionCatalogTests(TestCase):
             "example.read", "Read examples", "Reads the examples.", grant="scoped", required_scopes=("example:read",)
         )
         connection = ConnectionSpec(
-            "example.gateway", "Example gateway", "Example gateway.", "read", lambda: (), (ability,)
+            "example.gateway", "Example gateway", "Example gateway.", "read", lambda: (), abilities=(ability,)
         )
         with override_integration_graph(
             compile_integration_graph(capabilities=(), resources=(), connections=(connection,))

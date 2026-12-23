@@ -41,6 +41,9 @@ RANKS = 4
 # The width below every rank's (20rem, tables.css), where a row's state, which
 # stands while any other column can, moves to its open line too.
 STATES_LEAVE = RANKS + 1
+# What a row's presses ask of a narrow box (`data-controls`, tables.css), least
+# first: glyphs alone (an order's arrows, a star), any that says words, three or more.
+CONTROLS = ("icons", "labeled", "crowded")
 # How many columns at most a table's share is counted over (`data-columns`),
 # one rule each in tables.css.
 COUNTED = 10
@@ -88,10 +91,11 @@ class CellFacts:
     says_nothing: bool = True
     # The characters on its longest line, spaces collapsed.
     longest: int = 0
-    # Whether it holds a control, a field a reader fills in, and a button.
+    # Whether it holds a control and a field a reader fills in, and in a
+    # row's actions what its presses ask (``CONTROLS``).
     controls: bool = False
     fields: bool = False
-    presses: bool = False
+    presses: str = ""
     moved: list[Moved] = field(default_factory=list)
     # What it holds that its row shows only on its open line (``HELD``).
     holds: set[str] = field(default_factory=set)
@@ -143,13 +147,14 @@ class RowFacts:
 class TableFacts:
     """What the layout gives a table: what its start tag says, whether its
     rows sort on the page, whether a row holds back a cell tables.js copies
-    onto its open line (so the table draws the frame it clones), and the
-    level each column leaves at."""
+    onto its open line (so the table draws the frame it clones), the level
+    each column leaves at, and what its rows' controls ask (``CONTROLS``)."""
 
     marks: list[str] = field(default_factory=list)
     sorts: bool = True
     held: bool = False
     levels: dict[int, int] = field(default_factory=dict)
+    controls: str = ""
 
 
 def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = ()) -> TableFacts:
@@ -208,7 +213,14 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     states = pills or set(said[:1])
     keys = set(_keys([(kinds.get(at, ""), cell.classes) for at, cell in enumerate(heading)]))
     does = {place for row in records for place, cell in _placed(row) if cell.fields}
-    does |= {place for row in records for place, _ in _row_controls(row, kinds, named)}
+    asked: set[str] = set()
+    for row in records:
+        controls = _row_controls(row, kinds, named)
+        does |= {place for place, _ in controls}
+        if pressing := {cell.presses or "labeled" for _, cell in controls if cell.controls}:
+            row.marks.append(" data-presses")
+            asked |= pressing
+    table.controls = max(asked, key=CONTROLS.index, default="")
     pressed = {place for row in records for place, cell in _placed(row) if cell.presses}
     kept = states | keys | does
     ranked = {at: rank for at, rank in drops.items() if at not in kept | empty | declared}
@@ -242,6 +254,8 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
         named_by_identifier=kinds.get(named) == "identifier",
         apart=set(fielded) | wide | empty | does | set(_left(levels)),
     )
+    if fielded or lined:
+        table.marks.append(" data-apart")
     # What stands of every column, taken off the count above, which stops at `COUNTED`.
     stand = max(1, drawn - len((wide | set(fielded) | set(lined)) - empty))
     if (narrow := columns - stand) > 0:

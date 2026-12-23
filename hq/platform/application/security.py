@@ -1,7 +1,7 @@
 """Application-level principals and capability enforcement."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -262,6 +262,7 @@ class Principal:
     actor: str
     interface: str
     capabilities: frozenset[Capability | str]
+    _: KW_ONLY
     # The person who agreed to this act, where one had to. Empty for everything
     # else, which is almost everything: an operator clicking a button is their
     # own consent. It is carried on the principal rather than passed alongside

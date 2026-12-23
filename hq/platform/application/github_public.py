@@ -5,10 +5,12 @@ Shared by everything HQ reads about public GitHub data from the web process
 controller's (``control_plane.provider_adapters.github_app``), never this.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, NewType
 from urllib.parse import urlparse
 
 from pydantic import Field
+
+from hq.platform.core.errors import UpstreamUnavailable
 
 from .outside_service import OutsideService
 from .reasons import Checked, Reason
@@ -21,7 +23,7 @@ JSON = "application/vnd.github+json"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
-class GitHubReadError(Exception):
+class GitHubReadError(UpstreamUnavailable):
     """GitHub could not be read, in words a person can act on."""
 
 
@@ -41,10 +43,11 @@ def get(path: str, *, accept: str = JSON, missing_ok: bool = False) -> Any:
         return None
     if status in (403, 429) and answer.response.headers.get("X-RateLimit-Remaining") == "0":
         raise GitHubReadError(
-            "GitHub's hourly limit for anonymous reads is used up. The last read shows until it resets."
+            "GitHub's hourly limit for anonymous reads is used up. The last read shows until it resets.",
+            retry_at=answer.retry_at,
         )
     if not answer.response.is_success:
-        raise GitHubReadError(f"GitHub API returned HTTP {status}.")
+        raise GitHubReadError(f"GitHub API returned HTTP {status}.", retry_at=answer.retry_at)
     return answer.json()
 
 
@@ -59,7 +62,10 @@ def github_repository(repository_url: str) -> tuple[str, str] | None:
     return (owner, repository) if owner and repository else None
 
 
-def repository_key(repository: str) -> str:
+RepositoryKey = NewType("RepositoryKey", str)
+
+
+def repository_key(repository: str) -> RepositoryKey:
     """How HQ compares repositories: ``owner/name``, lower-cased, as GitHub does.
 
     Takes a repository's URL or its ``owner/name``. A URL that names no GitHub
@@ -67,9 +73,9 @@ def repository_key(repository: str) -> str:
     """
 
     if "://" not in repository:
-        return repository.strip().lower()
+        return RepositoryKey(repository.strip().lower())
     parts = github_repository(repository)
-    return "/".join(parts).lower() if parts else ""
+    return RepositoryKey("/".join(parts).lower() if parts else "")
 
 
 def _repository_url(value: str) -> str:

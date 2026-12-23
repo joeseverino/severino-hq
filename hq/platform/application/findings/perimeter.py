@@ -9,6 +9,7 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Level,
     Said,
     connections_carrying,
     per_connection,
@@ -43,10 +44,7 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
 
     return tuple(
         Finding(
-            rule="reached-but-unmeasured",
             subject=node.id,
-            claim="No visitor counts",
-            severity=Tone.ATTENTION,
             evidence=(
                 (
                     "Read through",
@@ -71,9 +69,7 @@ def _perimeter_open(estate: FindingEstate) -> tuple[Finding, ...]:
     prediction that it might be.
     """
 
-    return per_connection(
-        estate, "answers-publicly", rule="perimeter-open", severity=Tone.SERIOUS, shown_as="Open port", says=_open_ports
-    )
+    return per_connection(estate, "answers-publicly", shown_as="Open port", says=_open_ports)
 
 
 def _open_ports(node: TopologyNode, ports: tuple[str, ...]) -> Said:
@@ -90,10 +86,7 @@ def _perimeter_unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
     for node, reasons in connections_carrying(estate, "perimeter-unchecked"):
         found.append(
             Finding(
-                rule="perimeter-unchecked",
                 subject=node.id,
-                claim="Not tested for open ports",
-                severity=Tone.ATTENTION,
                 gist=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
                 evidence=tuple(("Not tested", _UNCHECKED.get(reason, reason)) for reason in reasons),
             )
@@ -121,10 +114,7 @@ def _firewall_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
     for node, (state, *_) in connections_carrying(estate, "firewall-unit"):
         found.append(
             Finding(
-                rule="firewall-stopped",
                 subject=node.id,
-                claim="Its firewall is not running",
-                severity=Tone.SERIOUS,
                 gist=ended(capfirst(_FIREWALL_STATES.get(state, state))),
                 evidence=(("Firewall", _FIREWALL_STATES.get(state, state)),),
             )
@@ -145,39 +135,37 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "perimeter-open",
         "Ports open to the internet",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a port answers from the internet"),),
         _perimeter_open,
         remedy=Yours(
             Do("Close them in the machine's firewall.", label="Close ports"),
             "HQ cannot change the firewall.",
         ),
-        bars={Tone.SERIOUS: "a port answers from the internet"},
     ),
     FindingRule(
         "perimeter-unchecked",
         "Open ports not tested",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "HQ cannot test a machine for ports open to the internet"),),
         _perimeter_unchecked,
+        claim="Not tested for open ports",
         remedy=Yours(
             Do("Have the machine report its public addresses and ports.", label="Report addresses"),
             "HQ cannot change what the machine reports.",
         ),
-        bars={Tone.ATTENTION: "HQ cannot test a machine for ports open to the internet"},
     ),
     FindingRule(
         "firewall-stopped",
         "Firewall not running",
-        Tone.SERIOUS,
+        (Level(Tone.SERIOUS, "a machine's firewall is not running, so its rules block nothing"),),
         _firewall_stopped,
+        claim="Its firewall is not running",
         remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start firewall")),
-        bars={Tone.SERIOUS: "a machine's firewall is not running"},
     ),
     FindingRule(
         "reached-but-unmeasured",
         "No visitor counts",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a name visitors reach has no visitor counts"),),
         _reached_but_unmeasured,
         remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics"), "HQ cannot turn analytics on."),
-        bars={Tone.ATTENTION: "a name visitors reach has no visitor counts"},
     ),
 )

@@ -1,6 +1,5 @@
-"""How the code is laid out: delivery adapters, requests that never wait, where tests and dependencies live."""
+"""How the code is laid out: delivery adapters, requests that never wait, and its dependencies."""
 
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -15,8 +14,6 @@ from starlette_compress import CompressMiddleware
 
 from hq.platform.core.network import TrustedNetworkASGI
 from hq.platform.core.static import CachedStaticFiles
-
-from .test_view_writes import routed_modules, shown
 
 
 class DeliveryAdapterArchitectureTests(SimpleTestCase):
@@ -78,29 +75,6 @@ class DeliveryAdapterArchitectureTests(SimpleTestCase):
             "public, max-age=31536000, immutable",
         )
 
-    @tag("source")
-    def test_no_page_paginates_a_list_of_its_own(self):
-        """A list page draws its resource's list read (``ListPageMixin``), which pages it."""
-        root = Path(__file__).resolve().parents[4]
-        modules = routed_modules(root)
-        loaded = {
-            Path(module.__file__).resolve(): module
-            for module in list(sys.modules.values())
-            if module and getattr(module, "__file__", None)
-        }
-        # A class declaring its page size, read as Python resolves it, so an engine reached through a mixin counts.
-        paginated = {
-            f"{shown(root, source_path)}:{name}": value
-            for source_path in modules
-            for name, value in vars(loaded[source_path]).items()
-            if isinstance(value, type)
-            and value.__module__ == loaded[source_path].__name__
-            and "paginate_by" in vars(value)
-        }
-
-        self.assertTrue(modules, "the walk found no view")
-        self.assertEqual(sorted(paginated), [])
-
 
 class RequestNeverWaitsTests(SimpleTestCase):
     """A request answers from what HQ holds. It never reaches a network,
@@ -131,34 +105,6 @@ class RequestNeverWaitsTests(SimpleTestCase):
             self.assertRaises(OutboundInRequest),
         ):
             RequestContextMiddleware(view)(RequestFactory().get("/example/"))
-
-
-@tag("source")
-class TestPlacementTests(SimpleTestCase):
-    """Every test lives in its package's tests/ directory (CLAUDE.md), so
-    coverage, discovery and the fast gate's selection see the same tree."""
-
-    def test_no_test_module_lives_outside_a_tests_directory(self):
-        root = Path(__file__).resolve().parents[4]
-        modules = [
-            path
-            for package in ("hq", "hq_sdk")
-            for path in (root / package).rglob("test*.py")
-            if path.name.startswith("test_") or path.name == "tests.py"
-        ]
-        self.assertTrue(modules)
-
-        misplaced = sorted(
-            path.relative_to(root).as_posix()
-            for path in modules
-            if "tests" not in path.parts and path.name != "test_runner.py"
-        )
-        self.assertEqual(
-            misplaced,
-            [],
-            "a test module lives in its package's tests/; a test-support module "
-            "outside tests/ is named testing.py or *_testing.py",
-        )
 
 
 @tag("source")

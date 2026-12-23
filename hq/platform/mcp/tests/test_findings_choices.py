@@ -11,10 +11,11 @@ from mcp import Client
 
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.findings.derived import derive_findings
-from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.rules import RULES
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.links import example_command
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -23,7 +24,7 @@ from ..finding_actions import FIRST_FINDINGS
 from ..identity import set_principal
 from ..server import mcp
 
-RAISED = "hq.platform.application.findings.derived.raised_findings"
+RAISED = "hq.platform.application.findings.read.raised_findings"
 READER = Principal("example-reader", "mcp", frozenset(Capability))
 
 
@@ -36,14 +37,6 @@ def _called(*asked):
 
     with set_principal(READER):
         return async_to_sync(run)()
-
-
-def _actions(finding):
-    """Every action ``finding`` carries, by where it sits. A list left out holds its default, none."""
-
-    yield from (("steps", step["call"]) for step in finding.get("steps", ()) if step["kind"] == "press")
-    for place in ("check", "offers", "investigations"):
-        yield from ((place, call) for call in finding.get(place, ()))
 
 
 def _keyed(arguments, index):
@@ -109,11 +102,11 @@ class FindingActionsTests(TestCase):
         self.enterContext(throwaway_media())
         self.enterContext(seeds.built("showcase"))
         (answer,) = _called(("get_findings", {"limit": 100}))
-        carried = [call for finding in answer.structured_content["findings"] for call in _actions(finding)]
+        carried = [call for finding in answer.structured_content["findings"] for call in finding["calls"]]
 
         # Each place an action sits was read.
-        self.assertEqual({"steps", "offers", "investigations", "check"}, {where for where, _ in carried})
-        self.assertIn("read_request", {call.get("effect") for _, call in carried})
+        self.assertEqual({"press", "check", "read"}, {call["does"] for call in carried})
+        self.assertIn("read_request", {call.get("effect") for call in carried})
         self.assertEqual(list(_paths(answer.structured_content)), [])
         # Followed as an agent would, a key added where the call's effect is
         # not a read, as the tool's description says: each read answers, and
@@ -122,10 +115,10 @@ class FindingActionsTests(TestCase):
             (call["tool"], call["arguments"])
             if call.get("effect", "read") == "read"
             else (call["tool"], _keyed(call["arguments"], index))
-            for index, (_, call) in enumerate(carried)
+            for index, call in enumerate(carried)
         ]
-        for (where, call), result in zip(carried, _called(*sent), strict=True):
-            with self.subTest(where, call=call):
+        for call, result in zip(carried, _called(*sent), strict=True):
+            with self.subTest(call=call):
                 refused = result.structured_content["error"] if result.is_error else {}
                 if call["tool"] != "execute_capability":
                     self.assertFalse(refused)
@@ -142,10 +135,12 @@ class FindingActionsTests(TestCase):
 
         (finding,) = answer.structured_content["findings"]
         self.assertEqual(
-            [(where, call["tool"], call["arguments"]) for where, call in _actions(finding) if where != "offers"][:3],
+            [(call["does"], call["tool"], call["arguments"]) for call in finding["calls"] if call["does"] != "read"][
+                :3
+            ],
             [
                 # A null target and an empty payload are left out, as the call takes them.
-                ("steps", "execute_capability", {"name": REFRESH}),
+                ("press", "execute_capability", {"name": REFRESH}),
                 # The read the check asks for is its payload, then the check itself is this read again.
                 ("check", "execute_capability", {"name": REFRESH, "payload": {"every_connection": True}}),
                 ("check", "get_findings", {"rule": finding["rule"]}),
@@ -154,7 +149,12 @@ class FindingActionsTests(TestCase):
 
     def test_an_estate_raising_more_than_the_first_few_is_answered_those_and_counted_whole(self):
         one = Finding(
-            rule=RULES[0].name, subject="example", claim="Example", severity="attention", gist="Example.", evidence=()
+            rule=RULES[0].name,
+            subject="example",
+            claim="Example",
+            crossed=Level(Tone.ATTENTION),
+            gist="Example.",
+            evidence=(),
         )
         raised = tuple(replace(one, subject=f"example-{n}") for n in range(FIRST_FINDINGS + 3))
         with mock.patch(RAISED, return_value=raised):

@@ -59,6 +59,12 @@ def _machinery() -> dict[tuple[str, str], str]:
     return {(actor, door): name for actor, (name, its) in own.items() for door in (its, INTERNAL_INTERFACE)}
 
 
+def is_hq(actor: str, interface: str) -> bool:
+    """Whether HQ itself asked: its controller, by whatever name its host gives it, or its schedule."""
+
+    return interface == CONTROLLER_INTERFACE or (actor, interface) in _machinery()
+
+
 def interface_label(interface: str) -> str:
     """An interface named on its own, as in a list of them: ``mcp`` → "MCP", ``device`` → "device".
 

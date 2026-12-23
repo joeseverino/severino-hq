@@ -38,7 +38,6 @@ from .reading_facts import OnEachMachine, ReadingRow, placed
 from .references import Kind
 from .sequence_steps import PERSON, UNLESS_STALLED
 from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
-from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
@@ -159,10 +158,8 @@ _ON_ITS_OWN = Yours(
 
 # A machine that waits on a restart, or has one scheduled, when it was read.
 _flagged = OnEachMachine(
-    rule=RULE,
     row=RebootState,
     picked=lambda row: row.pending or bool(row.scheduled),
-    severity=lambda _rows: Tone.ATTENTION,
     claim=_claim,
     gist=_waited,
     evidence=_evidence,
@@ -477,7 +474,12 @@ def _sees(reader: Principal, node_id: str) -> bool:
     """Whether ``reader`` is told a waiting restart of the machine ``node_id``, as its findings narrow it (``read_gate``)."""
 
     node = next((each for each in derive_topology(principal=reader).nodes if each.id == node_id), None)
-    told = Finding(rule=RULE, subject=node_id, scope=REBOOT_KIND, claim=RULE, severity=Tone.ATTENTION)
+    told = Finding(
+        rule=RULE,
+        subject=node_id,
+        scope=REBOOT_KIND,
+        claim=RULE,
+    )
     return node is not None and (gate := read_gate(told, node)) is not None and reader.permits(*gate)
 
 
@@ -498,7 +500,9 @@ def _pending(estate: FindingEstate) -> tuple[Finding, ...]:
         restarts.setdefault(node := restart.node, restart)
         if node not in found and restart.unchecked:
             found[node] = Finding(
-                rule=RULE, subject=node, scope=REBOOT_KIND, claim="Restart flag cleared", severity=Tone.ATTENTION
+                subject=node,
+                scope=REBOOT_KIND,
+                claim="Restart flag cleared",
             )
     return tuple(_said(restarts[node], each) if node in restarts else each for node, each in found.items())
 
@@ -518,8 +522,8 @@ def _said(restart: Restart, finding: Finding) -> Finding:
     if way.yours:
         return finding
     if at.standing.state == FAILED:
-        return replace(finding, remedy=_FAILED, fixes=_again(restart, boot=at.title != READY.title))
-    return replace(finding, remedy=_UNDER_WAY, fixes=())
+        return replace(finding, remedy=_FAILED, steps=_again(restart, boot=at.title != READY.title))
+    return replace(finding, remedy=_UNDER_WAY, steps=())
 
 
 def _again(restart: Restart, *, boot: bool) -> tuple[Press, ...]:

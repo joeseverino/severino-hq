@@ -66,8 +66,6 @@ EVIDENCE_LABELS = {
     "verified": "Permissions checked",
     "coarse": "Full account access",
     "not_applicable": "No key needed",
-    "unverified": "Permissions not checked",
-    "undeclared": "Permissions not checked",
     "unknown": "Permissions not reported",
     "missing": "Permission missing",
 }
@@ -76,8 +74,6 @@ EVIDENCE_DETAILS = {
     "verified": "The service confirmed this credential has every permission this needs.",
     "coarse": "This credential has full account access. The service offers nothing narrower.",
     "not_applicable": "No key is needed for this.",
-    "unverified": "HQ has not checked this credential's permissions.",
-    "undeclared": "HQ has not checked this credential's permissions.",
     "unknown": "The service has not said which permissions this credential has.",
     "missing": "This credential lacks a permission this needs.",
 }
@@ -86,13 +82,10 @@ EVIDENCE_DETAILS = {
 PROVEN_EVIDENCE = frozenset({"verified", "coarse", "not_applicable"})
 
 # What HQ can say about the credential's permissions, as the one line under
-# the state. Blank where the owner can do nothing about it: a connection type
-# that never says how its permissions are checked is HQ's gap, not a state of
-# the connection.
+# the state.
 AUTHORITY_LABELS = {
     "proven": "Permissions checked",
     "whole_account": "Credential has full account access",
-    "undeclared": "",
     "unknown": "Permissions not reported",
     "missing": "Permission missing",
     "none": "HQ reads nothing through it",
@@ -122,20 +115,14 @@ def grant_evidence(ability: ConnectionAbility, instance: ConnectionInstance) -> 
     # because it is the opposite of least privilege.
     if ability.grant == "coarse" or instance.credential_model == "coarse":
         return "coarse", ()
-    # Only a scoped requirement is checked scope by scope (one that needs none
+    # A scoped requirement is checked scope by scope (one that asks for none
     # holds): against every grant listed, else against what was granted and refused.
-    if ability.required_scopes or ability.grant == "scoped":
-        granted = set(instance.granted_scopes)
-        if granted.issuperset(ability.required_scopes):
-            return "verified", ()
-        lacked = set(ability.required_scopes) - granted if instance.scopes_known else set(instance.refused_scopes)
-        missing = tuple(scope for scope in ability.required_scopes if scope in lacked)
-        return ("missing", missing) if missing else ("unknown", ())
-    # What is left is a requirement nobody declared: unverified when the
-    # provider could have been asked, undeclared when nothing is known.
-    if instance.credential_model == "scoped":
-        return "unverified", ()
-    return "undeclared", ()
+    granted = set(instance.granted_scopes)
+    if granted.issuperset(ability.required_scopes):
+        return "verified", ()
+    lacked = set(ability.required_scopes) - granted if instance.scopes_known else set(instance.refused_scopes)
+    missing = tuple(scope for scope in ability.required_scopes if scope in lacked)
+    return ("missing", missing) if missing else ("unknown", ())
 
 
 def connection_authority(evidence: Iterable[str]) -> str:
@@ -148,8 +135,6 @@ def connection_authority(evidence: Iterable[str]) -> str:
         return "missing"
     if "unknown" in evidence:
         return "unknown"
-    if evidence & {"undeclared", "unverified"}:
-        return "undeclared"
     # It works, and it is the opposite of least privilege: said as such rather
     # than folded into "proven".
     if "coarse" in evidence:
@@ -179,9 +164,9 @@ class ConnectionAbilityState:
     ability: ConnectionAbility
     _: KW_ONLY
     available: bool | None
+    evidence: str
     missing_scopes: tuple[str, ...] = ()
     action: ActionLink | None = None
-    evidence: str = "undeclared"
 
     @property
     def evidence_label(self) -> str:
@@ -488,9 +473,6 @@ def _ability_state(
 ) -> ConnectionAbilityState:
     evidence, missing = grant_evidence(ability, instance)
     # Unknown stays undecided; only absent proof closes the door.
-    # Undeclared proof leaves the ability usable under HQ's own authorization,
-    # and the evidence says so beside it rather than the page pretending
-    # otherwise.
     available = None if evidence == "unknown" else evidence != "missing"
     return ConnectionAbilityState(
         ability,

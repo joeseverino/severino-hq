@@ -1,7 +1,8 @@
 """Swappable indexed-search backend used by the table query engine."""
 
 import shlex
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol, override
 
 from django.db import connection
@@ -40,6 +41,11 @@ class SearchBackend(Protocol):
         annotation both filters a queryset and orders it. None for an empty
         query.
         """
+
+    def scrubbed_after(self) -> AbstractContextManager[None]:
+        """Within the block, the words a change takes out of the index are
+        scrubbed once at its end rather than row by row, for work that
+        changes a large share of the rows."""
 
 
 def _fts_query(query: str) -> str:
@@ -163,6 +169,19 @@ def snippet_parts(raw: str) -> SnippetParts:
     return parts
 
 
+# The most index pages one step of a scrub merges: a step holds the write lock for tens of milliseconds.
+PAGES = 64
+
+
+def _set(command: str, rank: int) -> int:
+    """Give the index one of FTS5's commands; how many rows the connection changed doing it."""
+
+    with connection.cursor() as cursor:
+        before = connection.connection.total_changes
+        cursor.execute("INSERT INTO search_index_fts(search_index_fts, rank) VALUES (%s, %s)", [command, rank])
+        return connection.connection.total_changes - before
+
+
 class SQLiteFTS5Backend:
     def search_scopes(
         self, *, scopes: Sequence[str], query: str, limit: int, untold: Untold = NONE_UNTOLD
@@ -185,6 +204,22 @@ class SQLiteFTS5Backend:
         if not expression:
             return None
         return IndexPosition(identifier, expression=expression, scope=scope, limit=limit)
+
+    @contextmanager
+    def scrubbed_after(self) -> Iterator[None]:
+        # Every other write keeps secure-delete, which rewrites each index page
+        # a replaced word is on: on a large index, nearly all of what a redraw
+        # costs. Off, the words are only marked, and merging the whole index
+        # drops them, a step at a time until one changes nothing
+        # (sqlite.org/fts5.html, the merge command).
+        _set("secure-delete", 0)
+        try:
+            yield
+        finally:
+            _set("secure-delete", 1)
+            pages = -PAGES
+            while _set("merge", pages) > 1:
+                pages = PAGES
 
 
 search_backend: SearchBackend = SQLiteFTS5Backend()

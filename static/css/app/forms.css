@@ -128,11 +128,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .input-suffix { display: flex; align-items: center; gap: var(--space-2); }
 .input-suffix > input { flex: 1 1 auto; min-width: 0; }
 .input-suffix > span { color: var(--muted); font-weight: 600; }
-.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-6); }/* A form whose rows stand in tables (`table_body`, partials/_form.html) adds
-   no box of its own, so where those tables stand in sections of the page,
-   the sections and its closing row stack as the page's own parts do
-   (`.content`, page.css). Its hidden fields take no place in the stack. */
-.content > form:not([class]) > :not([type=hidden]) ~ * { margin-block-start: var(--stack-gap); }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-6); }
 .form-actions-note { font-size: var(--text-xs); }
 /* A form whose changes reach a field that declares what it will cause
    (`data-change-effect`, app.js) says so on the button that causes it. */
@@ -400,6 +396,8 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 }
 .filter-bar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
 .filter-bar-query > .filter-bar-controls { flex: 1 1 min-content; }
+/* With no search to take the room, the controls stop at their own width, so the button stands beside what it sends. */
+.filter-bar-query > .filter-bar-controls:not(:has(> input[type=search])) { max-inline-size: max-content; }
 /* The search alone grows, taking what its line leaves: it asks first for its whole placeholder, or what is typed in it (`field-sizing`), so the controls beside it wrap, or fold, before it is cut. Every other control is as wide as what it says, as a native control is. */
 .filter-bar-controls > input[type=search] { flex: 1 1 auto; field-sizing: content; min-width: 0; }
 /* WebKit leaves the button that empties a search out of the size its words ask, and draws it over them. */

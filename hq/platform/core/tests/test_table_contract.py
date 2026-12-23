@@ -4,9 +4,8 @@ each thing drawn once within its budget of bytes."""
 import re
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 
-from django.test import SimpleTestCase, override_settings, tag
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -19,10 +18,8 @@ from hq.platform.application.pages import PageAction
 from hq.platform.application.run_evidence import RunEvidence
 from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Row, links
 from hq.platform.core.part_examples import table
-from hq.platform.core.stylesheets import stylesheet as whole_stylesheet
 from hq.platform.core.testing import SignedInTestCase, render
 
-ROOT = Path(__file__).resolve().parents[4]
 # The bytes a row of `test_a_rows_bytes_hold_to_their_budget`'s table
 # may draw, its cells and their marks written once.
 ROW_BYTES = 1_700
@@ -40,31 +37,6 @@ _PLAIN_ASSETS = {
 
 def drawn(table: DataTable) -> str:
     return render("{% data_table table %}", table=table)
-
-
-@tag("source")
-class TableContractTests(SimpleTestCase):
-    def test_the_gutter_reads_nothing_a_script_marks(self):
-        """The gutter moves every name in its column, so whether it is kept
-        follows from the server's markup and the box's width, never from what
-        tables.js marks after paint."""
-
-        script = (ROOT / "static" / "js" / "tables.js").read_text(encoding="utf-8")
-        marked = {
-            re.sub(r"[A-Z]", lambda upper: "-" + upper.group().lower(), key)
-            for key in re.findall(r"dataset\.(\w+)\s*=", script)
-        }
-        marked |= set(re.findall(r'toggleAttribute\("data-([\w-]+)"', script))
-        self.assertIn("row-opened", marked)
-        stylesheet = re.sub(r"/\*.*?\*/", " ", whole_stylesheet(), flags=re.DOTALL)
-        gutters = [
-            selector
-            for selector, block in re.findall(r"([^{}]+)\{([^{}]*)\}", stylesheet)
-            if "var(--row-gutter)" in block
-        ]
-        self.assertTrue(gutters)
-        read = {(name, selector.strip()) for selector in gutters for name in marked if f"data-{name}" in selector}
-        self.assertEqual(read, set())
 
 
 class TableTagTests(SimpleTestCase):

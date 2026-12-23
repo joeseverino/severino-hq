@@ -130,6 +130,11 @@ class Finds:
     # The rules whose findings on the same record it says more of (``FindingRule.subsumes``).
     subsumes: tuple[str, ...] = ()
 
+    @property
+    def levels(self) -> tuple[finding_model.Level, ...]:
+        failed = (finding_model.Level(Tone.SERIOUS, self.failed),) if self.failed else ()
+        return (finding_model.Level(Tone.ATTENTION, self.under_way), *failed)
+
 
 # The finding that speaks of a step: one the workflow raises, or the name of
 # the rule another module raises about the same record (``github-waiting``).
@@ -620,10 +625,9 @@ class SequenceSpec[Subject]:
         return finding_model.FindingRule(
             finds.rule,
             finds.title,
-            Tone.ATTENTION,
+            finds.levels,
             finds.detects or detect,
             remedy=finds.remedy,
-            bars={Tone.ATTENTION: finds.under_way, **({Tone.SERIOUS: finds.failed} if finds.failed else {})},
             clears=finds.clears,
             subsumes=finds.subsumes,
             gathered=True,
@@ -649,14 +653,13 @@ class SequenceSpec[Subject]:
         if waits and at.standing.url and isinstance(finds.remedy, Yours):
             lead = finding_model.opens(finds.remedy.step.label, at.standing.url)
         return finding_model.Finding(
-            rule=finds.rule,
             **held.placed,
             claim=lines.claim,
-            severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
+            crossed=finds.levels[1 if lines.failed else 0],
             gist=lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            fixes=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
+            steps=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
             held=waits,
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",

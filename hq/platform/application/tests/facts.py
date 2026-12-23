@@ -47,20 +47,6 @@ class Found:
 TOP: dict[str, Any] = {"not": {"inside": {"kind": "block", "stopBy": "end"}}}
 
 
-# A string literal whole: an implicit concatenation as the one string it makes,
-# and a string inside an f-string's field as part of that f-string. One may
-# span lines, so it is parsed in parentheses.
-_LITERAL: dict[str, Any] = {"any": [{"kind": "concatenated_string"}, {"kind": "string"}]}
-STRING: dict[str, Any] = {**_LITERAL, "not": {"inside": {**_LITERAL, "stopBy": "end"}}}
-
-
-def strings(found: Found) -> list[str]:
-    """Each piece of text a STRING match spells, an f-string's fixed parts each on its own."""
-
-    literal = ast.parse(f"({found.text})", mode="eval")
-    return [node.value for node in ast.walk(literal) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
-
-
 def scan(rules: dict[str, dict[str, Any]], *paths: str | Path, tests: bool = True) -> list[Found]:
     """Every match of ``rules``, by id, in the Python under ``paths`` (the checkout by default), with
     ``tests=False`` never reading a file under a tests directory.
@@ -145,48 +131,11 @@ def _found(match: dict[str, Any], files: dict[str, Path]) -> Found:
 IMPORT: dict[str, Any] = {
     "any": [{"kind": "import_statement"}, {"kind": "import_from_statement"}, {"kind": "future_import_statement"}]
 }
-# Where an import waits rather than running with its module: each a rule over
-# IMPORT. A lazy import's keyword parses as an ERROR leaf just before it.
-WAITS: dict[str, dict[str, Any]] = {
-    "lazy": {"follows": {"kind": "ERROR", "regex": "^lazy$"}},
-    "called": {"inside": {"kind": "function_definition", "stopBy": "end"}},
-    "typed": {
-        "inside": {
-            "stopBy": "end",
-            "kind": "block",
-            "inside": {
-                "field": "consequence",
-                "kind": "if_statement",
-                "has": {"field": "condition", "regex": r"^(typing\.)?TYPE_CHECKING$"},
-            },
-        }
-    },
-    # In a try that carries on when what it imports is not installed.
-    "guarded": {
-        "inside": {
-            "stopBy": "end",
-            "kind": "block",
-            "inside": {
-                "field": "body",
-                "kind": "try_statement",
-                "has": {
-                    "any": [
-                        {"kind": "except_clause", "not": {"has": {"field": "value", "pattern": "$CAUGHT"}}},
-                        {
-                            "kind": "except_clause",
-                            "has": {"field": "value", "regex": r"\b(ImportError|ModuleNotFoundError)\b"},
-                        },
-                    ],
-                },
-            },
-        }
-    },
-}
 
 
 @dataclass(frozen=True)
 class Import:
-    """One import statement: what it names, and each way it waits (``WAITS``)."""
+    """One import statement, and what it names."""
 
     path: Path
     line: int
@@ -194,9 +143,6 @@ class Import:
     source: str | None
     # Each name it binds from there, or each module a plain import names, with its ``as``.
     names: tuple[tuple[str, str | None], ...]
-    waits: frozenset[str]
-    # Whether it is a statement of the module itself, outside any block.
-    top: bool
 
     def modules(self, package: str) -> list[str]:
         """Each full module name the import names, read from ``package`` (the importing module's package)."""
@@ -222,25 +168,17 @@ class Import:
 def imports(*paths: str | Path) -> list[Import]:
     """Every import statement in the Python under ``paths``, at any depth."""
 
-    found = scan(
-        {"import": IMPORT, "top": {**IMPORT, **TOP}} | {wait: {**IMPORT, **rule} for wait, rule in WAITS.items()},
-        *paths,
-    )
-    waits: dict[tuple[Path, int], set[str]] = {}
-    for match in found:
-        if match.rule != "import":
-            waits.setdefault((match.path, match.start), set()).add(match.rule)
-    return [_import(match, waits.get((match.path, match.start), set())) for match in found if match.rule == "import"]
+    return [_import(match) for match in scan({"import": IMPORT}, *paths)]
 
 
-def _import(match: Found, marks: set[str]) -> Import:
+def _import(match: Found) -> Import:
     statement = ast.parse(match.text).body[0]
     assert isinstance(statement, ast.Import | ast.ImportFrom)
     names = tuple((alias.name, alias.asname) for alias in statement.names)
     source = None
     if isinstance(statement, ast.ImportFrom):
         source = "." * statement.level + (statement.module or "")
-    return Import(match.path, match.line, source, names, frozenset(marks - {"top"}), "top" in marks)
+    return Import(match.path, match.line, source, names)
 
 
 def module_name(path: Path, root: Path = ROOT) -> str:

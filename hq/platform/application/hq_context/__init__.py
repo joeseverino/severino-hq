@@ -19,18 +19,18 @@ from ..labels import Listed, capfirst
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
 from ..tables import Cell, Fact
-from ..tone import Phrase, Tally, Tone
+from ..tone import Phrase, Tone
 from ..ui import counted, urgencies
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
 from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
 lazy from .. import automation_findings, hq_self, releases
-lazy from ..answers.estate import Problem
 lazy from ..attention import queue_findings
 lazy from ..controller_page import controller_keys
 lazy from ..entity_links import entity_link
 lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import finding_key
+lazy from ..findings.told import HQS_PROBLEM
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..page_reads import here
 lazy from ..problems import About, grouped, problems_by_part
@@ -40,7 +40,7 @@ lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
 
 if TYPE_CHECKING:
-    from ..dashboard import QueueItem
+    from ..findings.told import Told
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,19 +52,19 @@ class HQContext:
     container: Any = None
     work: Work = field(default_factory=Work)
     sight: HqSight = field(default_factory=HqSight)
-    problems: tuple[QueueItem, ...] = ()
+    problems: tuple[Told, ...] = ()
     # The part of the page each problem is about, beside it in ``problems``.
     parts: tuple[str, ...] = ()
     request_path: Any = None
 
     @property
-    def problems_in(self) -> dict[str, tuple[QueueItem, ...]]:
+    def problems_in(self) -> dict[str, tuple[Told, ...]]:
         """The problems about each part of the page, by part."""
 
         return grouped(zip(self.parts, self.problems, strict=True))
 
     @property
-    def framed(self) -> tuple[QueueItem, ...]:
+    def framed(self) -> tuple[Told, ...]:
         """The problems its page frames above its parts: the urgent ones, and those about what it sees, which has no part there."""
 
         return tuple(
@@ -72,7 +72,7 @@ class HQContext:
         )
 
     @property
-    def filed(self) -> dict[str, tuple[QueueItem, ...]]:
+    def filed(self) -> dict[str, tuple[Told, ...]]:
         """The rest, by the part of its page each is drawn under."""
 
         return {
@@ -177,9 +177,7 @@ def hq_problems(principal: Principal) -> tuple[Mapping[str, Any], ...]:
 RELEASE, WHERE, REACH, SIGHT, WORK = "release", "where", "reach", "sight", "work"
 
 
-def _problems(
-    machine: Any, container: Any, principal: Principal, *, reached: bool
-) -> tuple[tuple[str, QueueItem], ...]:
+def _problems(machine: Any, container: Any, principal: Principal, *, reached: bool) -> tuple[tuple[str, Told], ...]:
     """The queue's open items about HQ that ``principal`` may read, each with the part of the page it
     belongs under: the repository under the release, the machine and
     container under where it runs, its hostnames under how it was reached (or
@@ -219,10 +217,10 @@ def _parts(container: Any) -> tuple[str, ...]:
     return (container.running.name,) if container is not None else ()
 
 
-def _urgent(item: QueueItem) -> bool:
+def _urgent(item: Told) -> bool:
     """Whether it is urgent, a notice never so."""
 
-    return item["status"] == Tone.SERIOUS and not item["notice"]
+    return item["tone"] == Tone.SERIOUS and not item["notice"]
 
 
 def status(problems: Iterable[Mapping[str, Any]]) -> tuple[Tone, str]:
@@ -239,13 +237,13 @@ def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...
     """How many open problems of each tone someone has to act on, worst first,
     each in its words: ``(Tone.SERIOUS, "1 urgent")``."""
 
-    return tuple((Tone(said.tone), said) for said in urgencies(Tally(item["status"] for item in problems).tones))
+    return tuple((Tone(said.tone), said) for said in urgencies(item["tone"] for item in problems))
 
 
 def _worse(tile: Fact, problems: Iterable[Mapping[str, Any]]) -> Fact:
     """``tile`` led by the problems about its part that ask something of a reader, counted in the worst one's tone."""
 
-    acted_on = [tone for item in problems if (tone := Tone(item["status"])).acted_on]
+    acted_on = [tone for item in problems if (tone := Tone(item["tone"])).acted_on]
     if not acted_on or not isinstance(tile.value, Answer):
         return tile
     counted_here = Phrase(counted(len(acted_on), "problem"), Tone.worst(acted_on))
@@ -292,18 +290,7 @@ def serialize_hq(found: HQContext) -> dict[str, Any]:
     """HQ as every adapter returns it: its open problems are the items."""
 
     path = found.request_path
-    problems = [
-        {
-            "key": item["key"],
-            "label": item["label"],
-            "detail": item["detail"],
-            "status": item["status"],
-            "url": item["url"],
-            "subject": item["subject"],
-            "since": item["since"],
-        }
-        for item in found.problems
-    ]
+    problems = [HQS_PROBLEM.of(item) for item in found.problems]
     return {
         **page_of(problems),
         "label": found.label,
@@ -362,7 +349,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "HQ",
             "HQ itself: its release and branch, machine and container, units, what it reads and open problems.",
             Capability.READ,
-            listing=ListRead(read_hq, EmptyQuery, Problem),
+            listing=ListRead(read_hq, EmptyQuery, HQS_PROBLEM.shape),
             web_route="hq_self",
             pass_principal=True,
         ),

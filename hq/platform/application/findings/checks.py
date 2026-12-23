@@ -3,6 +3,7 @@ each raises its findings under, with its bars and how many it has open."""
 
 from collections import Counter
 from dataclasses import dataclass
+from operator import attrgetter
 
 from django.utils.text import get_text_list
 
@@ -41,11 +42,23 @@ def check_url(name: str) -> str:
     return f"{reverse('control_plane:checks')}#{_anchor(name)}"
 
 
-def _lines(*said: str) -> Cell:
-    """Each of ``said`` on a line of its own."""
+def _raised(rule: FindingRule) -> Cell:
+    """The bar of each level it is raised at, a line each, led by the level's
+    name where there are several, then what clears it where that is said."""
 
-    first, *rest = said or ("",)
-    return Cell(first, lines=tuple(Cell(line) for line in rest))
+    said = rated if len(rule.levels) > 1 else attrgetter("bar")
+    first, *rest = (capfirst(said(level)) for level in rule.levels)
+    clears = (Cell(f"Clears once {rule.clears}", muted=True),) if rule.clears else ()
+    return Cell(first, lines=(*map(Cell, rest), *clears))
+
+
+def _stands_in_for(rule: FindingRule) -> str:
+    """The checks whose findings give way to its own, by title: each this
+    install has the tools for, "" for none."""
+
+    titles = {each.name: f"“{each.title}”" for each in finding_rules() if here(each.tools)}
+    others = [titles[name] for name in rule.subsumes if name in titles]
+    return f"Stands in for {get_text_list(others, 'and')}" if others else ""
 
 
 def _to_resolve(remedy: Remedy) -> Cell:
@@ -71,21 +84,12 @@ COLUMNS = (
             check.rule.title,
             lines=(
                 Cell(check.rule.name, readout=True, muted=True),
-                *(
-                    (Cell(f"Subsumes {get_text_list(list(check.rule.subsumes), 'and')}", shows="more"),)
-                    if check.rule.subsumes
-                    else ()
-                ),
+                *((Cell(others, shows="more"),) if (others := _stands_in_for(check.rule)) else ()),
             ),
         ),
     ),
     Field("Severity", kind="status", value=lambda check: Cell.state(check.rule.severity.urgency)),
-    Field(
-        "Bars",
-        drop=3,
-        value=lambda check: _lines(*(capfirst(rated(tone, bar)) for tone, bar in check.rule.bars.items())),
-    ),
-    Field("Clears once", drop=2, value=lambda check: Cell(capfirst(check.rule.clears))),
+    Field("Raised", drop=2, value=lambda check: _raised(check.rule)),
     Field(
         "To resolve",
         drop=1,

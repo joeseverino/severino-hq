@@ -84,7 +84,7 @@ label and never a heading, which a listbox would not expose.
        aria-selected="false" tabindex="-1" data-command-center-option>
       <span class="command-center-copy">
         <span class="command-center-title"><strong>{{ item.label }}</strong></span>
-        {% if item.summary and group.key != "resources" %}{% muted %}{{ item.summary }}{% endmuted %}{% endif %}
+        {% if item.summary %}{% muted %}{{ item.summary }}{% endmuted %}{% endif %}
       </span>
       <span class="command-center-evidence">
         {% if item.destination_label %}<span class="command-center-destination">{{ item.destination_label }}</span>{% endif %}

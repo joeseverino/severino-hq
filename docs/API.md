@@ -110,7 +110,7 @@ written from the catalog, never typed. HQ keeps no admin key: Pocket ID's admin
 keys carry no scopes, so one could do anything.
 
 Adding an agent, one a person signs in or one that signs in as itself, is done
-on HQ's Agents page, under **Add an agent** (`/agents/#add-agent`): each step in
+on HQ's Agents page, under **Add an agent** (`/agents/add/`): each step in
 order, and each value to copy. One client per agent, so each has a key of its
 own and the token's `client_id`, the actor in HQ's audit log, names it.
 
@@ -359,8 +359,7 @@ the record as a caller would send it, which `capabilities.validate_command`
 lays the payload over and validates as one command, so a rule across two
 fields reads the record as it will be. The runner hands a handler the names
 of the fields the payload held when it declares `sent` (`capabilities._run`),
-as it hands `expected_updated_at`, and `records.saves.written` is the one
-place a write reads them.
+and `records.saves.written` is the one place a write reads them.
 
 The optional `resource` field names the `ResourceSpec` the operation acts on,
 giving clients a stable way to connect discovery, reads, and available writes.
@@ -419,7 +418,7 @@ parameter for each subject; a GET is refused.
 
 A finding names the read its check rests on as `read_now`, where one is
 involved. A page asks the reads of every finding it shows from one Refresh at
-the top of the queue, and MCP's `get_findings` gives each finding's `check` as
+the top of the queue, and MCP's `get_findings` gives each finding's `check` calls:
 that read and the rule's check after it.
 
 ### What each surface exposes
@@ -439,8 +438,8 @@ re-export.
 
 The registry import is the `hq.import` capability. The public registry refresh
 is the scheduled `registry.refresh` job (`manage.py refresh_public_registry
---force` by hand). It runs daily and when a sweep finds an image it has not
-read, and no caller triggers it.
+--force` by hand). It runs when what it reads is due and when a sweep finds
+an image it has not read, and no caller triggers it.
 
 `connections` returns the estate half of the connections page. How the
 request being answered reached HQ (network admission, transport, proxy
@@ -617,24 +616,29 @@ Remedies remain references to registered capabilities. Read-only "what HQ can
 do now" links come from the subject node's canonical actions, rather than a
 second workflow registry.
 
-Each serialized finding carries its help as `steps`, in order, each told
-apart by its `kind`: `press`, a canonical `ActionLink` to a registered
-capability the reader may run, `held` where the call waits for an approval; `run`, a command the operator runs on their own
-machine; `do`, what to do in words. `no_help_reason` says why HQ offers no
-command, derived from how the finding is settled, and `check` is the link that reads it again. A step is guidance, not a
-second executor; every mutation still names and enters a registered capability.
+A finding is told in one shape, `Told` (`hq/platform/application/findings/told.py`),
+at every door: a page's row, the queue, this API and MCP. A door that says less
+names the fields it leaves out (`Leaving`).
 
-MCP's `get_findings` answers the same findings in a shape of its own
-(`hq/platform/mcp/finding_actions.py`, its `schema_version` `AGENT_FINDINGS_SCHEMA_VERSION`), since an agent
-cannot follow a web path. Every action is a tool call, `{label, tool,
+It carries its help in two lists. `presses` are the registered capabilities the
+reader may run, each a canonical `ActionLink`, `held` where the call waits for
+an approval. `steps` are what a person does elsewhere, told apart by `kind`:
+`run`, a command the operator runs on their own machine; `do`, what to do in
+words. `no_help_reason` says why HQ offers no command, derived from how the
+finding is settled. A step is guidance, not a second executor; every mutation
+still names and enters a registered capability.
+
+MCP's `get_findings` leaves out what is reached by a web path, which an agent
+cannot follow, and tells the same actions as `calls` (its `schema_version` is
+`AGENT_FINDINGS_SCHEMA_VERSION`). Each is a tool call, `{label, does, tool,
 arguments}`, built from what the finding holds and never read out of a URL.
 
-| Action | Call |
+| `does` | Call |
 |---|---|
-| a `press` step | its `call`: `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it, and `held`: whether the call waits for an approval |
-| an offer of its subject's own page | `get_resource` of `relationships`, the subject's node id as `identifier` |
-| an investigation | `get_topology` with the subject as `focus`, and the trace `action_links.INVESTIGATIONS` declares |
-| its `check` | the read it asks for, through `execute_capability` with its `payload`, then `get_findings` with the finding's `rule` |
+| `press`, a command that settles it | `execute_capability` with `name`, `target` (null where the capability takes none), `payload` and the command's `effect`, beside its `refusal`: why HQ would refuse it now, empty when it would take it, and `held`: whether the call waits for an approval |
+| `read`, its subject's own page | `get_resource` of `relationships`, the subject's node id as `identifier` |
+| `read`, an investigation | `get_topology` with the subject as `focus`, and the trace `action_links.INVESTIGATIONS` declares |
+| `check` | the read it asks for, through `execute_capability` with its `payload`, then `get_findings` with the finding's `rule` |
 
 A `payload` holds what HQ already knows; the agent adds an `idempotency_key`
 for an effect other than `read`, and any field the capability's schema
@@ -875,7 +879,7 @@ place (`_Builder.links`) from what the registries say of it: a page links to
 the page after it, by its `next` as `page` with the same query; a page's first
 item and a record link to that record's read and to each command on its
 resource that takes it as the target, sending its `updated_at` as
-`expected_updated_at` where the command checks for a stale write; a held
+`expected_updated_at` where the command changes a record that keeps one; a held
 change links to its `approvals` read, and a playbook's run to its `runs`
 read. A held request's read, a run's and each finding name the workflow
 instance they were filed in, or are the row of, as `instance`, and link to its
@@ -1113,7 +1117,7 @@ handlers, over HQ's registries (`hq/platform/mcp/prompts.py`,
 
 | Prompt | One message with |
 |---|---|
-| `needs-me` | the action queue (`action_items`), each item's status, source, label, detail, action and page |
+| `needs-me` | the action queue (`action_items`), each item's severity, source, title, gist, action and page |
 | `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
 | `held-requests` | every change waiting for a person, each with the sentence it is decided by and its review page |
 

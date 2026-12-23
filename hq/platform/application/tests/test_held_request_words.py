@@ -309,7 +309,7 @@ class HeldLinkedDocTests(TestCase):
         reads = [list_resource(name, {}, principal=self.agent)["items"] for name in ("action_items", "approvals")]
         (row,) = (item for item in reads[0] if str(held.pk) in str(item))
         logged = AuditLog.objects.filter(object_id=str(held.pk)).values("message", "metadata")
-        return held, row["detail"], json.dumps([answer, *reads, _held(held), *logged], default=str)
+        return held, row["gist"], json.dumps([answer, *reads, _held(held), *logged], default=str)
 
     def test_a_linked_doc_is_named_only_to_a_reader_who_may_read_it(self):
         client = Client()

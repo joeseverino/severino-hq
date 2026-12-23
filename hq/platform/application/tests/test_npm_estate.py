@@ -13,7 +13,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import READER, declare
 
 from ..derived_reads import get_reading, serialize_path
-from ..findings.derived import findings
+from ..findings.read import findings
 from ..inventory import record_inventory
 from ..inventory_testing import store
 from ..paths import path_to

@@ -21,8 +21,8 @@ A plain `uv sync` installs the runtime dependencies and the groups
 `[tool.uv] default-groups` names in `pyproject.toml`. Every other group of
 its `[dependency-groups]`, each with what reads it beside it, installs only
 for a task that names it with `uv run --group`. The image installs a hashed
-export with every default group omitted. `test_group_imports.py` holds every
-module outside such a task to the default groups' imports.
+export with every default group omitted. `lint:deptry` holds
+the code it runs to the runtime dependencies.
 
 ## Updates
 

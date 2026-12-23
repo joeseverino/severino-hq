@@ -655,7 +655,7 @@ def lock_key(name):
     return f"tlpub:{hexed('lock', name)}"
 
 
-def device(name, os, **extra):
+def device(name, os, /, **extra):
     """A device as the controller writes one: its stable id, both addresses,
     the MagicDNS name without its trailing dot, the node key and the client's
     full version."""
@@ -715,6 +715,8 @@ def tailnet():
     at = now()
 
     reach = [{"port": 443, "who": [OWNER], "rules": [{"who": [OWNER], "to": ["tag:server:443"], "line": 1}]}]
+    # iOS gives an app no name but this one for its device, so the two share it.
+    handheld = {"name": "localhost", "user": OWNER, "online": False}
     store(
         "tailscale.device",
         device(
@@ -742,9 +744,9 @@ def tailnet():
             key_expires=(at + LAPTOP_KEY_LEFT).isoformat(),
         ),
         # Off the tailnet since yesterday, so the machines list says it is away.
-        device(PHONE_NAME, "iOS", user=OWNER, online=False, last_seen=(at - timedelta(days=1)).isoformat()),
+        device(PHONE_NAME, "iOS", **handheld, last_seen=(at - timedelta(days=1)).isoformat()),
         # A tablet off the tailnet for a week, and a TV on it, so the machines are a run of six.
-        device(TABLET_NAME, "iOS", user=OWNER, online=False, last_seen=(at - timedelta(days=7)).isoformat()),
+        device(TABLET_NAME, "iOS", **handheld, last_seen=(at - timedelta(days=7)).isoformat()),
         device(TV_NAME, "tvOS", user=OWNER),
     )
     store(

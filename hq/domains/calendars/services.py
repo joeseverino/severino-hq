@@ -285,11 +285,10 @@ def save_entry(
     *,
     principal: Principal,
     current: Entry | None = None,
-    expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> EntrySaved:
     created = current is None
-    entry = Entry() if current is None else held(current, expected_updated_at)
+    entry = Entry() if current is None else held(current)
     values = written(command, None if created else sent)
     if "title" in values:
         values["title"] = values["title"].strip()
@@ -332,7 +331,7 @@ def choose_source(command: SourceChoiceCommand, *, principal: Principal) -> Sour
         raise RecordNotFound("No calendar source has that name.")
     preference, _ = Preference.objects.select_for_update().get_or_create(user=user)
     preference.choices = {**preference.choices, command.source: bool(command.shown)}
-    preference.save(update_fields=("choices", "updated_at"))
+    preference.save(update_fields=("choices",))
     return {"ok": True, "choices": calendar_choices(user)}
 
 

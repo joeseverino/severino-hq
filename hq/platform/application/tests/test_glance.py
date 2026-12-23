@@ -149,13 +149,13 @@ class PanelTests(GlanceCase):
         # The hour rain comes is the reading's instant on HQ's clock, and each
         # reading is led by its name but the conditions, whose words say it.
         self.assertLessEqual(
-            {("", "Mostly Cloudy"), ("Rain", "4:00\xa0PM\xa0· 60%"), ("Range", "71.5–86°")},
+            {("", "Mostly Cloudy"), ("Rain", "4\xa0PM\xa0· 60%"), ("Range", "71.5–86°")},
             {(m["unit"], m["value"]) for m in weather["caption"]},
         )
         # Each hour by its time, and a chance of rain said only when there is one.
         hours = {hour.attrs["title"]: hour.text for hour in with_class(drawn(weather), "fact") if "title" in hour.attrs}
         self.assertIn("60%", hours["Showers"])
-        self.assertIn("4:00\xa0PM", hours["Showers"])
+        self.assertIn("4\xa0PM", hours["Showers"])
         self.assertNotIn("%", hours["Cloudy"])
 
     def test_an_hour_with_no_temperature_leads_with_its_conditions_and_no_alert_says_none(self):

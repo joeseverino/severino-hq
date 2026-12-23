@@ -197,6 +197,7 @@ class ConnectionActionTests(TestCase):
                     "example.rotate",
                     "Rotate",
                     "Rotate the credential this connection carries.",
+                    grant="coarse",
                     effect="infrastructure_change",
                     capability="infrastructure.resource.reconcile",
                 ),

@@ -34,7 +34,7 @@ from .contracts import Effect
 from .freshness import freshness
 from .labels import Listed, dotted, human_bytes, lower_first
 from .machines import machine_catalog
-from .moments import Span, clock
+from .moments import Span, hour_of
 from .pieces import Partial
 from .projection import projected
 from .quoted import Quoted
@@ -520,7 +520,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         metrics.append(
             _metric(
                 "Rain",
-                str(dotted("Now" if index == 0 else clock(hour.start), measured(hour.chance, "%"))),
+                str(dotted("Now" if index == 0 else hour_of(hour.start), measured(hour.chance, "%"))),
                 hour.forecast,
             )
         )
@@ -537,7 +537,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         # there is one.
         "hours": tuple(
             Fact(
-                clock(hour.start),
+                hour_of(hour.start),
                 _degrees(hour),
                 measured(hour.chance, "%") if hour.chance else "",
                 tip=hour.forecast,

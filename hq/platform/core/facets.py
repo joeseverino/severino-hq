@@ -6,7 +6,7 @@ means the same everywhere, which neither the shapeless ``metadata`` column nor
 a schema per event kind gives. An unset field is absent from the row, not null.
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import ClassVar, override
 
 
@@ -54,6 +54,7 @@ class Counts(Facet):
 
     key: ClassVar[str] = "counts"
 
+    _: KW_ONLY
     seen: int | None = None
     created: int | None = None
     updated: int | None = None
@@ -97,6 +98,7 @@ class Source(Facet):
     key: ClassVar[str] = "source"
 
     name: str = ""
+    _: KW_ONLY
     bytes: int | None = None
     sha256: str = ""
 
@@ -127,6 +129,7 @@ class Failure(Facet):
 
     key: ClassVar[str] = "failure"
 
+    _: KW_ONLY
     message: str = ""
     kind: str = ""
 

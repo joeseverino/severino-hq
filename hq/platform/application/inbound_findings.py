@@ -9,7 +9,7 @@ secret that was rotated on one side only drops what that route carries."""
 from hq.domains.control_plane.models import InboundSource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 
-from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import stopped_reporting
 from .labels import say
@@ -35,11 +35,9 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
         stopped_reporting(
             estate,
             standing.seen_at,
-            rule=RULE,
             unit=unit,
             part=str(source),
             claim=f"The {standing.named} stopped reporting",
-            severity=Tone.ATTENTION,
             primary=opens("Open events", reverse("control_plane:events")),
         )
         for source, unit in READERS.items()
@@ -56,11 +54,8 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
     subject = estate.connections.get(worker.connection_ref, "")
     return (
         Finding(
-            rule=BEHIND,
             subject=subject,
             part="" if subject else worker.connection_ref,
-            claim="The events Worker is behind HQ's routes",
-            severity=Tone.ATTENTION,
             gist=say(t"Deployed {when(worker.deployed_at)}.") if worker.deployed_at else "",
             evidence=(
                 ("Deployed", when(worker.deployed_at) if worker.deployed_at else "unknown"),
@@ -69,7 +64,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
                     for number, tag in worker.versions
                 ),
             ),
-            fixes=(
+            steps=(
                 ByHand(
                     "Deploy Worker",
                     "gh workflow run deploy-worker.yml --ref main",
@@ -78,7 +73,6 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             ),
             primary=opens("Open events", reverse("control_plane:events")),
             observed_at=worker.standing.sight.observed_at,
-            reads=WORKER_KIND,
         ),
     )
 
@@ -88,24 +82,21 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
     subject = estate.connections.get(worker.connection_ref, "")
     return tuple(
         Finding(
-            rule=REFUSING,
             subject=subject,
             part=route.path,
             claim=f"The events Worker refuses {route.named}'s {route.proof}",
-            severity=Tone.ATTENTION,
             gist=f"Refused {counted(route.unsigned_last_hour, 'request')} to {route.path} in the last hour: {route.secret} does not match.",
             evidence=(
                 ("Refused, last hour", str(route.unsigned_last_hour)),
                 ("Accepted, last hour", str(route.accepted_last_hour)),
                 ("Secret", route.secret),
             ),
-            fixes=(
+            steps=(
                 Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set Worker secret"),
                 ByHand("Upload secret", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
             observed_at=worker.standing.sight.observed_at,
-            reads=WORKER_KIND,
         )
         for route in worker.routes or ()
         if route.refusing
@@ -117,7 +108,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Event channel silent",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "a channel that reports events stopped reporting"),),
         _silent,
         gathered=True,
         remedy=Yours(
@@ -127,14 +118,15 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot tell why the listener does not reach the Worker.",
         ),
-        bars={Tone.ATTENTION: "a channel that reports events stopped reporting"},
     ),
     FindingRule(
         BEHIND,
         "Events Worker behind",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "the deployed Worker carries other routes than HQ generates"),),
         _behind,
         gathered=True,
+        reads=WORKER_KIND,
+        claim="The events Worker is behind HQ's routes",
         remedy=Yours(
             Do(
                 "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
@@ -142,21 +134,20 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ has no command that deploys the Worker.",
         ),
-        bars={Tone.ATTENTION: "the deployed Worker carries other routes than HQ generates"},
         clears="the deployed Worker's version carries the routes HQ generates",
         tools=("cloudflare_events",),
     ),
     FindingRule(
         REFUSING,
         "Events Worker refusing",
-        Tone.ATTENTION,
+        (Level(Tone.ATTENTION, "every request to a route in the last hour was refused for its signature or token"),),
         _refusing,
         gathered=True,
+        reads=WORKER_KIND,
         remedy=Yours(
             Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret"),
             "HQ has no credential that can set Worker secrets.",
         ),
-        bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},
         clears="the route accepts a request again",
         tools=("cloudflare_events",),
     ),

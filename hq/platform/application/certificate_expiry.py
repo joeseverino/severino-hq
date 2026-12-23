@@ -19,7 +19,7 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import readings, snapshots_of
-from .findings.model import Finding, FindingEstate, FindingRule
+from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first, prose
 from .moments import expiry_words
@@ -36,6 +36,8 @@ lazy from .topology_estate import machine_nodes, readers_of
 WARN_DAYS = Threshold(21, "days")
 SERIOUS_DAYS: Threshold = Threshold(7, "days")
 RULE = "certificate-expiring"
+NEAR = Level(Tone.ATTENTION, f"a certificate expires within {WARN_DAYS}")
+IN_USE = Level(Tone.SERIOUS, f"a certificate in use expires within {SERIOUS_DAYS}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +152,7 @@ def judged(found: Iterable[tuple[Any, HeldCertificate]]) -> tuple[Finding, ...]:
     alike: dict[tuple[str, str, str], list[tuple[Any, HeldCertificate, int]]] = {}
     for node, certificate, days in held_now:
         if days <= WARN_DAYS.value:
-            alike.setdefault(_reads_as(certificate, days), []).append((node, certificate, days))
+            alike.setdefault(_reads_as(certificate), []).append((node, certificate, days))
     findings = []
     for group in alike.values():
         said = _telling(group) if len(group) > 1 else None
@@ -177,10 +179,10 @@ def _label(kind: str) -> str:
     return spec.label if spec is not None else "Certificate"
 
 
-def _reads_as(certificate: HeldCertificate, days: int) -> tuple[str, str, str]:
+def _reads_as(certificate: HeldCertificate) -> tuple[str, str, str]:
     """What a finding's claim says of a certificate before it is told apart."""
 
-    return _label(certificate.kind), certificate.title, expiry_words(days)
+    return _label(certificate.kind), certificate.title, expiry_words(certificate.expires)
 
 
 def _issued(_node, certificate: HeldCertificate) -> tuple[str, str]:
@@ -216,12 +218,11 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
 
     kind, title, expires, issuer = certificate.kind, certificate.title, certificate.expires, certificate.issuer
     names = ",".join(certificate.names)
-    label, _title, said = _reads_as(certificate, days)
+    label, _title, said = _reads_as(certificate)
     lead, tail = apart
     label = f"{lead} {lower_first(label)}" if lead else label
     day = expires.date().isoformat()
     return Finding(
-        rule=RULE,
         subject=node.id,
         claim=prose(label, title, tail, said),
         # One connection can hold several certificates for one name, each its
@@ -230,7 +231,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         part="|".join((kind, title, day, issuer, names)),
         # One that serves no name breaks nothing when it lapses: it is left
         # over, and the advice is to remove it, not renew it.
-        severity=Tone.SERIOUS if names and days <= SERIOUS_DAYS.value else Tone.ATTENTION,
+        crossed=IN_USE if names and days <= SERIOUS_DAYS.value else NEAR,
         gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}") if names else "It serves no name.",
         evidence=(
             ("Certificate", title),
@@ -271,7 +272,7 @@ RULES: tuple[FindingRule, ...] = (
         RULE,
         # Its family holds certificates still to expire and those already past.
         "Certificate near or past expiry",
-        Tone.ATTENTION,
+        (NEAR, IN_USE),
         expiring,
         gathered=True,
         remedy=Runs(
@@ -282,10 +283,6 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ renews only a certificate it issues.",
             ),
         ),
-        bars={
-            Tone.SERIOUS: f"a certificate in use expires within {SERIOUS_DAYS}",
-            Tone.ATTENTION: f"a certificate expires within {WARN_DAYS}",
-        },
         clears=f"the certificate runs more than {WARN_DAYS} out",
     ),
 )

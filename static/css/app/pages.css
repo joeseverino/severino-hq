@@ -29,8 +29,7 @@
    the cards of the lanes above and below it, and a heading always stands
    over what it heads. A lane spans the row; a lane of one card takes one
    track, so lanes of one share a row. The page scrolls; the map never does
-   inside it. A lane with nothing in it, or nothing the filter left, is not
-   drawn. */
+   inside it. */
 .topology-map {
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the one track grid every lane and its cards take as a subgrid */
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-6);
@@ -38,7 +37,6 @@
   min-width: 0; max-width: 100%;
 }
 .topology-lane:not(:has(.topology-node:not([hidden]) ~ .topology-node:not([hidden]))) { grid-column: auto; }
-.topology-lane:not(:has(.topology-node:not([hidden]))) { display: none; }
 .topology-map > .chart-legend { grid-column: 1 / -1; margin: 0; }
 /* A node's name is its identity, so it is never cut: it takes the card's
    whole width. The count of its links

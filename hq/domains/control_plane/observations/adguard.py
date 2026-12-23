@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hq.platform.application.labels import dotted
-from hq.platform.application.moments import Span
+from hq.platform.application.moments import Span, the_last
 from hq.platform.application.ui import counted
 lazy from hq.platform.application.reach import network_of
 
@@ -210,23 +210,13 @@ def _query_facts(record: AdGuardQuerySummaryRecord) -> tuple[tuple[str, str], ..
     return ((NAME_UNUSED, record.domain),)
 
 
-def window_phrase(hours: Any) -> str:
-    """How long a window was, as a person says it."""
-
-    try:
-        value = float(hours or 0)
-    except TypeError, ValueError:
-        value = 0.0
-    return Span(timedelta(hours=max(1.0, value)))
-
-
 def _query_title(record: AdGuardQuerySummaryRecord) -> str:
-    window = window_phrase(record.window_hours)
+    window = timedelta(hours=max(1.0, record.window_hours))
     queries = record.queries
     if not queries:
-        return f"Not looked up in the last {window}"
+        return f"Not looked up in {the_last(window)}"
     clients = record.client_count
-    text = f"{counted(queries, 'lookup')} from {counted(clients, 'device')} in {window}"
+    text = f"{counted(queries, 'lookup')} from {counted(clients, 'device')} in {Span(window)}"
     blocked = record.blocked
     if blocked:
         text = f"{text}, {blocked:,} blocked"

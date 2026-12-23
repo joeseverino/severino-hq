@@ -429,7 +429,7 @@ class PageTests(SignedInTestCase):
             {
                 "key": key,
                 "rule": rule_of(key),
-                "status": "serious" if name == "urgent" else "attention",
+                "tone": "serious" if name == "urgent" else "attention",
                 "notice": False,
                 "url": url,
                 "subject": {"url": url},

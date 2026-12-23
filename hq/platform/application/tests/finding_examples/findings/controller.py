@@ -137,7 +137,7 @@ def published(*facts: dict):
     return held("wildcard", "tls.certificate", spec=WILDCARD, status=certificate_served(published_facts=list(facts)))
 
 
-SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
+SKIPPED = on("skipped.example.com at 10.0.0.10")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 # Portainer found by its image's label, escaped for the ssh line's double quotes.
 READER = "docker restart \\$(docker ps -q --filter label=io.portainer.server=true)"
@@ -250,7 +250,7 @@ EXAMPLES = (
                 lambda: connection("adguard", "example-adguard"),
                 held("old", seen=STALE),
                 zone("old-zone", seen=STALE),
-                raises=offering(on("example-controller", "The controller stopped reading"), REFRESH),
+                raises=offering(on("example-controller"), REFRESH),
             ),
         ),
         quiet=(
@@ -302,7 +302,7 @@ EXAMPLES = (
                 held("missed", seen=ago(hours=2)),
                 held("swept"),
                 raises=(
-                    *offering(on("missed.example.com at 10.0.0.10", "Missing from HQ's last read")),
+                    *offering(on("missed.example.com at 10.0.0.10")),
                     *offering(SKIPPED),
                 ),
             ),
@@ -311,13 +311,13 @@ EXAMPLES = (
                 box("web", ago(hours=3)),
                 box("db"),
                 listed=("db",),
-                raises=offering(on("web", "Missing from HQ's last read"), UPDATE),
+                raises=offering(on("web"), UPDATE),
             ),
             # Nor one that only says what HQ watches, so nothing is pressed.
             estate(
                 held("delivery", DELIVERY, seen=ago(hours=6), spec=DELIVERED),
                 lambda: kind_read(DELIVERY, AT),
-                raises=(on("HQ deploys", "Missing from HQ's last read"),),
+                raises=(on("HQ deploys"),),
             ),
         ),
         quiet=(
@@ -471,7 +471,7 @@ EXAMPLES = (
             estate(
                 held("missing", seen=None),
                 held("seen"),
-                raises=offering(on("missing.example.com at 10.0.0.10", "Never found")),
+                raises=offering(on("missing.example.com at 10.0.0.10")),
             ),
         ),
         quiet=(
@@ -487,9 +487,9 @@ EXAMPLES = (
         fires=(
             estate(
                 held("silent", conditions=[]),
-                raises=offering(on("silent.example.com at 10.0.0.10", "Could not be checked")),
+                raises=offering(on("silent.example.com at 10.0.0.10")),
             ),
-            replace(OUT_OF_DATE, raises=offering(on("example-wildcard", "Could not be checked"))),
+            replace(OUT_OF_DATE, raises=offering(on("example-wildcard"))),
         ),
         quiet=(HEALTHY,),
     ),

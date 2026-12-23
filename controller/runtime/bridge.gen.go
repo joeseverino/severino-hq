@@ -3626,7 +3626,7 @@ type HostService string
 // HostTailnetLockRecord Tailnet lock as the controller's own machine sees it: `tailscale lock status`, with each key it trusts to sign.
 type HostTailnetLockRecord struct {
 	Enabled       bool                `json:"enabled"`
-	LockedOut     []string            `json:"locked_out"`
+	LockedOut     []LockedOutDevice   `json:"locked_out"`
 	NodeKeySigned bool                `json:"node_key_signed"`
 	Record        string              `json:"record"`
 	Signers       []TailnetLockSigner `json:"signers"`
@@ -3851,6 +3851,12 @@ type LockedAction struct {
 	// Kind Every kind of resource or reading HQ's provider registry declares.
 	Kind   ResourceKind `json:"kind"`
 	Reason string       `json:"reason"`
+}
+
+// LockedOutDevice A device tailnet lock filters out of the tailnet.
+type LockedOutDevice struct {
+	DNSName string `json:"dns_name"`
+	NodeID  string `json:"node_id"`
 }
 
 // LoginsInput What a claimed try of the logins binds to, as it was asked for.
@@ -5290,7 +5296,7 @@ type TailscaleDNSRecord struct {
 type TailscaleDeviceApproveRoutesStatus struct {
 	AdvertisedRoutes []string `json:"advertised_routes"`
 	EnabledRoutes    []string `json:"enabled_routes"`
-	Name             string   `json:"name"`
+	NodeID           string   `json:"node_id"`
 }
 
 // TailscaleDeviceRecord One machine on the tailnet, as this machine's daemon or the API lists it. None is what neither said of it.
@@ -5338,15 +5344,18 @@ type TailscaleDeviceSpec struct {
 	// KeyExpiryDisabled Otherwise the device goes offline when its key expires.
 	KeyExpiryDisabled bool `json:"key_expiry_disabled"`
 
-	// Name The device name, as the tailnet reports it.
+	// Name The tailnet's name for the device. Nothing finds it by this.
 	Name string `json:"name"`
+
+	// NodeID Tailscale's id for the device, or its name where the tailnet reading has no id.
+	NodeID string `json:"node_id"`
 }
 
 // TailscaleDeviceStatus A device as its reconcile left it.
 type TailscaleDeviceStatus struct {
 	KeyExpires        string `json:"key_expires"`
 	KeyExpiryDisabled bool   `json:"key_expiry_disabled"`
-	Name              string `json:"name"`
+	NodeID            string `json:"node_id"`
 	Online            bool   `json:"online"`
 }
 

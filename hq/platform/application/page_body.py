@@ -3,7 +3,7 @@ stands under it. How each is drawn (``section_tags``) and which share a
 row (``arranged``) follow from what it holds, so a page says neither."""
 
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import date
 from itertools import groupby
 from statistics import median
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .adoption import WriteGap
     from .approval_review import ChangePreview
     from .asks import Ask
-    from .dashboard import QueueItem
+    from .findings.told import Told
     from .history import HistoryLine
     from .pages import PageAction
     from .path_chart import PathChart
@@ -47,6 +47,7 @@ class Band:
 
     facts: tuple[Fact, ...]
     size: Literal["regular", "large", "lead", "line"] = "regular"
+    _: KW_ONLY
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +118,7 @@ class Notice:
     title: str
     said: Said
     presses: tuple[PageAction | Ask | None, ...] = ()
+    _: KW_ONLY
     tone: Literal["warning", "info", "success", "error"] = "warning"
 
 
@@ -176,6 +178,7 @@ class Empty:
     standing on its page rather than in a section, what fills the page (``Page.remedy``)."""
 
     said: str | Absent
+    _: KW_ONLY
     why: str = ""
     remedy: Filling = None
 
@@ -188,6 +191,7 @@ class Form:
 
     of: BaseForm
     verb: str
+    _: KW_ONLY
     cancel: str = ""
     note: str = ""
     gap: WriteGap | None = None
@@ -218,6 +222,7 @@ class Confirm:
     said: tuple[Body, ...]
     press: PageAction | Ask | None
     cancel: str
+    _: KW_ONLY
     gap: WriteGap | None = None
     # The fields sent with the press, each joined to its form by its own ``form``.
     asks: BaseForm | None = None
@@ -298,6 +303,7 @@ class Section:
 
     heading: str
     body: Body | tuple[Body, ...]
+    _: KW_ONLY
     # The day it is of, after its heading or in its place, said as ``when`` says.
     moment: date | None = None
     when: Literal["", "day", "month"] = ""
@@ -320,7 +326,7 @@ class Section:
     presses: tuple[PageAction | Ask | None, ...] = ()
     # What is open about this part of the page's thing, drawn over its body;
     # None where nothing is ever filed here.
-    problems: tuple[QueueItem, ...] | None = None
+    problems: tuple[Told, ...] | None = None
     # The reading kinds whose records it lists, so a page leaves those out of
     # its Relationships rather than saying them twice.
     renders: tuple[str, ...] = ()

@@ -13,6 +13,8 @@ from typing import Any
 
 import httpx2
 
+from hq.platform.core.errors import UpstreamUnavailable
+
 from .images import DOCKER_HUB, ImageRef
 from .outside_service import Answer, OutsideService
 from .reach import public_host
@@ -32,7 +34,7 @@ _CHALLENGE = re.compile(r'(\w+)="([^"]*)"')
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
-class RegistryReadError(Exception):
+class RegistryReadError(UpstreamUnavailable):
     """The registry could not be read, in words a person can act on."""
 
 
@@ -212,7 +214,9 @@ def _get(
         token = _anonymous_token(challenge, image)
         answer = _request(f"https://{host}{path}", token, accept, method, limit)
     if not answer.response.is_success:
-        raise RegistryReadError(f"The registry returned HTTP {answer.response.status_code} for {image.name}.")
+        raise RegistryReadError(
+            f"The registry returned HTTP {answer.response.status_code} for {image.name}.", retry_at=answer.retry_at
+        )
     return ({} if method == "HEAD" else answer.json_object()), answer.response, token
 
 

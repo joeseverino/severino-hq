@@ -17,7 +17,6 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Piece
-from hq.platform.application.tone import Tally
 from hq.platform.application.ui import counted, urgencies
 from hq.platform.core import queue_table
 
@@ -81,7 +80,7 @@ class FindingsView(PageMixin, TemplateView):
                     "problem",
                 ),
             ),
-            says=Listed(*urgencies(Tally(finding.urgency for finding in raised).tones)),
+            says=Listed(*urgencies(finding.urgency for finding in raised)),
         )
 
 
@@ -96,8 +95,8 @@ def _none_found(elsewhere: int) -> Empty:
     waits = counted(elsewhere, "other thing needs you", "other things need you")
     return Empty(
         "The checks found no problems.",
-        read.sentence,
-        PageAction(waits, reverse("action_items")) if elsewhere else None,
+        why=read.sentence,
+        remedy=PageAction(waits, reverse("action_items")) if elsewhere else None,
     )
 
 
