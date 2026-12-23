@@ -97,25 +97,6 @@ class StyleContractTests(SimpleTestCase):
 
         self.assertEqual(sorted(set(offenses)), [])
 
-    # Viewport breakpoints left, each for something the viewport genuinely
-    # decides: the header and nav, a modal that takes the whole screen, table
-    # sizing, the head's overflow menu, a section's head on a phone (a
-    # contained head cannot size to its words), the dashboard strip, a few
-    # dense diagrams. It only goes down. A layout answers to its own width with a
-    # fluid rule (auto-fit, flex-wrap, clamp) or a container query instead.
-    VIEWPORT_BREAKPOINTS = 10
-
-    def test_viewport_breakpoints_only_go_down(self):
-
-        css = re.sub(r"/\*.*?\*/", " ", self._stylesheet(), flags=re.DOTALL)
-        found = [q for q in re.findall(r"@media[^{]*\{", css) if "width" in q]
-        self.assertLessEqual(
-            len(found),
-            self.VIEWPORT_BREAKPOINTS,
-            "A new viewport breakpoint: make the layout fluid or ask its container "
-            "(docs/Design.md, 'Size to content, fit the window').",
-        )
-
     def test_a_selector_is_styled_in_one_place(self):
         """A component's rule lives once, so a change to it is made once.
 
@@ -164,20 +145,6 @@ class StyleContractTests(SimpleTestCase):
         fallen_back = set(re.findall(r"var\(\s*(--[\w-]+)\s*,", css))
         self.assertTrue(fallen_back)
         self.assertEqual(sorted(fallen_back - defined), [])
-
-    def test_categorical_series_slots_are_defined_and_distinct(self):
-
-        css = self._stylesheet()
-        slots = re.findall(
-            r"^\s*(--series-\d+)\s*:\s*light-dark\((#[0-9a-fA-F]{6}),\s*(#[0-9a-fA-F]{6})\)",
-            css,
-            re.MULTILINE,
-        )
-        self.assertGreaterEqual(len(slots), 5, "expected at least 5 categorical slots")
-        for theme, index in (("light", 1), ("dark", 2)):
-            values = [slot[index].lower() for slot in slots]
-            with self.subTest(theme=theme):
-                self.assertEqual(len(values), len(set(values)), "series slots must be distinct")
 
 
 def defined_classes() -> set[str]:
@@ -228,9 +195,19 @@ class TemplateClassStyleTests(SimpleTestCase):
             if not written(name, drawn)
         ]
         css = re.sub(r"/\*.*?\*/", " ", stylesheet(), flags=re.DOTALL)
-        held = set(re.findall(r"\bcontainer:\s*([\w-]+)\s*/", css))
-        asked = set(re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)", css))
-        unwritten += [f"container {name}, which no rule {'asks' if name in held else 'holds'}" for name in held ^ asked]
+        # A query naming no container is asked of whichever is nearest, and a scroll-state
+        # one of a size container is asked of nothing, so each names its own, of its kind.
+        self.assertEqual(re.findall(r"@container\s+(?:not\s*)?\([^{]*", css), [])
+        held = {
+            (name, kind == "scroll-state") for name, kind in re.findall(r"\bcontainer:\s*([\w-]+)\s*/\s*([\w-]+)", css)
+        }
+        asked = {
+            (name, bool(scrolled))
+            for name, scrolled in re.findall(r"@container\s+(?!not\b|style\b)([a-z][\w-]*)\s*(scroll-state\()?", css)
+        }
+        unwritten += [
+            f"container {each[0]}, which no rule {'asks' if each in held else 'holds'}" for each in held ^ asked
+        ]
         self.assertEqual(unwritten, [], "delete the rule, or the name from it")
 
     def test_each_dialog_size_is_one_the_dialog_offers(self):

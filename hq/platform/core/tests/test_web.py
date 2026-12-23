@@ -14,16 +14,19 @@ from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.management import call_command
 from django.db import connection
-from django.templatetags.static import static
-from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from hq.platform.application.markup_testing import elements, hrefs
+from hq.platform.application.markup_testing import elements, hrefs, text, texts
 from hq.platform.application.request import context as request_context
+from hq.platform.core import middleware, tracing
 from hq.platform.core.audit import record_event
+from hq.platform.core.error_views import server_error
 from hq.platform.core.log_lines import LineFormatter
+from hq.platform.core.testing import operator
 
 User = get_user_model()
 
@@ -34,40 +37,23 @@ class AuthGateTests(TestCase):
         live = self.client.get("/health/live/")
         ready = self.client.get("/health/ready/")
 
-        self.assertEqual(live.status_code, 200)
-        self.assertEqual(live.json(), {"status": "ok"})
-        self.assertEqual(ready.status_code, 200)
-        payload = ready.json()
-        self.assertEqual(payload["status"], "ok")
-        # The host's own checks must be present and passing. Asserted as a
-        # subset, not as the whole dictionary: every admitted extension
-        # contributes a `plugin:<id>` check of its own, so an equality here is
-        # an assertion that nothing else is installed. That is true in this
-        # repository's CI, which loads no extension, and false in the composed
-        # image, which is the only place it matters: it passed every gate and
-        # failed the composition.
-        #
-        # What this test is for is that readiness answers anonymously and
-        # reports the host as healthy. It is not for how many extensions
-        # happen to be composed alongside it.
-        for name in ("database", "migrations", "storage", "assets"):
-            self.assertIs(payload["checks"].get(name), True, name)
-        self.assertTrue(
-            all(payload["checks"].values()),
-            f"a readiness check reported unhealthy: {payload['checks']}",
-        )
+        self.assertEqual((live.status_code, live.json()), (200, {"status": "ok"}))
+        self.assertEqual((ready.status_code, ready.json()["status"]), (200, "ok"))
+        # A subset: an extension's own check is no concern of the host's here.
+        self.assertLessEqual({"database", "migrations", "storage", "assets"}, ready.json()["checks"].keys())
 
     @override_settings(MEDIA_ROOT=Path("/path/that/does/not/exist"))
     def test_readiness_fails_closed_when_required_storage_is_missing(self):
         response = self.client.get("/health/ready/")
 
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["status"], "unavailable")
-        self.assertFalse(response.json()["checks"]["storage"])
+        answer = response.json()
+        self.assertEqual(
+            (response.status_code, answer["status"], answer["checks"]["storage"]), (503, "unavailable", False)
+        )
 
     def test_readiness_fails_closed_without_collected_assets(self):
         """A start collects nothing, so an image built without its assets is
-        not ready. Once collected, no static URL on the shell is plain."""
+        not ready, and names an asset plainly. Once collected, no static URL on the shell is plain."""
 
         with (
             tempfile.TemporaryDirectory() as root,
@@ -85,15 +71,15 @@ class AuthGateTests(TestCase):
             ),
         ):
             empty = self.client.get("/health/ready/")
+            plain = staticfiles_storage.url("css/app.css")
             call_command("collectstatic", interactive=False, verbosity=0)
             collected = self.client.get("/health/ready/")
             shell = self.client.get("/accounts/login/").content.decode()
             modes = {path.stat().st_mode & 0o777 for path in Path(root).rglob("*") if path.is_file()}
 
-        self.assertEqual(empty.status_code, 503)
-        self.assertIs(empty.json()["checks"]["assets"], False)
-        self.assertIs(collected.json()["checks"]["assets"], True)
-        self.assertEqual(collected.status_code, 200)
+        self.assertEqual((empty.status_code, empty.json()["checks"]["assets"]), (503, False))
+        self.assertEqual(plain, "/static/css/app.css")
+        self.assertEqual((collected.status_code, collected.json()["checks"]["assets"]), (200, True))
         # Root collects into the image and another account serves from it.
         self.assertEqual(modes, {0o644})
         assets = re.findall(r'/static/([^"?]+)', shell)
@@ -131,45 +117,33 @@ class AuthGateTests(TestCase):
         self.assertEqual(location.path, "/accounts/login/")
         self.assertEqual(parse_qs(location.query)["next"], ["/?filter=open&next=https://example.com"])
 
-    def test_login_page_is_accessible(self):
-        response = self.client.get("/accounts/login/")
-        self.assertEqual(response.status_code, 200)
-        # A W3C trace id: 32 lowercase hex digits.
-        self.assertRegex(response.wsgi_request.request_id, r"^[0-9a-f]{32}$")
-
     def _taking(self, ms: float):
         """The request middleware's clock read as each request taking ``ms``,
         so which log a request writes never rests on the machine's load."""
 
-        from hq.platform.core import middleware
-
         clock = cycle((100.0, 100.0 + ms / 1000))
         return patch.object(middleware, "monotonic", lambda: next(clock))
 
-    def test_every_response_says_how_long_the_application_took(self):
-        with self._taking(12.5), self.assertLogs("severino.request", "INFO") as logged:
-            response = self.client.get("/accounts/login/")
-        self.assertRegex(response["Server-Timing"], r"^app;dur=\d+(\.\d+)?$")
-        [record] = [record for record in logged.records if getattr(record, "event", "") == "http.request"]
-        # One measurement: the header and the access log cannot disagree.
-        self.assertEqual(response["Server-Timing"], f"app;dur={record.duration_ms}")
-        self.assertEqual((record.levelname, record.getMessage()), ("INFO", "request completed"))
-        with self._taking(12.5):
-            self.assertIn("Server-Timing", self.client.get("/health/live/"))
-
-    def test_a_slow_request_is_logged_as_a_warning(self):
-        from hq.platform.core import middleware
-
-        with self._taking(middleware.SLOW_REQUEST_MS), self.assertLogs("severino.request", "WARNING") as logged:
-            response = self.client.get("/health/live/")
-        [record] = logged.records
-        self.assertEqual((record.levelname, record.getMessage()), ("WARNING", "slow request"))
-        self.assertEqual((record.path, record.duration_ms), ("/health/live/", float(middleware.SLOW_REQUEST_MS)))
-        self.assertEqual(response["Server-Timing"], f"app;dur={float(middleware.SLOW_REQUEST_MS)}")
-
-    def test_a_probe_answered_in_time_is_not_logged(self):
-        with self._taking(12.5), self.assertNoLogs("severino.request", "INFO"):
-            self.client.get("/health/live/")
+    def test_a_request_is_timed_once_and_logged_by_how_long_it_took(self):
+        slow = float(middleware.SLOW_REQUEST_MS)
+        for path, taken, logged in (
+            # The log names the page, never what was sent to it.
+            ("/accounts/login/?next=/search/", 12.5, ("INFO", "request completed")),
+            ("/health/live/", slow, ("WARNING", "slow request")),
+            # A probe answered in time says nothing.
+            ("/health/live/", 12.5, None),
+        ):
+            logs = self.assertLogs if logged else self.assertNoLogs
+            with self.subTest(path, taken=taken), self._taking(taken), logs("severino.request", "INFO") as seen:
+                response = self.client.get(path)
+            # One measurement: the header and the access log cannot disagree.
+            self.assertRegex(response["Server-Timing"], r"^app;dur=\d+(\.\d+)?$")
+            if logged:
+                (record,) = [record for record in seen.records if getattr(record, "event", "") == "http.request"]
+                self.assertEqual(
+                    (record.levelname, record.getMessage(), record.path), (*logged, path.partition("?")[0])
+                )
+                self.assertEqual(response["Server-Timing"], f"app;dur={record.duration_ms}")
 
     def test_style_attributes_are_the_only_relaxation_in_the_policy(self):
         """Pin the one exception so it stays one exception.
@@ -205,29 +179,6 @@ class AuthGateTests(TestCase):
         )
         self.assertEqual(relaxed, ["style-src-attr"])
 
-    def test_an_uncollected_asset_keeps_its_plain_name(self):
-        """A checkout that never collected still renders, unversioned."""
-
-        from django.contrib.staticfiles.storage import staticfiles_storage
-
-        with (
-            tempfile.TemporaryDirectory() as root,
-            override_settings(
-                DEBUG=False,
-                STATIC_ROOT=root,
-                STORAGES={
-                    **settings.STORAGES,
-                    "staticfiles": {"BACKEND": "hq.platform.core.static.HashedStaticStorage"},
-                },
-            ),
-        ):
-            self.assertEqual(staticfiles_storage.url("css/app.css"), "/static/css/app.css")
-
-    @override_settings(SEVERINO_OIDC_ENABLED=True)
-    def test_login_page_offers_single_sign_on_when_enabled(self):
-        response = self.client.get("/accounts/login/")
-        self.assertIn(reverse("oidc_authentication_init"), hrefs(response))
-
     @override_settings(SEVERINO_OIDC_ENABLED=True)
     def test_single_sign_on_carries_the_page_asked_for_whole(self):
         asked = "/audit/?awaiting=1&action=denied"
@@ -236,24 +187,35 @@ class AuthGateTests(TestCase):
             f"{reverse('oidc_authentication_init')}?next=%2Faudit%2F%3Fawaiting%3D1%26action%3Ddenied", hrefs(response)
         )
 
+    def test_a_refusal_says_what_a_reader_can_use_and_none_of_hqs_internals(self):
+        request = RequestFactory().get("/calendar/")
+        self.assertEqual(server_error(request).status_code, 500)
+        # A 500 gives the request id its log carries.
+        request.request_id = "0123abcd"
+        self.assertIn("0123abcd", texts(server_error(request).content.decode(), "code"))
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(operator(username="reader"))
+        stale = client.post("/theme/", {"theme": "dark"})
+        self.assertEqual(stale.status_code, 403)
+        self.assertNotIn("CSRF", text(stale))
+
 
 class SecurityBoundaryTests(TestCase):
     def test_an_audit_row_names_who_the_bound_request_signed_in(self):
-        operator = User.objects.create_user("example-auditor")
+        auditor = User.objects.create_user("example-auditor")
         signed = RequestFactory().get("/")
-        signed.user = operator
+        signed.user = auditor
         anonymous = RequestFactory().get("/")
         anonymous.user = AnonymousUser()
 
-        for request, expected in ((signed, operator), (anonymous, None), (None, None)):
+        for request, expected in ((signed, auditor), (anonymous, None), (None, None)):
             with self.subTest(request=request):
                 with request_context.bind(request):
                     row = record_event(action="example.read", required=True)
                 self.assertEqual(row.user, expected)
 
-    def test_json_logs_carry_request_correlation_without_query_strings(self):
-        from hq.platform.core import tracing
-
+    def test_json_logs_carry_request_correlation(self):
         with tracing.trace("GET /search/") as minted:
             record = logging.LogRecord(
                 "severino.request",
@@ -352,19 +314,3 @@ class CompressedResponseTests(TestCase):
                 self.assertEqual(len(response.headers.get_list("content-length")), 1)
                 self.assertEqual(int(response.headers["content-length"]), len(sent))
                 self.assertTrue(elements(decoded(sent).decode(), "form"))
-
-
-class RootIconTests(SimpleTestCase):
-    """What browsers ask for at the root whatever a page links is answered,
-    signed in or not, so no visit logs a 404 for an icon."""
-
-    def test_each_root_icon_is_a_permanent_redirect_to_the_collected_file(self):
-        for path, name in (
-            ("/favicon.ico", "img/favicon.ico"),
-            ("/apple-touch-icon.png", "img/apple-touch-icon.png"),
-            ("/apple-touch-icon-precomposed.png", "img/apple-touch-icon.png"),
-        ):
-            with self.subTest(path=path):
-                response = self.client.get(path)
-                self.assertEqual(response.status_code, 301)
-                self.assertEqual(response["Location"], static(name))

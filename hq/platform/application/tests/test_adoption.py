@@ -17,7 +17,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import connection, declare, managing_everything, operator
 
 from .. import adoption
-from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, unmanaged, unmanaged_services
+from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, manages_through, unmanaged, unmanaged_services
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..infrastructure import ResourceState, managed, resolved_spec, resource_health
 from ..inventory import record_inventory
@@ -61,6 +61,10 @@ def held():
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class AdoptionTests(TestCase):
+    def test_a_kind_no_provider_declares_is_managed_through_nothing(self):
+        manages = ProviderConnection(provider="cloudflare_api", connection_ref="example-a", manages=True)
+        self.assertFalse(manages_through([manages])("example.unknown"))
+
     def test_a_sweep_adopts_only_through_a_connection_that_manages(self):
         declared_zone = ("example-com", ZONE_KIND, {"zone": "example.com"})
         for case, connections, declared, adopted in (

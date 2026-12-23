@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 from django.utils.html import strip_tags
 
 from hq.platform.application.markup_testing import select, texts
+from hq.platform.application.ui import measured
 from hq.platform.core.templatetags.value_tags import cell_line, code_spans, readout
 
 # Words a page gives, drawn as markup only where a filter fails to escape them.
@@ -54,36 +55,25 @@ class CodeInASentenceTests(SimpleTestCase):
 
 
 class MeasuredTests(SimpleTestCase):
-    def test_a_figure_is_rounded_half_away_from_zero_and_zero_carries_no_sign(self):
-        from hq.platform.application.ui import measured
-
+    def test_a_figure_is_rounded_half_away_from_zero_the_same_in_python_and_a_template(self):
         for value, unit, places, written in (
             (3.5712, "mi", 2, "3.57 mi"),
             # Half away from zero, as floatformat rounds, never to the even digit.
             (2.675, "mi", 2, "2.68 mi"),
             (1234.5, "lb", 0, "1,235 lb"),
+            (Decimal("1234.50"), "ft", None, "1,234.50 ft"),
             # A negative count gives decimals only to a figure that is not whole.
             (2.0, "CPUs", -2, "2 CPUs"),
             (2.5, "CPUs", -2, "2.50 CPUs"),
+            # Zero carries no sign.
             (0, "mi", 1, "0.0 mi"),
             (-0.04, "min", 1, "0.0 min"),
             (-0.04, "mi", -1, "0.0 mi"),
         ):
-            with self.subTest(value=value, unit=unit, places=places):
-                self.assertEqual(measured(value, unit, places), written)
-
-    def test_python_and_the_template_write_one_figure(self):
-        from hq_sdk.ui import measured
-
-        for value, unit, places in (
-            (4.256, "mi", 2),
-            (Decimal("1234.50"), "ft", None),
-            (0, "s", None),
-            (2.675, "mi", 2),
-        ):
-            with self.subTest(value=value):
-                argument = unit if places is None else f"{unit},{places}"
-                self.assertEqual(
-                    drawn("{{ x|measured:unit }}", x=value, unit=argument),
-                    measured(value, unit, places),
-                )
+            argument = unit if places is None else f"{unit},{places}"
+            for by, said in (
+                ("python", measured(value, unit, places)),
+                ("template", drawn("{{ x|measured:unit }}", x=value, unit=argument)),
+            ):
+                with self.subTest(value=value, unit=unit, places=places, by=by):
+                    self.assertEqual(said, written)

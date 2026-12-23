@@ -376,7 +376,8 @@ DATA_TABLE = Part(
     held back holds no control, which a copy would draw twice: the region refuses one, so a button
     stands in place or moves whole (`row-below`). A row's open line a script adds is
     `{% open_line %}`. *Gates:* the byte budgets `ROW_BYTES` and `CHROME_BYTES`
-    (`test_table_once.py`), and `test_a_cell_held_back_holds_no_control` (`test_part_refusals.py`).
+    (`test_table_contract.py`), and `test_a_table_names_the_cell_or_the_value_it_cannot_draw`
+    (`test_part_refusals.py`).
 
     - A `row-below` block, which the row's line never shows, and the row's editor are moved into a
       line the server draws after the row (`tr.row-detail`, `drawn_tables`), shown while the

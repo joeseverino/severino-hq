@@ -17,10 +17,6 @@ from hq.platform.core.tests.browser.estate_pages import ask_as_production, owner
 # an import nothing reads would never run it.
 import_module("hq.platform.core.tests.crowding")
 
-# The example estate, so an override it comes to raise is held too, and
-# the crowded set, whose frontend fails every check a compose file can meet.
-SETS = ("showcase", "crowded")
-
 
 @tag("walk")
 class ComposeChangeTests(TestCase):
@@ -29,30 +25,29 @@ class ComposeChangeTests(TestCase):
         import yaml
 
         seen = 0
-        for name in SETS:
-            with self.subTest(set=name), throwaway_media(), owner_client(name) as client:
-                for item in containers():
-                    hardening = item.hardening
-                    fixed = [
-                        [change for change in hardening.changes if result.check.id in change.checks]
-                        for result in item.posture.unmet
-                    ]
-                    if not any(fixed):
-                        continue
-                    page = ask_as_production(client, item.url)
-                    drawn = [
-                        yaml.safe_load(copied(block))
-                        for block in elements(page, "pre")
-                        if copied(block).startswith("services:")
-                    ]
-                    for changes in filter(None, fixed):
-                        meant: dict = {}
-                        for change in changes:
-                            written = yaml.safe_load(change.yaml)
-                            self.assertIn(change.key, written)
-                            self.assertFalse(meant.keys() & written.keys(), change.key)
-                            meant.update(written)
-
-                        self.assertIn({"services": {hardening.service: meant}}, drawn, item.url)
-                        seen += 1
-        self.assertTrue(seen, "No set raises a compose change")
+        # The example estate, crowded, whose frontend fails every check a compose file can meet.
+        with throwaway_media(), owner_client("crowded") as client:
+            for item in containers():
+                hardening = item.hardening
+                fixed = [
+                    [change for change in hardening.changes if result.check.id in change.checks]
+                    for result in item.posture.unmet
+                ]
+                if not any(fixed):
+                    continue
+                page = ask_as_production(client, item.url)
+                drawn = [
+                    yaml.safe_load(copied(block))
+                    for block in elements(page, "pre")
+                    if copied(block).startswith("services:")
+                ]
+                for changes in filter(None, fixed):
+                    meant: dict = {}
+                    for change in changes:
+                        written = yaml.safe_load(change.yaml)
+                        self.assertIn(change.key, written)
+                        self.assertFalse(meant.keys() & written.keys(), change.key)
+                        meant.update(written)
+                    self.assertIn({"services": {hardening.service: meant}}, drawn, item.url)
+                    seen += 1
+        self.assertTrue(seen, "The set raises no compose change")

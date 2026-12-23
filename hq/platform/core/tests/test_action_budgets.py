@@ -47,8 +47,11 @@ class ActionBudgetTests(TestCase):
 class AnswersBeforeTheWorkTests(TestCase):
     """The request has answered while the work it asked for is still to do."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.seeded = seed(SMALL)
+
     def setUp(self):
-        self.seeded = seed(SMALL)
         self.client = Client(headers=SCRIPT)
         self.client.force_login(self.seeded.user)
         self.exercised = actions(self.seeded)

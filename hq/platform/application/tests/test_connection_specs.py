@@ -146,7 +146,7 @@ class ConnectionExecutionTests(TestCase):
     def test_a_command_about_another_resources_records_is_never_aimed_at_the_connection(self):
         # A project command offered beside a bank connection: the bank's id is
         # no project's slug, so the link opens the form that chooses one.
-        # (A command about the connection itself: test_refused_links.)
+        # (A command about the connection itself: test_outbound_work.)
         base = _finance_spec()
         # Neither the ability nor the instance says what proves it, so HQ's own grant alone offers it.
         ability = replace(base.abilities[0], capability="project.update", required_scopes=())

@@ -10,7 +10,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, CURRENT, KIND
 from hq.platform.application.markup_testing import all_elements, select, texts
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import declare, managing_everything, operator
 from hq_sdk.testing import plain
 
 from ..entity_links import entity_link, record_name
@@ -62,13 +62,12 @@ class RecordNameTests(TestCase):
             ),
             # A unit named for a path is said with its escapes read back.
             ("host.unit", {"unit": "run-example\\x2dsecrets.mount"}, "run-example-secrets.mount"),
+            # What cannot be read keeps its key.
+            ("npm.proxy_host", {"domain_names": 7}, "the-key"),
+            ("unknown.kind", {}, "the-key"),
         ):
             with self.subTest(kind=kind):
                 self.assertEqual(record_name(kind, spec, "the-key"), name)
-
-    def test_a_spec_that_cannot_be_read_keeps_its_key(self):
-        self.assertEqual(record_name("npm.proxy_host", {"domain_names": 7}, "the-key"), "the-key")
-        self.assertEqual(record_name("unknown.kind", {}, "the-key"), "the-key")
 
     def test_the_link_builder_shows_the_name_and_keeps_the_key(self):
         rewrite()
@@ -86,39 +85,20 @@ class RecordNameTests(TestCase):
 
 class RecordPageTests(TestCase):
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
         managing_everything()
         rewrite(conditions=READY, last_observed_at=timezone.now())
         operator(self.client)
 
-    def test_the_page_is_titled_by_the_name_and_says_each_setting_once(self):
-        response = self.client.get(reverse("control_plane:detail", args=["app-dns"]))
-
-        self.assertTrue(texts(response, "title")[0].startswith("app.example.com at 192.0.2.10"))
-        # Its two settings are its name and its readout, so nothing is left to repeat.
-        self.assertNotContains(response, "Other settings")
-        self.assertTrue(select(response, "data-record-status", "working"))
-
-    def test_a_setting_its_readout_states_in_other_words_is_said_once(self):
+    def test_a_setting_its_name_or_its_readout_states_is_said_once(self):
         spec = {"zone": "example.com", "name": "www.example.com", "record_type": "A", "content": "203.0.113.10"}
         declare("www-dns", "cloudflare.dns_record", spec)
 
+        whole = self.client.get(reverse("control_plane:detail", args=["app-dns"]))
         response = self.client.get(reverse("control_plane:detail", args=["www-dns"]))
 
+        self.assertNotContains(whole, "Other settings")
         # The readout says "A 203.0.113.10"; no setting says the address again.
         self.assertEqual(len([value for value in texts(response, "dd") if "203.0.113.10" in value]), 1)
-
-    def test_the_list_names_it_and_gives_one_state(self):
-        response = self.client.get(reverse("control_plane:list"))
-        page = all_elements(response)
-        (name,) = [element for element in page if element.attrs.get("title") == "app-dns"]
-        row = next(outer for outer in reversed(name.ancestors) if outer.tag == "tr")
-        cells = [element for element in page if any(outer is row for outer in element.ancestors)]
-
-        self.assertEqual(name.words, "app.example.com at 192.0.2.10")
-        self.assertEqual(len([cell for cell in cells if "pill" in cell.classes]), 1)
-        self.assertIn("Working", row.words)
 
     def test_what_each_state_means_is_said_beside_it_in_its_tone(self):
         """The sentence is the state's own, so it stands under the title
@@ -168,17 +148,10 @@ class RecordPageTests(TestCase):
 
         self.assertEqual((link.label, link.identity), ("192.0.2.10", "app-dns"))
 
-
-class RecordStatusTests(TestCase):
-    def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
-        managing_everything()
-        self.now = timezone.now()
-
     def test_a_change_made_outside_hq_says_since_when_and_the_two_ways_out(self):
-        since = (self.now - timedelta(minutes=4)).isoformat()
+        since = (timezone.now() - timedelta(minutes=4)).isoformat()
         drifted = rewrite(
+            "changed-dns",
             conditions=[
                 {
                     "type": "Drifted",
@@ -187,7 +160,7 @@ class RecordStatusTests(TestCase):
                     "since": since,
                     "message": "Points at is now 192.0.2.99. HQ set it to 192.0.2.10.",
                 }
-            ]
+            ],
         )
 
         status = record_status(drifted)
@@ -201,8 +174,6 @@ class ReportedFieldTests(TestCase):
     """A field holding the thing's own report is a problem in its words, never drift."""
 
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
-
         managing_everything()
         self.spec = {
             "repository": "example/host",
@@ -230,7 +201,7 @@ class ReportedFieldTests(TestCase):
         confirm_observed({KIND: {"ok": True, "records": [{**self.spec, "production": production, "extensions": []}]}})
         self.resource.refresh_from_db()
 
-    def test_what_it_reports_is_the_problem_in_its_own_words(self):
+    def test_what_it_reports_is_the_problem_in_its_own_words_and_nothing_offers_to_undo_it(self):
         self.read(self.behind)
 
         (condition,) = self.resource.conditions
@@ -239,13 +210,8 @@ class ReportedFieldTests(TestCase):
         # Its state is what the same read said.
         self.assertEqual(self.resource.status["production"], self.behind)
 
-    def test_the_page_shows_one_status_and_nothing_that_cannot_deploy(self):
-        self.read(self.behind)
-
         response = self.client.get(reverse("control_plane:detail", args=["delivery"]))
-        page = response.content.decode()
-
-        self.assertEqual(page.count("data-record-status="), 1)
+        self.assertEqual(len(select(response, "data-record-status")), 1)
         self.assertTrue(select(response, "data-record-status", "degraded"))
         self.assertIn("Deploy run 9 finished without deploying it.", plain(response.content))
         for dead_end in (
@@ -256,8 +222,7 @@ class ReportedFieldTests(TestCase):
             "Changed outside HQ",
         ):
             self.assertNotContains(response, dead_end)
-        self.assertContains(response, "Open deploy on GitHub")
-        self.assertContains(response, "https://github.com/example/host/actions")
+        self.assertIn("https://github.com/example/host/actions", response.content.decode())
 
 
 class HistoryShowsChangesTests(TestCase):
@@ -297,27 +262,21 @@ class HistoryShowsChangesTests(TestCase):
     def listed(self) -> list[str]:
         return [summary["headline"] for summary in resource_history(self.resource)]
 
-    def test_a_check_that_keeps_finding_the_same_thing_is_one_row(self):
+    def test_a_check_that_keeps_finding_the_same_thing_is_one_row_and_a_failure_or_an_ask_its_own(self):
         for _minute in range(30):
             self.ran("Unchanged.")
         self.ran("Not deployed.", condition="Degraded", reason="NotDelivered")
         for _minute in range(30):
             self.ran("Unchanged.")
-
         self.assertEqual(self.listed(), ["Unchanged.", "Not deployed.", "Unchanged."])
 
-    def test_what_a_person_asked_for_is_always_listed(self):
+        OperationRequest.objects.all().delete()
         self.ran("Unchanged.")
-        self.ran("Unchanged.", by="web")
-        self.ran("Unchanged.", by="web")
-
-        self.assertEqual(len(self.listed()), 3)
-
-    def test_a_failure_is_always_listed(self):
-        self.ran("It was refused.", state=OperationRequest.State.FAILED)
-        self.ran("It was refused.", state=OperationRequest.State.FAILED)
-
-        self.assertEqual(len(self.listed()), 2)
+        for _again in range(2):
+            self.ran("Unchanged.", by="web")
+        for _again in range(2):
+            self.ran("It was refused.", state=OperationRequest.State.FAILED)
+        self.assertEqual(len(self.listed()), 5)
 
     def test_a_run_that_found_a_problem_never_reads_as_done(self):
         self.ran("Deploy reported.", condition="Degraded", reason="NotDelivered")

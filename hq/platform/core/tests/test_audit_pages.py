@@ -15,26 +15,22 @@ from hq.platform.core.testing import SignedInTestCase
 class AuditDetailPageTests(SignedInTestCase):
     """Every row leads somewhere, and what it leads to answers the question."""
 
-    def test_an_event_links_to_the_rest_of_its_operation(self):
-        # The point of operation_id: one action touching several rows is one
-        # thing that happened, not four events that share a timestamp.
-        with operation_context(interface="cli", actor="op", operation="test.bulk", operation_id="op-1"):
-            Project.objects.create(name="One", status=Project.Status.IDEA)
-            Project.objects.create(name="Two", status=Project.Status.IDEA)
-        event, other = AuditLog.objects.filter(operation_id="op-1")
+    def test_an_event_links_to_the_rest_of_its_operation_and_one_alone_lists_none(self):
+        # One action touching several rows is one thing that happened, not
+        # events that share a timestamp.
+        for operation, names in (("op-1", ("One", "Two")), ("op-alone", ("Alone",))):
+            with operation_context(interface="cli", actor="op", operation="test.bulk", operation_id=operation):
+                for name in names:
+                    Project.objects.create(name=name, status=Project.Status.IDEA)
+            event, *others = AuditLog.objects.filter(operation_id=operation)
 
-        page = self.client.get(reverse("core:audit_detail", args=[event.pk]))
+            page = self.client.get(reverse("core:audit_detail", args=[event.pk]))
 
-        self.assertIn(reverse("core:audit_detail", args=[other.pk]), hrefs(page))
-
-    def test_an_entry_alone_in_its_operation_lists_no_others(self):
-        with operation_context(interface="cli", actor="op", operation="test.one", operation_id="op-alone"):
-            Project.objects.create(name="Alone", status=Project.Status.IDEA)
-        (event,) = AuditLog.objects.filter(operation_id="op-alone")
-
-        page = self.client.get(reverse("core:audit_detail", args=[event.pk]))
-
-        self.assertEqual(select(page, "id", "other-entries"), [])
+            with self.subTest(operation):
+                self.assertEqual(bool(select(page, "id", "other-entries")), bool(others))
+                self.assertLessEqual(
+                    {reverse("core:audit_detail", args=[other.pk]) for other in others}, {*hrefs(page)}
+                )
 
     def test_a_row_whose_record_is_gone_or_unreadable_names_none(self):
         label = audited_labels()[ManagedResource]

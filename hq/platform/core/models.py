@@ -461,7 +461,8 @@ class LinkedAccount(models.Model):
 
     @override
     def __str__(self) -> str:
-        return f"{self.login} on {self.provider}"
+        # A sign-in's login is a digest, so the person names every row.
+        return f"{self.user.get_username()} on {self.provider}"
 
 
 class PersonRole(models.Model):

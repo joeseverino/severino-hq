@@ -13,7 +13,6 @@ from hq.platform.application.linked import Linked
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row
 from hq.platform.application.ui import line_chart
-from hq.platform.core.part_examples.charts import ACTIVITY_CALENDAR_STATES
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
 from hq.platform.core.test_runner import browser_engine
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -23,9 +22,6 @@ from tools import demo_pages
 from tools.browser.gate import add_css, tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.overlaps import OVERLAPPING_TEXT
-from tools.browser.probes.parts import (
-    WRAPPED,
-)
 from tools.browser.probes.settle import (
     FONTS_READY,
     KEPT_SELECTORS,
@@ -332,21 +328,6 @@ class ComponentLayoutTests(LayoutBrowserTests):
                     self.assertGreater(label[1], first_line[0])
                 else:
                     self.assertLessEqual(label[1], first_line[0])
-
-    def test_a_calendars_count_of_planned_days_kept_keeps_its_line_beside_its_legend(self):
-        """A legend of three kinds and the missed mark, as a training calendar
-        draws it, leaves its count whole on a line at every width."""
-
-        kinds = ACTIVITY_CALENDAR_STATES["kinds"].given()
-        self.pages = {
-            **self.pages,
-            "calendar-probe": probe(render_to_string("partials/_activity_calendar.html", kinds)),
-        }
-        for width in (NARROWEST, *WIDTHS):
-            with self.subTest(width=width):
-                self.open("calendar-probe", width)
-                self.assertTrue(self.page.locator(self.css(SELECTORS["one_line"])).is_visible())
-                self.assertEqual(self.page.evaluate(WRAPPED, self.css(SELECTORS["one_line"])), [])
 
     def test_a_chart_tab_shows_which_is_chosen_and_where_the_keyboard_is(self):
         """With no script, the chosen tab is drawn apart from the others and

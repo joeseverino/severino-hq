@@ -694,9 +694,8 @@ slotted(
         (`page.css`): one too long for the room beside it moves whole to the next line, and one too long
         for a phone is shortened where it is declared. Words that carry data (the permissions a change
         needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
-        target asks for its area with `hit=True`. *Gate:*
-        `test_a_controls_label_keeps_its_line_from_the_button_rule_alone`, and the
-        `action-intent-names-no-value` ast-grep rule.
+        target asks for its area with `hit=True`. *Gates:* `one line` in the
+        layout survey, and the `action-intent-names-no-value` ast-grep rule.
         """,
         about=(
             "Every control that looks like a button: a link, a post through the page's one shared form, its "

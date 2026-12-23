@@ -173,9 +173,8 @@ card or section it sits in: no text stops at a reading measure (`lint:css`
 refuses a measure token and a width cap in `ch`). Never make an element holding buttons a size container: Chrome
 restyles its contents once the container is measured and runs their
 transitions from nothing, so every button fades in on load.
-*Gates:* the overflow sweep at a phone's width (402), 820 and 1360
-(`WIDTHS` in `tools/browser/widths.py`);
-`test_viewport_breakpoints_only_go_down`, a ceiling that only falls.
+*Gate:* the overflow sweep at a phone's width (402), 820 and 1360
+(`WIDTHS` in `tools/browser/widths.py`).
 
 Text is cut in one sheet, `css/app/cuts.css`, in one of two ways that each
 show the reader there is more: on its line with an ellipsis, or at its last
@@ -448,7 +447,7 @@ focusable, never a link or a form, drawn by the ask part: wherever it stands
 (a head, its menu, a step's line, a cell) its word ("Blocked") stands after it
 and opens the reason as a panel, never a title alone. The reason is said
 there once: no page draws it again as a line, a paragraph or a control.
-*Gates:* `hq/platform/application/tests/test_refused_links.py`; the survey's
+*Gates:* `hq/platform/application/tests/test_outbound_work.py`; the survey's
 `refused presses saying why`.
 
 **A frame is filled.** A frame across the page is filled by what it holds,

@@ -19,97 +19,50 @@ from hq.platform.core.plugin_validation import _closes_by_hand, sentence_closes
 
 
 class SentenceEndRuleTests(SimpleTestCase):
-    """The rule over fixtures: what it refuses, and what it leaves bare."""
-
-    def _found(self, source: str) -> list[str]:
-        return [value for _line, value in _closes_by_hand(ast.parse(source))]
-
-    def test_a_sentence_closing_on_a_value_is_refused(self):
-        self.assertEqual(self._found('detail = f"Renews itself through {registrar}."'), ["registrar"])
-        self.assertEqual(
-            self._found("detail = f\"Renews at {registrar or 'its registrar'}.\""), ["registrar or 'its registrar'"]
-        )
-
-    def test_a_sentence_ending_inside_the_text_is_refused(self):
-        self.assertEqual(self._found('body = f"Issued by {issuer}. It renews itself."'), ["issuer"])
-
-    def test_a_dot_inside_a_name_is_no_sentence_end(self):
-        self.assertEqual(self._found('a = f"{host}.{zone}"\nb = f"{name}.json"\nc = name.removeprefix(f"{noun}.")'), [])
-        self.assertEqual(self._found('d = destination.name + ".part"\ne = stem + f".{suffix}"'), [])
-
-    def test_a_period_before_a_value_that_opens_a_sentence_is_refused(self):
-        self.assertEqual(
-            self._found("""body = f"Running as {where}.{f' Fixed in {fixed}' if fixed else ''}\""""), ["where"]
-        )
-
-    def test_a_period_added_after_the_value_is_refused(self):
-        self.assertEqual(
-            self._found('body = f"Runs {running}" + (f". {stage}." if stage else ".")'), ["running", "stage"]
-        )
-        self.assertEqual(self._found('body = "Through " + registrar + "."'), ["registrar"])
-
-    def test_a_format_template_closing_on_a_field_is_refused(self):
-        self.assertEqual(self._found('created_message = "Expense saved: {target}."'), ["Expense saved: {target}."])
-
-    def test_ended_closes_it(self):
-        self.assertEqual(self._found('detail = ended(f"Renews itself through {registrar}")'), [])
-
-    def test_hq_own_words_stay_bare(self):
-        source = "\n".join(
-            (
-                'a = f"From readings {when(read_at)}."',
-                'b = f"Plugin {name!r}."',
-                'c = f"{share:.0%}."',
-                'd = f"Then press {CHECK_AGAIN}."',
-                'e = f"Then press {CONTROLLER_REFRESH.words()}."',
-                "f = f\"It is {'due' if due else 'not due'}.\"",
-            )
-        )
-        self.assertEqual(self._found(source), [])
-
-    def test_an_exception_and_markup_are_left_out(self):
-        source = "\n".join(
-            (
-                'raise ValueError(f"Unknown kind {kind}.")',
-                'html = format_html("From {}.", link)',
-            )
-        )
-        self.assertEqual(self._found(source), [])
+    def test_a_sentence_closing_on_a_value_is_refused_and_every_other_end_left_bare(self):
+        for source, found in (
+            ('detail = f"Renews itself through {registrar}."', ["registrar"]),
+            ("detail = f\"Renews at {registrar or 'its registrar'}.\"", ["registrar or 'its registrar'"]),
+            ('body = f"Issued by {issuer}. It renews itself."', ["issuer"]),
+            ("""body = f"Running as {where}.{f' Fixed in {fixed}' if fixed else ''}\"""", ["where"]),
+            ('body = f"Runs {running}" + (f". {stage}." if stage else ".")', ["running", "stage"]),
+            ('body = "Through " + registrar + "."', ["registrar"]),
+            ('created_message = "Expense saved: {target}."', ["Expense saved: {target}."]),
+            ('detail = ended(f"Renews itself through {registrar}")', []),
+            # A dot inside a name ends no sentence.
+            ('a = f"{host}.{zone}"\nb = f"{name}.json"\nc = name.removeprefix(f"{noun}.")', []),
+            ('d = destination.name + ".part"\ne = stem + f".{suffix}"', []),
+            # HQ's own words close bare.
+            ('a = f"From readings {when(read_at)}."\nb = f"Plugin {name!r}."\nc = f"{share:.0%}."', []),
+            ('d = f"Then press {CHECK_AGAIN}."\ne = f"Then press {CONTROLLER_REFRESH.words()}."', []),
+            ("f = f\"It is {'due' if due else 'not due'}.\"", []),
+            # An exception and markup are no page's sentence.
+            ('raise ValueError(f"Unknown kind {kind}.")\nhtml = format_html("From {}.", link)', []),
+        ):
+            with self.subTest(source):
+                self.assertEqual([value for _line, value in _closes_by_hand(ast.parse(source))], found)
 
 
 class ExtensionSentenceTests(SimpleTestCase):
     """An extension's tree is read by the same rule, where ``ended`` reaches it."""
 
-    def _tree(self, directory: str, files: dict[str, str]) -> Path:
-        root = Path(directory)
-        for name, source in files.items():
-            (root / name).parent.mkdir(parents=True, exist_ok=True)
-            (root / name).write_text(source, encoding="utf-8")
-        return root
-
     def test_a_sentence_closed_by_hand_is_found_where_page_text_is_built(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = self._tree(
-                directory,
-                {
-                    "example/views.py": 'detail = f"Logged by {device}."\nkept = ended(f"Logged by {device}")\n',
-                    "example/tests/test_views.py": 'expected = f"Logged by {device}."\n',
-                    "example/management/commands/load.py": 'said = f"Loaded {path}."\n',
-                },
-            )
+            root = Path(directory)
+            for name, source in {
+                "example/views.py": 'detail = f"Logged by {device}."\nkept = ended(f"Logged by {device}")\n',
+                "example/tests/test_views.py": 'expected = f"Logged by {device}."\n',
+                "example/management/commands/load.py": 'said = f"Loaded {path}."\n',
+            }.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(source, encoding="utf-8")
 
             self.assertEqual(sentence_closes(root), ["example/views.py:1: device"])
             # Handed modules, as the host's gate hands those a change touched, it reads those alone.
             self.assertEqual(
                 sentence_closes(root, root / "example/tests", root / "example/management/commands/load.py"), []
             )
-
-    def test_the_plugin_check_refuses_a_tree_that_closes_one_by_hand(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = self._tree(directory, {"example/views.py": 'detail = f"Logged by {device}."\n'})
             said = io.StringIO()
             with redirect_stdout(said), patch("sys.argv", ["hq.platform.core.plugin_validation", str(root)]):
-                status = validation.main()
-
-        self.assertEqual(status, 1)
-        self.assertIn("example/views.py:1: device", said.getvalue())
+                self.assertEqual(validation.main(), 1)
+            self.assertIn("example/views.py:1: device", said.getvalue())

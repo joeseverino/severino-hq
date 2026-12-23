@@ -9,9 +9,7 @@ import json
 import subprocess
 import sys
 
-from django.conf import settings
 from django.test import SimpleTestCase
-from django.urls import Resolver404, resolve
 
 from hq.config.devtools import DEBUG_TOOLBAR_APP, DEBUG_TOOLBAR_MIDDLEWARE, TRUSTED_TYPES_DIRECTIVES
 from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
@@ -55,37 +53,19 @@ def load_settings(**env: str) -> dict:
 
 
 class ProductionSettingsTests(SimpleTestCase):
-    def assert_off(self, loaded):
-        self.assertFalse(loaded["enabled"])
-        self.assertFalse(loaded["app"])
-        self.assertFalse(loaded["middleware"])
-        self.assertLessEqual(TRUSTED_TYPES_DIRECTIVES, set(loaded["csp"]))
-
-    def test_debug_off_never_installs_it_even_when_asked(self):
-        self.assert_off(load_settings(DJANGO_DEBUG="0", SEVERINO_DEBUG_TOOLBAR="1"))
-
-    def test_debug_on_without_the_flag_leaves_it_off(self):
-        self.assert_off(load_settings(DJANGO_DEBUG="1"))
-
-    def test_an_unrecognized_flag_value_leaves_it_off(self):
-        self.assert_off(load_settings(DJANGO_DEBUG="1", SEVERINO_DEBUG_TOOLBAR="maybe"))
-
-    def test_debug_and_the_flag_install_it_only_where_it_is_importable(self):
-        loaded = load_settings(DJANGO_DEBUG="1", SEVERINO_DEBUG_TOOLBAR="1")
-        if not INSTALLED:
-            # The host image: asked for, and still absent.
-            self.assert_off(loaded)
-            return
-        self.assertTrue(loaded["enabled"])
-        self.assertTrue(loaded["app"])
-        self.assertTrue(loaded["middleware"])
-        self.assertFalse(TRUSTED_TYPES_DIRECTIVES & set(loaded["csp"]))
-        self.assertIn("script-src", loaded["csp"])
-        self.assertEqual(loaded["internal_ips"], ["127.0.0.1", "::1"])
-
-    def test_the_suite_runs_without_it(self):
-        self.assertFalse(settings.SEVERINO_DEBUG_TOOLBAR)
-        self.assertNotIn(DEBUG_TOOLBAR_APP, settings.INSTALLED_APPS)
-        self.assertNotIn(DEBUG_TOOLBAR_MIDDLEWARE, settings.MIDDLEWARE)
-        with self.assertRaises(Resolver404):
-            resolve("/__debug__/render_panel/")
+    def test_it_is_installed_only_with_debug_and_the_flag_where_it_is_importable(self):
+        for debug, flag, installed in (
+            ("0", {"SEVERINO_DEBUG_TOOLBAR": "1"}, False),
+            ("1", {}, False),
+            ("1", {"SEVERINO_DEBUG_TOOLBAR": "maybe"}, False),
+            # The host image has none: asked for, and still absent.
+            ("1", {"SEVERINO_DEBUG_TOOLBAR": "1"}, INSTALLED),
+        ):
+            with self.subTest(debug=debug, **flag):
+                loaded = load_settings(DJANGO_DEBUG=debug, **flag)
+                self.assertEqual({loaded["enabled"], loaded["app"], loaded["middleware"]}, {installed})
+                self.assertIn("script-src", loaded["csp"])
+                self.assertEqual(
+                    TRUSTED_TYPES_DIRECTIVES & set(loaded["csp"]), set() if installed else TRUSTED_TYPES_DIRECTIVES
+                )
+                self.assertEqual(loaded["internal_ips"], ["127.0.0.1", "::1"] if installed else [])

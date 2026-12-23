@@ -5,13 +5,17 @@ from copy import copy
 
 from django.test import SimpleTestCase, override_settings
 
+from hq.platform.core.testing import render
+
 from ..card_items import Answer
-from ..display_words import in_words
+from ..display_words import Code, in_words
 from ..findings.model import Finding
 from ..labels import as_later, capfirst, dotted, lower_first, prose, say
+from ..markup_testing import text
 from ..payload_words import changed_words, value_words
 from ..quoted import Quoted
 from ..service_context import Cell
+from ..status_pill import status_pill
 from ..tone import Phrase, Tone
 from ..ui import ended, unended
 
@@ -30,16 +34,16 @@ class InWordsTests(SimpleTestCase):
 
         markup = 'title="example"'
         steps = (
-            lambda text: text,
+            lambda said: said,
             ended,
             unended,
             capfirst,
             lower_first,
             as_later,
-            lambda text: say(t"Beside {text}"),
-            lambda text: prose(text, "and more"),
-            lambda text: str(dotted(text, "more")),
-            lambda text: pickle.loads(pickle.dumps(text)),
+            lambda said: say(t"Beside {said}"),
+            lambda said: prose(said, "and more"),
+            lambda said: str(dotted(said, "more")),
+            lambda said: pickle.loads(pickle.dumps(said)),
             copy,
         )
         for number, step in enumerate(steps):
@@ -55,12 +59,12 @@ class InWordsTests(SimpleTestCase):
 class ConstructionTests(SimpleTestCase):
     @override_settings(SEVERINO_STRICT_PRINT=False)
     def test_on_a_served_page_what_hq_did_not_write_is_shown_and_logged_by_where_never_what(self):
-        for text in ARRIVED:
-            with self.subTest(text), self.assertLogs("severino.print", "ERROR") as logged:
-                cell = Cell(text)
-                finding = Finding("example", "", "Example", Tone.SERIOUS, text, evidence=(("Example", text),))
-            self.assertEqual((cell.text, finding.gist, finding.evidence[0][1]), (text, text, text))
-            self.assertNotIn(text, "".join(logged.output))
+        for arrived in ARRIVED:
+            with self.subTest(arrived), self.assertLogs("severino.print", "ERROR") as logged:
+                cell = Cell(arrived)
+                finding = Finding("example", "", "Example", Tone.SERIOUS, arrived, evidence=(("Example", arrived),))
+            self.assertEqual({cell.text, finding.gist, finding.evidence[0][1]}, {arrived})
+            self.assertNotIn(arrived, "".join(logged.output))
         with self.subTest("not text"), self.assertLogs("severino.print", "ERROR"):
             Cell(None, readout=True)
 
@@ -115,3 +119,40 @@ class AnswerTests(SimpleTestCase):
 
         self.assertEqual((said.short, said.tone), ("1 stopped", "serious"))
         self.assertEqual((calm.short, calm.tone), ("3 of 3 running", "good"))
+
+
+class CaseTests(SimpleTestCase):
+    """A first letter's case follows the kind of value it opens, never a guess."""
+
+    def test_a_value_keeps_its_own_case_and_words_are_raised(self):
+        def drawn(value):
+            return render("{{ value|capfirst }}", value=value)
+
+        for value in (Code("example-pull on example-host"), Quoted("ghcr.io/example/app is private"), "iOS example"):
+            with self.subTest(value=value):
+                self.assertEqual({capfirst(value), lower_first(value), drawn(value)}, {value})
+                # A page's text is read as it is heard, a no-break space as a space.
+                self.assertEqual(text(status_pill(value)), value.replace("\xa0", " "))
+        # A run keeps the kind of the value it opens on.
+        run = dotted(Code("example.com"), "Example CA")
+        self.assertEqual({capfirst(run), drawn(run)}, {str(run)})
+        self.assertEqual({drawn("exited"), text(status_pill("exited"))}, {"Exited"})
+
+    def test_a_sentences_case_and_stop_follow_the_kind_of_each_value_it_says(self):
+        for sentence, said in (
+            (t"{Code('example-host')} is down.", "example-host is down."),
+            (t"{Quoted('ghcr.io/example')} is private.", "ghcr.io/example is private."),
+            (t"{Phrase('exited')} at noon", "Exited at noon"),
+            (t"Made by {Phrase('exited')}", "Made by exited"),
+            # A stop after a value that ends on one is said once.
+            (t"Made by {Quoted('Example, Inc.')}.", "Made by Example, Inc."),
+            (t"Made by {Quoted('Example Co')}.", "Made by Example Co."),
+            # A template among the values is part of the one sentence.
+            (t"It is {t'made by {Quoted("Example, Inc.")}'}.", "It is made by Example, Inc."),
+        ):
+            with self.subTest(said):
+                self.assertEqual(say(sentence), said)
+        # A sentence that opens on a value whose case is its own keeps that kind.
+        self.assertTrue(say(t"{Code('example-host')} is down.").as_written)
+        with self.assertRaises(ValueError):
+            say(t"Held by {None}.")

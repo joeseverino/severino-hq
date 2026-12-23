@@ -434,10 +434,6 @@ answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
 [Design](Design.md), "A read is a fragment").
 
-`hq/platform/application/tests/test_fragments.py` holds the dashboard to
-composing only the part asked for, and the poll to answering 304 until
-something is written.
-
 ### Derived once per change
 
 The topology, the service catalog, the findings and the action queue are

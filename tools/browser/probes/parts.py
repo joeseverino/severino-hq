@@ -159,7 +159,7 @@ const linesOf = (el) => {
 };
 """
 
-# What keeps its line wherever it is drawn: a count beside a legend.
+# What keeps its line wherever it is drawn.
 WRAPPED = (
     "(selector) => {"
     + DESCRIBE
@@ -193,6 +193,17 @@ CHECKS = {
                 "example label</button>",
                 premise=(_WIDENED, "main .example-glyph"),
                 finds=("button.example-word",),
+            ),
+        ),
+    ),
+    "one line": Check(
+        (WRAPPED, SELECTORS["one_line"]),
+        reader_sees="a button's label, or a legend's count, broken over two lines",
+        plants=(
+            Plant(
+                '<div style="inline-size: 5rem"><button type="button" class="btn" style="white-space: normal">'
+                "Example label</button></div>",
+                finds=("button.btn",),
             ),
         ),
     ),

@@ -1035,7 +1035,8 @@ shows of it only once its column has left (`data-row-shows`). A copy draws no id
 held back holds no control, which a copy would draw twice: the region refuses one, so a button
 stands in place or moves whole (`row-below`). A row's open line a script adds is
 `{% open_line %}`. *Gates:* the byte budgets `ROW_BYTES` and `CHROME_BYTES`
-(`test_table_once.py`), and `test_a_cell_held_back_holds_no_control` (`test_part_refusals.py`).
+(`test_table_contract.py`), and `test_a_table_names_the_cell_or_the_value_it_cannot_draw`
+(`test_part_refusals.py`).
 
 - A `row-below` block, which the row's line never shows, and the row's editor are moved into a
   line the server draws after the row (`tr.row-detail`, `drawn_tables`), shown while the
@@ -1593,9 +1594,8 @@ rule takes the push button's look back off. A label keeps its line, from the but
 (`page.css`): one too long for the room beside it moves whole to the next line, and one too long
 for a phone is shortened where it is declared. Words that carry data (the permissions a change
 needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
-target asks for its area with `hit=True`. *Gate:*
-`test_a_controls_label_keeps_its_line_from_the_button_rule_alone`, and the
-`action-intent-names-no-value` ast-grep rule.
+target asks for its area with `hit=True`. *Gates:* `one line` in the
+layout survey, and the `action-intent-names-no-value` ast-grep rule.
 
 #### button_row
 

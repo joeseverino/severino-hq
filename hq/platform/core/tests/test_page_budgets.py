@@ -103,16 +103,12 @@ class StoredPageBudgetTests(TestCase):
         named = pages(seeded)
         urls = {name: named[name] for name in STORED_PAGES}
         with host_only(), frozen():
-            listed = [url for url in page_costs.listed_pages() if url not in urls.values()]
-            deriving, found, again = {}, {}, Counter()
+            deriving, found, repeated, again = {}, {}, {}, Counter()
             with counting() as (first, _served):
                 for name, url in urls.items():
                     answer, sent = page_costs.visits(self.client, url)
                     self.assertEqual(answer.status_code, 200, name)
                     deriving[name] = page_costs.queries(*sent)
-            for url in listed:
-                page_costs.visits(self.client, url)
-            repeated = _repeated(self.client, listed)
             for name, url in urls.items():
                 with counting() as (ran, served):
                     sent = page_costs.visits(self.client, url)[1]
@@ -142,12 +138,27 @@ class StoredPageBudgetTests(TestCase):
         # A read waiting on the controller changes what a page's controls say, never what it costs.
         self.assertEqual(small_pending[0], small_pending[1])
         self.assertEqual(large_pending[0], large_pending[1])
+        # Every other listed page, over the large estate still held, once each has been visited.
+        with host_only(), frozen():
+            for url in page_costs.listed_pages():
+                page_costs.visits(self.client, url)
+            self.assertEqual(_repeated(self.client, page_costs.listed_pages()), {})
+
+
+@tag("walk")
+class DerivedOnceTests(TestCase):
+    """What changes nothing the estate is derived from derives none of it again."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.seeded = seed(SMALL)
+
+    def setUp(self):
+        forget()
+        self.client.force_login(self.seeded.user)
 
     def test_a_heartbeat_a_read_asked_or_a_sign_in_leaves_the_estate_derived_as_it_was(self):
-        seeded = seed(SMALL)
-        forget()
-        self.client.force_login(seeded.user)
-        urls = pages(seeded)
+        urls = pages(self.seeded)
         with host_only(), frozen() as clock:
             # A controller that reports, as it does every minute.
             readings.record(readings.heartbeat("controller"), {})
@@ -156,7 +167,7 @@ class StoredPageBudgetTests(TestCase):
             clock.shift(timedelta(seconds=1))
             readings.record(readings.heartbeat("controller"), {})
             # The same person signing in again, which moves when they last did.
-            self.client.force_login(seeded.user)
+            self.client.force_login(self.seeded.user)
             ask(every=True)
             with counting() as (ran, _served):
                 for name in ("dashboard", "action_items"):
@@ -167,10 +178,7 @@ class StoredPageBudgetTests(TestCase):
     # A check that raises is logged, not raised, as on a served page.
     @override_settings(SEVERINO_STRICT_PRINT=False)
     def test_a_check_that_raises_is_kept_once_and_leaves_the_estate_derived(self):
-        seeded = seed(SMALL)
-        forget()
-        self.client.force_login(seeded.user)
-        urls = pages(seeded)
+        urls = pages(self.seeded)
         error = _Numbered()
         readers = ("control_plane:findings", "dashboard", "action_items")
         with host_only(), frozen(), rules_testing.raising(rules.RULES[0], error):

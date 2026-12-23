@@ -328,9 +328,9 @@ _DECLARED = {
     "band_fact": _S(".facts-band > .fact", "facts"),
     "band_label": _S(".fact-label", "facts"),
     "fact_value": _S(".fact-value", "facts"),
-    # What keeps its line wherever it is drawn: the count of planned days kept
-    # beside a calendar's legend.
-    "one_line": _S(".calendar-legend > .count", "partials/_activity_calendar.html"),
+    # What keeps its line wherever it is drawn: a push button's label, and the
+    # count of planned days kept beside a calendar's legend.
+    "one_line": _S(".btn, button:not([class]), .calendar-legend > .count", optional=True),
     # A tab of a tabbed chart, the radio inside it, and the panels they choose.
     "chart_tab": _S(".chart-tablist > .chart-tab", "partials/_chart_tabs.html"),
     "chart_panel": _S(".chart-tabs .chart-panel", "partials/_chart_tabs.html"),

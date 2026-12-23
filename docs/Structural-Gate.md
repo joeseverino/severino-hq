@@ -38,28 +38,18 @@ around it leaves the pair near.
 
 ## The forms that leave the pair check
 
+Two functions of generated files are no pair: their one source is what they
+are generated from. The files are those a task declares it writes, which
+`.gitattributes` marks and the drift gates hold to the task's own output
+([Derived files](Development.md#derived-files)).
+
 | Form | Language | In short |
 | --- | --- | --- |
-| [Generated Go](#generated-go) | Go | a generated file whose generator is tracked |
 | [Immutable metadata](#immutable-metadata) | Python | one return of contract constructors |
 | [Tiny typed delegation](#tiny-typed-delegation) | Go | three statements that acquire, check and forward |
 | [Dict projections over disjoint keys](#dict-projections-over-disjoint-keys) | Python | one dict literal, no key shared |
 | [Delegation to one shared function](#delegation-to-one-shared-function) | Go | one return of the same call |
 | [Switch tables over disjoint cases](#switch-tables-over-disjoint-cases) | Go | one switch, no case shared |
-
-### Generated Go
-
-The parser finds a `// Code generated ... DO NOT EDIT.` comment before the
-package statement. A marker alone never qualifies.
-
-The generated file, adjacent generation source, generator config and schema
-must be tracked. An adjacent `go:generate go tool oapi-codegen -config CONFIG
-SCHEMA` directive must resolve to existing files inside the checkout. The
-config must have one simple top-level `output` scalar resolving to this file.
-
-That shows where the file came from. Whether it is current is
-`controller/scripts/check.sh`, which regenerates every generated file and fails
-on a diff, in CI and `mise run lint`.
 
 ### Immutable metadata
 
@@ -160,7 +150,6 @@ what they depend on:
 
 - the tree git would write from every file it sees, staged or not (the
   baseline aside);
-- which files are tracked;
 - the graph and Go releases.
 
 A run on inputs already read answers from there and compares that answer with
@@ -170,9 +159,9 @@ On other inputs git checks that tree out into the bar's own repository,
 `var/structural/tree`, and the graph indexes and the classifier reads that
 copy, never the checkout. The graph aborts a run whose inputs change while it
 reads them, and in CI's Lint job every other gate runs beside the bar, so the
-graph reads files nothing else writes. The copy's index lists the checkout's
-tracked files. Git rewrites only the files that changed since the last
-checkout, so an unchanged file keeps its modification time.
+graph reads files nothing else writes. Git rewrites only the files that
+changed since the last checkout, so an unchanged file keeps its modification
+time.
 
 The graph keeps its store in `var/structural/graph` between runs. Its
 incremental route reindexes only the files that changed and those that read

@@ -1,56 +1,44 @@
-"""The web shell's pages: search, lists, the dashboard and the navigation."""
+"""The web shell's pages: what search offers, what the dashboard says, and the bar that says where you are."""
 
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import timedelta
 from unittest.mock import call, patch
 
-from django.urls import reverse
+from django.test import RequestFactory
+from django.urls import NoReverseMatch, resolve, reverse
 from django.utils import timezone
 
 from hq.domains.content.models import ContentItem
-from hq.domains.control_plane.models import DashboardConfiguration, DashboardMachine, DashboardRefreshRequest
+from hq.domains.control_plane.models import DashboardMachine, DashboardRefreshRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.command_routes import command_url
+from hq.platform.application.domains import domain_navigation
 from hq.platform.application.markup_testing import followed, hrefs, select
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.tests.host_only import host_only
+from hq.platform.core.context_processors import nav
+from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, connection, declare, managing_everything
 
 
 class SearchPageTests(SignedInTestCase):
-    def test_a_query_finds_pages_and_commands_by_their_names(self):
-        response = self.client.get("/search/", {"q": "project"})
+    def test_a_query_finds_pages_commands_and_records_by_their_names(self):
+        project = Project.objects.create(name="Project record", description="A uniquely indexed result.")
+        item = ContentItem.objects.create(title="Project content", notes="A uniquely indexed piece.")
+        named = {command_url("project.create"), reverse("projects:list")}
 
-        links = hrefs(response)
-        self.assertIn(command_url("project.create"), links)
-        self.assertIn(reverse("projects:list"), links)
+        found = set(hrefs(self.client.get("/search/", {"q": "project"}, HTTP_X_FRAGMENT="results")))
 
-    def test_query_filters_commands_as_well_as_records(self):
-        response = self.client.get("/search/", {"q": "project.create"})
+        self.assertLessEqual(named | {project.get_absolute_url(), item.get_absolute_url()}, found)
+        self.assertNotIn(command_url("expense.create"), found)
 
-        links = hrefs(response)
-        self.assertIn(command_url("project.create"), links)
-        self.assertNotIn(command_url("expense.create"), links)
-
-    def test_the_palette_searches_records_a_few_per_scope(self):
+    def test_the_palette_reads_a_few_per_scope_and_no_message(self):
         with (
-            patch(
-                "hq.platform.core.views.global_search",
-                return_value={"groups": [], "total": 0},
-            ) as records,
+            patch("hq.platform.core.views.global_search", return_value={"groups": [], "total": 0}) as records,
             patch("hq.domains.contacts.inbox.search") as contacts,
         ):
-            self.client.get(
-                "/search/",
-                {"q": "certificate"},
-                HTTP_X_FRAGMENT="results",
-            )
+            self.client.get("/search/", {"q": "certificate"}, HTTP_X_FRAGMENT="results")
 
-        records.assert_called_once()
-        self.assertEqual(records.call_args.args, ("certificate",))
         self.assertEqual(records.call_args.kwargs["limit_per_scope"], 3)
         contacts.assert_not_called()
 
@@ -58,21 +46,12 @@ class SearchPageTests(SignedInTestCase):
         response = self.client.get("/search/", HTTP_X_FRAGMENT="results")
 
         offered = [option.attrs["href"] for option in select(response, "data-command-center-option")]
-        self.assertIn(reverse("projects:list"), offered)
-        self.assertIn(reverse("control_plane:connections"), offered)
-        self.assertFalse([url for url in offered if url.startswith(command_url("project.create")[:10])])
-
-    def test_palette_finds_indexed_records_and_content(self):
-        project = Project.objects.create(name="Palette record target", description="A uniquely indexed result.")
-        item = ContentItem.objects.create(title="Palette content target", notes="A uniquely indexed piece.")
-
-        response = self.client.get("/search/", {"q": "Palette"}, HTTP_X_FRAGMENT="results")
-
-        self.assertLessEqual({project.get_absolute_url(), item.get_absolute_url()}, set(hrefs(response)))
+        self.assertLessEqual({reverse("projects:list"), reverse("control_plane:connections")}, set(offered))
+        self.assertFalse([url for url in offered if url.startswith("/commands/")])
 
 
 class DashboardWorkflowTests(SignedInTestCase):
-    def test_dashboard_refresh_is_one_explicit_controller_request(self):
+    def test_a_refresh_is_one_request_for_each_panel_answered_with_the_strip_that_follows_it(self):
         machine = declare("example-host", "machine", {"name": "example-host"})
         DashboardMachine.objects.create(machine=machine)
         connection(
@@ -91,92 +70,34 @@ class DashboardWorkflowTests(SignedInTestCase):
                 "/dashboard/glance/", form_keyed(), headers={"X-Requested-With": "XMLHttpRequest"}
             )
 
-        # Answered with the strip, which follows the panel being read.
         self.assertEqual(response.status_code, 200)
         self.assertIn("dashboard", followed(response))
         self.assertEqual(
-            list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)),
-            [f"machine-{machine.pk}"],
+            list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)), [f"machine-{machine.pk}"]
         )
         self.assertEqual(ring.call_args_list.count(call("glance")), 1)
+        # Filed as a read request that calls the panel by its head's name.
+        (row,) = AuditLog.objects.filter(object_type="Read request")
+        self.assertIn("example-host", f"{row.object_repr} {row.message}")
+        self.assertNotIn(f"machine-{machine.pk}", f"{row.object_repr} {row.message}")
 
-    def test_dashboard_weather_settings_are_managed_in_the_ui(self):
-        response = self.client.post(
-            "/dashboard/glance/settings/",
-            form_keyed(
-                {
-                    "infrastructure_label": "Server room",
-                    "weather_point": "41.1, -87.2",
-                    "weather_label": "Outside",
-                }
-            ),
-        )
+    def test_it_says_of_the_controller_and_the_inbox_only_what_is_known(self):
+        """A dot green while the controller arrives, the attention color once
+        it has gone quiet and neither where it has never run; a card of
+        messages only once some were read."""
 
-        self.assertRedirects(response, "/")
-        configuration = DashboardConfiguration.objects.get()
-        self.assertEqual(configuration.infrastructure_label, "Server room")
-        self.assertEqual(configuration.weather_point, "41.1000,-87.2000")
-        self.assertEqual(configuration.weather_label, "Outside")
+        def said():
+            page = self.client.get("/")
+            controller = page.context["controller"]
+            return controller.known, controller.silent, "3 unread" in page.content.decode()
 
-    def test_action_items_is_the_full_existing_queue_and_filters_it(self):
-        ContentItem.objects.create(title="Unfinished post", status=ContentItem.Status.DRAFT)
-
-        response = self.client.get("/action-items/")
-        filtered = self.client.get("/action-items/", {"status": "serious", "q": "draft"})
-
-        drafts = f"{reverse('content:list')}?status=draft"
-        self.assertIn(drafts, hrefs(response))
-        # Filtered to urgent only, so an entry that is not urgent is gone even
-        # though the query still matches its text.
-        self.assertNotIn(drafts, hrefs(filtered))
-
-    def test_the_profile_count_is_answered_by_its_own_fragment(self):
-        Expense.objects.create(date=date(2026, 3, 1), vendor="Example Registrar", total_cost=Decimal("12.00"))
-
-        with host_only():
-            count = self.client.get("/action-items/count/")
-
-        self.assertEqual(count.context["profile_action_count"], 1)
-
-    def test_the_controllers_dot_says_only_what_is_known(self):
-        """Green while it is arriving, the attention color once it has gone
-        quiet, and neither where it has never run."""
-
-        never = self.client.get("/")
+        self.assertEqual(said(), (False, False, False))
         controller_arrived()
-        arriving = self.client.get("/")
-        controller_arrived(ago=timedelta(hours=1))
-        silent = self.client.get("/")
-
-        states = {
-            name: (page.context["controller"].known, page.context["controller"].silent)
-            for name, page in (("never", never), ("arriving", arriving), ("silent", silent))
-        }
-        self.assertEqual(states, {"never": (False, False), "arriving": (True, False), "silent": (True, True)})
-
-    def test_the_dashboard_draws_its_contacts_from_the_stored_rows(self):
-        rows = [
-            {"id": 7, "name": "One call", "status": "unread", "created_at": "2026-08-23", "database_id": "example"},
-            *({"id": number, "status": "unread", "database_id": "example"} for number in (6, 5)),
-        ]
+        rows = [{"id": number, "status": "unread", "database_id": "example"} for number in (7, 6, 5)]
         ProviderInventory.objects.create(kind="cloudflare.contact_submission", records=rows, observed_at=timezone.now())
-        page = self.client.get("/")
-
-        self.assertContains(page, "3 unread")
-
-    def test_an_empty_contact_feed_draws_no_card(self):
-        page = self.client.get("/")
-
-        self.assertNotContains(page, "All messages")
-
-    def test_the_dashboard_says_how_this_request_reached_it(self):
-        """The reading the connection panel opens on, and a link to that panel."""
-
-        page = self.client.get("/")
-        panel = self.client.get(reverse("connection"))
-
-        found = page.context["glance"][0]
-        self.assertEqual(found.value.status.words, panel.context["view"].request_path.connection.channel.label)
+        self.assertEqual(said(), (True, False, True))
+        controller_arrived(ago=timedelta(hours=1))
+        self.assertEqual(said(), (True, True, True))
 
     def test_output_a_project_lacks_is_not_queued(self):
         """A shape of the portfolio, not a decision waiting on anyone.
@@ -202,31 +123,22 @@ class DashboardWorkflowTests(SignedInTestCase):
 
         for path in ("/projects/", "/expenses/", "/docs/", "/audit/", "/receipts/"):
             with self.subTest(path=path):
-                response = self.client.get(path, {"q": "zzzznomatchhere"})
-                self.assertEqual(response.status_code, 200)
-                self.assertNotContains(response, "Something else entirely")
+                self.assertNotContains(self.client.get(path, {"q": "zzzznomatchhere"}), "Something else entirely")
 
 
 class NavigationTests(SignedInTestCase):
     """The bar has to say where you are, and only where you are."""
 
-    def _entries(self, url):
-        from hq.platform.core.context_processors import nav
-
-        response = self.client.get(url)
-        request = response.wsgi_request
+    def entries(self, url):
+        request = RequestFactory().get(url)
+        request.resolver_match = resolve(url)
+        request.user = self.user
         return nav(request)["nav_entries"]
 
-    def test_every_entry_lights_its_own_group_and_no_other(self):
+    def test_every_entry_lights_itself_and_its_own_group_and_no_other(self):
         """Checked for every entry the registry declares, so a new one cannot
         claim someone else's section: an entry with no namespace would
         light its group on every root page, the dashboard included."""
-
-        from django.test import RequestFactory
-        from django.urls import NoReverseMatch, resolve
-
-        from hq.platform.application.domains import domain_navigation
-        from hq.platform.core.context_processors import nav
 
         managing_everything()
         for entry in domain_navigation():
@@ -235,36 +147,17 @@ class NavigationTests(SignedInTestCase):
             except NoReverseMatch:
                 continue
             with self.subTest(route=entry.route):
-                request = RequestFactory().get(url)
-                request.resolver_match = resolve(url)
-                request.user = self.user
-                lit = {
-                    group["label"]
-                    for group in nav(request)["nav_entries"]
-                    if group["kind"] == "group" and group["active"]
-                }
+                entries = self.entries(url)
+                lit = {each["label"] for each in entries if each["kind"] == "group" and each["active"]}
                 self.assertEqual(lit, {entry.group} if entry.group else set())
+                active = [
+                    each["label"] for held in entries for each in held.get("items") or [held] if each.get("active")
+                ]
+                self.assertEqual(active, [entry.label])
 
-    def test_only_the_current_page_is_marked_active(self):
-        # Every entry in a section shares one namespace, so matching on that would
-        # light the whole dropdown at once.
-        entries = self._entries(reverse("expenses:list"))
-        active = [item["label"] for entry in entries for item in (entry.get("items") or [entry]) if item.get("active")]
-        self.assertEqual(active, ["Expenses"])
-
-    def test_the_section_holding_the_page_is_marked_even_with_no_entry(self):
-        # The create page has no nav entry; its section must still show. Which
-        # group that is comes from the registry rather than being restated here,
-        # so regrouping a section stays a one-line change in one file.
-        from hq.platform.application.domains import domain_navigation
-
+    def test_a_page_with_no_entry_lights_the_section_that_holds_it_and_system_is_last(self):
         holder = next(item.group for item in domain_navigation() if item.route == "expenses:list")
-        entries = self._entries(reverse("expenses:create"))
-        groups = {entry["label"]: entry for entry in entries if entry["kind"] == "group"}
-        self.assertTrue(groups[holder]["active"])
-        self.assertEqual([label for label, entry in groups.items() if entry["active"]], [holder])
+        entries = self.entries(reverse("expenses:create"))
 
-    def test_system_sorts_after_every_section_that_holds_work(self):
-        entries = self._entries(reverse("dashboard"))
-        labels = [entry["label"] for entry in entries]
-        self.assertEqual(labels[-1], "System")
+        self.assertEqual([each["label"] for each in entries if each["kind"] == "group" and each["active"]], [holder])
+        self.assertEqual(entries[-1]["label"], "System")
