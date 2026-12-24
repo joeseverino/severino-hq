@@ -472,10 +472,10 @@ def _read_subject(finding: Finding, subject: TopologyNode | None) -> cadence.Con
 
     if subject is not None and subject.kind == "connection" and subject.connection_ref:
         return cadence.ControllerSweepCommand(connection_refs=(subject.connection_ref,))
-    # What it rests on before the scope its identity is kept by, which may be another's.
-    kinds = (finding.reads, finding.scope or (subject.kind_key if subject is not None else ""))
-    if kind := next(filter(observed, kinds), ""):
-        return cadence.ControllerSweepCommand(kinds=(kind,))
+    kind = finding.scope or (subject.kind_key if subject is not None else "")
+    if observed(kind):
+        # The scope its identity is kept by may be another machine's: what it rests on is read.
+        return cadence.ControllerSweepCommand(kinds=(finding.reads if observed(finding.reads) else kind,))
     if finding.affected_scopes:
         return cadence.ControllerSweepCommand(every_connection=True)
     return None

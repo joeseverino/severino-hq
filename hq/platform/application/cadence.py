@@ -387,6 +387,8 @@ def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
     rows = (
         OperationRequest.objects.filter(
             Q(pk__in=newest(OperationRequest, "resource", "action", where="claimed_at IS NOT NULL"))
+            # Work no worker ever claimed names its profile too.
+            | Q(pk__in=newest(OperationRequest, "resource", "action"))
             | Q(state=OperationRequest.State.CLAIMED),
             action__in=AUTOMATION_WORK,
         )
