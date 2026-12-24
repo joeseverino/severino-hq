@@ -12,21 +12,26 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Annotated, Any, Final, NamedTuple
+from typing import Annotated, Any, Final
 
 from django.db import transaction
 from django.db.models import Q
 from django.utils.text import get_text_list
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import COMMIT, PULL_REQUEST_KIND, REPOSITORY
 lazy from hq.domains.control_plane.names import normalized_hostname
-lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST, REPOSITORY_KINDS
+lazy from hq.domains.control_plane.observations.github import (
+    HISTORY_KEPT,
+    PULL_REQUEST_KIND as OPEN_PULL_REQUEST,
+    REPOSITORY_KINDS,
+)
 lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import own_operation
 
+from .app_releases import APPLIES, CARRIED, RELEASED, UNDOES, UNKNOWN
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
@@ -49,6 +54,7 @@ from .tone import Tone
 from .ui import counted, ended
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
+lazy from .app_releases import PULLED, RECEIPT, AppRelease, PullReceipt, Pulls, carried_by, commit_lines, read_as
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
@@ -77,16 +83,18 @@ lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
+lazy from .entity_links import declared_link
 lazy from .findings.model import opens
-lazy from .github_estate import repository_for
+lazy from .github_estate import repositories, repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried, save_managed_resource
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
-lazy from .labels import capfirst, dotted, short_commit
+lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
 lazy from .quoted import Quoted
+lazy from .run_evidence import stated
 lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
@@ -117,16 +125,18 @@ APPROVE: str = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
 APPLY = "app_update.apply"
 
 
+def releases_apps(manifest: AdoptedProcedure) -> bool:
+    """Whether ``manifest`` applies app updates: it fixes one, and takes the commit to apply."""
+
+    return UPDATE in manifest.fixes and REVISION in manifest.input_type.model_fields
+
+
 def applier() -> AdoptedProcedure:
     """The one adopted playbook that applies a merged app update: it fixes an
     image update and takes the commit to apply. Refused for none, and for
     more than one, which HQ never chooses between."""
 
-    found = [
-        manifest
-        for manifest in operation_registry().values()
-        if UPDATE in manifest.fixes and REVISION in manifest.input_type.model_fields
-    ]
+    found = [manifest for manifest in operation_registry().values() if releases_apps(manifest)]
     if not found:
         raise PolicyError(f"No adopted playbook applies app updates. Adopt one on {PLAYBOOKS}.")
     if len(found) > 1:
@@ -144,12 +154,13 @@ def _updates(named: Mapping[str, Any]) -> tuple[AppUpdate, ...] | None:
 
 def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, ...]) -> Change | Refused:
     """What an approval is of: the head, every pin before and after, what the
-    new pins fix and bring, the run that applies the merge, and every other
-    app it releases, so a moved head, a changed pin, a new adoption or
-    another merge stales it. One HQ is moving already is answered with where
+    new pins fix and bring, the run that applies the merge, every other app
+    it releases and each commit it applies beside its own, so a moved head, a
+    changed pin, a new adoption or another merge stales it. One HQ is moving already is answered with where
     it stands (``approve_update``)."""
 
-    first, items, then, also = updates[0], _moved(updates), None, {}
+    first, items = updates[0], _moved(updates)
+    then, beside = None, {}
     if command is not None and first.head != command.head_sha:
         raise StaleRecord("The update has a new head commit since you reviewed it. Review it again.")
     if _at_work(items) is None:
@@ -157,7 +168,7 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
             if (held := approval_of(update).held) is not None:
                 return held
         manifest = applier()
-        then, also = _bound(manifest, applied_on(manifest, items)), releases_of(also_released(items))
+        then, beside = _bound(manifest, applied_on(manifest, items)), releasing(items)
     # The open pull request, by the `owner/name#number` its reading is titled.
     return Change(
         kind=OPEN_PULL_REQUEST,
@@ -178,7 +189,7 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
             "fixes": sorted({each.id for update in updates for each in update.fixes}),
             "brings": sorted({each.id for update in updates for each in update.brings}),
             "then": then,
-            "also": also,
+            **beside,
         },
         again=True,
     )
@@ -193,7 +204,7 @@ FILES = "Files changed"
 # label of the other apps its pull releases.
 _INTERRUPTS = {"serves": "Interrupts serving", "resolves": "Interrupts resolving", "routes": "Interrupts routing"}
 ALSO = "Also releases"
-REACHES = (ALSO, *_INTERRUPTS.values())
+REACHES = (ALSO, *CARRIED, *_INTERRUPTS.values())
 
 
 def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
@@ -225,22 +236,71 @@ def releases_of(items: tuple[Container, ...]) -> dict[str, str]:
     }
 
 
-def also_said(also: Iterable[str]) -> str:
-    """The other apps a press releases, ``also`` by name, as its one line says them; "" for none."""
+def carries(hosts: Iterable[str], revision: str) -> dict[str, dict[str, Any]]:
+    """The commits a release at ``revision`` applies on ``hosts``, as they stand now (``carried_by``)."""
 
-    return f"also releases {get_text_list(list(also), 'and')}" if also else ""
+    return carried_by(hosts, revision, repositories().values(), _pulls(), HISTORY_KEPT)
 
 
-def reached(items: tuple[Container, ...], also: Mapping[str, str] | None = None) -> tuple[tuple[str, Answer], ...]:
+def carried_said(carried: Mapping[str, Mapping[str, Any]]) -> tuple[tuple[str, Answer], ...]:
+    """What ``carried_by`` found, as facts say it: each commit by its subject,
+    linked, beside its app, and each app HQ cannot tell of, with why."""
+
+    said = []
+    for label in (APPLIES, UNDOES):
+        each = tuple(
+            replace(declared_link(subject, page), detail=app)
+            for app, commits in carried.get(label, {}).items()
+            for page, subject in commits.items()
+        )
+        if each:
+            said.append((label, Answer(counted(len({commit.url for commit in each}), "commit"), each=each)))
+    if untold := carried.get(UNKNOWN):
+        apps, why = tuple(map(Quoted, untold)), dotted(*dict.fromkeys(untold.values()))
+        short = apps[0] if len(apps) == 1 else counted(len(apps), "app")
+        said.append((UNKNOWN, Answer(short, (why,), each=apps[1:] and apps)))
+    return tuple(said)
+
+
+def reach_fact(label: str, answer: Answer) -> Fact:
+    """What an approval's card says a release reaches: each commit on a line
+    of its own under their count, and any other answer as it is."""
+
+    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES) else Fact(label, answer)
+
+
+def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
+    """What a release of ``items`` at their default branch's head moves beside
+    them, as a request binds it: each other app it releases (``releases_of``)
+    and each commit it applies (``carried_by``)."""
+
+    managed = managed_by(items[0]) if items else None
+    hosts = sorted({normalized_hostname(item.machine.name) for item in items})
+    commits = carries(hosts, head_of(managed.repository) if managed else "")
+    return {"also": releases_of(also_released(items)), "commits": commits}
+
+
+def beside_said(bound: Mapping[str, Any]) -> str:
+    """What a press moves beside its app, as it is ``bound`` (``releasing``), in its one line; "" for nothing."""
+
+    also = f"also releases {get_text_list(list(bound['also']), 'and')}" if bound.get("also") else ""
+    carried = bound.get("commits") or {}
+    commits = (lower_first(f"{label} {answer.short}") for label, answer in carried_said(carried) if label != UNKNOWN)
+    return str(dotted(also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
+
+
+def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None) -> tuple[tuple[str, Answer], ...]:
     """What a run that applies ``items`` does beside moving them, by its label
     (``REACHES``), the one rule every place it is pressed says it by: the other
-    apps it releases, as a request bound them (``also``) or as they stand now,
-    and each name it interrupts while a container restarts."""
+    apps it releases and the commits it applies, as a request ``bound`` them
+    or as they stand now, and each name it interrupts while a container
+    restarts."""
 
     others, serving = also_released(items), served_by()
+    bound = releasing(items) if bound is None else bound
     released = [
         f"{app} {short_commit(to) if _COMMIT.fullmatch(to) or image is None else image.said}"
-        for app, to in (releases_of(others) if also is None else also).items()
+        for app, to in (bound.get("also") or {}).items()
         for image in [ImageRef.parse(to)]
     ]
     found: dict[str, set[str]] = {}
@@ -251,6 +311,7 @@ def reached(items: tuple[Container, ...], also: Mapping[str, str] | None = None)
     stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
     return (
         *(((ALSO, Answer(Quoted(get_text_list(released, "and")))),) if released else ()),
+        *carried_said(bound.get("commits") or {}),
         *(
             (label, Answer(Quoted(names[0])) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
             for label, names in stops
@@ -258,12 +319,11 @@ def reached(items: tuple[Container, ...], also: Mapping[str, str] | None = None)
     )
 
 
-def _reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:
-    """``shown`` with what the run ``held`` ends in reaches, by the other apps it bound."""
+def reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:
+    """``shown`` with what the run ``held`` ends in reaches, by what it bound."""
 
-    also = held.baseline.get("also") or {}
-    facts = tuple(Fact(label, answer) for label, answer in reached(items, also))
-    return replace(shown, facts=facts, beside=also_said(also))
+    facts = tuple(reach_fact(*said) for said in reached(items, held.baseline))
+    return replace(shown, facts=facts, beside=beside_said(held.baseline))
 
 
 def _shown(held: Any) -> ChangePreview:
@@ -287,13 +347,13 @@ def _shown(held: Any) -> ChangePreview:
         more_label=FILES if pull else "",
         more_url=f"{pull}/files" if pull else "",
     )
-    return _reaching(shown, held, _moved(updates))
+    return reaching(shown, held, _moved(updates))
 
 
 def _apply_shown(held: Any) -> ChangePreview:
     """What it was asked with, and what applying it reaches (``reached``)."""
 
-    return _reaching(asked_with(held), held, _behind(held.payload) or ())
+    return reaching(asked_with(held), held, _behind(held.payload) or ())
 
 
 def _releases(before: Any, after: Any) -> tuple[str, str]:
@@ -392,29 +452,25 @@ def approve_update(
     items = _moved(current)
     if (repeated := _at_work(items)) is not None:
         return repeated
-    manifest = _applier_for(consented)
+    hands = applies_on(items, consented=consented)
 
     save = partial(save_managed_resource, consented=consented)
-    pull, carries, flow = _merging(manifest, current, command.head_sha, applied_on(manifest, items), save)
+    pull, carries, flow = _merging(current, command.head_sha, hands, save)
     return request_step(pull, OperationRequest.Action.MERGE, consented=consented, carries=carries, flow=flow)
 
 
 def _merging(
-    manifest: AdoptedProcedure,
-    updates: tuple[AppUpdate, ...],
-    head: str,
-    hosts: tuple[str, ...],
-    save: Callable[..., object],
+    updates: tuple[AppUpdate, ...], head: str, hands: Mapping[str, Any], save: Callable[..., object]
 ) -> tuple[ManagedResource, dict[str, Any], Flow]:
     """The merge of ``updates`` at ``head``: the pull request's record at
     that head, written by ``save``, what it carries, and the instance it is a
-    step of, handed the apply after it on ``hosts``."""
+    step of, handed the apply after it (``applies_on``)."""
 
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
     pull, _ = declare_one(PULL_REQUEST_KIND, spec, save)
     row = opened_in(rows_naming(updates[0]), updates[0])
-    flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=_bound(manifest, hosts))
+    flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=hands)
     return pull, {"head_sha": head}, flow
 
 
@@ -447,12 +503,14 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         if reason := _unreviewed(update):
             raise PolicyError(reason)
     manifest, hosts = _approved_playbook(fixed)
+    if _unnamed(fixed, hosts, head_of(updates[0].repository)):
+        raise PolicyError("It would apply commits its approval did not name. Press Fix again to review them.")
     runnable(manifest, hosts)
     acting = acting_for(asked)
     may_run(manifest, held_now(acting))
     save = partial(save_carried, principal=acting)
     with own_operation(asked, operation=APPROVE, principal=acting):
-        pull, carries, flow = _merging(manifest, updates, head, hosts, save)
+        pull, carries, flow = _merging(updates, head, fixed, save)
     once = f"fix:{asked.pk}:{head}"
     return queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
 
@@ -466,6 +524,13 @@ def _approved_playbook(fixed: Mapping[str, Any]) -> tuple[AdoptedProcedure, tupl
     return operation_registry()[str(fixed["operation"])], tuple(str(host) for host in fixed.get("hosts") or ())
 
 
+def _unnamed(fixed: Mapping[str, Any], hosts: tuple[str, ...], revision: str) -> bool:
+    """Whether a release at ``revision`` applies a commit its approval, as
+    ``fixed`` (``applies_on``), did not name."""
+
+    return not set(commit_lines(carries(hosts, revision))) <= set(fixed.get("commits") or ())
+
+
 def _applier_for(consented: Consented) -> AdoptedProcedure:
     """The playbook that applies an app update (``applier``), refused unless the person who consented may run it."""
 
@@ -475,11 +540,12 @@ def _applier_for(consented: Consented) -> AdoptedProcedure:
 
 
 def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
-    """The playbook that would apply a change to ``items`` and the machines it
-    runs on, as a press fixes them for the steps after it (``merge_fix``)."""
+    """The playbook that would apply a change to ``items``, the machines it
+    runs on and the commits it applies there, as a press fixes them for the
+    steps after it (``merge_fix``, ``apply_merged``)."""
 
     manifest = _applier_for(consented)
-    return _bound(manifest, applied_on(manifest, items))
+    return {**_bound(manifest, applied_on(manifest, items)), "commits": commit_lines(releasing(items)["commits"])}
 
 
 def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
@@ -569,21 +635,21 @@ def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
 
 
 def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) -> Change | Refused:
-    """What an apply is of: the head, the run that applies it, and every
-    other app it releases. One HQ is moving already is answered with where
+    """What an apply is of: the head, the run that applies it, every other
+    app it releases and each commit it applies. One HQ is moving already is answered with where
     it stands (``apply_update``)."""
 
     if (managed := managed_by(items[0])) is None:
         raise StaleRecord("HQ no longer reads the repository that holds its Compose files. Look again.")
-    head, then, also = head_of(managed.repository), None, {}
+    head, then, beside = head_of(managed.repository), None, {}
     if command is not None and head != command.head_sha:
         raise StaleRecord("Its default branch has a new head since you looked. Look again.")
     if _at_work(items) is None:
         if (held := apply_of(managed.repository, head, items).held) is not None:
             return held
         manifest = applier()
-        then, also = _run_input(manifest, head, applied_on(manifest, items)), releases_of(also_released(items))
-    return Change(kind=APPLY, key="", read={"app": managed.app, "head": head, "then": then, "also": also}, again=True)
+        then, beside = _run_input(manifest, head, applied_on(manifest, items)), releasing(items)
+    return Change(kind=APPLY, key="", read={"app": managed.app, "head": head, "then": then, **beside}, again=True)
 
 
 @transaction.atomic
@@ -609,12 +675,13 @@ def after_apply(run: OperationRequest) -> dict[str, Any]:
     may have moved, so its health check says now what it left them as."""
 
     if run.completed_at is None:
-        return deployments.asked(run, "in_progress")
+        return deployments.asked(run)
     cadence.ask(reads=CONTAINER_CHANGED)
     # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
     try:
         with transaction.atomic():
-            return deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
+            succeeded = run.state == OperationRequest.State.SUCCEEDED
+            return deployments.asked(run, pulls_applied(stated(run.result or {})) if succeeded else ())
     except PolicyError as refused:
         return {REFUSAL: str(refused)}
 
@@ -629,6 +696,10 @@ def apply_merged(merge: OperationRequest) -> dict[str, str]:
     # GitHub's sha is the one value the approval did not fix.
     sha = _merge_commit(merge)
     manifest, hosts = _approved_playbook(handed(merge))
+    # What landed before the merge, since GitHub squashes it onto the branch as it stands.
+    onto = str(((merge.result or {}).get("status") or {}).get("onto") or "")
+    if _unnamed(handed(merge), hosts, onto):
+        raise PolicyError("It would apply commits its approval did not name. Apply it to review them.")
     # The apply is its approver's while they may still run it.
     may_run(manifest, held_now(acting_for(merge)))
     bound = _run_input(manifest, sha, hosts)
@@ -744,49 +815,6 @@ REFUSED = {
 }
 
 
-# The readings the applier states of each machine it runs on, each record
-# read through its model alone: what each app runs after the pull, stated
-# once the machine's last pull is of the revision asked, and one record of
-# that pull.
-PULLED = "apps.pull"
-RECEIPT = "apps.receipt"
-RELEASED = "ok"
-
-
-class AppRelease(BaseModel):
-    """What the applier did with one service of an app
-    (``compose_project_outcomes``): ``result`` one of ``_RESULTS``,
-    ``changed`` whether it replaced what ran, ``image`` what runs after."""
-
-    model_config = ConfigDict(frozen=True)
-
-    project: str
-    service: str = ""
-    image: str = ""
-    result: str
-    health: str = ""
-    changed: bool
-
-
-class PullReceipt(BaseModel):
-    """The machine's last pull, beside the revision a run asked for: the
-    revision that pull attempted, and whether it was of the one asked and
-    released every app."""
-
-    model_config = ConfigDict(frozen=True)
-
-    revision: str
-    last_attempt: str
-    ok: bool
-
-
-def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Model | None:
-    try:
-        return model.model_validate(record)
-    except ValidationError:
-        return None
-
-
 # How the applier's result for an app is said: the words before the app and
 # after it, and the tone a record of it is said in; one that released an app
 # it did not change is said as left alone. Beside its app's name, the words
@@ -808,7 +836,7 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
 
     project, service = str(record.get("project") or ""), str(record.get("service") or "")
     title = str(dotted(project, service)) if service not in ("", project) else project
-    release = _read(AppRelease, record)
+    release = read_as(AppRelease, record)
     if release is None:
         unreadable = Unreadable("not an app release").words
         return Stated(title, unreadable, Tone.NEUTRAL, unreadable)
@@ -837,11 +865,13 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
     applied is said by what it released; its revision is the run's detail."""
 
     title = short_commit(record.get("revision"))
-    receipt = _read(PullReceipt, record)
+    receipt = read_as(PullReceipt, record)
     if receipt is None:
         said, tone = Unreadable("not a pull receipt").words, Tone.NEUTRAL
-    elif receipt.ok:
+    elif receipt.applied:
         return Stated(title, "Applied", Tone.GOOD, "")
+    elif receipt.ok:
+        said, tone = f"Apps released, unit failed: {receipt.unit_result}", Tone.SERIOUS
     elif receipt.last_attempt == receipt.revision:
         said, tone = "Not every app released", Tone.SERIOUS
     else:
@@ -858,34 +888,29 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
 RECEIPT_KIND = StatedKind("Pull", _receipt)
 
 
-def pull_applied(stated: Iterable[StatedReading]) -> bool:
-    """Whether a run's readings say every machine's pull applied the revision it asked."""
+def pulls_applied(readings: Iterable[StatedReading]) -> frozenset[str]:
+    """The machines whose pull a run's readings say applied the revision it asked."""
 
-    receipts = [_read(PullReceipt, record) for each in stated if each["kind"] == RECEIPT for record in each["records"]]
-    return bool(receipts) and all(receipt is not None and receipt.ok for receipt in receipts)
+    receipts = [
+        (each["host"], read_as(PullReceipt, record))
+        for each in readings
+        if each["kind"] == RECEIPT
+        for record in each["records"]
+    ]
+    return frozenset(host for host, receipt in receipts if receipt is not None and receipt.applied)
 
 
 def applied_at(machine: str, app: str) -> str:
     """The revision ``machine`` last released ``app`` at: that of the newest
-    run that succeeded there whose ``apps.pull`` reading has the app
-    released, or "" where none has."""
+    run there whose ``apps.pull`` reading has the app released, however the
+    run ended, or "" where none has."""
 
     released = _pulls().released
     return released.get((normalized_hostname(machine), app), "")
 
 
-class _Pulls(NamedTuple):
-    """What the applier's runs said of each machine's apps: the revision each
-    machine last released each app at, by the machine's name and the app,
-    and the apps its newest pull there named, which are those it releases
-    there; a refused pull names each of them too."""
-
-    released: dict[tuple[str, str], str]
-    apps: dict[str, frozenset[str]]
-
-
 @projected
-def _pulls() -> _Pulls:
+def _pulls() -> Pulls:
     """Read once, since a page asks it of every app it draws."""
 
     runs = OperationRequest.objects.filter(
@@ -893,18 +918,16 @@ def _pulls() -> _Pulls:
     ).order_by("-created_at")
     released: dict[tuple[str, str], str] = {}
     apps: dict[str, frozenset[str]] = {}
-    for run in runs.only("input", "result", "state").iterator():
+    for run in runs.only("input", "result").iterator():
         revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
         for host, readings in (run.result["stated"]["readings"] or {}).items():
-            pulled = [release for each in (readings or {}).get(PULLED) or () if (release := _read(AppRelease, each))]
+            pulled = [release for each in (readings or {}).get(PULLED) or () if (release := read_as(AppRelease, each))]
             if pulled:
                 apps.setdefault(host, frozenset(release.project for release in pulled))
-            if run.state != OperationRequest.State.SUCCEEDED:
-                continue
             for release in pulled:
                 if release.result == RELEASED:
                     released.setdefault((host, release.project), revision)
-    return _Pulls(released, apps)
+    return Pulls(released, apps)
 
 
 def approval_of(update: AppUpdate) -> Approval:

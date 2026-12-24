@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -71,6 +72,10 @@ const analyticsVitalsAlias = "vitals"
 // windows inside the same number (MAX_QUERY_DAYS, hq/domains/analytics/contracts.py);
 // Cloudflare publishes no description of this API to take it from.
 const maxQueryDays = 93
+
+// analyticsGroups is the most groups one breakdown is asked for: as many back
+// is an answer cut short.
+const analyticsGroups = 5000
 
 // analyticsQueried is what an analytics refusal says was asked.
 const analyticsQueried = "the analytics query"
@@ -212,13 +217,13 @@ func analyticsQuery() string {
     accounts(filter: { accountTag: $account }) {
 `)
 	for _, dimension := range analyticsDimensions {
-		fmt.Fprintf(&query, `      %s: rumPageloadEventsAdaptiveGroups(filter: $filter, limit: 5000, orderBy: [count_DESC]) {
+		fmt.Fprintf(&query, `      %s: rumPageloadEventsAdaptiveGroups(filter: $filter, limit: %d, orderBy: [count_DESC]) {
         count
         sum { visits }
         avg { sampleInterval }
         dimensions { date %s }
       }
-`, dimension.name, dimension.field)
+`, dimension.name, analyticsGroups, dimension.field)
 	}
 	quantiles := []string{}
 	for _, vital := range analyticsVitals {
@@ -228,7 +233,7 @@ func analyticsQuery() string {
 	for _, bucket := range analyticsBuckets {
 		buckets = append(buckets, bucket.field)
 	}
-	fmt.Fprintf(&query, `      %s: rumWebVitalsEventsAdaptiveGroups(filter: $vitalsFilter, limit: 5000, orderBy: [date_ASC]) {
+	fmt.Fprintf(&query, `      %s: rumWebVitalsEventsAdaptiveGroups(filter: $vitalsFilter, limit: %d, orderBy: [date_ASC]) {
         count
         avg { sampleInterval }
         quantiles { %s %s }
@@ -238,7 +243,7 @@ func analyticsQuery() string {
     }
   }
 }
-`, analyticsVitalsAlias, strings.Join(quantiles, " "), cumulativeLayoutShiftP75, strings.Join(buckets, " "))
+`, analyticsVitalsAlias, analyticsGroups, strings.Join(quantiles, " "), cumulativeLayoutShiftP75, strings.Join(buckets, " "))
 	return query.String()
 }
 
@@ -318,6 +323,11 @@ func (r *Registry) analyticsSiteReading(ctx context.Context, site CloudflareAnal
 		return runtime.AnalyticsSiteReading{}, &ProviderError{Message: "Cloudflare analytics returned no matching account"}
 	}
 	account := answer.Viewer.Accounts[0]
+	for _, groups := range account {
+		if len(groups) >= analyticsGroups {
+			return runtime.AnalyticsSiteReading{}, &ProviderError{Message: "Cloudflare analytics holds more rows for these days than one query answers"}
+		}
+	}
 	return runtime.AnalyticsSiteReading{
 		SiteTag: site.SiteTag, Host: site.Host, ConnectionRef: site.ConnectionRef,
 		Start: start.Format(time.DateOnly), End: end.Format(time.DateOnly),
@@ -369,7 +379,7 @@ func (r *Registry) Analytics(ctx context.Context, identities []runtime.Analytics
 }
 
 func (r *Registry) cloudflareAnalytics(ctx context.Context, sites []CloudflareAnalyticsSite, windows []runtime.AnalyticsWindow, days int) (runtime.AnalyticsReadings, error) {
-	readings := runtime.AnalyticsReadings{Sites: []runtime.AnalyticsSiteReading{}}
+	readings, failures := runtime.AnalyticsReadings{Sites: []runtime.AnalyticsSiteReading{}}, []error{}
 	if len(sites) == 0 {
 		return readings, nil
 	}
@@ -395,9 +405,10 @@ func (r *Registry) cloudflareAnalytics(ctx context.Context, sites []CloudflareAn
 		}
 		reading, err := r.analyticsSiteReading(ctx, site, start, end, query)
 		if err != nil {
-			return runtime.AnalyticsReadings{}, err
+			failures = append(failures, fmt.Errorf("%s: %w", site.Host, err))
+			continue
 		}
 		readings.Sites = append(readings.Sites, reading)
 	}
-	return readings, nil
+	return readings, errors.Join(failures...)
 }

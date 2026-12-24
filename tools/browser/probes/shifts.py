@@ -3,7 +3,7 @@
 import json
 
 from hq.platform.core.tests.browser.selectors import SELECTORS, written
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 
 # The most a page may shift by itself: Core Web Vitals' line for a good
@@ -96,6 +96,15 @@ LAYOUT_SHIFTS = (
 )
 
 
+# Words that arrive over a page already drawn, past the margin its face is given.
+_PUSH_THE_PAGE_DOWN = """() => new Promise((done) => setTimeout(() => {
+  const late = document.createElement('div');
+  late.style.blockSize = '20rem';
+  document.querySelector('main').prepend(late);
+  requestAnimationFrame(() => requestAnimationFrame(done));
+}, 200))"""
+
+
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     # How far the page moved by itself since it began to load, scored from the
@@ -103,5 +112,14 @@ CHECKS = {
     "layout shifts": Check(
         (LAYOUT_SHIFTS, [SELECTORS["vendored"], CLS_LIMIT]),
         reader_sees="the page jumping once it is drawn",
+        plants=(
+            Plant(
+                "<p>Example words</p>" * 20,
+                scripted=True,
+                engine="chromium",
+                setup=_PUSH_THE_PAGE_DOWN,
+                finds=("layout shift",),
+            ),
+        ),
     ),
 }

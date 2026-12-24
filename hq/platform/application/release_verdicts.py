@@ -14,7 +14,7 @@ from typing import Annotated, Any, TypedDict
 from django.utils.text import get_text_list
 
 from .describe import Describe
-from .labels import capfirst, short_commit
+from .labels import capfirst, dotted, short_commit
 from .release_measures import MEASURES, ROWS, STATUS, Measure
 from .release_snapshots import ReleaseReading
 from .tables import Cell, DataTable, Field
@@ -65,6 +65,9 @@ class PageRecord(TypedDict):
         dict[str, float] | None, Describe("The previous release's figures, where its rehearsal drew the page.")
     ]
     moved: Annotated[list[MovedRecord], Describe("Each judged measure that moved past its bar.")]
+    unsettled: Annotated[
+        str, Describe("Why its queries were not measured: the derivation that kept running; empty where they were.")
+    ]
 
 
 class VerdictRecord(TypedDict):
@@ -74,7 +77,8 @@ class VerdictRecord(TypedDict):
         str,
         Describe(
             "What moved, in a few words: 2 pages heavier, Nothing moved, or Redeploy of 6e4a9b8 before what got"
-            " worse; empty where it never went live or nothing was kept to compare."
+            " worse; where nothing did, what could not be compared beside it; empty where it never went live or"
+            " nothing was kept to compare."
         ),
     ]
     sentence: Annotated[str, Describe("The verdict as a sentence, naming the release it was compared with.")]
@@ -97,6 +101,9 @@ class Verdict:
     server_errors: int = 0
     # The commit this deployment ran again, which it is never compared with.
     redeploy: str = ""
+    # Whether production's units were read in both releases, and how many pages' queries were not measured.
+    units: bool = True
+    unmeasured: int = 0
 
     @property
     def worse(self) -> tuple[Moved, ...]:
@@ -137,7 +144,18 @@ class Verdict:
         parts = self._words(worse=True) or self._words(worse=False)
         if parts:
             return capfirst(", ".join(parts))
-        return "Nothing moved" if self.compared_with else ""
+        return ", ".join((self._still, *self._uncompared)) if self.compared_with else ""
+
+    @property
+    def _still(self) -> str:
+        """What stood where nothing moved: never more than was compared."""
+
+        return "Nothing moved" if self.units else "No page moved"
+
+    @property
+    def _uncompared(self) -> list[str]:
+        pages = f"{counted(self.unmeasured, 'page', 'pages')} not measured" if self.unmeasured else ""
+        return [each for each in ("" if self.units else "production not compared", pages) if each]
 
     @property
     def tone(self) -> Tone:
@@ -158,7 +176,10 @@ class Verdict:
         said = capfirst(get_text_list(self.parts, "and"))
         if not self.compared_with:
             return ended(said) if said else ""
-        return ended(f"{said or 'Nothing moved'} since {before}")
+        if said:
+            return ended(f"{said} since {before}")
+        beside = capfirst(get_text_list(self._uncompared, "and"))
+        return " ".join(filter(None, (ended(f"{self._still} since {before}"), ended(beside) if beside else "")))
 
     @property
     def record(self) -> VerdictRecord:
@@ -194,7 +215,13 @@ def verdict(
     if taken is None or earlier is None or not taken.rehearsed or not earlier.rehearsed:
         return Verdict(True, server_errors=server_errors, redeploy=redeploy)
     return Verdict(
-        True, before, (*_pages_moved(taken, earlier), *_units_moved(taken, earlier)), server_errors, redeploy
+        True,
+        before,
+        (*_pages_moved(taken, earlier), *_answers_kept(taken, earlier), *_units_moved(taken, earlier)),
+        server_errors,
+        redeploy,
+        units=taken.read_live and earlier.read_live,
+        unmeasured=len(taken.unsettled),
     )
 
 
@@ -211,6 +238,15 @@ def _pages_moved(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Move
             if written != before_it:
                 way = "up" if now > was else "down"
                 yield Moved(PAGE, page, f"{measure.label} {written}, {way} from {before_it}", now > was)
+
+
+def _answers_kept(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Moved]:
+    """Each page that derives on every visit in this release and did not in
+    the one before: the fault its query count would show, were it measured."""
+
+    for page, (name, moved) in taken.unsettled.items():
+        if page in before.pages and not moved and before.unsettled.get(page, ("", ""))[0] != name:
+            yield Moved(PAGE, page, f"Derives {name} on every visit", True)
 
 
 def _units_moved(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Moved]:
@@ -235,9 +271,14 @@ def rows(found: Verdict, taken: ReleaseReading | None, before: ReleaseReading | 
             "figures": figures,
             "previous": earlier.get(page),
             "moved": [{"said": each.said, "worse": each.worse} for each in found.moves if each.about == page],
+            "unsettled": _why(*taken.unsettled.get(page, ("", ""))),
         }
         for page, figures in taken.pages.items()
     ]
+
+
+def _why(name: str, moved: str) -> str:
+    return str(dotted(name, f"{moved} moved" if moved else "not kept")) if name else ""
 
 
 def _fails(page: Mapping[str, Any]) -> bool:
@@ -289,6 +330,16 @@ def moved_table(release: Mapping[str, Any]) -> DataTable:
         *_status(pages),
     )
     return DataTable.of("Pages that moved", columns, pages)
+
+
+def unsettled_table(release: Mapping[str, Any]) -> DataTable:
+    """The pages whose queries the rehearsal could not measure, each with what kept running."""
+
+    columns = (
+        Field("Page", kind="identifier", value=_page),
+        Field("What kept running", kind="status", css="key-col", value=lambda page: Cell(page["unsettled"])),
+    )
+    return DataTable.of("Queries not measured", columns, [page for page in release["pages"] if page["unsettled"]])
 
 
 def table(release: Mapping[str, Any]) -> DataTable:

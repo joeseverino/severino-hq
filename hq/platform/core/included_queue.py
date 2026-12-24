@@ -81,8 +81,6 @@ WORK_QUEUE = _part(
       of its kind are that page's;
     - the area it is in, where no heading names it.
 
-    The survey holds "words swapped for a glyph".
-
     A Cmd- or Ctrl-click on a row opens what raised it, read
     from the code rather than written down. That is the finding rule, its severity and the line its
     detector is defined at, or the domain and key of anything else.

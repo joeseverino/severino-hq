@@ -15,6 +15,7 @@ from typing import Annotated
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
 from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -28,7 +29,7 @@ from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
-from hq.platform.application.capabilities import capability_registry, validate_command
+from hq.platform.application.capabilities import capability_registry, run_capability, validate_command
 from hq.platform.application.command_fields import Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -48,6 +49,7 @@ from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core import database
 from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
+from hq.platform.core.network import host_of
 from hq.platform.core.testing import (
     GROUPS_GIVE_ROLES,
     declare,
@@ -744,6 +746,115 @@ class WithheldTests(TestCase):
                     answer = door.as_(reader)("get_topology", focus="resource:example-rewrite")
                     self.assertNotIn("error", answer)
                     self.assertEqual(command in json.dumps(answer), offered)
+
+    def test_only_a_person_changes_what_a_configuration_takes_as_written(self):
+        managing_everything()
+        update, create = "infrastructure.resource.update", "infrastructure.resource.create"
+        proxy = {"domain_names": ["app.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.10"}
+        proxy |= {"forward_port": 8000, "certificate_resource": "example-certificate"}
+        written = proxy | {"advanced_config": "gzip on;"}
+
+        def stored():
+            return ManagedResource.objects.get(key="example-proxy").spec
+
+        someone = web_principal(operator())
+
+        def save(spec):
+            key = f"person-{len(spec['advanced_config'])}"
+            return run_capability(
+                update, {"spec": spec}, principal=someone, target="example-proxy", idempotency_key=key
+            )
+
+        declare("example-proxy", "npm.proxy_host", proxy)
+        self.assertTrue(save(written).answer["ok"])
+        for port, asker in enumerate((ASKER, OPERATOR), 9000):
+            for number, door in enumerate(each_door(self, asker)):
+                with door:
+                    asked = f"{port}-{number}"
+                    for name, target, sent in (
+                        (update, "example-proxy", written | {"advanced_config": "gzip off;"}),
+                        (update, "example-proxy", written | {"advanced_config": ""}),
+                        (create, None, {**written, "domain_names": ["new.example.com"]}),
+                    ):
+                        payload = {"spec": sent, "idempotency_key": f"{asked}-{name}-{len(sent['advanced_config'])}"}
+                        if name == create:
+                            payload |= {"key": "example-new", "kind": "npm.proxy_host"}
+                        refused = door.capability(name, payload, **({"target": target} if target else {}))
+                        self.assertEqual(refused["error"]["details"]["field"], "advanced_config")
+                    self.assertEqual(stored()["advanced_config"], "gzip on;")
+                    # Its other fields are its own to change, and one left out is kept.
+                    kept = proxy | {"forward_port": port * 2 + number}
+                    answer = door.capability(update, {"spec": kept, "idempotency_key": asked}, target="example-proxy")
+                    self.assertTrue(answer["ok"], answer)
+                    self.assertEqual(
+                        (stored()["forward_port"], stored()["advanced_config"]), (kept["forward_port"], "gzip on;")
+                    )
+        self.assertFalse(ManagedResource.objects.filter(key="example-new").exists())
+        self.assertTrue(save(proxy | {"advanced_config": ""}).answer["ok"])
+        self.assertEqual(stored()["advanced_config"], "")
+
+    @override_settings(SEVERINO_SITE_HOST="hq.example.com")
+    def test_only_a_person_changes_where_hqs_own_names_go(self):
+        managing_everything()
+        update, create = "infrastructure.resource.update", "infrastructure.resource.create"
+        remove = "infrastructure.resource.remove"
+        sign_in = host_of(settings.OIDC_ISSUER)
+        proxy = {"forward_scheme": "http", "forward_host": "192.0.2.10", "forward_port": 8000, "access_list_id": 1}
+        proxy |= {"certificate_resource": "example-certificate"}
+        ours = proxy | {"domain_names": ["hq.example.com"]}
+        theirs = proxy | {"domain_names": ["app.example.com"]}
+        declare("example-hq", "npm.proxy_host", ours)
+        declare("example-sign-in", "adguard.rewrite", {"domain": sign_in, "answer": "192.0.2.10"})
+        declare("example-app", "npm.proxy_host", theirs)
+        moved = {"domain": sign_in, "answer": "198.51.100.10"}
+        route = {"connection_ref": "example-edge", "upstream": "https://app.example.net"}
+        wildcard = f"*.{sign_in.partition('.')[2]}"
+        refused = (
+            *(
+                (update, "example-hq", {"spec": ours | changed})
+                for changed in (
+                    {"forward_host": "198.51.100.10"},
+                    {"forward_port": 9000},
+                    {"forward_scheme": "https"},
+                    {"domain_names": ["app2.example.com"]},
+                    {"access_list_id": 0},
+                    {"serving": False},
+                )
+            ),
+            (update, "example-hq", {"enabled": False}),
+            (remove, "example-hq", {}),
+            (remove, "example-sign-in", {}),
+            (update, "example-sign-in", {"spec": moved}),
+            (update, "example-app", {"spec": theirs | {"domain_names": ["app.example.com", "HQ.example.com."]}}),
+            (create, None, {"key": "a", "kind": "caddy.route", "spec": route | {"domain": "hq.example.com"}}),
+            (create, None, {"key": "b", "kind": "caddy.route", "spec": route | {"domain": sign_in}}),
+            (create, None, {"key": "c", "kind": "adguard.rewrite", "spec": moved | {"domain": wildcard}}),
+        )
+        allowed = (
+            (update, "example-hq", {"spec": ours | {"hsts_enabled": True, "client_max_body_size": 64}}),
+            (update, "example-app", {"spec": theirs | {"forward_host": "198.51.100.10"}}),
+            (remove, "example-app", {}),
+        )
+        for asker in (ASKER, OPERATOR):
+            for door in each_door(self, asker):
+                with door:
+                    for number, (name, target, sent) in enumerate((*refused, *allowed)):
+                        carried = {"target": target} if target else {}
+                        with self.subTest(name=name, target=target, sent=sent):
+                            answer = door.capability(name, {**sent, "idempotency_key": f"example-{number}"}, **carried)
+                            if number < len(refused):
+                                self.assertIn("signed-in person", answer["error"]["message"])
+                            else:
+                                self.assertTrue(answer["ok"], answer)
+        someone = web_principal(operator())
+        ran = run_capability(
+            update,
+            {"spec": ours | {"forward_port": 9000}},
+            principal=someone,
+            target="example-hq",
+            idempotency_key="person",
+        )
+        self.assertTrue(ran.answer["ok"])
 
     def test_kind_and_kinds_sent_together_each_narrow_the_list(self):
         declare("example-machine", "machine", {"name": "example"})

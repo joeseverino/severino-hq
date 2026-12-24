@@ -327,6 +327,13 @@ def today(zone: tzinfo | None = None) -> date:
     return local.date()
 
 
+def as_yesterday_began() -> datetime:
+    """The midnight that began the day before today: what ended since is
+    still shown beside what is under way."""
+
+    return timezone.make_aware(datetime.combine(today() - timedelta(days=1), datetime.min.time()))
+
+
 def this_year() -> int:
     """The local year, which holds the derivation in progress until the next
     local New Year: a day worded without its year is not derived again every

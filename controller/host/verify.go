@@ -55,11 +55,15 @@ func (m *Machine) Verify(ctx context.Context) ([]string, error) {
 	return append(drift, m.runnerRules(ctx)...), nil
 }
 
-var unrestricted = regexp.MustCompile(`(?m)(^|[\s:])ALL\s*$`)
+var (
+	unrestricted = regexp.MustCompile(`(?m)(^|[\s:])ALL\s*$`)
+	// setsEnvironment is a rule that lets its caller set SUDO_USER, which says
+	// who asks for a deploy (approved).
+	setsEnvironment = regexp.MustCompile(`(^|[\s:])SETENV:`)
+)
 
-// runnerRules: the Actions runner runs as its own account, which deploys
-// through one sudo rule and may run nothing else through sudo that HQ does
-// not render. Only root can list another account's rules without a password.
+// runnerRules: the Actions runner runs as its own account, which may run
+// through sudo what HQ's one rule names (runnerMayRun) and nothing else. Only root can list another account's rules without a password.
 func (m *Machine) runnerRules(ctx context.Context) []string {
 	units, err := m.Units.Loaded(ctx, "actions.runner.*.service")
 	if err != nil {
@@ -81,29 +85,38 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 		return []string{fmt.Sprintf("could not list %s's sudo rules: %v", user, err)}
 	}
 	program := filepath.Join(m.Lib, hostRelative)
-	deploy := program + " deploy *"
 	var drift []string
-	switch {
-	case unrestricted.MatchString(rules):
+	if unrestricted.MatchString(rules) {
 		drift = append(drift, user+" may run any command through sudo")
-	case !regexp.MustCompile(`(?m)NOPASSWD:(.*,)?\s*` + regexp.QuoteMeta(deploy) + `\s*(,|$)`).MatchString(rules):
-		drift = append(drift, fmt.Sprintf("%s has no NOPASSWD sudo rule for %s", user, deploy))
+	} else {
+		for _, command := range runnerMayRun(program) {
+			if !regexp.MustCompile(`(?m)NOPASSWD:(.*,)?\s*` + regexp.QuoteMeta(command) + `\s*(,|$)`).MatchString(rules) {
+				drift = append(drift, fmt.Sprintf("%s has no NOPASSWD sudo rule for %s", user, command))
+			}
+		}
+	}
+	if setsEnvironment.MatchString(rules) {
+		drift = append(drift, user+" may set its own environment through sudo (SETENV), and with it who asks for a deploy")
 	}
 	return append(drift, onlyRendered(user, rules, program)...)
+}
+
+// runnerMayRun is each command the setup's sudo rule lets the runner run as root.
+func runnerMayRun(program string) []string {
+	return []string{program + " deploy *", program + " rehearse *"}
 }
 
 // onlyRendered: every command sudo lists for the runner is one HQ renders a
 // rule for. sudo-rs resolves the aliases, groups and includes, and names no
 // rule's source, so a failure says how to find it.
 func onlyRendered(user, rules, program string) []string {
-	rendered := []string{program + " deploy *"}
 	commands, found := listedCommands(rules)
 	if !found {
 		return []string{"sudo's listing of " + user + "'s rules has no list of commands"}
 	}
 	var drift []string
 	for _, command := range commands {
-		if !slices.Contains(rendered, command) {
+		if !slices.Contains(runnerMayRun(program), command) {
 			drift = append(drift, fmt.Sprintf("%s may run %s through sudo, which HQ does not render; 'sudo grep -rn %s /etc/sudoers /etc/sudoers.d' finds the rule", user, command, user))
 		}
 	}

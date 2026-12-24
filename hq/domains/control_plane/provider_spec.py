@@ -52,6 +52,20 @@ def connection_fields(spec_type: type) -> frozenset[str]:
     )
 
 
+# Marks a field whose text goes into a configuration as written, so it is that
+# program's own directives and only a signed-in person changes it
+# (``record_needs.PERSONS_WORDS``): ``config: Annotated[str, WRITTEN_AS_IS]``.
+# Any other text a configuration takes has a pattern that makes it one value.
+WRITTEN_AS_IS = "written as is"
+
+
+@cache
+def written_as_is(spec_type: type[BaseModel]) -> tuple[str, ...]:
+    """The fields of ``spec_type`` marked ``WRITTEN_AS_IS``."""
+
+    return tuple(name for name, field in spec_type.model_fields.items() if WRITTEN_AS_IS in field.metadata)
+
+
 @cache
 def adapter(spec_type: Any) -> TypeAdapter[Any]:
     """The validator for one spec type, built once: a type's schema never changes."""
@@ -414,6 +428,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # Where a request for these hostnames is finally served, as "host:port".
     # Only an ingress provider has one.
     origin: Callable[[dict[str, Any]], str] | None = None
+    # The fields that decide where those hostnames go and whom they let in.
+    # Unset: every field.
+    leads_by: tuple[str, ...] = ()
     # The inverse of ``hostnames``: the spec fields that follow from being told
     # a hostname. Onboarding a service asks for the name once and seeds every
     # provider that declares a facet for it, so the operator types it once

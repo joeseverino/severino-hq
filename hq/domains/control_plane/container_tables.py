@@ -166,6 +166,8 @@ def _hardening(posture: Any) -> Cell:
     if posture.measured:
         passing = measured(posture.measured, "pass")
         said = f"All {passing}" if posture.met == posture.measured else f"{posture.met} of {passing}"
+        if posture.unread:
+            said = f"{said}, {posture.unread} not read"
         tip = "\n".join(result.check.unmet for result in posture.unmet)
         return Cell(said, muted=True, tip=tip, sort=str(posture.met))
     return Cell()

@@ -15,6 +15,11 @@ from django.db.models import Min, Q, QuerySet
 
 lazy from .duties import earliest
 
+# How long a claim leases its work: longer than the longest restart a deploy
+# allows (``controller/runtime/lease_test.go``), so work outlives one. Work whose
+# worker died reads as under way until then.
+LEASE_SECONDS = 600
+
 
 @dataclass(frozen=True, slots=True)
 class Lapse:

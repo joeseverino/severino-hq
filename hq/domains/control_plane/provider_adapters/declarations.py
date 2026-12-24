@@ -31,6 +31,7 @@ from ..provider_spec import (
     locked,
     named_page,
 )
+from .caddy import DIRECTORY
 
 NETWORK_KIND = "network"
 AUTHORITY_KIND = "pki.authority"
@@ -204,6 +205,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
     certificate_directory: str = Field(
         default="",
         max_length=500,
+        pattern=rf"^(?:|{DIRECTORY[1:-1]})$",
         title="Certificate directory",
         description=("Caddy only. The directory the certificate and key are written to."),
     )

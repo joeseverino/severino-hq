@@ -52,7 +52,7 @@ func TestEachDriftIsNamed(t *testing.T) {
 		says    string
 	}{
 		"none":                     {func(*fakeHost, string) {}, ""},
-		"none with the rule alone": {rules("(root) NOPASSWD: <program> deploy *"), ""},
+		"none with the rule alone": {rules("(root) NOPASSWD: <program> deploy *, <program> rehearse *"), ""},
 
 		"an edited program": {writes("deploy/bin/hq-host", "edited"), "deploy/bin/hq-host differs from the image's"},
 		"a planted program": {writes("deploy/bin/planted", ""), "deploy/bin/planted is not the image's"},
@@ -61,18 +61,20 @@ func TestEachDriftIsNamed(t *testing.T) {
 		}, "hq/config/controller.json is missing from the tree"},
 		"a tree from another image": {writes(".source", "image sha256:other\n"), "sha256:other"},
 
-		"unrestricted sudo":             {rules("(ALL : ALL) ALL"), "deployer may run any command through sudo"},
-		"no rule":                       {rules("(root) NOPASSWD: /usr/bin/true"), "deployer has no NOPASSWD sudo rule for <program> deploy *"},
-		"a rule that asks a password":   {rules("(root) <program> deploy *"), "deployer has no NOPASSWD sudo rule"},
-		"a rule for another subcommand": {rules("(root) NOPASSWD: <program> deployed"), "deployer has no NOPASSWD sudo rule"},
-		"a command HQ does not render":  {also("/usr/local/lib/example/retired *"), "deployer may run /usr/local/lib/example/retired * through sudo, which HQ does not render"},
-		"a runner granted the setup":    {also("<program> setup *"), "deployer may run <program> setup * through sudo, which HQ does not render"},
-		"a widened rule":                {also("<program> *"), "deployer may run <program> * through sudo, which HQ does not render"},
-		"a listing without commands":    {func(f *fakeHost, _ string) { f.sudoRules = "User deployer is not allowed to run sudo on example.\n" }, "has no list of commands"},
-		"rules that cannot be listed":   {func(f *fakeHost, _ string) { f.fail, f.failSays = []string{"sudo -n -l"}, "sudo-rs: the flag is set\n" }, "could not list deployer's sudo rules: sudo-rs: the flag is set"},
-		"a runner that runs as root":    {func(f *fakeHost, _ string) { f.runnerUser = "root" }, "the Actions runner runs as 'root'"},
-		"two runners":                   {func(f *fakeHost, _ string) { f.runners = append(f.runners, "actions.runner.other.service") }, "expected one Actions runner unit"},
-		"no runner":                     {func(f *fakeHost, _ string) { f.runners = nil }, "expected one Actions runner unit, found: none"},
+		"unrestricted sudo":                          {rules("(ALL : ALL) ALL"), "deployer may run any command through sudo"},
+		"no rule":                                    {rules("(root) NOPASSWD: /usr/bin/true"), "deployer has no NOPASSWD sudo rule for <program> deploy *"},
+		"no rule for a rehearsal":                    {rules("(root) NOPASSWD: <program> deploy *"), "deployer has no NOPASSWD sudo rule for <program> rehearse *"},
+		"a rule that asks a password":                {rules("(root) <program> deploy *"), "deployer has no NOPASSWD sudo rule"},
+		"a rule for another subcommand":              {rules("(root) NOPASSWD: <program> deployed"), "deployer has no NOPASSWD sudo rule"},
+		"a command HQ does not render":               {also("/usr/local/lib/example/retired *"), "deployer may run /usr/local/lib/example/retired * through sudo, which HQ does not render"},
+		"a runner granted the setup":                 {also("<program> setup *"), "deployer may run <program> setup * through sudo, which HQ does not render"},
+		"a rule that keeps its caller's environment": {rules("(root) SETENV: NOPASSWD: <program> deploy *, <program> rehearse *"), "deployer may set its own environment through sudo"},
+		"a widened rule":                             {also("<program> *"), "deployer may run <program> * through sudo, which HQ does not render"},
+		"a listing without commands":                 {func(f *fakeHost, _ string) { f.sudoRules = "User deployer is not allowed to run sudo on example.\n" }, "has no list of commands"},
+		"rules that cannot be listed":                {func(f *fakeHost, _ string) { f.fail, f.failSays = []string{"sudo -n -l"}, "sudo-rs: the flag is set\n" }, "could not list deployer's sudo rules: sudo-rs: the flag is set"},
+		"a runner that runs as root":                 {func(f *fakeHost, _ string) { f.runnerUser = "root" }, "the Actions runner runs as 'root'"},
+		"two runners":                                {func(f *fakeHost, _ string) { f.runners = append(f.runners, "actions.runner.other.service") }, "expected one Actions runner unit"},
+		"no runner":                                  {func(f *fakeHost, _ string) { f.runners = nil }, "expected one Actions runner unit, found: none"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := synced(t)

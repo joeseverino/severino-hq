@@ -4,6 +4,7 @@ from hq.platform.core.testing import connection, declare
 from ....findings.steps import Do
 from ....report_testing import certificate_served, report_connections
 from .. import Example, Examples, Raised, Says, managed, on, stored
+from ..restart_flow import OUT_OF_DATE
 
 OPERATOR = "someone@example.test"
 # HQ's machine, which took the reading, and an edge that admits it on 80 alone.
@@ -106,6 +107,12 @@ EXAMPLES = (
                     ),
                     LEFT_OUT,
                 ),
+            ),
+            # One that answers, whose reading failed until its last answer was out of date.
+            Example(
+                readings={"cloudflare.alert": stored(age=OUT_OF_DATE, reachable=False, error="unreachable")},
+                given=lambda: connection("cloudflare_api", "example-cf"),
+                raises=(Raised(on("Cloudflare API", "Read failed"), presses=("infrastructure.controller.refresh",)),),
             ),
             # A credential refused says refused, the provider's words with its evidence.
             Example(

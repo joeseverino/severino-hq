@@ -24,7 +24,7 @@ lazy from hq.platform.core.network import host_of
 from .action_links import open_link
 from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
 from .entity_links import entity_link
-from .facts import Joined, Subject, readings, snapshots_of
+from .facts import Joined, Subject, readings, snapshots_of, stands
 from .inventory import record_identity
 from .machines import connections_inside, machine_catalog, machine_index, served_by
 from .paths import path_to
@@ -446,7 +446,7 @@ def _holder_edges(nodes, edges, resources) -> None:
     by_ref, by_provider = _reader_index(nodes)
     for kind in {kind for kind, _identity in declared}:
         provider = PROVIDERS[kind]
-        for record in (item for row in snapshots_of(kind) if row.reachable for item in row.loaded):
+        for record in (item for row in snapshots_of(kind) if stands(row) for item in row.loaded):
             holders = _holders(provider, record, by_ref, by_provider)
             for resource_id in declared.get((kind, _mirrored_identity(kind, record)), ()):
                 for holder in holders:

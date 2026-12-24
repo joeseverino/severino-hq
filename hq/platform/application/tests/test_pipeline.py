@@ -304,7 +304,8 @@ class LeastPrivilegeTests(SimpleTestCase):
                     if "permission-checks" in step.get("with", {}):
                         self.assertNotRegex(step["with"].get("repositories", "github.repository"), r"github\.")
 
-    def test_only_a_job_that_signs_or_publishes_holds_an_identity_token(self):
+    def test_only_a_job_that_signs_or_publishes_or_deploys_holds_an_identity_token(self):
+        # The deploy itself is the approval root takes the token for, so no other job of its workflow has one.
         # The actions whose only work is to present the job's OIDC identity.
         presenters = ("actions/deploy-pages@", "ossf/scorecard-action@")
         holders = [each for each in all_jobs() if each[2].get("permissions", {}).get("id-token") == "write"]
@@ -315,6 +316,7 @@ class LeastPrivilegeTests(SimpleTestCase):
                 self.assertTrue(
                     any("cosign sign" in source for source in [text(job), *called])
                     or any(action.startswith(presenters) for action in uses(job))
+                    or "hq-host deploy" in text(job)
                 )
 
 

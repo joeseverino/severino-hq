@@ -48,9 +48,7 @@ const layerOf = (el, floating) => {
 # `clip-path` cuts all a box paints. A `display: contents` box has no box to
 # clip with. A box that skips its content (`content-visibility: hidden`, a
 # part hidden until found) draws none of what it holds, though a layout query
-# still places it, so nothing in it or under it is seen. A rect `el` draws
-# around itself (`own`, a ring) is past its own overflow, which clips only
-# what it holds.
+# still places it, so nothing in it or under it is seen.
 PAINTED_PART = r"""
 // `el` and each box around it, with its style and whether its overflow clips `el`.
 const holders = function* (el) {
@@ -68,7 +66,7 @@ const holders = function* (el) {
     if (placed === null && ['absolute', 'fixed'].includes(style.position)) placed = style.position;
   }
 };
-const painted = (el, rect, own = false) => {
+const painted = (el, rect) => {
   let shown = el;
   while (shown.parentElement && getComputedStyle(shown).display === 'contents') shown = shown.parentElement;
   if (!shown.checkVisibility({opacityProperty: true, visibilityProperty: true})) return null;
@@ -81,7 +79,7 @@ const painted = (el, rect, own = false) => {
   for (const [up, style, holds] of holders(el)) {
     if (style.contentVisibility === 'hidden') return null;
     const b = up.getBoundingClientRect();
-    if (holds && !(own && up === el)) {
+    if (holds) {
       const inner = {left: b.left + up.clientLeft, top: b.top + up.clientTop};
       if (style.overflowX !== 'visible') cut({left: inner.left, right: inner.left + up.clientWidth, top: -Infinity, bottom: Infinity});
       if (style.overflowY !== 'visible') cut({top: inner.top, bottom: inner.top + up.clientHeight, left: -Infinity, right: Infinity});

@@ -1,15 +1,17 @@
 """What a controller's reading of its own machine says, about that machine's node.
 
 Each stored record is one row about the controller's node, or the machine a
-connection reaches (``placed``). A reading that could not be taken is a row
-too, so what went quiet is said. Once out of date (``freshness``), ``stated``
-withholds its rows from every rule and ``unjudged`` says why.
+connection reaches (``placed``). A read that failed leaves the rows last read
+standing, as of when they were read. Once out of date (``freshness``),
+``stated`` withholds them from every rule and ``unjudged`` says why.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
+
+from hq.domains.control_plane.observations import OBSERVATIONS
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
@@ -20,7 +22,7 @@ from .findings.model import Finding, FindingEstate, Level, LookInto, fact_values
 from .findings.steps import Advice, Remedy
 from .freshness import LAST_READ, Freshness, freshness
 from .labels import say
-from .moments import when
+from .moments import moment, when
 from .references import Kind
 from .tone import Phrase
 from .topology_model import TopologyNode, derived_id
@@ -67,16 +69,20 @@ class ReadingRow:
 
     @classmethod
     def rows(cls, snapshot: Any) -> Iterator[Self]:
-        """What one stored reading says: a row per record, and the reading's
-        own failure as a row of ``UNREAD`` or ``REFUSED``."""
+        """What one stored reading says: a row per record last read, whether
+        or not the read since failed, then a row of ``UNREAD`` where it failed
+        with none held, or of ``REFUSED`` where some of its answer was."""
 
-        if not standing(snapshot.kind, snapshot).read:
-            yield cls(reason=UNREAD, taken=snapshot.observed_at)
-            return
         for record in snapshot.loaded:
-            yield replace(cls.record(record, snapshot), taken=snapshot.observed_at)
-        if snapshot.error:
-            yield cls(reason=REFUSED, taken=snapshot.observed_at)
+            # A run states one machine at a time, so each record is as old as its own machine's.
+            by_run = OBSERVATIONS[snapshot.kind].read_by == "run"
+            taken = moment(getattr(record, "read_at", None)) if by_run else None
+            yield replace(cls.record(record, snapshot), taken=taken or snapshot.observed_at)
+        if standing(snapshot.kind, snapshot).read:
+            if snapshot.error:
+                yield cls(reason=REFUSED, taken=snapshot.observed_at)
+        elif not snapshot.loaded:
+            yield cls(reason=UNREAD, taken=snapshot.observed_at)
 
 
 def placed(nodes: Mapping[str, TopologyNode], controller: str, through: str = "") -> TopologyNode:

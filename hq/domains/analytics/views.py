@@ -43,7 +43,7 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
         """The window the readings cover, how they were sampled and how old they are."""
 
         found = self.found
-        if not found["latest"]:
+        if not found["recorded"]:
             return ()
         totals, coverage, sampled = found["totals"], found["coverage"], found["totals"]["sample_interval"]
         return (
@@ -58,7 +58,7 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
     @override
     def body(self):
         found = self.found
-        if not found["latest"]:
+        if not found["recorded"]:
             return (Empty("No visits recorded yet."),)
         # Page speed is three rates or, with no visit measured, one sentence.
         measured = any(metric["percent"] is not None for metric in found["vitals"].values())

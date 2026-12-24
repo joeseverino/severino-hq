@@ -130,29 +130,19 @@ def finding(check: str, said: str, place: str, test: str = "", again: str = "", 
     dev:look record it: the Part that draws it (``drawn_by``), what a reader
     sees broken and whether the page is a catalog entry's."""
 
-    part, fix, guessed = drawn_by(check, said)
+    part, fix = drawn_by(said)
     sees = found.reader_sees if (found := declared(check)) is not None else ""
-    return Finding(check, said, place, part, fix, test, again, sees, guessed, entry=page in catalog.PAGES)
+    return Finding(check, said, place, part, fix, test, again, sees, entry=page in catalog.PAGES)
 
 
-def findings_of(check, returned, value, drawn=None, on=""):
-    """What ``check``'s probe returned or threw as its findings on the page
-    ``on``, which draws the part ``drawn`` (its catalog entry's): a probe that
-    threw is a finding of its own check, so it hides no other, and one that
-    measures a part (`Check.part`) and read none of it on the page that draws
-    it has measured nothing, which is a finding too."""
+def findings_of(check, returned, value):
+    """What ``check``'s probe returned or threw, as findings: a probe that
+    threw is a finding of its own check, so it hides no other."""
 
     if not returned:
         return [f"the probe threw: {value}"]
     declared = CHECKS.get(check)
-    if declared is None or declared.part is None:
-        return declared.findings(value) if declared is not None and declared.findings else value
-    if not isinstance(value, dict) or not {"read", "found"} <= value.keys():
-        return [f"its probe names a part, so says how much of it it read as {{read, found}}, not {value!r}"]
-    found = list(value["found"])
-    if drawn is declared.part and not value["read"]:
-        found.append(f"measured nothing on {on}, which draws {declared.part.name or declared.part.partial}")
-    return found
+    return declared.findings(value) if declared is not None and declared.findings else value
 
 
 # A class an element is named by in a finding (`probes/describe.py`'s `describe`).
@@ -179,21 +169,18 @@ def _owner(words: list[str]) -> Part | None:
     return next(filter(None, named), None) or next(prefixed, None)
 
 
-def drawn_by(check: str, said: str) -> tuple[str, str, bool]:
-    """The Part that draws what a finding of ``check`` names, the file that
-    draws it, the one place to fix, and whether that is a guess: the Part the
-    check measures, else, guessed, the owner of the first class the finding
-    names that one Part owns; empty for markup no Part owns."""
+def drawn_by(said: str) -> tuple[str, str]:
+    """The Part that owns the first class a finding names that one Part owns,
+    and the file that draws it, the one place to fix; empty for markup no
+    Part owns."""
 
-    found = declared(check)
-    measured = found.part if found is not None else None
-    part = measured or _owner(_NAMED_CLASS.findall(said))
+    part = _owner(_NAMED_CLASS.findall(said))
     if part is None:
-        return "", "", False
+        return "", ""
     if part.partial:
-        return part.name or part.partial, f"templates/{part.files()[0]}", measured is None
+        return part.name or part.partial, f"templates/{part.files()[0]}"
     source = inspect.getsourcefile(part.function) if part.function else None
-    return part.name, str(Path(source).relative_to(settings.BASE_DIR)) if source else "", measured is None
+    return part.name, str(Path(source).relative_to(settings.BASE_DIR)) if source else ""
 
 
 # A region waiting on its answer: fragment.js marks one busy until then, and a

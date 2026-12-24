@@ -10,14 +10,17 @@ from django.db import transaction
 from django.test import TestCase, tag
 
 from hq.domains.contacts.inbox import Inbox
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import failures
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.models import AuditLog
 
 from ..derivation_testing import frozen
+from ..integration_specs import StoredRead
+from ..inventory import READING_AUDIT_TYPE
 from ..projection import MAX_PAGE_SIZE
 from ..resources import every_item, list_resource, resource_registry
 from ..security import Principal, operator_capabilities
@@ -106,6 +109,10 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         with throwaway_media(), seeds.built("standard") as owner:
             ((*request, _age, view),) = failures.FAILURES
             failures.raised(owner, ((*request, timedelta(hours=2), view),))
+            # What the estate holds none of: a change found outside HQ, and a run its asker named.
+            AuditLog.objects.create(action=AuditLog.Action.OBSERVED, object_type=READING_AUDIT_TYPE)
+            run = OperationRequest.objects.earliest("created_at")
+            OperationRequest.objects.filter(pk=run.pk).update(input={**run.input, "correlation": "example-1"})
 
     def test_every_paged_kind_names_the_page_past_a_full_one(self):
         paged = {
@@ -174,32 +181,18 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         self.assertTrue(narrowed)
         for name, spec in narrowed.items():
             read, key = spec.listing, spec.identifier
-            items = [item for page in walked(name, {}) for item in page["items"]]
-            whole = {item[key] for item in items}
             for each in read.filters:
-                # An option may stand for several values, comma-separated, as the read takes them;
-                # a typed filter named for a field is asked for values its records hold.
-                offered = each.options()
-                if offered is None:
-                    held = dict.fromkeys(str(item[each.name]) for item in items if item.get(each.name))
-                    offered = [(value, value) for value in held] if each.name in read.fields else []
-                chosen = [value for option, _ in offered[:2] for value in option.split(",")]
-                if not chosen:
-                    # A filter with no value to ask here is asked by one read elsewhere, as a delivery's id.
-                    continue
-                with self.subTest(name=name, filter=each.name):
-                    kept = [item for page in walked(name, {each.name: ",".join(chosen)}) for item in page["items"]]
-                    # A filter named for a field keeps only the records holding a value asked.
-                    if each.name in read.fields:
-                        self.assertLessEqual({str(item[each.name]) for item in kept}, {*chosen})
-                    # One that keeps what the whole list leaves out reads past it.
-                    if each.unasked is None:
-                        self.assertLessEqual({item[key] for item in kept}, whole)
+                with self.subTest(name=name, filter=each.name), transaction.atomic():
+                    self._splits(spec, each)
+                    transaction.set_rollback(True)
             # A toggle keeps the records its example says, and none it leaves out.
             for toggle in read.toggles:
                 with self.subTest(name=name, toggle=toggle.name), transaction.atomic():
                     self.assertIsNotNone(toggle.example, "a toggle carries the example that shows what it keeps")
                     kept, left = toggle.example()
+                    self.assertTrue(kept)
+                    # One that brings records back leaves none out, and keeps what was left out.
+                    self.assertTrue(left or toggle.unasked is not None)
                     found = {item[key] for page in walked(name, {toggle.name: True}) for item in page["items"]}
                     self.assertLessEqual({*kept}, found)
                     self.assertFalse({*left} & found)
@@ -208,6 +201,30 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
                         unasked = {item[key] for page in walked(name, {}) for item in page["items"]}
                         self.assertFalse({*kept} & unasked)
                     transaction.set_rollback(True)
+
+    def _splits(self, spec, each):
+        """The filter ``each`` keeps some of its list's rows and leaves some out: every row
+        holding the value asked where its items say it, else some but not all."""
+
+        name, read, key = spec.name, spec.listing, spec.identifier
+        said = next((field for field in (each.name, each.lookup) if field in read.fields), None)
+        if said and isinstance(read.reader, StoredRead):
+            rows = getattr(read.reader.rows, "objects", read.reader.rows).order_by()
+            if len(held := set(rows.values_list(each.lookup, flat=True))) == 1:
+                # The estate's rows all hold one value, so one of them is given another.
+                other = next(value for value in each.offered if value not in held)
+                rows.model.objects.filter(pk=rows.first().pk).update(**{each.lookup: other})
+        items = [item for page in walked(name, {}) for item in page["items"]]
+        whole = {item[key] for item in items}
+        asked = dict.fromkeys(str(item[said]) for item in items if item[said]) if said else dict(each.options())
+        for value in asked:
+            kept = {item[key]: item for page in walked(name, {each.name: value}) for item in page["items"]}
+            if said:
+                self.assertEqual({str(item[said]) for item in kept.values()}, {value})
+                self.assertLessEqual({item[key] for item in items if str(item[said]) == value}, kept.keys())
+            if kept and whole - kept.keys():
+                return
+        self.fail(f"no value of {sorted(asked)} keeps some rows and leaves some out: the estate cannot exercise it")
 
     def test_every_sort_example_reads_in_its_order(self):
         for name, spec in resource_registry().items():

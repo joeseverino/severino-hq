@@ -127,8 +127,10 @@ class ToneTests(SimpleTestCase):
                 "example/alpha", RepositoryRecord.model_validate({**held, **record}), None
             ).alerts_said.tone
 
-        for counts, said in (({"high": 1, "low": 2}, "serious"), ({"low": 1}, "attention"), ({"low": 0}, "good")):
+        for counts, said in (({"high": 1, "low": 2}, "serious"), ({"low": 1}, "attention"), ({"low": 0}, "")):
             self.assertEqual(tone(alerts={"dependabot": counts}), said)
+        # Only alerts of every kind read, and none open, are all right.
+        self.assertEqual(tone(alerts={"code_scanning": {}, "dependabot": {}, "leaked_credentials": {}}), "good")
         self.assertEqual(tone(), "")
 
 

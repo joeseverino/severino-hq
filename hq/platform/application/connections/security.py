@@ -34,7 +34,8 @@ from ..reach import admitted_network
 from ..standards import Measurement, measure
 from ..tone import Tally
 from ..ui import counted, ended
-from .lifecycle import Lifecycle
+from .credential_sight import standing
+from .lifecycle import UNREADABLE, Lifecycle
 lazy from .. import tailnet
 lazy from ..facts import loaded, stored_snapshot
 lazy from ..moments import when
@@ -99,18 +100,22 @@ def _allows_everyone(policy: tailnet.Policy) -> bool:
     return grants or acls
 
 
+def current(kind: str) -> bool:
+    """Whether the last read of ``kind`` answered and is not out of date: what a check may be met by."""
+
+    found = standing(kind, stored_snapshot(kind))
+    return found.read and not found.stale
+
+
 def tailnet_policy_reading() -> Reading:
     """Whether HQ read the policy active on the tailnet, and whether it lets
     every device reach every device."""
 
-    if any(not snapshot.reachable for snapshot in tailnet.snapshots()[TAILNET_POLICY_KIND]):
-        return Reading.unavailable(
-            OUT_OF_DATE,
-            detail="Tailscale is not answering, so this is from the last time HQ read it.",
-        )
     policy = tailnet.policy()
     if not policy.known and not policy.acls:
         return Reading.unavailable(note=never_read(TAILNET_POLICY_KIND).words)
+    if not current(TAILNET_POLICY_KIND):
+        return Reading.unavailable(OUT_OF_DATE, detail="The last read of the policy failed or is out of date.")
     if _allows_everyone(policy):
         return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
     return Reading.met(
@@ -127,10 +132,11 @@ def _firewall_reading(snapshot: ProviderInventory | None) -> Reading:
     cannot fake from somewhere else.
     """
 
-    held = snapshot if snapshot is not None and snapshot.reachable else None
-    record = next((item for item in loaded(held, HostFirewallRecord) if item.record == "interface-binding"), None)
+    record = next((item for item in loaded(snapshot, HostFirewallRecord) if item.record == "interface-binding"), None)
     if record is None:
         return Reading.unavailable(note=never_read(FIREWALL_KIND).words)
+    if not current(FIREWALL_KIND):
+        return Reading.unavailable(OUT_OF_DATE, detail="The last read of the firewall failed or is out of date.")
     interface = record.interface or "the tailnet interface"
     if not record.accept_requires_interface:
         return Reading.unmet(
@@ -204,6 +210,10 @@ def _freshness(inputs: Inputs) -> Reading:
         return Reading.unmet(evidence, note=f"{counted(unread, 'connection has', 'connections have')} no reading.")
     if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):
         return Reading.unmet(evidence, note=f"{counted(stale, 'connection is', 'connections are')} out of date.")
+    if failing := sum(connection.lifecycle in UNREADABLE for connection in owed):
+        # Each says so in the queue once it matters, so the check waits rather than fails.
+        said = f"{counted(failing, 'connection')} could not be read."
+        return Reading.unavailable("Not every connection could be read", evidence=evidence, detail=said)
     return Reading.met(evidence, detail="This page shows the last reading of each connection.")
 
 

@@ -217,7 +217,9 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 	resource := pending.Resource
 	q.begin(resource.Kind)
 	defer q.end(resource.Kind)
+	release := w.hold(ctx, pending.Operation.ID)
 	result, err := w.execute(ctx, pending, &resource)
+	release()
 	var refusal *ProviderError
 	if err != nil && !errors.As(err, &refusal) {
 		return true, nil, err
@@ -240,7 +242,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Detail:             detail,
 		Limited:            refusal != nil && refusal.Limited,
 	}
-	if err := q.report(func() error { return w.Bridge.Report(ctx, w.ID, pending.Operation.ID, report) }); err != nil {
+	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
 		return true, nil, err
 	}
 	var output any = AppliedOperationOutput{OK: true, Operation: pending.Operation.ID, Resource: resource.Key, Changed: result.Changed}
@@ -248,6 +250,57 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		output = RefusedOperationOutput{OK: false, Operation: pending.Operation.ID, Resource: resource.Key, Message: message, Detail: detail}
 	}
 	return true, refusal, w.emit(output)
+}
+
+// How often work under way renews its lease, and how soon a call HQ did not
+// answer is made again.
+const (
+	RenewEvery = 40 * time.Second
+	retryEvery = 5 * time.Second
+)
+
+// hold renews the operation's lease until the function it returns is called,
+// which waits for a renewal under way. A write to a provider is never cut
+// short: what HQ answers is for the report to hear.
+func (w *Worker) hold(ctx context.Context, operation string) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for wait := RenewEvery; pause(ctx, wait); {
+			wait = RenewEvery
+			if w.Bridge.Renew(ctx, w.ID, operation) != nil {
+				wait = retryEvery
+			}
+		}
+	}()
+	return func() { cancel(); <-ended }
+}
+
+// report sends how the operation ended until HQ answers, for as long as a
+// lease stands. One HQ refuses after a try whose answer was lost, it took then.
+func (w *Worker) report(ctx context.Context, operation string, report ControllerReport) error {
+	until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second)
+	for again := false; ; again = true {
+		err := w.Bridge.Report(ctx, w.ID, operation, report)
+		_, refused := errors.AsType[*BridgeRefusal](err)
+		if refused && again {
+			return nil
+		}
+		if err == nil || refused || time.Now().After(until) || !pause(ctx, retryEvery) {
+			return err
+		}
+	}
+}
+
+// pause waits, and is whether ctx still stands after it.
+func pause(ctx context.Context, wait time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
+	}
 }
 
 // execute applies a claimed action, first opening the material its kind

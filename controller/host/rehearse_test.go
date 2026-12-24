@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,6 +170,10 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "the live web restarted meanwhile", says: "live=restarted", host: rehearsal{liveRestarts: true}},
 		{name: "a page breaks on production's data", says: "pages=1-failed", host: rehearsal{
 			pages: `{"revision": "", "pages": {"/": {"status": 200}, "/example-broken/": {"status": 500}}}`}},
+		{name: "the walk is cut off", says: "pages=unread", fail: walkCall},
+		{name: "the walk prints no document", says: "pages=unread", host: rehearsal{pages: "Traceback"}},
+		{name: "the walk read no page, and says why", says: "pages=unread", host: rehearsal{pages: `{"pages": {}, "unread": "no active operator to sign in as"}`}},
+		{name: "the walk read no page, and does not say why", says: "pages=unread", host: rehearsal{pages: `{"pages": {}}`}},
 		{name: "no room for the copy", noRoom: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -533,36 +538,104 @@ func TestAReleaseMakesWhatItsUnitsNameBeforeItsRehearsal(t *testing.T) {
 	}
 }
 
-// A walk that cannot run, or reads no page, says nothing of the release: the
-// release goes on, and no walk of an earlier release is left in its place.
-func TestAnUnreadWalkDeploysTheRelease(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		pages string
-		fail  string
+// A copy that holds nobody to sign in as is the one whose walk reads no page
+// and lets its release through, and the verdict names it.
+func TestACopyWithNoOperatorIsRehearsedWithoutItsPages(t *testing.T) {
+	f := released(t)
+	f.rehearsal.pages = `{"pages": {}, "unread": "a reason", "no_operator": true}`
+
+	if err := newDeployer(f).Release(context.Background(), next); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " pages=no-operator ") {
+		t.Errorf("the verdict does not say the copy had no operator:\n%s", f.out.String())
+	}
+}
+
+// Before its approval a release is rehearsed by the program installed: its
+// image runs in containers without a network alone, no program of it starts on
+// the host, no provider credential is lent, and nothing live or of the
+// rehearsal's is left changed. A run's summary gets the verdict first.
+func TestAnUnapprovedReleaseIsRehearsedConfined(t *testing.T) {
+	for name, tc := range map[string]struct {
+		host rehearsal
+		fail string
+		want DeployOutcome
+		says string
 	}{
-		{name: "the walk is cut off", fail: walkCall},
-		{name: "no operator to sign in as", pages: `{"revision": "", "pages": {}, "unread": "no active operator to sign in as"}`},
-		{name: "a document it cannot read", pages: "Traceback"},
+		"passes":        {want: DeployLive, says: "Rehearsal: result=pass env=ok copy=ok "},
+		"fails a check": {host: rehearsal{damaged: true}, want: DeployNotDeployed, says: "Rehearsal: result=fail env=ok copy=ok "},
+		"is not signed": {fail: "/verifier/cosign verify", want: DeployRefused},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			f := released(t)
-			put(t, f.machine.RehearsalPagesPath(), walked)
-			d := newDeployer(f)
-			f.rehearsal.pages = tc.pages
+			f.imageRunsFromTheTree(t)
+			f.rehearsal = tc.host
 			if tc.fail != "" {
 				f.fail = []string{tc.fail}
 			}
+			f.data()
+			before := f.stands()
+			var said strings.Builder
 
-			if err := d.Release(context.Background(), next); err != nil {
-				t.Fatalf("an unread walk refused the release: %v\n%s", err, f.out.String())
+			err := newDeployer(f).Rehearse(context.Background(), next, strings.NewReader("example\nexample-token\n"), &said)
+
+			if OutcomeOf(err) != tc.want {
+				t.Fatalf("ended %s: %v\n%s", OutcomeOf(err).Name, err, f.out.String())
 			}
-			if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " pages=unread ") {
-				t.Errorf("the verdict does not say the walk was unread:\n%s", f.out.String())
+			if !strings.HasPrefix(said.String(), tc.says) || (tc.says == "") != (said.String() == "") {
+				t.Errorf("a summary would show:\n%s", said.String())
 			}
-			if data, err := os.ReadFile(f.machine.RehearsalPagesPath()); err == nil && strings.TrimSpace(string(data)) == walked {
-				t.Error("the walk of an earlier release was left as this one's")
+			if failed := strings.Contains(said.String(), "\nFailed: integrity=damaged. "); failed != tc.host.damaged {
+				t.Errorf("a summary does not say what failed:\n%s", said.String())
+			}
+			same(t, before, f.stands())
+			if left, _ := filepath.Glob(filepath.Join(f.machine.Runtime, "severino-hq-re*")); len(left) != 0 || f.made[rehearsedVolume] {
+				t.Errorf("the rehearsal left %v", left)
+			}
+			for _, call := range f.Lines() {
+				if strings.HasPrefix(call, "docker run") && (tc.says == "" || !strings.Contains(call, " --network none ")) ||
+					strings.HasPrefix(call, "systemd-") || strings.HasPrefix(call, "systemctl ") || strings.HasPrefix(call, "docker image rm") ||
+					strings.HasPrefix(call, "cp ") {
+					t.Errorf("a release nobody approved had the host run %s", call)
+				}
+			}
+			if kept, err := keptRehearsal(f); tc.says != "" && (err != nil || kept.Image != next || kept.Revision != rehearsedRevision) {
+				t.Errorf("the record does not name the release: %+v (%v)", kept, err)
 			}
 		})
+	}
+}
+
+// Two rehearsals share their names, so one beside another or a deploy is
+// refused before it touches the copy in use, and the deploy goes on; a deploy
+// beside one waits rather than fails.
+func TestOneRehearsalRunsAtATime(t *testing.T) {
+	f := released(t)
+	d := newDeployer(f)
+	var beside error
+	f.on = map[string]func(){migrateCall: func() {
+		f.on = nil
+		beside = newDeployer(f).Rehearse(t.Context(), next, nil, io.Discard)
+		if !f.made[rehearsedVolume] {
+			t.Error("the refused rehearsal removed the deploy's copy")
+		}
+	}}
+	if err := d.Release(t.Context(), next); err != nil {
+		t.Fatalf("a rehearsal beside it failed the deploy: %v\n%s", err, f.out.String())
+	}
+	if beside == nil || !strings.Contains(beside.Error(), "under way") {
+		t.Errorf("a rehearsal beside a deploy ended %v", beside)
+	}
+
+	release, err := d.Rehearsal.alone(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if err := d.Release(stopped, next); !errors.Is(err, context.Canceled) {
+		t.Errorf("a deploy did not wait for the rehearsal under way: %v", err)
 	}
 }

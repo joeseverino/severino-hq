@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 func TestMain(m *testing.M) {
@@ -20,6 +23,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// go-jose keeps each type's encoder for the process, waited for as it is
+	// built: one built inside a synctest bubble panics whoever waits outside.
+	signer := must(jose.NewSigner(jose.SigningKey{Algorithm: jose.HS256, Key: make([]byte, 32)}, nil))
+	must(jwt.Signed(signer).Claims(jwt.Claims{}).Serialize())
 	stop, err := startAuthority()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

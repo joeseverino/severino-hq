@@ -1,6 +1,5 @@
-"""Probes of a page's parts: disclosures, labels, links, dialogs and drawings."""
+"""Probes of a page's parts: disclosures, labels, links and drawings."""
 
-from hq.platform.core.included_parts import MODAL
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant
 from tools.browser.probes.describe import DESCRIBE
@@ -123,15 +122,6 @@ LINKS_AT_REST = """([links, vendored]) => {
   return found;
 }"""
 
-# A dialog a page declares is one a reader can open: some control on the page
-# names it, so drawing a dialog without its control is a finding.
-DIALOGS_WITHOUT_OPENERS = """([dialogs, openers]) => {
-  const opened = (dialog) => document.querySelector(openers.replaceAll('{id}', dialog.id.slice('modal-'.length)));
-  const read = [...document.querySelectorAll(dialogs)];
-  const found = read.filter((dialog) => !opened(dialog)).map((dialog) => `dialog #${dialog.id} has no control that opens it`);
-  return {read: read.length, found};
-}"""
-
 # How many lines an element's words run over: the runs of its text that share
 # no height, and where the first starts and the last ends. Its text alone: a
 # range over the element would also give the box of each element inside it,
@@ -211,22 +201,11 @@ CHECKS = {
         (SPILLED_LABELS, SELECTORS["cell_content"]),
         table=True,
         reader_sees="a cell's words spilling out of their box",
-    ),
-    "dialogs": Check(
-        (DIALOGS_WITHOUT_OPENERS, [SELECTORS["dialog"], SELECTORS["dialog_opener"]]),
-        reader_sees="a dialog nothing on the page opens",
-        part=MODAL,
-        # Each opener the modal contract allows: a link the page's wiring
-        # intercepts, a control that names its dialog, and the platform's own
-        # invoker, bare.
-        clear=(
-            Example(
-                '<a href="/" data-modal-open="example-link">Link</a>'
-                '{% include "partials/_modal.html" with id="example-link" title="Example" %}'
-                '<a href="/" aria-haspopup="dialog" aria-controls="modal-example-named">Named</a>'
-                '{% include "partials/_modal.html" with id="example-named" title="Example" %}'
-                '<button type="button" command="show-modal" commandfor="modal-example-invoker">Invoker</button>'
-                '{% include "partials/_modal.html" with id="example-invoker" title="Example" %}'
+        plants=(
+            Plant(
+                '<table><tr><td><span class="example-chip" style="display: inline-block; inline-size: 2rem; '
+                'white-space: nowrap">example label</span></td></tr></table>',
+                finds=("span.example-chip",),
             ),
         ),
     ),

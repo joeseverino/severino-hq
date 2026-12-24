@@ -1,7 +1,7 @@
 """Probes of color: a field's edge, the palette a page is painted in, and the tokens that paint a color."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.settle import FINISH_TRANSITIONS, settled
 
@@ -207,5 +207,12 @@ CHECKS = {
         (FIELD_EDGES, [SELECTORS["fillable"], FIELD_CONTRAST, SELECTORS["pressed"]]),
         palette=True,
         reader_sees="a field whose edge is too faint to find",
+        plants=(
+            Plant(
+                '<input type="text" class="example-faint" style="background: none; '
+                'border: 1px solid color-mix(in srgb, currentColor 5%, transparent)">',
+                finds=("input.example-faint",),
+            ),
+        ),
     ),
 }

@@ -12,7 +12,7 @@ each as a fact (`run_pages.pieces`).
 {% endcomment %}{% if shows == "Machines" %}{% listed evidence.hosts kind="words" of="machine" counted="machine" %}
 {% elif shows == "Profile" %}<code>{{ evidence.profile }}</code>
 {% elif shows == "Correlation" %}<code>{{ evidence.correlation }}</code>
-{% elif shows == "Claimed by" %}{{ evidence.worker }}, until {{ evidence.lease_until|when:"at" }}
+{% elif shows == "Claimed by" %}{{ evidence.worker }}, last heard from {{ evidence.heard|when }}
 {% elif shows == "Attempts" %}{{ evidence.attempts }}
 {% elif shows == "Now" %}{% list %}{% for event in evidence.under_way %}<li class="prose"><strong>{{ event.task }}</strong>{% if event.host and evidence.names_each_machine %}{% dot %}{% entity "machine"|entity_of:event.host %}{% endif %}{% if event.message %}{% dot %}{{ event.message }}{% endif %}</li>{% endfor %}{% endlist %}
 {% elif shows == "Tasks" %}{% list %}{% for event in evidence.events %}<li class="prose">{% status event.outcome %} <strong>{{ event.task }}</strong>{% if event.host and evidence.names_each_machine %}{% dot %}{% entity "machine"|entity_of:event.host %}{% endif %}{% if event.message %}{% dot %}{{ event.message }}{% endif %}{% if event.data %}{% dot %}{{ event.data|readout }}{% endif %}{% for warning in event.warnings %}{% dot %}{% status warning %}{% endfor %}</li>{% endfor %}{% endlist %}

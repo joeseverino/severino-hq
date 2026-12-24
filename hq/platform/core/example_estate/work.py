@@ -68,6 +68,7 @@ from hq.platform.core.models import ReleaseSnapshot
 
 from . import doors, events, rehearsals
 from .names import (
+    APPLY_REVISION,
     BUILT,
     CONTAINERS,
     GITHUB,
@@ -307,6 +308,13 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
             record["updater"] = UPDATER
+            # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
+            relayed = hexed("relayed", name, length=40)
+            record["history"] = [
+                _landed(head, "Update ghcr.io/immich-app/immich-server to v1.120.1", relayed, "immich"),
+                _landed(relayed, "Send Forgejo's mail through the relay", APPLY_REVISION, "forgejo"),
+                _landed(APPLY_REVISION, "Apply each app's Compose pins.", "", *HELD_APPS),
+            ]
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
@@ -735,13 +743,13 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
         production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
         production(UNIT_RUN, 3, DRIFT_UNIT),
     )
-    return KeptRelease(
-        went_live_at=timezone.now() - rehearsals.ended(release),
-        failed=release.failed,
-        measurements=(
-            *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
-            *(live if release.read_live else ()),
-        ),
+    kept = release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release)))
+    return kept.model_copy(
+        update={
+            "went_live_at": timezone.now() - rehearsals.ended(release),
+            "failed": release.failed,
+            "measurements": (*kept.measurements, *(live if release.read_live else ())),
+        }
     )
 
 
@@ -1096,6 +1104,18 @@ def source_update() -> dict:
     }
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | update)
     return update
+
+
+def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
+    """A commit of the apps repository's default branch that changed ``apps``."""
+
+    return {"sha": sha, "subject": subject, "parents": [parent] if parent else [], "apps": list(apps)}
+
+
+def landed(each: dict, sha: str, subject: str, *apps: str) -> dict:
+    """The apps repository's record ``each`` with a commit landed on its head."""
+
+    return {"head": {"sha": sha}, "history": [_landed(sha, subject, each["head"]["sha"], *apps), *each["history"]]}
 
 
 def _built() -> dict:

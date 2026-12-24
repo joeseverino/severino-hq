@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from django.db.models import QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.observations.github import Deployment
@@ -100,6 +99,9 @@ class KeptRelease(BaseModel):
     extensions: tuple[ComposedExtension, ...] = ()
     # Why its rehearsal measured no page; empty where one did.
     pages_unread: str = ""
+    # Each page that never settled in its rehearsal, by its path: the derivation that kept running and
+    # what moved it. A column of its own, which a release that knows no such field passes over.
+    unsettled: dict[str, tuple[str, str]] = {}
     measurements: tuple[Measurement, ...] = ()
 
     @property
@@ -112,7 +114,16 @@ class KeptRelease(BaseModel):
 def loaded(snapshot: ReleaseSnapshot) -> KeptRelease:
     """A stored snapshot, through its declared shape."""
 
-    return KeptRelease.model_validate(snapshot.readings)
+    return KeptRelease.model_validate({**snapshot.readings, "unsettled": unsettled(snapshot)})
+
+
+_UNSETTLED = TypeAdapter(dict[str, tuple[str, str]])
+
+
+def unsettled(snapshot: ReleaseSnapshot) -> dict[str, tuple[str, str]]:
+    """What kept each page of a stored snapshot's rehearsal from settling, through its declared shape."""
+
+    return _UNSETTLED.validate_python(snapshot.unsettled)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +142,7 @@ class ReleaseReading:
     totals: dict[tuple[Testbed, str, str], float]
     # Each page's figures in its rehearsal, by its path, then by measure.
     pages: dict[str, dict[str, float]]
+    unsettled: dict[str, tuple[str, str]]
 
 
 def _reading(kept: KeptRelease) -> ReleaseReading:
@@ -139,32 +151,34 @@ def _reading(kept: KeptRelease) -> ReleaseReading:
     for each in judged:
         if each.of.per_page and each.subject:
             pages.setdefault(each.subject, {})[each.measure] = each.value
+    whole = totals(kept.measurements)
+    for measure in (QUERIES, REPEATED) if kept.unsettled else ():
+        # A sum short of a page is no figure of the release.
+        whole.pop((JUDGED_ON, measure.name, ""), None)
     return ReleaseReading(
         rehearsed=bool(judged),
         read_live=kept.read_live,
         failed=kept.failed,
         extensions=tuple((each.id, each.version) for each in kept.extensions),
         pages_unread=kept.pages_unread,
-        totals=totals(kept.measurements),
+        totals=whole,
         pages=pages,
+        unsettled=kept.unsettled,
     )
 
 
 def readings_of(*commits: str) -> dict[str, ReleaseReading]:
     """What HQ read of itself on each of ``commits`` it kept readings of."""
 
-    return _readings(ReleaseSnapshot.objects.filter(commit__in=commits))
+    rows = ReleaseSnapshot.objects.filter(commit__in=commits).exclude(readings={}).defer("deployments")
+    return {row.commit: _reading(loaded(row)) for row in rows}
 
 
 @derivation("releases.readings", reads=("core.ReleaseSnapshot",))
-def every_reading() -> dict[str, ReleaseReading]:
-    """What HQ read of itself on every release it kept readings of, by commit."""
+def charted(*commits: str) -> dict[str, ReleaseReading]:
+    """``readings_of`` the releases a chart draws, the same ones on every page until the next."""
 
-    return _readings(ReleaseSnapshot.objects.all())
-
-
-def _readings(rows: QuerySet[ReleaseSnapshot]) -> dict[str, ReleaseReading]:
-    return {row.commit: _reading(loaded(row)) for row in rows.exclude(readings={}).defer("deployments")}
+    return readings_of(*commits)
 
 
 _DEPLOYMENTS = TypeAdapter(tuple[Deployment, ...])
@@ -193,6 +207,7 @@ def keep(commit: str, taken: KeptRelease | None = None, ended: Sequence[Deployme
     given: dict[str, Any] = {}
     if taken is not None:
         given["readings"] = taken.model_dump(mode="json", exclude_defaults=True)
+        given["unsettled"] = given["readings"].pop("unsettled", {})
     if ended:
         given["deployments"] = [item.model_dump(mode="json", exclude_defaults=True) for item in ended]
     snapshot, _ = ReleaseSnapshot.objects.update_or_create(commit=commit, defaults=given)
@@ -335,7 +350,7 @@ def _rehearsal(image: str, asked_at: datetime) -> KeptRelease | None:
     if found is not None:
         if found.result == REHEARSAL_RUNNING:
             return None
-        return KeptRelease(extensions=found.extensions, pages_unread=_unwalked(found), measurements=rehearsed(found))
+        return rehearsed(found)
     stored = stored_snapshot(REHEARSAL_KIND)
     if stored is None or stored.read_at <= asked_at:
         return None
@@ -355,7 +370,19 @@ def _unwalked(rehearsal: HostRehearsalRecord) -> str:
     return f"rehearsal failed its {failed} check" if failed else "rehearsal walked no page"
 
 
-def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
+def rehearsed(rehearsal: HostRehearsalRecord) -> KeptRelease:
+    """What a release keeps of its ended rehearsal: every figure but the
+    queries of a page that never settled, and what kept that page from it."""
+
+    return KeptRelease(
+        extensions=rehearsal.extensions,
+        pages_unread=_unwalked(rehearsal),
+        unsettled={page.page: (page.unsettled, page.moved) for page in rehearsal.pages if page.unsettled},
+        measurements=_measured(rehearsal),
+    )
+
+
+def _measured(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
     """What a release's rehearsal on production's copy measured: each page
     the walk drew, and its web container's memory, and its time and CPU to ready."""
 
@@ -371,8 +398,8 @@ def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
             figure
             for page in pages
             for measure, value in (
-                (QUERIES, page_queries(page)),
-                (REPEATED, page["repeated_queries"]),
+                (QUERIES, None if page["unsettled"] else page_queries(page)),
+                (REPEATED, None if page["unsettled"] else page["repeated_queries"]),
                 (ROWS, page["rows"]),
                 (PAGE_HTML, page_bytes(page)),
                 (ROW_HTML, bytes_per_row(page)),

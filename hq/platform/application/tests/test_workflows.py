@@ -30,17 +30,20 @@ from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.isolation_testing import forget_this_process
+from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
 from .. import automation_adoption, automation_sources
+from ..action_links import READ_NOW_CAPABILITY
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
-from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from ..controller import ControllerReport, claim_next_operation, release_lapsed, renew_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
@@ -269,6 +272,23 @@ OPENINGS = {
         ("report_is_stored",),
         ("worker_arrives",),
     ),
+    "a run whose worker died with its end untold, given up on by another's claim": (
+        ("person_runs_a_playbook_no_workflow_takes",),
+        ("worker_arrives",),
+        ("worker_dies_with_a_report", "succeeded"),
+        ("time_passes", 16),
+        ("worker_arrives",),
+    ),
+    "an update applied while HQ gave its run up": (
+        ("agent_asks_to_approve", "agent", HEAD),
+        ("person_decides", _DECISIONS[0]),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("worker_arrives",),
+        ("time_passes", 16),
+        ("hq_gives_up_lapsed_work",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
     "an approved apply whose worker went quiet, then a newer head": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
@@ -321,7 +341,9 @@ if HYPOTHESIS:
             self.calls: dict[str, tuple[str, dict]] = {}
             # Where HQ stood as the promises were last judged (``_stands``), None before the first.
             self.judged: tuple | None = None
-            # Each run and how it stood when workers with no lease on it tried it.
+            # How each run ended whose worker died before HQ heard, as its journal holds it.
+            self.journal: dict[str, str] = {}
+            # Each run and how it stood when workers with no claim to it tried it.
             self.tried: set[tuple[UUID, str, bool]] = set()
 
         def teardown(self):
@@ -442,7 +464,11 @@ if HYPOTHESIS:
         @precondition(lambda self: self._work(OperationRequest.Action.MERGE, OperationRequest.State.QUEUED))
         @rule()
         def controller_claims_the_merge(self):
-            self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=(("github.pull_request", "merge"),)))
+            self._acting(
+                lambda: claim_next_operation(
+                    CONTROLLER, capabilities=(("github.pull_request", "merge"),), attempt=self._key()
+                )
+            )
 
         @precondition(lambda self: self._held_runs(OperationRequest.Action.MERGE))
         @rule(success=sampled_from((True, False)))
@@ -473,16 +499,52 @@ if HYPOTHESIS:
 
         @rule()
         def worker_arrives(self):
-            """The playbook worker's timer starts it: it arrives, as its claim
-            notes it, and takes the next run waiting, where one does."""
+            """The playbook worker's timer starts each worker HQ names: it
+            reports what its journal holds, arrives, as its claim notes it,
+            and takes the next run waiting, where one does."""
 
-            from ..automation_runs import READ_PROFILE
-            from ..cadence import note_automation
+            from ..automation_runs import READ_PROFILE, run_profile
+            from ..cadence import WORKER_WORK, note_automation
+            from ..controller import waiting_profiles
             from ..playbook_reach import login_profile
 
-            for profile in {READ_PROFILE, *(login_profile(each) for each in self.test.supply.procedures)}:
+            profiles = {READ_PROFILE, *(login_profile(each) for each in self.test.supply.procedures)}
+            started = self._acting(lambda: waiting_profiles(tuple(profiles), capabilities=WORKER_WORK))
+            for run in OperationRequest.objects.filter(pk__in=self.journal):
+                if run.state == OperationRequest.State.QUEUED:
+                    # Safe to repeat, so it was put back to run again, and its late report is refused.
+                    del self.journal[str(run.pk)]
+                    continue
+                recent = self.clock.at - run.updated_at < timedelta(hours=1)
+                assert run_profile(run) in started or not recent, f"no worker starts for the report of {run}"
+                if run_profile(run) in started:
+                    self._report(run, self.journal.pop(str(run.pk)))
+            for profile in profiles:
                 note_automation(profile)
-            self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
+            claims = (("automation.operation", "run"),)
+            self._acting(lambda: claim_next_operation(WORKER, capabilities=claims, attempt=self._key()))
+
+        @precondition(lambda self: self._held_runs())
+        @rule()
+        def worker_renews(self):
+            """A run goes on for as long as its worker says so, however late: only a cancel stops it."""
+
+            run = self._held_runs()[0]
+            going = self._acting(lambda: renew_operation(str(run.pk), controller_id=WORKER))
+            assert going["continue"], f"{run} is told to stop: {going}"
+
+        @precondition(lambda self: self._held_runs())
+        @rule(ending=sampled_from(("succeeded", "task_failed")))
+        def worker_dies_with_a_report(self, ending):
+            """The run ended while HQ was away, and its worker stopped before HQ was back."""
+
+            self.journal[str(self._held_runs()[0].pk)] = ending
+
+        @rule()
+        def hq_gives_up_lapsed_work(self):
+            """What HQ does before any claim: put back or end the work whose lease ran out."""
+
+            self._acting(lambda: release_lapsed(self.clock.at))
 
         @precondition(lambda self: self._held_runs())
         @rule(ending=sampled_from(("succeeded", "otherwise", "unstated", "task_failed")))
@@ -492,11 +554,24 @@ if HYPOTHESIS:
             blocking ``otherwise``), and the machine's start (long before
             ``otherwise``); the apply, what it released; or nothing, ``unstated``."""
 
-            run = self._held_runs()[0]
+            self._report(self._held_runs()[0], ending)
+
+        def _report(self, run, ending):
+            """The report of ``run``, which it then reads as, whatever HQ took it for."""
+
+            given_up = run.completed_at is not None
+            self._acting(lambda: run_ended(str(run.pk), WORKER, **self._said(run, ending)))
+            run.refresh_from_db()
+            failed = ending == "task_failed"
+            assert run.state == (OperationRequest.State.FAILED if failed else OperationRequest.State.SUCCEEDED)
+            said = AuditLog.objects.filter(
+                object_id=str(run.pk), action__in=(AuditLog.Action.DONE, AuditLog.Action.FAILED)
+            )
+            assert said.count() == 1 + given_up, f"{run} was given up: {given_up}, and its log ends {list(said)}"
+
+        def _said(self, run, ending) -> dict:
             if ending == "task_failed":
-                said = {"ending": ending, "task": "Do what it does", "host": MACHINE}
-                self._acting(lambda: run_ended(str(run.pk), WORKER, **said))
-                return
+                return {"ending": ending, "task": "Do what it does", "host": MACHINE}
             otherwise = ending == "otherwise"
             stated = {
                 READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
@@ -505,16 +580,14 @@ if HYPOTHESIS:
                 # What its play would change, or did: nothing ``otherwise``.
                 HOST_APPLY.id: {"stated": recap(int(not otherwise))},
             }.get(run.input["operation"], {})
-            if ending == "unstated":
-                stated = {}
-            self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
+            return {} if ending == "unstated" else stated
 
         # What the machine says of its restart.
 
-        @rule(stands=sampled_from(("waiting", "scheduled", "none")))
+        @rule(stands=sampled_from(("waiting", "scheduled", "none", "unread")))
         def machine_reads_its_restart(self, stands):
             """The machine's restart reading, swept: its flag since ``SINCE``,
-            with a restart scheduled an hour on, or gone."""
+            with a restart scheduled an hour on, or gone, or not answered."""
 
             from hq.platform.core.example_estate import doors
 
@@ -528,7 +601,10 @@ if HYPOTHESIS:
                 reading |= {"since": SINCE, "packages": ["linux-image-generic"]}
             if stands == "scheduled":
                 reading |= {"scheduled_action": "reboot", "scheduled_at": _stamp(now + timedelta(hours=1))}
-            store("host.reboot", reading, controller_id=MACHINE)
+            if stands == "unread":
+                ProviderInventory.objects.filter(kind="host.reboot").update(reachable=False, error="unreachable")
+            else:
+                store("host.reboot", reading, controller_id=MACHINE)
             with doors.controller("sweep"):
                 self._acting(lambda: ask_due(("host.reboot",), principal=internal_principal("controller")))
 
@@ -685,20 +761,20 @@ if HYPOTHESIS:
             self.judged = self._stands()
 
         def _runs_are_their_claimants(self) -> None:
-            """A run is renewed and reported by the worker whose lease on it holds, and nobody else."""
+            """A run is renewed and reported by the worker that claimed it, until it says how it ended, and nobody else."""
 
             for run in OperationRequest.objects.filter(action=OperationRequest.Action.RUN):
-                leased = run.state == OperationRequest.State.CLAIMED and not self._lapsed(run)
-                if (run.pk, run.state, leased) in self.tried:
+                claimed = run.claim_attempt != ""
+                if (run.pk, run.state, claimed) in self.tried:
                     continue
-                self.tried.add((run.pk, run.state, leased))
-                for worker in {"worker-other", run.claimed_by or WORKER} - ({run.claimed_by} if leased else set()):
+                self.tried.add((run.pk, run.state, claimed))
+                for worker in {"worker-other", run.claimed_by or WORKER} - ({run.claimed_by} if claimed else set()):
                     with suppress(ValueError):
                         going = renew_operation(str(run.pk), controller_id=worker)["continue"]
-                        assert not going, f"{worker} renewed a run it holds no lease on, {run.state}"
+                        assert not going, f"{worker} renewed a run it holds no claim to, {run.state}"
                     with suppress(ValueError):
                         run_ended(str(run.pk), worker)
-                        raise AssertionError(f"{worker} reported a run it holds no lease on, {run.state}")
+                        raise AssertionError(f"{worker} reported a run it holds no claim to, {run.state}")
 
         def _holds_are_their_askers(self, listed) -> None:
             """No workflow, by its list, its record or its row, tells an agent
@@ -786,7 +862,8 @@ if HYPOTHESIS:
         def _presses_open_their_instance(self, reader: Principal, queue) -> None:
             for item in queue:
                 for link in _usable(item):
-                    if link.capability in _DECISIONS:
+                    # A read asked for starts no work to file (``derived._filed``).
+                    if link.capability in (*_DECISIONS, READ_NOW_CAPABILITY):
                         continue
                     name = _named(link.url)
                     assert name, f"{item['key']} offers {link.capability} with no instance"
@@ -908,10 +985,10 @@ if HYPOTHESIS:
             return [str(held.pk) for held in pending(principal=self.test.person, limit=None)]
 
         def _held_runs(self, action: str = OperationRequest.Action.RUN) -> list[OperationRequest]:
-            """The work of ``action`` its claimant holds a live lease on: one whose lease ran out is not its to report."""
+            """The work of ``action`` its claimant has yet to report, its lease run out or not, but what a dead worker's journal holds."""
 
-            claimed = self._work(action, OperationRequest.State.CLAIMED)
-            return [run for run in claimed if run.lease_expires_at and run.lease_expires_at > self.clock.at]
+            held = OperationRequest.objects.filter(action=action).exclude(claim_attempt="")
+            return list(held.exclude(pk__in=self.journal).order_by("created_at"))
 
         @staticmethod
         def _filed():

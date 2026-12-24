@@ -20,6 +20,7 @@ from .checks import Check, Counted, Reading, Standing, tallied
 from .findings.model import Level, opens
 from .findings.standard import Measured, Per, Standard
 from .findings.steps import Do, Yours
+from .freshness import OUT_OF_DATE
 from .standards import Measurement, measure
 from .tone import Tone
 from .ui import counted
@@ -28,7 +29,7 @@ lazy from . import cadence, page_reads, tailnet
 lazy from .connections.catalog import connection_catalog
 lazy from .connections.credential_findings import MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE
 lazy from .connections.credential_sight import standing as reading_standing
-lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
+lazy from .connections.security import current, estate_readings, ingress_kinds, tailnet_policy_reading
 lazy from .connections.setup import docs_url, setups
 lazy from .facts import stored_snapshots
 lazy from .github_estate import REPOSITORY_KIND
@@ -148,9 +149,8 @@ def _tailnet_policy(_inputs) -> Reading:
 
 def _tailnet_lock(_inputs) -> Reading:
     lock = tailnet.policy().lock
-    if lock is None:
-        # A read that failed keeps the last reading, so with none it says why.
-        return _not_read((TAILNET_LOCK_KIND,))
+    if lock is None or not current(TAILNET_LOCK_KIND):
+        return _not_read((TAILNET_LOCK_KIND,), held=OUT_OF_DATE if lock else "")
     keys = len(lock.signers)
     return Reading.met(counted(keys, "signing key", "signing keys")) if lock.enabled else Reading.unmet("Off")
 

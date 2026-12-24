@@ -7,7 +7,8 @@ from itertools import batched
 from typing import Any
 
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
-lazy from django.db.models import QuerySet
+lazy from django.db.models import Model, QuerySet
+lazy from django.db.models.expressions import RawSQL
 
 from .sqlite import base as sqlite
 
@@ -67,6 +68,21 @@ def serialized[T](work: Callable[[], T], using: str = DEFAULT_DB_ALIAS) -> T:
             return answer
     with transaction.atomic(using=using):
         return work()
+
+
+def newest(model: type[Model], *kind: str, where: str = "TRUE") -> RawSQL:
+    """The key of the newest row of each ``kind``, the fields that name one, of
+    those that meet ``where``: one seek a kind, given an index on ``kind`` and
+    ``created_at``, so it costs the same however many rows have accrued."""
+
+    meta = model._meta
+    columns = [f"{field.column}" for field in meta.concrete_fields if field.name in kind]
+    alike = " AND ".join(f"each.{column} IS kinds.{column}" for column in columns)
+    return RawSQL(  # noqa: S611 - built from a model's own names
+        f"SELECT (SELECT each.{meta.pk.column} FROM {meta.db_table} AS each WHERE {alike} AND {where} "  # noqa: S608 - a model's own names
+        f"ORDER BY each.created_at DESC LIMIT 1) FROM (SELECT DISTINCT {', '.join(columns)} FROM {meta.db_table}) AS kinds",
+        (),
+    )
 
 
 def delete_by_rows(rows: QuerySet[Any]) -> Counter[str]:

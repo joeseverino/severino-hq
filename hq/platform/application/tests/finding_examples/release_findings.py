@@ -5,7 +5,7 @@ from django.utils import timezone
 from hq.domains.control_plane.observations.host import HostRehearsalRecord
 from hq.platform.core.models import ServerError
 
-from ...release_snapshots import KeptRelease, keep, rehearsed as walked
+from ...release_snapshots import keep, rehearsed as walked
 from . import Ago, Example, Examples, Raised, ago, on
 
 KIND = "github.repository"
@@ -65,7 +65,7 @@ def rehearsed(kept: dict[str, tuple[dict, ...]]) -> None:
     for commit, pages in kept.items():
         image = f"ghcr.io/example/hq@sha256:{commit[:1] * 64}"
         record = HostRehearsalRecord(revision=commit, image=image, result="pass", pages=pages)
-        keep(commit, KeptRelease(measurements=walked(record)))
+        keep(commit, walked(record))
 
 
 def hq(
@@ -112,6 +112,10 @@ WITHIN = (
     drawn("/domains/example.com/"),
     drawn("/connection/", queries=90, repeated=60),
 )
+
+
+# A page that never settled, since something else wrote what its findings read.
+AGAIN = drawn("/search/", queries=90) | {"unsettled": "estate.findings", "moved": "jobs_job"}
 
 
 def heavier(*deployments: dict) -> Example:
@@ -185,10 +189,27 @@ EXAMPLES = (
     ),
     Examples(
         "release-pages-heavier",
-        fires=(heavier(CLEAN, EARLIER_CLEAN), heavier(CLEAN, REDEPLOYED, EARLIER_CLEAN)),
+        fires=(
+            heavier(CLEAN, EARLIER_CLEAN),
+            heavier(CLEAN, REDEPLOYED, EARLIER_CLEAN),
+            # An answer the release never keeps is its own fault, though the page's queries are not measured.
+            hq(
+                CLEAN,
+                EARLIER_CLEAN,
+                kept={LIVE: (AGAIN | {"moved": ""}, *WITHIN[1:]), EARLIER: BEFORE},
+                raises=(
+                    Raised(
+                        on("Release aaaaaaa", "1 page heavier than the release before"),
+                        evidence=(("/search/", "Derives estate.findings on every visit"),),
+                    ),
+                ),
+            ),
+        ),
         # Every page within its bars, and a release before with no page measured.
         quiet=(
             hq(CLEAN, EARLIER_CLEAN, kept={LIVE: WITHIN, EARLIER: BEFORE}),
+            # Something else wrote what the page reads while it was measured.
+            hq(CLEAN, EARLIER_CLEAN, kept={LIVE: (AGAIN, *WITHIN[1:]), EARLIER: BEFORE}),
             hq(CLEAN, EARLIER_CLEAN, kept={LIVE: (drawn("/search/", queries=90),), EARLIER: ()}),
             hq(CLEAN, EARLIER_CLEAN, kept={LIVE: (drawn("/search/", queries=90),)}),
         ),

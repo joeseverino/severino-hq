@@ -232,15 +232,16 @@
         label: "{{ systemd_dir }}/{{ item }}"
       tags: [files]
 
-    # The runner's account deploys, and may do nothing else as root. The image
-    # it names is checked as root, not by the rule: sudo-rs matches no pattern
-    # inside an argument, only a trailing *. A broken file in sudoers.d stops
-    # sudo for every account, so the host's own visudo passes it first.
+    # The runner's account deploys and rehearses, and may do nothing else as
+    # root. The image it names is checked as root, not by the rule: sudo-rs
+    # matches no pattern inside an argument, only a trailing *. A broken file
+    # in sudoers.d stops sudo for every account, so the host's own visudo
+    # passes it first.
     - name: Install the runner's deploy rule
       ansible.builtin.copy:
         content: |
-          # Rendered by hq-host install: the runner deploys, and may do nothing else as root.
-          {{ host.runner.user }} ALL=(root) NOPASSWD: {{ host_program }} deploy *
+          # Rendered by hq-host install: the runner deploys and rehearses, and may do nothing else as root.
+          {{ host.runner.user }} ALL=(root) NOPASSWD: {{ host_program }} deploy *, {{ host_program }} rehearse *
         dest: "{{ sudoers_dir }}/severino-hq-deploy"
         mode: "0440"
         validate: visudo -c -q -f %s

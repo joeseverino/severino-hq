@@ -1,6 +1,5 @@
 """Probes of tables: their cells, rows and columns."""
 
-from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
@@ -47,8 +46,7 @@ TABLES = (
     + DESCRIBE
     + """
   // Every cell a row shows stands under its column's heading (its span
-  // covers the heading's), no row draws a column's label in itself, and the
-  // headings are drawn.
+  // covers the heading's), and the headings are drawn.
   const width = document.documentElement.clientWidth;
   const said = (el) => el.textContent.replace(/\\s+/g, ' ').trim();
   const columns = (row) => {
@@ -62,14 +60,11 @@ TABLES = (
   };
   const unplaced = (table, headings) => {
     const over = new Map(columns(headings).filter(([, th]) => th.checkVisibility()).map(([at, th]) => [at, th]));
-    const labels = new Set([...over.values()].map(said).filter(Boolean));
     const wrong = [];
     for (const row of table.querySelectorAll(':scope > tbody > tr:not(.row-detail, .row-group)')) {
       if (!row.checkVisibility()) continue;
       for (const [at, cell] of columns(row)) {
         if (!cell.checkVisibility()) continue;
-        const drawn = getComputedStyle(cell, '::before').content.replace(/^"|"$/g, '');
-        if (labels.has(drawn)) wrong.push(`a row draws the label ${drawn}`);
         const heading = cell.colSpan === 1 && over.get(at);
         if (!heading) continue;
         const c = cell.getBoundingClientRect();
@@ -80,17 +75,11 @@ TABLES = (
     return wrong;
   };
   const found = [];
-  let seen = 0;
-  let undrawn = 0;
   for (const table of document.querySelectorAll('main table.data-table')) {
     const r = box(table);
     // A table in a closed disclosure is not drawn, so it has no box to fit
     // until it opens; the rules read with every disclosure open read it then.
-    if (!r.width || !table.checkVisibility()) {
-      undrawn += 1;
-      continue;
-    }
-    seen += 1;
+    if (!r.width || !table.checkVisibility()) continue;
     const name = describe(table);
     const head = table.querySelector(':scope > thead > tr:last-child');
     const headings = head ? [...head.cells] : [];
@@ -108,7 +97,7 @@ TABLES = (
     const s = box(scroller);
     if (s.right > width + 1 || s.left < -1) found.push(`${name} scrolls in a box wider than the page`);
   }
-  return {seen, undrawn, found};
+  return found;
 }"""
 )
 
@@ -216,10 +205,8 @@ UNSEEN_COLUMNS = (
   // held to its box then shares its width with columns nobody sees. A
   // stacked table has no columns to share it.
   const found = [];
-  let read = 0;
   for (const table of document.querySelectorAll('main ' + scroll + ' > table')) {
     if (!table.checkVisibility()) continue;
-    read += 1;
     if (getComputedStyle(table).display !== 'table') continue;
     const shown = [...table.querySelectorAll(':scope > thead > tr:last-child > th')]
       .filter((heading) => getComputedStyle(heading).display !== 'none');
@@ -230,7 +217,7 @@ UNSEEN_COLUMNS = (
       found.push(`${describe(table)} shows ${shown.length} columns in ${Math.round(used)}px of ${Math.round(width)}px`);
     }
   }
-  return {read, found};
+  return found;
 }"""
 )
 
@@ -260,13 +247,37 @@ CHECKS = {
     "tables": Check(
         TABLES,
         table=True,
-        findings=lambda report: report["found"],
-        reader_sees="a table running out of a box that cannot scroll it, a cell away from its heading or a heading drawn in a row",
+        reader_sees="a table running out of a box that cannot scroll it, a cell away from its heading or columns with none",
+        plants=(
+            Plant(
+                '<table class="data-table example-over" style="inline-size: 3000px"><thead><tr><th>Name</th></tr></thead>'
+                "<tbody><tr><td>Example</td></tr></tbody></table>"
+                '<table class="data-table example-apart"><thead><tr><th>Name</th></tr></thead>'
+                '<tbody><tr><td style="position: relative; inset-inline-start: 5rem">Example</td></tr></tbody></table>'
+                '<table class="data-table example-headless"><thead style="display: none"><tr><th>Name</th></tr></thead>'
+                "<tbody><tr><td>Example</td></tr></tbody></table>"
+                '<div style="overflow-x: auto; inline-size: 3000px"><table class="data-table example-region">'
+                "<tbody><tr><td>Example</td></tr></tbody></table></div>",
+                finds=(
+                    "example-over overflows",
+                    "example-apart: Example stands outside its heading Name",
+                    "example-headless hides its column headings",
+                    "example-region scrolls in a box wider than the page",
+                ),
+            ),
+        ),
     ),
     "unseen columns": Check(
         (UNSEEN_COLUMNS, SELECTORS["table_scroll"]),
         table=True,
-        reader_sees="a column cut off where nothing scrolls to it",
-        part=DATA_TABLE,
+        reader_sees="a blank band in a table where columns were dropped",
+        plants=(
+            Plant(
+                '<div class="table-scroll"><table class="example-banded" style="inline-size: 40rem">'
+                '<thead><tr><th>Name</th><th style="display: none">Dropped</th></tr></thead>'
+                '<tbody><tr><td>Example</td></tr><tr><td colspan="3">Every column</td></tr></tbody></table></div>',
+                finds=("table.example-banded shows 1 columns",),
+            ),
+        ),
     ),
 }

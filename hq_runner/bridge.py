@@ -25,7 +25,11 @@ _DETAIL_LIMIT = 300
 
 
 class BridgeError(Exception):
-    """A call HQ refused, or one that got no answer the contract allows."""
+    """A call that got no answer the contract allows: HQ may answer it tried again."""
+
+
+class BridgeRefused(BridgeError):
+    """A call HQ will not take, however often it is made."""
 
 
 def trusted(path: str, uid: int) -> None:
@@ -100,7 +104,7 @@ class Bridge:
         if payload is not None:
             body = json.dumps(payload, separators=(",", ":")).encode()
             if len(body) > MAX_BODY_BYTES:
-                raise BridgeError("bridge payload is too large")
+                raise BridgeRefused("bridge payload is too large")
         connection = _Connection(self._path, self._uid, self._timeout)
         try:
             try:
@@ -121,7 +125,8 @@ class Bridge:
         if len(answer) > MAX_BODY_BYTES:
             raise BridgeError("bridge returned too much data")
         if response.status != http.client.OK:
-            raise BridgeError("bridge failed: " + _detail(answer, response.status))
+            refused = http.client.BAD_REQUEST <= response.status < http.client.INTERNAL_SERVER_ERROR
+            raise (BridgeRefused if refused else BridgeError)("bridge failed: " + _detail(answer, response.status))
         media = (response.getheader("Content-Type") or "").partition(";")[0].strip()
         if media != "application/json":
             raise BridgeError("bridge answer does not match the contract: not JSON")
@@ -133,26 +138,19 @@ class Bridge:
             raise BridgeError("bridge answer does not match the contract: not an object")
         return decoded
 
-    def claim(
-        self, controller_id: str, *, profile: str, capabilities: Sequence[str], lease_seconds: int, attempt: str
-    ) -> dict[str, Any]:
+    def claim(self, controller_id: str, *, profile: str, capabilities: Sequence[str], attempt: str) -> dict[str, Any]:
         return self.call(
             "claim",
             {
                 "controller-id": controller_id,
                 "profile": profile,
-                "lease-seconds": lease_seconds,
                 "capability": list(capabilities),
                 "attempt": attempt,
             },
         )
 
-    def renew(
-        self, controller_id: str, operation: str, *, lease_seconds: int, progress: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        return self.call(
-            "renew", {"controller-id": controller_id, "operation": operation, "lease-seconds": lease_seconds}, progress
-        )
+    def renew(self, controller_id: str, operation: str, *, progress: Mapping[str, Any]) -> dict[str, Any]:
+        return self.call("renew", {"controller-id": controller_id, "operation": operation}, progress)
 
     def report(self, controller_id: str, operation: str, report: Mapping[str, Any]) -> dict[str, Any]:
         return self.call("report", {"controller-id": controller_id, "operation": operation}, report)

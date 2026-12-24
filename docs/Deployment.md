@@ -396,7 +396,7 @@ The security properties:
 | `/usr/local/lib/severino-hq-verifier/cosign` | root's pinned cosign, outside the tree a deploy replaces | `hq-host install` |
 | `/etc/severino-hq/host.json` | the host's own values ([`deploy/host.example.json`](../deploy/host.example.json)) | the operator |
 | `/etc/systemd/system/` | every unit and drop-in under `deploy/systemd`, plus the drop-ins rendered from `host.json` | the host's setup ([Host setup](#host-setup)) |
-| `/etc/sudoers.d/severino-hq-deploy` | the runner's one rule: `hq-host deploy *`. sudo-rs matches no pattern inside an argument, so root checks the image: exactly one argument, a digest-pinned composition of this repository, signed by its compose workflow | the host's setup |
+| `/etc/sudoers.d/severino-hq-deploy` | the runner's one rule: `hq-host deploy *` and `hq-host rehearse *`. sudo-rs matches no pattern inside an argument, so root checks the image: exactly one argument, a digest-pinned composition of this repository, signed by its compose workflow | the host's setup |
 | `/etc/credstore.encrypted/` | the Connect token, as an encrypted systemd credential | the operator ([Secrets](Secrets.md)) |
 | `/var/lib/severino-hq/release` | the digest-pinned image the web unit runs | a deploy |
 | `/run/severino-hq-secrets/` | rendered credentials, on a root-only `noswap` tmpfs (`run-severino\x2dhq\x2dsecrets.mount`) | `hq-secrets` |
@@ -434,14 +434,16 @@ no argument, it prints them. A test holds the first column here to it.
 | `controller`, `controller --apply`, `controller --glance`, `controller --events` | one controller pass: ask every connection whether it answers, claim and apply queued work (`--apply`), or (`--glance`) read only the dashboard panels HQ is waiting on, or (`--events`) hold the inbound-events Worker's socket until stopped. The listener's container is given what a glance's is, but of the connections only the `cloudflare_events` one; with none configured it starts nothing. A glance's container is given the Portainer and SSH connections from the connections document and their identities, the host's roots, the bridge and the registry of runs, and nothing else a controller pass is given. It gets no certificate state, unit socket, host reading or out directory. A pass is told which of the host's grants are due, and an applying pass may leave a hand-off for each, and for a due dependency run, in its own out directory. Root opens each one without following links and validates it against its grant (each owner's repositories by GitHub's naming rules, a token that expires within the hour, no other key). It moves a dependency run's hand-off to `/run/severino-hq-renovate/` and writes a host grant's token to the grant's path ([Tokens on the host](#tokens-on-the-host)), or logs and drops the hand-off |
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, caps on its memory and processes, no host path to read but `deploy/renovate/config.json`, and the token in an environment file; it first pulls the pinned image where the host lacks it, and records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
-| `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
+| `deploy IMAGE` | refuses the runner without GitHub's word that an approved run asks ([A deploy](#a-deploy)), verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
+| `rehearse IMAGE` | verifies the signature and pulls as `deploy` does, then runs the half of the release's rehearsal that needs no approval and changes nothing live ([A rehearsal before approval](#a-rehearsal-before-approval)). Its verdict is all of its standard output |
 | `release IMAGE`, `release --stage DIR IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([How a deploy runs](#how-a-deploy-runs), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `replace --overlap ANSWER IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. ANSWER is what a rehearsal says of the overlap, `yes` or why not. The boot drill's; the runner's sudo rule does not reach it |
 | `install`, `install --config FILE`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER`, `setup --vars`, `setup --tls` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
-| `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
+| `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *` and `hq-host rehearse *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
 | `backup` | snapshots and archives HQ's volumes, where docker says they are, with no network; the next applying controller pass copies the archive off-site ([Backup](Backup.md)) |
+| `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
 | `edge-receiver` | as any account, writes to a pipe a tar of the tree's `hq-edge` and its `SHA256SUMS` line, for an administrator to install on an edge, once the tree is proven to be the release ([Remote targets](#remote-targets)) |
 | `check` | the host's half of `mise run check --release`, as any account and read-only. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that every program a sudo rule names, and the edge receiver, is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
@@ -607,11 +609,23 @@ lines for the unit; `grep controller.glance.stage` keeps the stages, and the
 
 ## A deploy
 
-The Deploy job pipes the registry token to `sudo
-/usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`, the one command
-the runner may run as root. The runner checks nothing itself and keeps no
-checkout or credential: root does not trust it, so a check there would protect
-nothing. `hq-host deploy`:
+The Deploy job pipes the registry token and GitHub's statement of which run it
+is to `sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`. That
+and `hq-host rehearse IMAGE` are all the runner may run as root. The runner
+checks nothing itself and keeps no checkout or credential: root does not trust
+it, so a check there would protect nothing.
+
+Any branch's workflow can name the runner, so root holds the approval too
+(`controller/host/approval.go`). Before anything else, a deploy the runner
+asks for must bring an OIDC token that GitHub signed, in its time, for this
+image's full reference, naming `deploy.yml` on this repository's `main`. Only
+its Deploy job, which follows the approval, may ask for one. Without it, or
+where GitHub's keys cannot be read, the deploy is refused in one line that says
+why, and production is not touched. A person who is root on the host, by `sudo`
+from any account but `runner.user` in `host.json`, brings none:
+`sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`.
+
+`hq-host deploy` then:
 
 1. Refuses anything but a digest-pinned reference to the composition, and
    verifies its signature as root, against the Compose workflow on `main`
@@ -619,11 +633,14 @@ nothing. `hq-host deploy`:
    identity).
 2. Reads the extensions the running release carries, from the lock in its
    image (pulled again by digest if the host no longer has it).
-3. Prunes every image no container uses except the running release's image
-   and the automation worker image its tree pins, so a deploy that fails
-   later leaves both to run on. Then it checks free space, pulls, and refuses
-   the image if it drops an extension the running release carries that its
-   composition does not declare retired ([Extensions](Plugins.md#composition)). The public log
+3. Removes HQ's own old images: of the composition, the automation worker and
+   Renovate, each one no container uses, except the image being deployed and
+   those the running release pins, so a deploy that fails later leaves them to
+   run on. What a rehearsal or a failed deploy pulled goes here too. Another
+   app's images are never removed, so on a disk they fill the deploy is refused
+   until some are. Then it checks free space, pulls, and refuses the image if
+   it drops an extension the running release carries that its composition does
+   not declare retired ([Extensions](Plugins.md#composition)). The public log
    says how many; `/var/log/severino-hq/extensions.log` says which.
 4. Copies the image's own `hq-host` out, so every step after the pull is the
    new release's code.
@@ -693,11 +710,15 @@ nothing. `hq-host deploy`:
      The private log says how long they took.
    - The web process then renders every page the navigation and the header
      list, as the first operator on the copy (`manage.py page_costs`), within
-     three minutes. A page answering anything but 200 or a redirect fails the
-     release, as `pages=<n>-failed`. A walk that cannot run reads
-     `pages=unread` and fails nothing. Each page's status, queries, records
+     three minutes. The release passes when the walk read at least one page and
+     every one answered 200 or a redirect. A page answering anything else fails
+     it as `pages=<n>-failed`, and a walk that read none as `pages=unread`. The
+     one exception is a copy with no operator to sign in as, such as an HQ not
+     yet set up, which passes as `pages=no-operator`. Each page's status, queries, records
      and HTML bytes are kept for root in
      `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
+     A page that something kept from settling has no queries to compare, and
+     one whose answer the release never keeps counts as heavier.
      These counts and bytes are what a release is judged heavier by, and no
      load on the host moves them; the time to ready and the release phase's
      seconds are wall times, which a busy live app lengthens.
@@ -753,6 +774,36 @@ pass last. When HQ does
 not come back, only what step 7 stopped is started again. A failure of that
 rollback ends the deploy with a status of its own, so its deployment says
 production's state is unknown.
+
+### A rehearsal before approval
+
+`hq-host rehearse IMAGE` is step 6 run by the installed program on a release
+nobody has approved: the same checks in the same order, without the two that
+only an approved release may have. Those are the dry runs in each unit's
+sandbox, which start the release's own programs as root on the host, and the
+controller's probe, which reads every provider credential with a network. It
+verifies the signature and pulls as a deploy does, and makes no account or
+directory.
+
+- **What the release's code reaches:** production's data volume, read-only,
+  to make the copy; then the copy and the application environment. Each
+  container has no network and a read-only root. All run as HQ's account with
+  no capability but the one that gives that account the new volume.
+- **Its output:** standard output is the verdict line, then the checks that
+  failed, for a run's summary to show as it stands. Progress and a refusal
+  before the rehearsal go to standard error. It exits 0 for a pass, and
+  otherwise as [`deploy/outcomes.json`](../deploy/outcomes.json) says of a
+  refused signature or a release not deployed.
+- **Its record** is the one a deploy's rehearsal keeps, without `sandbox` and
+  `plan`. The deploy's own replaces it.
+- **One at a time:** beside a deploy, or another rehearsal, it is refused. A
+  deploy waits for the one under way.
+- **Killed half way,** it leaves the web container on its copy (at the least
+  CPU share), the copy's volumes and, under `/run`, its scratch directory and
+  its registry credential, which GitHub ends with the job. The next rehearsal
+  or deploy removes the containers, the volumes and the scratch directory, and
+  a boot what is under `/run`. Killed or not, the image it pulled stays until
+  the next deploy, which runs it or removes it.
 
 ### After a release
 

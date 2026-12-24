@@ -105,10 +105,9 @@ def _from_repository(repository: Any) -> tuple[Fact, Fact]:
     )
     # Where no release is known to run, how the last deploy stands says why.
     said = repository.verification_said or ("Deployed" if deploy else repository.production_said or "No deploy found")
-    severities = ", ".join(repository.severities) or "No open alerts on the repository."
     return (
         Fact("Production deploy", said, (deployed, ended(f"From {repository.name}")), icon="deploy"),
-        Fact("Security", repository.alerts_said, severities, url=repository.alerts_url, icon="shield"),
+        Fact("Security", repository.alerts_said, repository.alerts_detail, url=repository.alerts_url, icon="shield"),
     )
 
 

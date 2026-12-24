@@ -8,7 +8,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.action_items import item_key
-from hq.platform.application.app_update_approval import PULLED
+from hq.platform.application.app_releases import PULLED
 from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.cadence import note_automation
 from hq.platform.application.change_flow import CHANGE

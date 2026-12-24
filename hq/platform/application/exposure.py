@@ -14,7 +14,7 @@ from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.cloudflare import AccessAppRecord
-lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND, HostPerimeterRecord
+lazy from hq.domains.control_plane.observations.host import HostPerimeterRecord
 
 from .absence import NOT_CHECKED
 from .facts import Subject, readings
@@ -429,14 +429,17 @@ def _exposure_of_container(item) -> Exposure:
     )
     # Nothing routes to it only when HQ read every routing kind and, for a
     # container publishing ports, checked which answer from the internet.
-    checked = not item.running.ports or bool(_perimeter_read(machine))
+    checked = set(item.running.ports) <= _ports_tried(machine)
     return Exposure(
         tuple(sorted((*direct, *named.routes), key=lambda route: route.rank)),
         known=paths.reads_every_route() and checked,
     )
 
 
-def _perimeter_read(machine) -> bool:
+def _ports_tried(machine) -> frozenset[int]:
+    """The ports a perimeter check tried on the machine's public addresses."""
+
     addresses = (*machine.addresses, machine.address)
     subject = Subject.of(addresses=tuple(address for address in addresses if address))
-    return bool(readings().about(subject, kinds=(PERIMETER_KIND,)))
+    records = readings().records(HostPerimeterRecord, subject)
+    return frozenset(port for record in records if record.public_addresses for port in record.ports_checked)

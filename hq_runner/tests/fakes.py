@@ -95,8 +95,11 @@ def reach(host: str, profile: str) -> Target | None:
 
 
 # Every event of the recorded run, in order: tasks that were fine, changed
-# something, were hidden (no_log) and were skipped, then one that failed.
-RECORDED: list[dict[str, Any]] = json.loads(Path(__file__).with_name("recorded_events.json").read_text("utf-8"))
+# something, were hidden (no_log) and were skipped, then one that failed. The
+# machine it ran on is rewritten to the one a fake run is on.
+RECORDED: list[dict[str, Any]] = json.loads(
+    Path(__file__).with_name("recorded_events.json").read_text("utf-8").replace('"localhost"', json.dumps(APP))
+)
 # A role's argument checks as ansible-runner 2.4.3 recorded them, Ansible's
 # own before each role with an argument spec: one passed, the role's task,
 # then one failed (``recorded_validation_events.json``).
@@ -353,11 +356,8 @@ class Bridge:
         self.events: list[dict[str, Any]] = []
         # Each run's tasks as its renewals last said them, by its operation.
         self.tasks: dict[str, list[dict[str, Any]]] = {}
-        self.fail_report = False
 
-    def claim(
-        self, controller_id: str, *, profile: str, capabilities: Iterable[str], lease_seconds: int, attempt: str
-    ) -> dict[str, Any]:
+    def claim(self, controller_id: str, *, profile: str, capabilities: Iterable[str], attempt: str) -> dict[str, Any]:
         self.calls.append(
             (
                 "claim",
@@ -371,9 +371,7 @@ class Bridge:
         )
         return self.claims.pop(0) if self.claims else {"ok": True, "operation": None}
 
-    def renew(
-        self, controller_id: str, operation: str, *, lease_seconds: int, progress: Mapping[str, Any]
-    ) -> dict[str, Any]:
+    def renew(self, controller_id: str, operation: str, *, progress: Mapping[str, Any]) -> dict[str, Any]:
         self.calls.append(("renew", {"controller_id": controller_id, "operation": operation}))
         self.progress.append(dict(progress))
         if "events" in progress:
@@ -383,11 +381,7 @@ class Bridge:
         return {"ok": True, "continue": True, "reason": "", "lease_expires_at": "2026-10-03T12:04:00+00:00"}
 
     def report(self, controller_id: str, operation: str, report: Mapping[str, Any]) -> dict[str, Any]:
-        from hq_runner.bridge import BridgeError
-
         self.calls.append(("report", {"controller_id": controller_id, "operation": operation}))
-        if self.fail_report:
-            raise BridgeError("bridge call failed before HQ answered")
         self.reports.append(dict(report))
         return {"ok": True}
 
@@ -408,7 +402,7 @@ class Runner:
 
     def __init__(
         self,
-        events: Iterable[Mapping[str, Any]] = (),
+        events: Iterable[Mapping[str, Any]] = tuple(WELL),
         *,
         status: str = "successful",
         between: Callable[[], None] | None = None,

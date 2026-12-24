@@ -32,10 +32,9 @@ class Finding:
     """What one check found once: the check, what it said, where (engine,
     class, page, width, state), the Part that draws what it names and that
     Part's file, the test that found it and the look that finds it again.
-    ``sees`` is what a reader sees broken (`Check.reader_sees`),
-    ``guessed`` says the Part was read from a class the finding names
-    rather than measured by its check, and ``entry`` that it was found on
-    a catalog entry, a smaller page than any of the estate's."""
+    ``sees`` is what a reader sees broken (`Check.reader_sees`), and
+    ``entry`` that it was found on a catalog entry, a smaller page than any
+    of the estate's. The Part is read from a class the finding names."""
 
     check: str
     said: str
@@ -45,7 +44,6 @@ class Finding:
     test: str = ""
     again: str = ""
     sees: str = ""
-    guessed: bool = False
     entry: bool = False
 
 
@@ -73,7 +71,7 @@ class Verdict:
 
     def head(self) -> str:
         first = self.first
-        part = f"Part {first.part}{' (unconfirmed)' * first.guessed}, " if first.part else ""
+        part = f"Part {first.part} (unconfirmed), " if first.part else ""
         places = self.places()
         return f"{part}rule {first.check}: {len(places)} place{'s' * (len(places) != 1)}"
 
@@ -87,7 +85,7 @@ class Verdict:
     def __str__(self) -> str:
         first = self.first
         fix = first.fix or "the page, since no Part owns what it names"
-        guessed = " (unconfirmed: its Part owns a class the finding names)" * bool(first.fix and first.guessed)
+        guessed = " (unconfirmed: its Part owns a class the finding names)" * bool(first.fix)
         lines = [self.head(), *([f"  Seen: {first.sees}"] if first.sees else []), f"  Fix at: {fix}{guessed}"]
         alike: dict[tuple[str, str], list[Finding]] = {}
         for finding in self.found:

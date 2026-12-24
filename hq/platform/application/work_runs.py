@@ -10,8 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from django.db.models import BooleanField, Case, CharField, Exists, F, OuterRef, Q, QuerySet, Value, When
-from django.db.models.expressions import Combinable
+from django.db.models import BooleanField, Case, CharField, F, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.utils import timezone
@@ -26,6 +25,7 @@ from hq.domains.control_plane.models import (
     OperationState,
 )
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
+from hq.platform.core.database import newest
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, UNSTATED, Standing, read_standing
@@ -271,19 +271,9 @@ def _run_kind() -> Case:
     return Case(When(action=OperationRequest.Action.RUN, then=run), default=F("action"), output_field=CharField())
 
 
-def _jobs_latest() -> Combinable:
-    """Where a job is its kind's latest run."""
-
-    return ~Exists(Job.objects.filter(kind=OuterRef("kind"), created_at__gt=OuterRef("created_at")))
-
-
-def _runs_latest() -> Combinable:
-    """Where an operation is the latest of its action on its record: a run its procedure's, a scan its source's."""
-
-    later = OperationRequest.objects.filter(
-        resource=OuterRef("resource"), action=OuterRef("action"), created_at__gt=OuterRef("created_at")
-    )
-    return ~Exists(later)
+# Each kind of job's latest run, and each operation's on its record: a run its procedure's, a scan its source's.
+_JOBS_LATEST = Q(pk__in=newest(Job, "kind"))
+_RUNS_LATEST = Q(pk__in=newest(OperationRequest, "resource", "action"))
 
 
 def _superseded(now: datetime) -> list[str]:
@@ -293,7 +283,7 @@ def _superseded(now: datetime) -> list[str]:
     once for a page."""
 
     def build() -> list[str]:
-        ended = OperationRequest.objects.annotate(seen=run_seen_state(now)).filter(_runs_latest(), seen__in=ENDED_BADLY)
+        ended = OperationRequest.objects.annotate(seen=run_seen_state(now)).filter(_RUNS_LATEST, seen__in=ENDED_BADLY)
         return [
             str(operation.pk)
             for operation in ended.select_related("resource")
@@ -305,7 +295,7 @@ def _superseded(now: datetime) -> list[str]:
     return read_once("work_runs.superseded", build)
 
 
-def _failing(latest: Combinable, now: datetime) -> Q:
+def _failing(latest: Q, now: datetime) -> Q:
     """Where a row is its kind's latest run and ended badly, and nothing has
     superseded it since (``_superseded``): what Runs names as still failing,
     and leads with."""
@@ -350,8 +340,8 @@ def work(search: str = "") -> Combined:
         tuple(
             _rows(part.annotate(lead=Value(lead)), source)
             for rows, failing, source in (
-                (jobs, _failing(_jobs_latest(), now), JOB),
-                (runs, _failing(_runs_latest(), now), RUN),
+                (jobs, _failing(_JOBS_LATEST, now), JOB),
+                (runs, _failing(_RUNS_LATEST, now), RUN),
             )
             for part, lead in ((rows.filter(failing), 0), (rows.exclude(failing), 1))
         )
@@ -401,8 +391,8 @@ def _kinds() -> list[WorkKind]:
     columns = ("named", "words", "seen", "procedure", "failing")
     jobs = (
         Job.objects.annotate(seen=job_seen_state(now), words=_job_title(), named=F("kind"), procedure=Value(""))
-        .filter(_jobs_latest())
-        .annotate(failing=_holds(_failing(_jobs_latest(), now)))
+        .filter(_JOBS_LATEST)
+        .annotate(failing=_holds(_failing(_JOBS_LATEST, now)))
         .values_list(*columns)
         .order_by()
     )
@@ -410,8 +400,8 @@ def _kinds() -> list[WorkKind]:
         OperationRequest.objects.annotate(
             seen=run_seen_state(now), words=verbs(), named=_run_kind(), procedure=_run_procedure()
         )
-        .filter(_runs_latest())
-        .annotate(failing=_holds(_failing(_runs_latest(), now)))
+        .filter(_RUNS_LATEST)
+        .annotate(failing=_holds(_failing(_RUNS_LATEST, now)))
         .values_list(*columns)
         .order_by()
     )
@@ -578,9 +568,9 @@ def standing_of(run: WorkRun) -> Standing:
     if state == FAILED:
         evidence = run.evidence
         task, message = stopped_at(evidence.events) or ("", UNSTATED)
-        # A failed task's message (a receipt, however its playbook printed it) only repeats the readings it stated.
-        told = () if evidence.stated else (message,)
-        lines = [*told, *(line for line, _tone in (*evidence.amiss, *evidence.warned))]
+        # A failed task's message (a receipt, however its playbook printed it) only repeats what its readings say is amiss.
+        told = evidence.amiss or ((message, Tone.SERIOUS),)
+        lines = [line for line, _tone in (*told, *evidence.warned)]
         note = task or note
         if ours := [line for line in lines if not isinstance(line, Quoted)]:
             note = str(dotted(note, *ours))

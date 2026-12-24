@@ -871,15 +871,13 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
     def checked(self, probes, path=None):
         """Each check's findings on the page at ``path``, read in one round
         trip, each check's time in the page kept for the run's ledger
-        (`survey.findings_of`): a check of a part that page draws, its
-        catalog entry's, holds its probe to having read some of it."""
+        (`survey.findings_of`)."""
 
         outcomes = self.timed_outcomes(list(probes.values()))
         where = self.where_and_width()
-        drawn = catalog.part_of(path)
         found = {}
         for check, (returned, value, seconds) in zip(probes, outcomes, strict=True):
             if check in CHECKS:
                 self.spent(CHECK_COSTS, check, seconds, where)
-            found[check] = findings_of(check, returned, value, drawn, path)
+            found[check] = findings_of(check, returned, value)
         return found

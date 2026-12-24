@@ -98,6 +98,7 @@ RULES: tuple[FindingRule, ...] = (
         (_FULL, _FILLING),
         _nearly_full,
         gathered=True,
+        reads=FILESYSTEM_KIND,
         remedy=Yours(Do("Free space on the mount.", label="Free space"), "Which files to remove is yours to judge."),
         clears=f"free space is back above {ATTENTION_FREE} or {ATTENTION_SHARE} of the disk",
     ),

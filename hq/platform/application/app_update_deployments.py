@@ -9,6 +9,7 @@ deployment_status event, told as it arrives, else the repository's reading,
 is how each deployment stands, never the state HQ asked for.
 """
 
+from collections.abc import Collection
 from functools import partial
 from typing import Any, Final
 
@@ -53,8 +54,9 @@ def _applied(run: OperationRequest) -> tuple[str, str, tuple[str, ...]]:
     return named_by(run).get("repository", ""), sha, tuple(str(host) for host in asked.get("hosts") or ())
 
 
-def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]:
-    """Write each machine's deployment of the apply ``run`` at ``state`` and
+def asked(run: OperationRequest, applied: Collection[str] | None = None) -> dict[str, Any]:
+    """Write each machine's deployment of the apply ``run``, under way until it
+    ended and then a success on the machines it ``applied`` on alone, and
     queue its reconcile as the run's own next step, once per change: what was
     asked, by each declaration's key."""
 
@@ -65,6 +67,8 @@ def asked(run: OperationRequest, state: GitHubDeploymentState) -> dict[str, Any]
     log = site_url(run_url(str(run.pk)))
     keys = []
     for host in hosts:
+        ended: GitHubDeploymentState = "success" if host in (applied or ()) else "failure"
+        state = "in_progress" if applied is None else ended
         spec = {"repository": repository, "environment": host, "sha": sha, "run": str(run.pk)}
         try:
             spec = GitHubDeploymentSpec.model_validate({**spec, "state": state, "log_url": log}).model_dump()

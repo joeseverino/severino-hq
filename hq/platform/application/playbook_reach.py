@@ -16,6 +16,7 @@ lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
 from .automation_manifest import ProcedureTerms
+from .projection import projected
 from .record_errors import PolicyError, RecordNotFound
 lazy from .automation_adoption import scan_result
 lazy from .automation_logins import LOGIN_REFUSED, refused_details, refused_logins
@@ -32,6 +33,7 @@ def login_profile(terms: ProcedureTerms) -> str:
     return terms.privilege or READ_PROFILE
 
 
+@projected
 def runner_reaches() -> frozenset[tuple[str, str]]:
     """Each machine and profile the worker has a login for, as its newest scan said."""
 
@@ -43,6 +45,7 @@ def runner_reaches() -> frozenset[tuple[str, str]]:
     )
 
 
+@projected
 def _machines() -> dict[str, tuple[str, ...]]:
     """Each machine HQ knows, by its name in HQ, to every name it is known by."""
 

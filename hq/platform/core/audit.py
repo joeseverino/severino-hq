@@ -25,7 +25,8 @@ from django.db.models.signals import post_delete, post_init, post_save
 from django.dispatch import receiver
 from django.utils.text import Truncator
 lazy from django.apps import apps
-lazy from django.db.models import Max, Q, QuerySet
+lazy from django.db.models import Q, QuerySet
+lazy from django.db.models.expressions import RawSQL
 lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
@@ -42,7 +43,7 @@ from . import database, speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said, who
 from .facets import Facet, Timing, as_metadata as facet_metadata
-from .models import AuditLog, named_in, object_type_label
+from .models import AuditLog, object_type_label
 from .sqlite.base import Stale
 
 if TYPE_CHECKING:
@@ -862,11 +863,11 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     refs = {ref for ref in connections if ref}
     if not refs:
         return {}
-    latest = (
-        AuditLog.objects.filter(named_in("connection", refs))
-        .values("connection")
-        .annotate(last=Max("pk"))
-        .values("last")
+    # The end of each one's own stretch of the index, whose words the blanks are left out in (``named_in``).
+    latest = RawSQL(
+        "SELECT (SELECT id FROM core_auditlog WHERE connection = named.value AND NOT (connection = '')"
+        " ORDER BY created_at DESC, id DESC LIMIT 1) FROM json_each(%s) AS named",
+        (json.dumps(sorted(refs)),),
     )
     return {
         event.connection: event
@@ -876,7 +877,7 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     }
 
 
-def prune_routine(*, days: int, check_only: bool = False) -> int:
+def prune_routine(*, days: int) -> int:
     """Delete routine machine events older than ``days``; return how many.
 
     Only ROUTINE_EVENTS with no user are eligible.
@@ -892,6 +893,4 @@ def prune_routine(*, days: int, check_only: bool = False) -> int:
         user__isnull=True,
         created_at__lt=timezone.now() - timedelta(days=days),
     )
-    if check_only:
-        return eligible.count()
     return database.delete_by_rows(eligible).total()

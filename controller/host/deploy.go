@@ -3,12 +3,14 @@ package host
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,6 +93,8 @@ type Deployer struct {
 	// Asks is where the web's supervisor takes a handover (WebAsksDir on a
 	// host).
 	Asks Asks
+	// GitHub asks GitHub for the keys it signs its statements with (approved).
+	GitHub *http.Client
 }
 
 // What a deploy runs beside the live app, it runs at the lowest CPU weight
@@ -134,51 +138,29 @@ func (d *Deployer) verified(ctx context.Context, image, what string) error {
 // Deploy is the first half, run by the release already on the host: it
 // verifies and pulls the image, then hands over to the image's own hq-host,
 // so the release being installed is the one that installs it.
-// credentials holds "user\ntoken\n", or nothing for a host with its own.
-func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Reader) (err error) {
-	image, err = d.Source.Deployable(image)
-	if err != nil {
+// asker is the account sudo ran this for, "" for root itself, and piped what
+// it was given (readGiven).
+func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Reader) (err error) {
+	given := readGiven(piped)
+	if err := d.approved(ctx, image, asker, given.statement); err != nil {
 		return err
 	}
-	// Everything this deploy stages lives here, the registry credential with
-	// it, and the release removes it whether it succeeds or not.
-	stage, err := os.MkdirTemp(d.Runtime, "severino-hq-release.")
-	if err != nil {
-		return err
-	}
+	stage, env, err := d.admit(ctx, image, given)
+	// The release removes the stage whether it succeeds or not.
 	defer func() {
 		if err != nil {
 			os.RemoveAll(stage)
 		}
 	}()
-	config, err := d.registryConfig(stage, credentials)
 	if err != nil {
 		return err
 	}
-	env := []string{"PATH=" + hostcore.RootPath}
-	if config != "" {
-		env = append(env, "DOCKER_CONFIG="+config)
-		d.Command = withEnv(d.Command, env)
-	}
-	// The signature is checked here, by root, and nowhere before it: the
-	// runner that asked for this deploy is the party the sudoers rule
-	// distrusts, and the shape above is exactly what a stolen registry token
-	// could also push.
-	if err := d.verified(ctx, image, "it"); err != nil {
-		return err
-	}
-	fmt.Fprintln(d.Out, "Signature verified.")
-	// Read before the prune below, so a release image it pulls again is one
-	// the prune keeps.
 	running, err := d.runningExtensions(ctx)
 	if err != nil {
 		return fmt.Errorf("refusing to deploy %s: %w", image, err)
 	}
-	d.prune(ctx, d.standing()...)
-	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
-		return fmt.Errorf("a deploy needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
-	}
-	if err := d.private(ctx, "Image pull", "pull", "docker", "pull", image); err != nil {
+	d.prune(ctx, image)
+	if err := d.pull(ctx, image); err != nil {
 		return err
 	}
 	if err := d.keepsExtensions(ctx, image, running); err != nil {
@@ -195,6 +177,44 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
 	}
 	return nil
+}
+
+// admit refuses image unless it is the source's composition, signed. It
+// returns the directory everything this run stages lives in, the registry
+// credential with it, which the caller removes, and the environment that
+// reads that credential.
+func (d *Deployer) admit(ctx context.Context, image string, credentials given) (stage string, env []string, err error) {
+	if _, err := d.Source.Deployable(image); err != nil {
+		return "", nil, err
+	}
+	if stage, err = os.MkdirTemp(d.Runtime, "severino-hq-release."); err != nil {
+		return "", nil, err
+	}
+	config, err := d.registryConfig(stage, credentials)
+	if err != nil {
+		return stage, nil, err
+	}
+	env = []string{"PATH=" + hostcore.RootPath}
+	if config != "" {
+		env = append(env, "DOCKER_CONFIG="+config)
+		d.Command = withEnv(d.Command, env)
+	}
+	// The signature is checked here, by root, and nowhere before it: the
+	// runner that asked is the party the sudoers rule distrusts, and the shape
+	// above is exactly what a stolen registry token could also push.
+	if err := d.verified(ctx, image, "it"); err != nil {
+		return stage, nil, err
+	}
+	fmt.Fprintln(d.Out, "Signature verified.")
+	return stage, env, nil
+}
+
+// pull pulls an admitted image, where the host has the room.
+func (d *Deployer) pull(ctx context.Context, image string) error {
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
+		return fmt.Errorf("a release needs %d MiB free; %d MiB are, and HQ removes no image but its own: 'docker image ls --all' there lists the others", d.FreeBytes>>20, free>>20)
+	}
+	return d.private(ctx, "Image pull", "pull", "docker", "pull", image)
 }
 
 // Release is the second half, run from the image being deployed. It makes
@@ -214,6 +234,12 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err != nil {
 		return err
 	}
+	// A rehearsal nobody approved is waited out, so it never fails a deploy.
+	release, err := d.Rehearsal.alone(ctx, rehearsalBound+time.Minute)
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Before anything live is held: a release refused here leaves production
 	// running as it was, with only what preinstall adds beside it. The
 	// programs its units run come first, at this release's pins and the
@@ -234,6 +260,7 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err := d.preinstall(ctx, tree); err != nil {
 		return err
 	}
+	fmt.Fprintln(d.Out, rehearsalBegins)
 	overlap, err := d.rehearse(ctx, image, tree)
 	if err != nil {
 		return err
@@ -360,46 +387,36 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 	return nil
 }
 
-// prune frees the disk a pull needs: it removes every image no container
-// uses, except keep. Each kept image is held by a container that never
-// starts, made and removed by open, since docker's prune spares exactly the
-// images a container uses and none of its filters names a digest.
-func (d *Deployer) prune(ctx context.Context, keep ...string) {
-	if len(keep) == 0 {
-		_ = d.run(ctx, "docker", "image", "prune", "--all", "--force")
-		return
+// prune frees the disk a pull needs: of each repository HQ runs an image of,
+// it removes every image but image, the one being deployed, and those the
+// release on the host pins, so a deploy that fails at any later step leaves
+// that release runnable. No other repository's image is touched: another app
+// may keep one to roll back to. docker refuses one a container uses, stopped
+// or not, and goes on to the rest.
+func (d *Deployer) prune(ctx context.Context, image string) {
+	_, deploying, _ := strings.Cut(image, "@")
+	keep := map[string][]string{d.Source.Composition(): {deploying}}
+	for _, file := range []string{d.ReleasePath(), filepath.Join(d.Lib, AutomationImage), filepath.Join(d.Lib, RenovateImage)} {
+		pin, _ := os.ReadFile(file)
+		name, digest, _ := strings.Cut(strings.TrimSpace(string(pin)), "@")
+		// docker lists what was pulled by digest under no tag.
+		if tag := strings.LastIndex(name, ":"); tag > strings.LastIndex(name, "/") {
+			name = name[:tag]
+		}
+		keep[name] = append(keep[name], digest)
 	}
-	held := false
-	_ = d.open(ctx, keep[0], func(string) error {
-		held = true
-		d.prune(ctx, keep[1:]...)
-		return nil
-	})
-	if !held {
-		// Not on this host, so there is nothing of it to keep.
-		d.prune(ctx, keep[1:]...)
-	}
-}
-
-// standing is what the release on the host runs: its recorded image and the
-// worker image its tree pins. The prune keeps both, so a deploy that fails at
-// any later step (the rehearsal, the hold, the sync, HQ's health, the install,
-// the rollback) leaves that release runnable, and an image no standing
-// release names, an older worker's among them, goes. Only images a deploy
-// verified run: the worker runs its pin with --pull never, so its image is
-// kept here rather than fetched again in its place. A record or pin of the
-// wrong shape names nothing to keep.
-func (d *Deployer) standing() []string {
-	var refs []string
-	keep := func(path, name string) {
-		data, _ := os.ReadFile(path)
-		if ref, err := d.Source.pinnedTo(name, strings.TrimSpace(string(data))); err == nil {
-			refs = append(refs, ref)
+	remove := []string{"image", "rm"}
+	// Without --all, docker leaves out what no tag names.
+	listed, _ := d.Command(ctx, "docker", "image", "ls", "--all", "--digests", "--format", "{{.Repository}}@{{.Digest}}").Said()
+	for ref := range strings.FieldsSeq(listed) {
+		name, digest, _ := strings.Cut(ref, "@")
+		if kept, ours := keep[name]; ours && !slices.Contains(kept, digest) {
+			remove = append(remove, ref)
 		}
 	}
-	keep(d.ReleasePath(), d.Source.Composition())
-	keep(filepath.Join(d.Lib, AutomationImage), d.Source.Runner())
-	return refs
+	if len(remove) > 2 {
+		_ = d.run(ctx, "docker", remove...)
+	}
 }
 
 // pullRunner verifies and pulls the runner image the release pins
@@ -599,67 +616,50 @@ func unitsToRestore(kept, failed unitFiles) unitFiles {
 // wrote since is discarded: it never became healthy. A start of it may still
 // be under way and about to keep that copy, so HQ is stopped before one is
 // looked for.
-func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) (err error) {
+func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) error {
 	if kept.overlaps {
 		return nil
 	}
-	dir, err := os.OpenRoot(kept.data)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	defer dir.Close()
-	// A request the held port queues starts HQ, which waits for this first.
-	release, err := flock.Lock{Path: d.WebLock, Wait: StopBound}.Exclusive(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, d.run(ctx, "systemctl", "stop", WebSocketUnit))
+	return d.halted(ctx, func() error {
+		snapshot := filepath.Join(kept.data, SchemaSnapshot)
+		if _, err := os.Lstat(snapshot); errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		release()
-	}()
-	if err := d.run(ctx, "systemctl", "stop", hostcore.WebUnit); err != nil {
-		return fmt.Errorf("could not stop HQ to restore its database: %w", err)
-	}
-	if err := dir.Rename(SchemaSnapshot, Database); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	// The log of the migrated database is not this one's.
-	for _, log := range []string{Database + "-wal", Database + "-shm"} {
-		if err := removeIn(kept.data, log); err != nil {
+		if err := tradeDatabase(snapshot, filepath.Join(kept.data, Database)); err != nil {
 			return err
 		}
-	}
-	fmt.Fprintln(d.Out, "Restored the database as it was before the release migrated it.")
-	return nil
+		fmt.Fprintln(d.Out, "Restored the database as it was before the release migrated it.")
+		return errors.Join(removeIn(kept.data, SchemaSnapshot), removeIn(kept.data, SchemaSnapshot+"-wal"), removeIn(kept.data, SchemaSnapshot+"-shm"))
+	}, hostcore.WebUnit)
 }
 
 // still stops every timer and path unit the tree ships that is active, so
 // nothing starts against a half-replaced release, and returns them.
 func (d *Deployer) still(ctx context.Context) ([]string, error) {
-	shipped, err := Shipped(d.UnitDir())
-	if err == nil {
-		shipped, err = Reported(d.UnitDir(), shipped)
-	}
-	var held []string
-	for _, name := range shipped {
-		if !strings.HasSuffix(name, ".timer") && !strings.HasSuffix(name, ".path") {
-			continue
-		}
-		state, unread := d.unit(ctx, name)
-		if err = errors.Join(err, unread); state.up() {
-			held = append(held, name)
-		}
-	}
+	held, err := d.up(ctx)
+	held = slices.DeleteFunc(held, func(name string) bool {
+		return !strings.HasSuffix(name, ".timer") && !strings.HasSuffix(name, ".path")
+	})
 	if len(held) > 0 {
 		_ = d.run(ctx, "systemctl", append([]string{"stop"}, held...)...)
 	}
 	return held, err
+}
+
+// up is every unit the tree ships that is active.
+func (d *Deployer) up(ctx context.Context) ([]string, error) {
+	shipped, err := Shipped(d.UnitDir())
+	if err == nil {
+		shipped, err = Reported(d.UnitDir(), shipped)
+	}
+	var active []string
+	for _, name := range shipped {
+		state, unread := d.unit(ctx, name)
+		if err = errors.Join(err, unread); state.up() {
+			active = append(active, name)
+		}
+	}
+	return active, err
 }
 
 // hold stills the host and waits for the runs under way. It takes the deploy
@@ -740,32 +740,38 @@ func (d *Deployer) fileOf(ctx context.Context, image, from string) ([]byte, erro
 	return os.ReadFile(to)
 }
 
+// given is what a deploy or a rehearsal is piped, a line each: the registry's
+// user and token, none for a host with its own, and GitHub's answer to the
+// Deploy job that asked it to state which run it is (approved). It arrives on
+// stdin, never as an argument or variable, which the process table and sudo
+// would expose.
+type given struct{ user, token, statement string }
+
+func readGiven(piped io.Reader) (read given) {
+	if piped == nil {
+		return read
+	}
+	lines := bufio.NewScanner(io.LimitReader(piped, 16<<10))
+	for _, line := range []*string{&read.user, &read.token, &read.statement} {
+		if lines.Scan() {
+			*line = strings.TrimSpace(lines.Text())
+		}
+	}
+	return read
+}
+
 // registryConfig writes the registry credential, if one was given, to a
-// private directory for this deploy alone. It arrives on stdin, never as an
-// argument or variable, which the process table and sudo would expose.
-func (d *Deployer) registryConfig(stage string, credentials io.Reader) (string, error) {
-	if credentials == nil {
+// private directory for this deploy alone.
+func (d *Deployer) registryConfig(stage string, credentials given) (string, error) {
+	if credentials.token == "" {
 		return "", nil
 	}
-	lines := bufio.NewScanner(io.LimitReader(credentials, 8<<10))
-	var user, token string
-	if lines.Scan() {
-		user = strings.TrimSpace(lines.Text())
-	}
-	if lines.Scan() {
-		token = strings.TrimSpace(lines.Text())
-	}
-	if token == "" {
-		return "", nil
-	}
-	if user == "" {
-		user = "x-access-token"
-	}
+	user := cmp.Or(credentials.user, "x-access-token")
 	dir := filepath.Join(stage, "docker")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
-	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + token))
+	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + credentials.token))
 	config := `{"auths":{"ghcr.io":{"auth":"` + auth + `"}}}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o600); err != nil {
 		return "", err

@@ -7,7 +7,7 @@ what a reader may see of either is decided as they read (``way``)."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from itertools import batched
 from typing import TYPE_CHECKING, Any
@@ -39,7 +39,7 @@ lazy from .approval_review import change_said
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import reads_every_hold, unread_since
-lazy from .moments import today
+lazy from .moments import as_yesterday_began
 lazy from .tables import Cell
 
 if TYPE_CHECKING:
@@ -203,7 +203,7 @@ def rows() -> QuerySet[WorkflowInstance]:
 def recent_rows() -> tuple[WorkflowInstance, ...]:
     """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
 
-    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__date__gte=today() - timedelta(days=1))))
+    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())))
 
 
 @projected
@@ -375,6 +375,15 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         closing = [(row, said) for row in waiting if (said := _last_said(row)) is not None]
     for some in batched(closing, ROWS, strict=False):
         serialized(partial(_end, some))
+
+
+def reopen(work: OperationRequest) -> None:
+    """Open the instance ``work`` is filed in again, as ``work`` HQ had given up on
+    ends as it really did, unless another under its key is open."""
+
+    row = work.instance
+    if row is not None and open_row(row.workflow, row.key) is None:
+        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, steps=[])
 
 
 def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:

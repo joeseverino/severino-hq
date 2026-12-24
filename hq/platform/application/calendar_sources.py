@@ -7,11 +7,11 @@ the estate is due is one answer whatever window is asked, and what happened is
 one per window.
 """
 
-from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
+from django.db.models import Case, Count, DateField, Value, When
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_spec import expiry_phrase
@@ -229,13 +229,27 @@ def container_events(first: date, last: date) -> tuple[CalendarEvent, ...]:
     return _happened(first, last, CONTAINERS, lambda moment: f"container:{moment.title}:{moment.at.isoformat()}")
 
 
+def _on_day(first: date, last: date) -> Case | Value:
+    """The local day of the window a row was created on, found by halves:
+    SQLite knows no timezone, and Django's own answer is a call into Python for each row."""
+
+    if first == last:
+        return Value(first, output_field=DateField())
+    middle = first + (last - first) // 2
+    return Case(
+        When(created_at__lt=_window(first, middle)[1], then=_on_day(first, middle)),
+        default=_on_day(middle + timedelta(days=1), last),
+    )
+
+
 @derivation("calendar.changes", reads=("core.AuditLog",), ahead=WINDOWS)
 def change_events(first: date, last: date) -> tuple[CalendarEvent, ...]:
     """One line a day, by where the change was made: the day's history has the rest."""
 
     since, until = _window(first, last)
-    rows = changes(since, until - timedelta(microseconds=1)).values_list("created_at", "source")
-    per_day = Counter((timezone.localtime(at).date(), where) for at, where in rows)
+    # Counted where the rows are, so none is loaded.
+    rows = changes(since, until - timedelta(microseconds=1)).annotate(day=_on_day(first, last)).order_by()
+    per_day = rows.values_list("day", "source").annotate(count=Count("pk"))
     return tuple(
         CalendarEvent(
             id=f"changes:{where}:{day.isoformat()}",
@@ -251,5 +265,5 @@ def change_events(first: date, last: date) -> tuple[CalendarEvent, ...]:
             ),
             state="done",
         )
-        for (day, where), count in sorted(per_day.items())
+        for day, where, count in sorted(per_day)
     )

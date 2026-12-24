@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 from ipaddress import ip_address
 from typing import Any
 
-from hq.domains.control_plane.names import is_hostname, normalized_hostname
+from hq.domains.control_plane.names import in_zone, is_hostname, normalized_hostname
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
 from hq.platform.core.network import split_host_port
 
 from .. import tailnet
@@ -35,7 +36,8 @@ lazy from ..hq_self import hq_machine, own_addresses, own_machine, served_at
 lazy from ..locate import machines_index
 lazy from ..machines import machine_index
 lazy from ..moments import Span, moment
-lazy from ..zones import public_answers_for
+lazy from ..paths import reads_whole
+lazy from ..zones import public_answers_for, zone_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,6 +467,7 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         host=request.get_host(),
         secure=bool(request.is_secure()),
         public_answers=public_answers_for(name) if is_hostname(name) else (),
+        name_read=_name_read(name),
         forwarding=forwarding,
         known=known,
         device=device,
@@ -482,6 +485,13 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         proxy=_proxy_kind(name),
         tailnet_here=asked(TAILNET_TOOLS),
     )
+
+
+def _name_read(name: str) -> bool:
+    """Whether HQ read every public record of a domain ``name`` is in."""
+
+    wanted = normalized_hostname(name)
+    return any(in_zone(wanted, zone) for zone in zone_names()) and reads_whole((DNS_RECORD_KIND,), name=wanted)
 
 
 def _proxy_kind(name: str) -> str:

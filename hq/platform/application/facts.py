@@ -25,7 +25,7 @@ from hq.domains.control_plane.reading_parts import RefusedPart, refused_connecti
 lazy from hq.domains.control_plane import models, provider_inventory
 
 from .entity_links import kind_label
-from .freshness import freshness
+from .freshness import CURRENT, DUE, freshness
 from .projection import projected, read_once
 from .ui import ended
 lazy from .problems import grouped
@@ -383,9 +383,9 @@ def readings() -> Readings:
     for kind in _swept_kinds():
         spec = OBSERVATIONS.get(kind)
         for snapshot in _inventory(kind):
-            if snapshot.reachable:
+            if stands(snapshot):
                 entries.extend(_Entry(kind, spec, snapshot, record, keys_of(record)) for record in snapshot.loaded)
-            elif spec is not None:
+            if not snapshot.reachable and spec is not None:
                 unread.append(Unread(spec, snapshot.error))
     return Readings(entries, unread)
 
@@ -466,9 +466,9 @@ def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ..
 
 
 def records_of[R: ObservationRecord](shape: type[R]) -> tuple[R, ...]:
-    """Every record of ``shape`` its connected, reachable kind holds."""
+    """Every record of ``shape`` its kind's snapshot holds while that ``stands``."""
 
-    return tuple([record for snapshot, record in last_held(shape) if snapshot.connected and snapshot.reachable])
+    return tuple([record for snapshot, record in last_held(shape) if stands(snapshot)])
 
 
 def last_held[R: ObservationRecord](
@@ -518,14 +518,14 @@ def connection_facts(connection_ref: str, provider: str) -> tuple[tuple[str, str
 
 
 def records_for_connection[R: ObservationRecord](shape: type[R], connection_ref: str) -> tuple[R, ...]:
-    """The records of one class whose last read answered that speak for
-    ``connection_ref`` (``records_through``)."""
+    """The records of one class that speak for ``connection_ref``
+    (``records_through``), while their snapshot ``stands``."""
 
     return tuple(
         [
             record
             for snapshot in _stored().get(KIND_OF_RECORD[shape], ())
-            if snapshot.connected and snapshot.reachable
+            if stands(snapshot)
             for record in records_through(snapshot, shape, connection_ref)
         ]
     )
@@ -547,6 +547,17 @@ def records_through[R: ObservationRecord](
 
     held = read_once(f"facts.through.{snapshot.kind}.{snapshot.controller_id}", by_connection)
     return held.get(connection_ref, held.get("", ()))
+
+
+def stands(snapshot: ProviderInventory) -> bool:
+    """Whether what a snapshot holds is still said of what it was read of: its
+    last read answered, or failed with what it kept not out of date yet. What
+    it does not list is known gone only where the read answered
+    (``paths.reads_whole``)."""
+
+    return snapshot.connected and (
+        snapshot.reachable or freshness(snapshot.kind, snapshot.observed_at, failed=True).state in (CURRENT, DUE)
+    )
 
 
 def snapshots_of(kind: str) -> tuple[ProviderInventory, ...]:

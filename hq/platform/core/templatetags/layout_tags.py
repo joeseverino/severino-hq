@@ -57,8 +57,7 @@ LAYOUT = Part(
     keyboard goes is what is drawn (WCAG 1.3.2, 2.4.3): nothing reorders them. A page therefore writes
     its wide ones ahead of its short ones, which collect after them to share rows rather than one
     standing beside the gap a wide one leaves. A section a view declares says which it is
-    (`Section.spans_row`), so a page of them is laid out by `{% page_sections %}`. *Gate:* `flows in reading
-    order` in the layout survey.
+    (`Section.spans_row`), so a page of them is laid out by `{% page_sections %}`.
 
     Content with a narrower companion is `kind="split"`: the two share a row while both keep a readable
     width and wrap to a column when they cannot. A month as the main takes the room, its companion

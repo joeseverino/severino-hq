@@ -40,8 +40,10 @@ from .record_errors import HostRefusal
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .action_links import Press
+lazy from .app_update_approval import carries, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_adoption import AdoptedProcedure, operation_registry
+lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
@@ -323,6 +325,9 @@ def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple
         **_bound(manifest, command, resolved_hosts(manifest, command.hosts)),
         CHECK: command.check,
     }
+    # A preview applies nothing.
+    if releases_apps(manifest) and not command.check:
+        read["commits"] = carries(read["hosts"], read["parameters"][REVISION])
     return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True)
 
 

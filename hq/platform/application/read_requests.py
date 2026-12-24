@@ -20,7 +20,7 @@ from django.db.models import Max
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations import read_together
 lazy from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.domains.jobs.models import Job
+lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
 
@@ -30,7 +30,7 @@ lazy from . import entity_links, outbound_work
 lazy from .answer_clock import reached
 lazy from .cadence import controller_standing, every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
-lazy from .facts import kinds_tried
+lazy from .facts import kinds_read, kinds_tried
 lazy from .references import Kind
 lazy from .sweep_verdict import SweepStep, step_tried
 
@@ -109,6 +109,8 @@ class ReadMoments:
     # The controller's last arrival, which says whether a read not yet
     # answered is under way, waiting, or waits for nothing.
     controller: WorkerStanding
+    # When each kind was last read with an answer, which a try that failed never moves.
+    landed: Mapping[str, datetime]
 
     @staticmethod
     def now() -> ReadMoments:
@@ -129,21 +131,22 @@ class ReadMoments:
             return bool(swept_at) and min(swept_at) > asked
         return all(self.read.get(kind, asked) > asked for kind in kinds)
 
-    def with_own_work(self) -> ReadMoments:
-        """These, and when HQ's own work last read each kind it reads: a read
-        request never waits on one (``cadence.ask`` starts its work instead),
-        but an event can make one due (``inbound_flow``)."""
+    def that_landed(self) -> ReadMoments:
+        """These by the reads that answered alone, HQ's own work's among them:
+        a try that failed settles a read request, and one never waits on HQ's
+        own work (``cadence.ask`` starts it instead), but an event's way waits
+        for the reading itself (``inbound_flow``)."""
 
-        return replace(self, read={**_own_reads(), **self.read})
+        return replace(self, read={**_own_reads(), **self.landed})
 
 
 @projected
 def _own_reads() -> dict[str, datetime]:
-    """When HQ's own work last ended a read of each kind it reads."""
+    """When HQ's own work last ended a read of each kind it reads, with an answer."""
 
     readers = outbound_work.readers()
     ended = dict(
-        Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
+        Job.objects.filter(kind__in=set(readers.values()), state=JobState.SUCCEEDED, finished_at__isnull=False)
         .values("kind")
         .annotate(at=Max("finished_at"))
         .values_list("kind", "at")
@@ -169,12 +172,14 @@ def _moments() -> ReadMoments:
         probed[ref] = max(observed_at, probed.get(ref, observed_at))
         if provider:
             providers.setdefault(ref, set()).add(provider)
+    reconciled = _reconciled()
     return ReadMoments(
-        {**_reconciled(), **kinds_tried()},
+        {**reconciled, **kinds_tried()},
         probed,
         step_tried(SweepStep.CONNECTIONS),
         {ref: tuple(sorted(found)) for ref, found in providers.items()},
         controller_standing(),
+        {**reconciled, **kinds_read()},
     )
 
 

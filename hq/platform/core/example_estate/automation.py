@@ -36,6 +36,7 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
@@ -76,7 +77,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, assistant_claims, placed, ruled, signed_in
-from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
+from .names import APPLY_REVISION, CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
 from .preview import PREVIEW
 from .sweep import amend
 from .work import late_reading
@@ -397,7 +398,6 @@ def _adopt(scan: OperationRequest, person: Principal) -> None:
 
 
 APPS_APPLY = "homelab.apps_apply"
-APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
 def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any) -> dict[str, Any]:
@@ -1404,9 +1404,10 @@ def started(run: OperationRequest, events: Events) -> None:
     run.refresh_from_db()
 
 
-def released(app: str, revision: str, image: str = "") -> Ended:
+def released(app: str, revision: str, image: str = "", *, unit: str = "success") -> Ended:
     """The applier's pull of ``revision`` that released ``app`` alone, on
-    ``image`` where a registry publishes it, each other app left as it ran."""
+    ``image`` where a registry publishes it, each other app left as it ran,
+    its unit ended as ``unit``."""
 
     moved = {"changed": True, **({"image": image} if image else {})}
     return Ended(
@@ -1414,7 +1415,7 @@ def released(app: str, revision: str, image: str = "") -> Ended:
         events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
         readings={
             "apps.pull": [{**each, **(moved if each["project"] == app else {"changed": False})} for each in RELEASES],
-            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True}],
+            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True, "unit_result": unit}],
         },
     )
 
@@ -1684,7 +1685,7 @@ def restarting(owner, stand: str) -> None:
     the machine was then read no more, "blocked" once it found a lock, "asked" with the agent's schedule held for ``owner``,
     "cleared" once the flag went while that schedule waited, and HQ asked its check,
     "refused" once ``owner``'s schedule failed for want of its unit,
-    "scheduled" once it holds, "cancelled" once a reading after it holds
+    "scheduled" once it holds and the machine answered no more, "cancelled" once a reading after it holds
     none, "verifying" once the machine is back and HQ's check runs, and
     "verified" once that check found it came back."""
 
@@ -1732,6 +1733,7 @@ def restarting(owner, stand: str) -> None:
         return
     if stand == "scheduled":
         _restart_read(scheduled_action="reboot", scheduled_at=stamp(-timedelta(hours=7)))
+        ProviderInventory.objects.filter(kind__in=_RESTART_KINDS).update(reachable=False, error="No answer in time.")
     elif stand == "cancelled":
         _restart_read()
     else:

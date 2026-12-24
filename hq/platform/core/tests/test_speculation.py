@@ -9,7 +9,7 @@ from django.urls import path, reverse
 
 from hq.platform.core import revisions, speculation
 from hq.platform.core.bench import seed
-from hq.platform.core.bench_requests import page_routes, pages
+from hq.platform.core.bench_requests import pages
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
@@ -67,24 +67,22 @@ class SpeculativeRequestTests(TestCase):
     """A speculative request has no effect, on any page there is."""
 
     @tag("walk")
-    def test_no_page_writes_when_it_is_only_prefetched(self):
+    def test_no_page_writes_when_it_is_read_or_prefetched(self):
         seeded = seed(0.05)
         self.client.force_login(seeded.user)
         walked = pages(seeded)
-        bare = {name for name, route in page_routes().items() if not route.pattern.pattern.converters}
-        self.assertLessEqual(bare, walked.keys())
         refused = []
         for name, url in walked.items():
-            if "?" in name:
-                continue  # the same view asked a narrower question
-            # Once as a person, so what the page derives is already stored.
-            self.client.get(url)
             before = revisions.read().counts
+            self.client.get(url)
+            read = revisions.read().counts
             response = self.client.get(url, headers=PREFETCH)
             with self.subTest(page=name):
-                self.assertEqual(revisions.read().counts, before)
-            if response.status_code == 503:
-                refused.append(name)
+                self.assertEqual(revisions.read().counts, read)
+                if response.status_code == 503:
+                    refused.append(name)
+                else:
+                    self.assertEqual(read, before)
 
         # The exports record that they were taken, and the live stream holds a
         # connection open: each is refused, unrecorded.

@@ -20,7 +20,7 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from .entity_links import node_link
 from .expiry import days_until
-from .facts import Joined, readings, stored_snapshots
+from .facts import Joined, part_refusals, readings, stands, stored_snapshots
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first, prose
@@ -127,7 +127,7 @@ def _served(holders) -> Found:
     found: dict[tuple[str, tuple[str, str, datetime]], tuple[set[str], str]] = {}
     for name, proxies in served_by_proxies().items():
         for snapshot, record, served in proxies:
-            if not (snapshot.connected and snapshot.reachable) or served.unread or served.expires_on is None:
+            if not stands(snapshot) or served.unread or served.expires_on is None:
                 continue
             for node_id in holders(PROVIDERS[snapshot.kind], record):
                 key = (snapshot.kind, served.name, served.expires_on)
@@ -260,6 +260,8 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     label, _title, said = _reads_as(certificate)
     lead, tail = apart
     label = f"{lead} {lower_first(label)}" if lead else label
+    # A list of what uses it that was refused may hold the name it serves.
+    unread = not names and bool(part_refusals((kind,)))
     day = expires.date().isoformat()
     return Finding(
         subject=node.id,
@@ -270,8 +272,12 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         part="|".join((kind, title, day, issuer, names)),
         # One that serves no name breaks nothing when it lapses: it is left
         # over, and the advice is to remove it, not renew it.
-        crossed=IN_USE if names and days <= SERIOUS_DAYS.value else NEAR,
-        gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}") if names else "It serves no name.",
+        crossed=IN_USE if (names or unread) and days <= SERIOUS_DAYS.value else NEAR,
+        gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}")
+        if names
+        else "What it serves was not read."
+        if unread
+        else "It serves no name.",
         evidence=(
             ("Certificate", title),
             ("Held in", node_link(node)),

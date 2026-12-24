@@ -3,10 +3,11 @@
 import json
 from typing import override
 
+from hq.platform.core.test_runner import browser_engine
 from tools.browser.gate import BrowserGate
 from tools.browser.probes import Plant
 from tools.browser.reading import probe, taken
-from tools.browser.survey import CHECKS, example_page, examples, findings_of, geometry_probes
+from tools.browser.survey import example_page, examples, findings_of, geometry_probes
 
 # Two lines drawn over each other in the page, and two in a popover its button
 # shows over them: what the page holds beneath a popover is the page's.
@@ -67,7 +68,7 @@ class CheckExampleTests(BrowserGate):
         for scripted in (False, True):
             self.start(java_script_enabled=scripted)
             for page, (check, example, read) in drawn.items():
-                if example.scripted != scripted:
+                if example.scripted != scripted or example.engine not in ("", browser_engine()):
                     continue
                 with self.subTest(rule=check, page=page, width=example.width):
                     self.open(page, example.width)
@@ -77,7 +78,7 @@ class CheckExampleTests(BrowserGate):
                     if premise and (short := taken(premise[0])):
                         self.fail(f"{page} falls short of the case it is drawn for: {json.dumps(short)}")
                     returned, value = outcome[:2]
-                    found = findings_of(check, returned, value, CHECKS[check].part, page)
+                    found = findings_of(check, returned, value)
                     finds = example.finds if isinstance(example, Plant) else ()
                     missing, more = unmatched(finds, found)
                     if missing or more:

@@ -257,11 +257,14 @@ class ToneTests(TestCase):
             # Its project's advisories alone were read, which miss what its image adds.
             ("none known", [], ""),
             ("packages checked", [], "good"),
+            # What matched is not rated yet, so nothing says it is not serious.
+            ("severity unread", [], ""),
         ):
             with self.subTest(case):
                 estate(advisories=advisories)
-                if tone == "good":
-                    store("registry.vulnerabilities", {**checked, "read_at": timezone.now().isoformat()})
+                if case in ("packages checked", "severity unread"):
+                    unrated = {"unresolved": ["CVE-2026-0001"]} if case == "severity unread" else {}
+                    store("registry.vulnerabilities", {**checked, **unrated, "read_at": timezone.now().isoformat()})
                 app = next(item.standing for item in containers() if item.running.name == "app")
                 self.assertEqual(app.vulnerability_tone, tone)
 

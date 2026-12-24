@@ -193,7 +193,8 @@ jobs:
   test:
     name: Test
     needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.test != 'false' }}
+    # The Go tests run in it, and read files the suite does not.
+    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && (needs.legs.outputs.test != 'false' || needs.legs.outputs.controller != 'false') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:

@@ -274,6 +274,15 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
     """
 
     spec = capabilities.capability_spec(held.capability)
+    if spec is not None and spec.shown is not None:
+        return spec.shown(held)
+    return compared_with(held, reader)
+
+
+def compared_with(held: ApprovalRequest, reader: Principal | None = None) -> ChangePreview:
+    """The comparison ``held`` was asked on, or what its call sends where it has none (``asked_with``)."""
+
+    spec = capabilities.capability_spec(held.capability)
     compared = held.baseline.get(COMPARED)
     if isinstance(compared, Mapping):
         provider = PROVIDERS.get(compared.get("kind", ""))
@@ -288,8 +297,6 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
         sent = _record_preview(spec, held, filed, reader)
         return replace(shown, amends=True, rows=(*shown.rows, *sent.rows), leads=(*shown.leads, *sent.leads))
-    if spec is not None and spec.shown is not None:
-        return spec.shown(held)
     return asked_with(held, reader)
 
 

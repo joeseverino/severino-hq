@@ -41,7 +41,9 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	}
 	readings, err := w.Providers.Analytics(ctx, sites, w.analyticsWindows(ctx, sites))
 	if err != nil {
-		w.logger().Warn("analytics sweep skipped", slog.String("phase", "analytics"), slog.Any("error", err))
+		w.logger().Warn("analytics sweep left sites out", slog.String("phase", "analytics"), slog.Any("error", err))
+	}
+	if len(readings.Sites) == 0 && err != nil {
 		return nil
 	}
 	w.post("analytics", w.Bridge.Analytics(ctx, w.ID, readings))

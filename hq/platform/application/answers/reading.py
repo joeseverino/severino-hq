@@ -26,6 +26,7 @@ from ..reasons import Checked, Reason
 from ..records.fields import OneOf
 from ..resources import BoundedQuery, one_of
 from ..ui import ended
+from .page import ResourceCollection
 
 
 class ReadingRow(TypedDict):
@@ -89,6 +90,18 @@ class RecordItem(TypedDict):
 
     kind: Annotated[str, Describe("The reading's type, such as `github.workflow_run`.")]
     record: AsRead
+
+
+class RecordsPage(ResourceCollection):
+    """One page of the records readings hold."""
+
+    unread: Annotated[
+        list[str],
+        Describe(
+            "Each type of reading asked for whose last read failed or was never taken, so its records are the ones "
+            "last read, or none; empty when every one was read."
+        ),
+    ]
 
 
 @dataclass(frozen=True, slots=True)

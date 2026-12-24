@@ -19,7 +19,8 @@ import (
 // preflight is a pass, and comes before it enables the web. Its security
 // properties:
 //   - A seed is written once, when the directory holds none, and never
-//     overwritten or removed: every value sealed to it depends on it.
+//     overwritten or removed: every value sealed to it depends on it. A
+//     restore trades it with the database those values are in (Restore).
 //   - The directory and seed are the controller's account's, and only a
 //     pass's container mounts them, read-only, so the web, which runs as the
 //     same account, never reaches them, and a pass cannot replace its key.
@@ -28,31 +29,36 @@ import (
 //
 // Run as often as a pass is, it changes nothing once both are in place.
 func (m *Machine) prepareSeal() error {
-	seeds, err := filepath.Glob(filepath.Join(m.Seal, "*.seed"))
+	key, held, err := heldSeed(m.Seal)
+	if err == nil && !held {
+		key, err = m.newSeed()
+	}
 	if err != nil {
 		return err
-	}
-	var key sealing.Key
-	switch len(seeds) {
-	case 0:
-		if key, err = m.newSeed(); err != nil {
-			return err
-		}
-	case 1:
-		data, err := os.ReadFile(seeds[0])
-		if err != nil {
-			return err
-		}
-		if key, err = sealing.NewKey(data); err != nil {
-			return fmt.Errorf("the sealing key %s: %w", seeds[0], err)
-		}
-	default:
-		return fmt.Errorf("%s holds %d sealing keys, and which one the web seals to is not recorded", m.Seal, len(seeds))
 	}
 	if err := m.ownTree(m.Seal); err != nil {
 		return err
 	}
 	return m.publishSealKey(key)
+}
+
+// heldSeed is the one sealing key in dir, or held false where it has none.
+func heldSeed(dir string) (key sealing.Key, held bool, err error) {
+	seeds, err := filepath.Glob(filepath.Join(dir, "*.seed"))
+	if err != nil || len(seeds) == 0 {
+		return key, false, err
+	}
+	if len(seeds) > 1 {
+		return key, false, fmt.Errorf("%s holds %d sealing keys, and which one the web seals to is not recorded", dir, len(seeds))
+	}
+	data, err := os.ReadFile(seeds[0])
+	if err != nil {
+		return key, false, err
+	}
+	if key, err = sealing.NewKey(data); err != nil {
+		return key, false, fmt.Errorf("the sealing key %s: %w", seeds[0], err)
+	}
+	return key, true, nil
 }
 
 // newSeed writes a new seed beside where it belongs and links it into place,

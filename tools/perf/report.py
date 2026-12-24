@@ -436,7 +436,11 @@ def measure_server(live: dict[str, Live], asked: Plan) -> None:
     for side, pages in found.items():
         for page, numbers in pages.items():
             live[side].entry(page)["server"].update(numbers)
+        if untimed := [page for page, numbers in pages.items() if numbers["p50_ms"] is None]:
+            live[side].recorder.fail("server time", NotMeasured(f"no Server-Timing on {', '.join(untimed)}"))
     if {"base", "here"} <= found.keys():
+        if not found["base"]:
+            live["here"].recorder.fail("comparison", NotMeasured("the base serves none of the pages asked"))
         for page in found["base"]:
             difference = measure.moved(found["base"][page]["times_ms"], found["here"][page]["times_ms"])
             live["here"].entry(page)["server"].update(difference or {})

@@ -127,7 +127,7 @@ func (r *Renovator) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the spooled handoff: %w", err)
 	}
-	pin, err := os.ReadFile(filepath.Join(r.Lib, "deploy", "renovate", "image"))
+	pin, err := os.ReadFile(filepath.Join(r.Lib, RenovateImage))
 	if err != nil {
 		return err
 	}
