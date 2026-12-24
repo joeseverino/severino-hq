@@ -717,13 +717,14 @@ nothing. `hq-host deploy`:
    minutes for a controller run or secret render already in flight.
 8. Replaces the tree with the image's, applies the setup's `web` tag (the web
    unit, the credential mount, the renderer and every drop-in) and records the
-   image. Then HQ moves to it, one of two ways, and the log says which:
+   image. Then HQ moves to it, one of two ways, and the log says which, naming
+   what calls for a restart:
    - The rehearsal said `overlap=yes`: `severino-hq-web.service` is reloaded,
      which hands HQ over ([Handing over](#handing-over)). The old HQ serves
      while the new image's release phase migrates and its web starts, and
      stops once that one is healthy and has the port.
-   - It said no, or the release changes the web unit, its drop-ins or its
-     socket, or the running supervisor cannot hand over: the unit is
+   - It said no, or the setup changed the web unit, its drop-ins or its
+     socket (the release's change, or an edit on the host put back), or the running supervisor cannot hand over: the unit is
      restarted. The old HQ stops, the release phase migrates, and the web
      starts. A request that comes meanwhile waits on the socket systemd holds
      and is refused nowhere. The socket is itself restarted, and refuses for

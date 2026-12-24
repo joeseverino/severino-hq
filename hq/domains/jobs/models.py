@@ -162,13 +162,6 @@ class Job(models.Model):
     def seen_error(self) -> str:
         return LOST_ERROR if self.is_stale else self.error
 
-    @property
-    def duration_seconds(self) -> float | None:
-        if self.started_at is None:
-            return None
-        end = self.finished_at or self.heartbeat_at or timezone.now()
-        return (end - self.started_at).total_seconds()
-
 
 def latest(kind: str, *, state: JobState | None = None) -> Job | None:
     """The newest job of ``kind``, in ``state`` where one is named, or None."""

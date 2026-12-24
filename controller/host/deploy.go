@@ -330,12 +330,9 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 	// meanwhile, so a request that comes waits. Either returns once HQ answers
 	// its health check on the new image, or fails, a migration that failed or
 	// ran out of time among the ways.
-	why := ""
-	switch {
-	case !kept.overlaps:
-		why = "the two may not run on one schema (" + overlap + ")"
-	case !d.handsOver(kept.units):
-		why = "its unit, or the program that runs it, is not this release's"
+	why := "the two may not run on one schema (" + overlap + ")"
+	if kept.overlaps {
+		why = d.restartsFor(kept.units)
 	}
 	if kept.overlaps = why == ""; kept.overlaps {
 		fmt.Fprintln(d.Out, "HQ is handed over to the new image while the previous one serves.")
@@ -513,7 +510,7 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	// not running on a schema it cannot read.
 	if err := d.restoreSchema(ctx, kept); err != nil {
 		errs = append(errs, err)
-	} else if !kept.overlaps || !d.handsOver(failed) || d.handOver(ctx, kept.image) != nil {
+	} else if !kept.overlaps || d.restartsFor(failed) != "" || d.handOver(ctx, kept.image) != nil {
 		errs = append(errs, d.restartWeb(ctx, failed))
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -532,19 +529,26 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	return nil
 }
 
-// handsOver is whether a reload hands HQ over: its supervisor takes asks,
-// which one of an earlier release does not, and nothing systemd started it
-// under has changed from what it was among before, which only a restart
-// brings a unit onto.
-func (d *Deployer) handsOver(before unitFiles) bool {
+// restartsFor is why a reload would not hand HQ over, or empty where it does:
+// its supervisor takes no asks, as one of an earlier release does not, or a
+// file systemd started it under, each named, has changed from what it was
+// among before, which only a restart brings a unit onto.
+func (d *Deployer) restartsFor(before unitFiles) string {
+	if !d.Asks.open() {
+		return "its supervisor takes no asks to hand over"
+	}
 	installed, err := d.installedUnits()
-	if err != nil || !d.Asks.open() {
-		return false
+	if err != nil {
+		return "the units installed were not read: " + err.Error()
 	}
 	both := maps.Clone(before)
 	maps.Copy(both, installed)
 	under := append(dropInsOf(hostcore.WebUnit, slices.Collect(maps.Keys(both))), WebSocketUnit, hostcore.WebUnit)
-	return !slices.ContainsFunc(under, func(name string) bool { return !bytes.Equal(before[name], installed[name]) })
+	changed := slices.DeleteFunc(under, func(name string) bool { return bytes.Equal(before[name], installed[name]) })
+	if len(changed) == 0 {
+		return ""
+	}
+	return "it was started under another " + strings.Join(changed, ", ")
 }
 
 // handOver has HQ serve image, which is recorded, in the place of the web that

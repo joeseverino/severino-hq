@@ -3,7 +3,6 @@ them, the readings its playbook stated, and how it ended in a sentence.
 Every list of work (``work_runs``) and each run's page read a run through
 these."""
 
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -99,8 +98,7 @@ class RunEvidence:
     its machines, its asker's correlation id, the worker holding it and until
     when while it is claimed, how many tries it took, its tasks' outcomes
     (each a ``RunEvent`` with its ``tone``), each reading its playbook
-    stated, what each name served of the certificate it checked, and the
-    result of an operation with no page of its own.
+    stated, and what each name served of the certificate it checked.
 
     ``stated`` is each reading its playbook stated, a ``{host, kind,
     records}`` per machine and kind."""
@@ -118,7 +116,6 @@ class RunEvidence:
     # The certificate's fingerprint, and each name's answer (``matches_expected``).
     expected: str = ""
     consumers: tuple[dict[str, Any], ...] = ()
-    raw: str = ""
     # Where it is drawn already names its machines (a machine's page, a
     # Machines column), so it does not name them again.
     machines_said: bool = False
@@ -139,7 +136,7 @@ class RunEvidence:
     def readings(self) -> tuple[Reading, ...]:
         """Each reading in the words its kind declares (``wording``); one of a
         kind HQ declares none for is named and counted, its records left to
-        ``raw_readings``."""
+        its page's raw data."""
 
         return tuple(
             worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
@@ -205,10 +202,6 @@ class RunEvidence:
         return f"{counted(ended, 'task')}; {get_text_list([did, *amiss], 'and')}"
 
     @property
-    def raw_readings(self) -> str:
-        return json.dumps(list(self.stated), indent=2, sort_keys=True) if self.stated else ""
-
-    @property
     def affected(self) -> tuple[dict[str, Any], ...]:
         return tuple(item for item in self.consumers if item.get("matches_expected") is False)
 
@@ -226,7 +219,6 @@ class RunEvidence:
             or self.stated
             or self.affected
             or self.matched
-            or self.raw
         )
 
 

@@ -1,14 +1,11 @@
 """A run's own page, from its record: the command it is run through, what it
 shows for itself, how long it has run and the chain of the audit log it ran in."""
 
+import json
 from collections.abc import Mapping
-from datetime import timedelta
 from typing import Any
 
-from django.utils import timezone
-
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.domains.jobs.models import JobState
 
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
@@ -19,18 +16,20 @@ from .history import ENTRIES, asked_by, chain_url, chains_made
 from .instance_rows import may_read
 from .labels import Listed
 from .linked import Linked
-from .moments import Span, moment
+from .moments import moment
 from .page_body import Body, History, Readout, Section
 from .pages import offered
 from .pieces import Partial
 from .playbook_about import reading_words
 from .quoted import Quoted
+from .references import Kind
 from .routes import reverse
 from .run_preview import MachinePreview, Part
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Cell, Fact, Piece
+from .work_runs import worked_for
 
 
 def run_sections(
@@ -38,12 +37,12 @@ def run_sections(
 ) -> tuple[Section, ...]:
     """The page of the run ``work`` for ``user``, who may open Runs: what it was asked and
     how it went, what its playbook wrote of each machine's changes, its
-    readings as stated, and the chain it ran in (the press, approval and merge
-    that set it going) where they may read the audit log."""
+    readings, the chain it ran in (the press, approval and merge that set it
+    going) where they may read the audit log, and what its worker answered, whole."""
 
     capability = record["kind"]
     who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
-    evidence, worked = evidence_of(record), _duration(record)
+    evidence, result = evidence_of(record), record["result"]
     steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()
     asked = (
         Fact("Workflow", workflow),
@@ -53,13 +52,20 @@ def run_sections(
             Quoted(record["title"]) if record["playbook"] else None,
             url=command_url(capability) if capability_spec(capability) else "",
         ),
+        # A playbook's run is named by its playbook above.
+        Fact(
+            "Acts on",
+            Cell.of(entity_link(Kind.RESOURCE, record["resource"]))
+            if record["resource"] and not record["playbook"]
+            else None,
+        ),
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
         Fact("Asked", moment(record["created_at"])),
         Fact("Reason", Quoted(record["reason"])),
         Fact("Started", moment(record["started_at"])),
         Fact("Finished", moment(record["finished_at"])),
-        Fact("Duration", None if worked is None else Span(timedelta(seconds=worked))),
+        Fact("Duration", worked_for(record["duration_seconds"])),
         Fact("Result", Quoted(record["headline"])),
         _declared_reading(record),
         *(Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence)),
@@ -70,8 +76,8 @@ def run_sections(
             _changes(each["host"], tuple(each["lines"]), named=evidence.names_each_machine)
             for each in record["preview"]
         ),
-        Section("Raw data", Readout(evidence.raw_readings), folded=True),
         Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
+        Section("Raw data", Readout(json.dumps(result, indent=2, sort_keys=True) if result else ""), folded=True),
     )
 
 
@@ -114,17 +120,6 @@ def _declared_reading(record: Mapping[str, Any]) -> Fact:
     return Fact("Reading", "; ".join(map(reading_words, missing)), unstated)
 
 
-def _duration(record: Mapping[str, Any]) -> float | None:
-    """How long the run worked, or has worked so far while it runs; None before it starts."""
-
-    if record["duration_seconds"] is not None:
-        return float(record["duration_seconds"])
-    started = moment(record["started_at"])
-    if started is None or record["state"] != JobState.RUNNING:
-        return None
-    return max(0.0, (timezone.now() - started).total_seconds())
-
-
 def pieces(evidence: Any) -> tuple[Piece, ...]:
     """What a piece of work shows for itself, piece by piece, from its
     ``RunEvidence`` or its record (``run_reads.RunRecord``), which names each alike."""
@@ -141,7 +136,6 @@ def pieces(evidence: Any) -> tuple[Piece, ...]:
         "Tasks": evidence.events,
         "Readings": evidence.stated,
         "Certificate": evidence.affected or evidence.matched,
-        "Raw result": evidence.raw,
     }
     return tuple(
         Piece(Partial.RUN_EVIDENCE, {"evidence": evidence, "shows": label}, words=label)

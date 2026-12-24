@@ -2570,8 +2570,8 @@ each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
-names and counts a kind HQ declares nothing of, and folds the readings as stated under
-Raw data (`run_evidence.wording`). A
+names and counts a kind HQ declares nothing of (`run_evidence.wording`), and, as every
+operation's page does, ends with what the worker answered, whole, folded under Raw data. A
 journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook

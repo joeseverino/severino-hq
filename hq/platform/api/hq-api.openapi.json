@@ -38715,7 +38715,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long it worked for; null until it ends."
+            "description": "How long it has worked, so far while it runs; null until it starts."
           },
           "finished_at": {
             "anyOf": [

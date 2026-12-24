@@ -482,9 +482,13 @@ func without(held map[string]string, name string) map[string]string {
 // HQ is handed over only by a supervisor that takes asks, and only while
 // nothing it was started under changes, which a reload would not bring it onto.
 func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T) {
-	for name, change := range map[string]func(r *release){
-		"its migrations may not overlap": func(r *release) { r.f.rehearsal.phase = "overlap=no:data-rewritten" },
-		"another release was recorded since it was rehearsed": func(r *release) {
+	// Each beside what the deploy's log says of it, so one cause is never read as another.
+	for name, change := range map[string]struct {
+		says string
+		make func(r *release)
+	}{
+		"its migrations may not overlap": {"(no:data-rewritten)", func(r *release) { r.f.rehearsal.phase = "overlap=no:data-rewritten" }},
+		"another release was recorded since it was rehearsed": {"(no:another-release)", func(r *release) {
 			answer := r.f.Answer
 			r.f.Answer = func(c hosttest.Call) error {
 				if strings.HasSuffix(c.Line, " release") {
@@ -492,21 +496,29 @@ func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T
 				}
 				return answer(c)
 			}
-		},
-		"its supervisor takes no asks": func(r *release) { os.Remove(r.d.Asks.supervisor()) },
-		"its unit changed": func(r *release) {
+		}},
+		"its supervisor takes no asks": {"its supervisor takes no asks", func(r *release) { os.Remove(r.d.Asks.supervisor()) }},
+		"its unit changed": {"another " + hostcore.WebUnit + ".", func(r *release) {
 			put(r.f.t, filepath.Join(r.f.image, "deploy", "systemd", hostcore.WebUnit), "[Service]\n")
-		},
-		"a drop-in it reads is new": func(r *release) {
+		}},
+		// The setup puts the release's own back.
+		"its unit was edited on the host": {"another " + hostcore.WebUnit + ".", func(r *release) {
+			unit := filepath.Join(r.f.machine.Systemd, hostcore.WebUnit)
+			put(r.f.t, unit, r.f.installed(hostcore.WebUnit)+"# edited\n")
+		}},
+		"a drop-in it reads is new": {"another severino-hq-.service.d/20-example.conf.", func(r *release) {
 			put(r.f.t, filepath.Join(r.f.image, "deploy", "systemd", "severino-hq-.service.d", "20-example.conf"), "[Service]\n")
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRelease(t, true)
 			r.ships = nil
-			change(r)
+			change.make(r)
 			if err := r.deploy(); err != nil {
 				t.Fatalf("%v\n%s", err, r.f.out.String())
+			}
+			if !strings.Contains(r.f.out.String(), change.says) {
+				t.Errorf("the log does not say %q: %s", change.says, r.f.out.String())
 			}
 			if r.f.called("systemctl reload "+hostcore.WebUnit) || r.f.running != next {
 				t.Errorf("HQ was handed over, or does not run the release: %s", r.f.running)

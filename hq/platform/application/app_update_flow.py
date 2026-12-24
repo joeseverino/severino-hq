@@ -66,7 +66,6 @@ lazy from .app_update_approval import (
     pull_applied,
     reached,
     rows_naming,
-    waits_on,
 )
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
@@ -273,11 +272,7 @@ def _merge(state: UpdateState) -> Read:
         return WAITING
     stands = standing_of(asked.run(merge))
     if stands.live:
-        return Read(
-            Standing(
-                stands.state, str(dotted(stands.note, waits_on(merge))), stands.since, word=stands.label, url=stands.url
-            )
-        )
+        return Read(stands)
     if stands.state == DONE:
         return Read(Standing(DONE, word="Done", url=stands.url, ended=stands.ended))
     result = merge.result or {}

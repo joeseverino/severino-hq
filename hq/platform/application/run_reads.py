@@ -129,7 +129,9 @@ class _Work(TypedDict):
     created_at: AskedAt
     started_at: Annotated[str | None, Describe("When a worker took it up; null while it waits.")]
     finished_at: Annotated[str | None, Describe("When it ended; null while it waits or works.")]
-    duration_seconds: Annotated[float | None, Describe("How long it worked for; null until it ends.")]
+    duration_seconds: Annotated[
+        float | None, Describe("How long it has worked, so far while it runs; null until it starts.")
+    ]
     stated: Annotated[
         list[StatedReading],
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
@@ -192,8 +194,7 @@ def _work(run: WorkRun) -> _Work:
         "created_at": iso(run.created_at),
         "started_at": iso(run.started),
         "finished_at": iso(run.finished),
-        # Only an ended run's, so two reads of the same run answer alike.
-        "duration_seconds": run.duration if run.finished else None,
+        "duration_seconds": run.duration,
         "stated": list(run.evidence.stated),
         "check": run.preview,
     }

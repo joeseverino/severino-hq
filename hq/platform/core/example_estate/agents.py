@@ -38,6 +38,7 @@ from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.conditions import DEGRADED, READY
+from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
 from hq.platform.application.role_choices import Role
@@ -156,10 +157,10 @@ def asks_to_keep_and_raise(owner):
     answers now and to raise the other: each act sends no value, and each is
     held for the owner."""
 
-    amend("adguard.rewrite", change={"answer": TAILNET}, domain=EDITED)
+    read = amend("adguard.rewrite", change={"answer": TAILNET}, domain=EDITED)
+    with doors.controller("inventory"):
+        confirm_observed({"adguard.rewrite": {"ok": True, "records": read}})
     rewrite = ManagedResource.objects.get(kind="adguard.rewrite", spec__domain=EDITED)
-    rewrite.status = {**rewrite.status, "answer": TAILNET}
-    rewrite.save(update_fields=["status"])
     agent = placed(token_principal(CLAIMS, MCP_INTERFACE), MACHINE)
     for capability, target in (
         ("infrastructure.resource.accept_observed", rewrite.key),

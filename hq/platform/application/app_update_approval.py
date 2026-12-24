@@ -73,7 +73,6 @@ lazy from .automation_runs import (
     queue_run,
 )
 lazy from .automation_verdict import CHANGED, outdated, runnable
-lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.findings import UPDATE
@@ -763,16 +762,6 @@ REFUSED = {
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
     "not_default_branch": ("Merge refused", "GitHub says it merges into a branch other than its default"),
 }
-
-
-def waits_on(operation: OperationRequest) -> str:
-    """What a queued step the controller takes waits for while it does not
-    report, "" once it does; a playbook's run says what it waits on as it
-    stands (``work_runs.standing_of``)."""
-
-    if operation.state != OperationRequest.State.QUEUED or operation.action == OperationRequest.Action.RUN:
-        return ""
-    return controller_standing().cannot("")
 
 
 # The readings the applier states of each machine it runs on, each record

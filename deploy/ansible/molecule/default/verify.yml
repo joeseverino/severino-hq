@@ -93,6 +93,14 @@
       vars:
         written: ["{{ setup.systemd_dir }}", "{{ setup.tmpfiles_dir }}", "{{ setup.sudoers_dir }}"]
 
+    # The boot drill finds the host as the setup left it: a deploy restarts HQ
+    # where its unit is not the release's.
+    - name: Put the unit back
+      ansible.builtin.lineinfile:
+        path: "{{ web_unit }}"
+        line: "# edited"
+        state: absent
+
     # Each probe ran as its signer's account, which the sysusers rule made,
     # under the signer's sandbox, and passed: a host with neither a TPM nor a
     # signer has nothing to prove, and one with a TPM is told its keys are in

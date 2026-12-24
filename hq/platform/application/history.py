@@ -58,7 +58,6 @@ from .tables import Cell, DataTable, Field, Group, Row
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
-lazy from .cadence import AUTOMATION_WORK
 lazy from .github_estate import repositories
 lazy from .instances import workflow_of
 lazy from .inventory import READING_AUDIT_TYPE
@@ -297,7 +296,7 @@ class HistoryLine:
         """Where the line's title opens, or nothing when it has nowhere to go.
 
         An event opens the workflow its work is filed in, else its entry; a
-        step of a chain filed in none its run or its record. The row
+        step of a chain filed in none its operation or its record. The row
         counting what a fold leaves out opens the log of every row of its
         operation. A moment opens what it names; a run of them the one page
         all its moments are shown on, when they share one.
@@ -700,8 +699,8 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, alone: bool) -> dict[
         if (link := next(filter(None, map(workflow_of, found)), None)) is not None
     }
     for operation, each in about.items():
-        if operation not in pages and (own := next(filter(None, map(_work_page, each)), "")):
-            pages[operation] = own
+        if each and operation not in pages:
+            pages[operation] = _work_page(each[0])
     records = {
         operation: record
         for steps in chains
@@ -714,11 +713,11 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, alone: bool) -> dict[
 
 
 def _work_page(work: ApprovalRequest | OperationRequest) -> str:
-    """The page that holds the whole of ``work``: a held request's entry, a run's or a scan's; "" for any other."""
+    """The page that holds the whole of ``work``: a held request's entry, or an operation's."""
 
     if isinstance(work, ApprovalRequest):
         return reverse("approvals:request", args=[work.pk])
-    return run_url(str(work.pk)) if work.action in AUTOMATION_WORK else ""
+    return run_url(str(work.pk))
 
 
 def _uuids(operations: Iterable[str]) -> list[UUID]:

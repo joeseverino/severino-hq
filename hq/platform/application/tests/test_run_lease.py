@@ -24,6 +24,7 @@ from ..controller import ControllerReport, claim_next_operation, renew_operation
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_reconcile, request_removal
 from ..run_outcome import Ending, ended_as
+from ..run_reads import get_run
 from ..security import cli_principal, internal_principal
 from ..work_runs import recent_runs, run_of
 from .consent import consented
@@ -201,6 +202,8 @@ class EndedRunTests(LeasedRunTestCase):
                 self.claim()
                 self.lapse()
                 lapsed = self.word()
+                # It worked until its lease ran out, wherever that is said, whether or not HQ has ended it.
+                self.assertEqual(get_run(self.operation_id)["duration_seconds"], 300)
 
                 again = self.claim()
 
