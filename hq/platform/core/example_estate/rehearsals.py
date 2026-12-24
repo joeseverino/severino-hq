@@ -63,6 +63,9 @@ class Release:
     read_live: bool = True
     # Each page it changed, by its place in the listed pages, and how.
     changes: tuple[tuple[int, str], ...] = ()
+    # Each page that never settled in its rehearsal, by its place, and what
+    # moved the findings it derived; "" where their answer is not kept.
+    unsettled: tuple[tuple[int, str], ...] = ()
     # The release whose commit it deployed again, by its name.
     again: str = ""
 
@@ -111,7 +114,13 @@ RELEASES = (
         changes=((8, FEWER),),
         read_live=False,
     ),
-    Release("index", "Drop the unused search index", None, 21.4),
+    Release(
+        "index",
+        "Drop the unused search index",
+        None,
+        21.4,
+        unsettled=((2, "core_auditlog"), (4, "")),
+    ),
     Release("issuers", "Show each certificate's issuer", 259, 25.9, memory_mb=85, changes=((7, ROWS),)),
     Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),
 )
@@ -185,8 +194,12 @@ def pages(release: Release) -> tuple[RehearsedPage, ...]:
         for place, change in earlier.changes
     ]
     listed = listed_pages() if release in (RUNNING, APPROVED) else listed_pages()[:-1]
+    again = dict(release.unsettled)
     return tuple(
-        RehearsedPage.model_validate(_drawn(page, frozenset(change for place, change in made if place == index)))
+        RehearsedPage.model_validate(
+            _drawn(page, frozenset(change for place, change in made if place == index))
+            | ({"unsettled": "estate.findings", "moved": again[index]} if index in again else {})
+        )
         for index, page in enumerate(listed)
     )
 

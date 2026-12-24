@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 )
@@ -25,6 +26,8 @@ type fakeBridge struct {
 	Responses map[string]any
 	Fail      map[string]error
 	Pending   []Pending
+	// Away is how many calls after a claim go unanswered.
+	Away int
 	// Plans answer glance-plan in turn, then Responses does.
 	Plans []GlancePlan
 	// Reported, when set, is called after each report HQ is handed.
@@ -35,6 +38,10 @@ func (b *fakeBridge) call(action string, payload, into any) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.Calls = append(b.Calls, bridgeCall{action, payload})
+	if b.Away > 0 && action != "claim" {
+		b.Away--
+		return errors.New("HQ is restarting")
+	}
 	if err := b.Fail[action]; err != nil {
 		return err
 	}
@@ -67,6 +74,7 @@ func (b *fakeBridge) Material(context.Context, string) (material Material, err e
 	err = b.call("material", nil, &material)
 	return material, err
 }
+func (b *fakeBridge) Renew(context.Context, string, string) error { return b.call("renew", nil, nil) }
 func (b *fakeBridge) Report(_ context.Context, _, _ string, report ControllerReport) error {
 	err := b.call("report", report, nil)
 	if b.Reported != nil {
@@ -232,7 +240,7 @@ func TestAGlancePassReadsWhileHQWaitsOnAPanel(t *testing.T) {
 func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 	sweep := []string{"sweep-due", "connections", "inventory", "analytics", "schedule"}
 	two := []Pending{pending("first"), pending("second")}
-	unavailable := errors.New("report unavailable")
+	unavailable := error(&BridgeRefusal{BridgeError{"report refused"}})
 	long := func(text string) bool { return utf8.RuneCountInString(text) > ReportTextLimit }
 	for name, tc := range map[string]struct {
 		pending           []Pending
@@ -461,6 +469,44 @@ func TestASealedValueThatDoesNotOpenFailsOnlyItsAction(t *testing.T) {
 			}
 			if !reported || !slices.Contains(b.actions(), "schedule") {
 				t.Fatalf("calls %v", b.Calls)
+			}
+		})
+	}
+}
+
+// slowProviders works for longer than a lease, then calls done.
+type slowProviders struct {
+	*fakeProviders
+	done func()
+}
+
+func (p slowProviders) Execute(ctx context.Context, resource Resource, action string) (Result, error) {
+	time.Sleep(2*time.Duration(ClaimLeaseSeconds)*time.Second + time.Second)
+	p.done()
+	return p.fakeProviders.Execute(ctx, resource, action)
+}
+
+// Work longer than its lease stays leased, and its report is sent until HQ
+// answers: one refused at first is the pass's error, and one refused after a
+// try whose answer was lost was taken then.
+func TestLongWorkStaysLeasedAndItsReportIsSentUntilAnswered(t *testing.T) {
+	refused := &BridgeRefusal{BridgeError{"not claimed"}}
+	for _, c := range []struct {
+		away       int
+		says, want error
+	}{{3, nil, nil}, {1, refused, nil}, {0, refused, refused}} {
+		synctest.Test(t, func(t *testing.T) {
+			w, b, p := newWorker()
+			w.Providers = slowProviders{p, func() { b.mu.Lock(); b.Away = c.away; b.mu.Unlock() }}
+			b.Pending = []Pending{pending("one")}
+			b.Fail["report"] = c.says
+			_, _, err := w.queue().applyOne(t.Context())
+			sent := map[string]int{}
+			for _, action := range b.actions() {
+				sent[action]++
+			}
+			if !errors.Is(err, c.want) || sent["report"] != c.away+1 || sent["renew"] < 2*ClaimLeaseSeconds/int(RenewEvery/time.Second)-1 {
+				t.Errorf("away for %d: %v, sent %v", c.away, err, sent)
 			}
 		})
 	}

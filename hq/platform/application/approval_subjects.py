@@ -66,6 +66,8 @@ class Declaration:
     key: str = ""
     enabled: bool = True
     was: ManagedResource | None = None
+    # Whether the change removes it.
+    gone: bool = False
 
     @property
     def already(self) -> bool:

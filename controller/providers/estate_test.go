@@ -521,10 +521,13 @@ func requestName(req *http.Request, sent []byte) string {
 	case "graphql":
 		_ = json.Unmarshal(sent, &query)
 		repository := fmt.Sprintf("%v/%v", query.Variables["owner"], query.Variables["name"])
-		if query.Variables["workflows"] != nil {
+		switch {
+		case query.Variables["workflows"] != nil:
 			return named(name + "?pins=" + repository)
-		} else if query.Variables["pulls"] != nil {
+		case query.Variables["pulls"] != nil:
 			return named(name + "?pulls=" + repository)
+		case query.Variables["kept"] != nil:
+			return named(name + "?history=" + repository)
 		}
 		asked := url.Values{}
 		for variable, value := range query.Variables {

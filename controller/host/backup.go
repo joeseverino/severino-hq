@@ -153,12 +153,17 @@ func (m *Machine) snapshot(ctx context.Context, database, snapshot string) error
 	if err := m.run(ctx, "sqlite3", database, vacuum); err != nil {
 		return fmt.Errorf("the database could not be snapshotted: %w", err)
 	}
-	result, err := m.Command(ctx, "sqlite3", snapshot, "PRAGMA integrity_check;").Said()
+	return m.intact(ctx, snapshot)
+}
+
+// intact refuses a copy of the database SQLite finds damaged.
+func (m *Machine) intact(ctx context.Context, database string) error {
+	result, err := m.Command(ctx, "sqlite3", database, "PRAGMA integrity_check;").Said()
 	if err != nil {
-		return fmt.Errorf("the snapshot's integrity could not be checked: %w", err)
+		return fmt.Errorf("the database copy's integrity could not be checked: %w", err)
 	}
 	if result != "ok" {
-		return fmt.Errorf("the snapshot failed its integrity check: %s", result)
+		return fmt.Errorf("the database copy failed its integrity check: %s", result)
 	}
 	return nil
 }
@@ -182,6 +187,9 @@ func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient
 	return err
 }
 
+// archived is each directory an archive holds beside the database.
+var archived = []string{"media", "exports", "seal"}
+
 // assemble writes a gzipped tar of the snapshot at its top level and each
 // directory that exists under its name, warning on warn about a file that
 // changed while it was read.
@@ -201,7 +209,7 @@ func (a *assembly) write(w io.Writer, snapshot string, dirs map[string]string) e
 	compressed := gzip.NewWriter(w)
 	a.archive = tar.NewWriter(compressed)
 	err := a.addFile(snapshot, Database)
-	for _, name := range []string{"media", "exports", "seal"} {
+	for _, name := range archived {
 		if dir := dirs[name]; err == nil && dir != "" {
 			err = a.addTree(dir, name)
 		}

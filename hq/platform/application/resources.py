@@ -394,6 +394,18 @@ def list_resource(
     """One page of a resource; ``fields`` is a field mask read in each item,
     ``["*"]`` the whole item, and none its kind's ``ListRead.fields``."""
 
+    return _listed(name, query, principal=principal, strict=strict, fields=fields, whole=False)
+
+
+def _listed(
+    name: str,
+    query: dict[str, Any] | None,
+    *,
+    principal: Principal,
+    strict: bool,
+    fields: Fields | None,
+    whole: bool,
+) -> ResourceCollection:
     spec = _resource(name)
     spec.authorize(principal)
     if spec.listing is None:
@@ -424,6 +436,7 @@ def list_resource(
         read.totals,
         PAGE_FIELD in type(parsed).model_fields,
         around.get("limit"),
+        whole,
     )
     # Each item holds only what its type declares, whatever its handler built,
     # and by default only its kind's fields of that, derived only for those.
@@ -456,18 +469,12 @@ def list_resource(
 def every_item(
     name: str, *, principal: Principal, fields: Fields | None = None, query: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
-    """Every item of a resource's list that ``query``'s filters keep, read
-    page after page through ``list_resource`` at its largest page: what a web
+    """Every item of a resource's list that ``query``'s filters keep, as
+    ``list_resource`` answers each, every page of it in one read: what a web
     page drawing the whole list shows."""
 
     query = {**(query or {}), "limit": MAX_PAGE_SIZE}
-    items: list[dict[str, Any]] = []
-    while True:
-        page = list_resource(name, query, principal=principal, strict=False, fields=fields)
-        items.extend(page["items"])
-        if page["next"] is None:
-            return items
-        query = {**query, PAGE_FIELD: page["next"]}
+    return _listed(name, query, principal=principal, strict=False, fields=fields, whole=True)["items"]
 
 
 _ANSWERED = TypeAdapter(ResourceCollection)

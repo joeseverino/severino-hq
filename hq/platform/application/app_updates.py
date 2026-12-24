@@ -35,6 +35,7 @@ from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .action_links import Press
+lazy from .app_releases import commits_since
 lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, merged_in, moves_in, opened_in
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
@@ -921,11 +922,11 @@ def behind(item: Container) -> bool:
     repository = _holding(managed)
     if _pinned_at_head(item, repository) is not None:
         return True
-    build = _build(repository, managed.app)
-    if not item.standing.built_here or build is None:
-        return False
     applied = applied_at(item.machine.name, managed.app)
-    return bool(applied) and applied not in (build.get("commits") or ())
+    if not item.standing.built_here or not applied or not repository.history:
+        return False
+    since = commits_since(repository, applied, repository.history[0]["sha"])
+    return any(managed.app in each.get("apps", ()) for each in since)
 
 
 def _holding(managed: Managed) -> Repository:
@@ -937,20 +938,16 @@ def _holding(managed: Managed) -> Repository:
 def merged_as(item: Container) -> tuple[str, str]:
     """What its repository's default branch moves ``item`` to: the pin its
     head holds as written, "" where none does, and then the newest commit
-    that changed its app's directory; "" for each where no repository holds it."""
+    that changed the directory of an app built on its host; "" for each where no repository holds it."""
 
     if (managed := managed_by(item)) is None:
         return "", ""
     repository = _holding(managed)
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return pinned.reference(), ""
-    return "", str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])
-
-
-def _build(repository: Repository, app: str) -> Mapping[str, Any] | None:
-    """What ``repository``'s default branch says of building ``app``: the commits that changed it."""
-
-    return next((each for each in repository.builds or () if each.get("app") == app), None)
+    if not item.standing.built_here:
+        return "", ""
+    return "", next((each["sha"] for each in repository.history if managed.app in each.get("apps", ())), "")
 
 
 def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:

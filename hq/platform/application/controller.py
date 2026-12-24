@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import field
 from datetime import datetime, timedelta
 from functools import partial
+from itertools import chain
 from typing import Annotated, Any
 
 from django.core.exceptions import ValidationError
@@ -31,6 +32,7 @@ from hq.domains.control_plane.providers import (
 )
 from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
+from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
@@ -70,6 +72,7 @@ from .run_outcome import (
     hold_preview,
     hold_stated,
 )
+from .ui import counted
 lazy from . import host_sections
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
@@ -150,11 +153,12 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     )
 
 
-def _stopped(operation: OperationRequest, result: dict[str, Any]) -> None:
-    """End a run whose lease lapsed, or whose worker stopped before it
+def _stopped(operation: OperationRequest, result: dict[str, Any], *, lapsed: bool = False) -> None:
+    """End a run whose lease ``lapsed``, or whose worker stopped before it
     reported, as one whose outcome is unknown, whatever the worker said."""
 
-    end(operation, OperationRequest.State.CANCELLED, {**result, OUTCOME: ended_as(Ending.UNKNOWN)})
+    said = {**result, OUTCOME: ended_as(Ending.UNKNOWN)}
+    end(operation, OperationRequest.State.CANCELLED, said, lapsed=lapsed)
 
 
 def _repeats(run: OperationRequest) -> bool:
@@ -179,7 +183,7 @@ def release_lapsed(now) -> None:
         run = operation.action == OperationRequest.Action.RUN
         with own_operation(operation):
             if run and not _repeats(operation):
-                _stopped(operation, {})
+                _stopped(operation, {RUN_EVENTS: (operation.result or {}).get(RUN_EVENTS) or []}, lapsed=True)
             elif switched_off(operation):
                 call_off(operation)
             else:
@@ -395,6 +399,9 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
 
 
 _ATTEMPT_LENGTH = 64
+# How long a run HQ gave up on has its worker started for the report its
+# journal may hold: a few of the timer's passes.
+_REPORT_AWAITED = timedelta(hours=1)
 # Marks the result of work a spent allowance refused, queued again (``_next_round``).
 LIMITED = "limited"
 
@@ -473,11 +480,22 @@ def _awaiting_round() -> Q:
 def waiting_profiles(profiles: tuple[str, ...], *, capabilities: tuple[tuple[str, str], ...]) -> list[str]:
     """Which of ``profiles`` has a queued scan or run its worker's claim of
     ``capabilities`` would take (``claimant``), so the host starts only those
-    workers. Work whose lease ran out is put back first, as before a claim."""
+    workers. Work whose lease ran out is put back first, as before a claim.
 
-    release_lapsed(timezone.now())
-    queued = claimable(capabilities).order_by().values_list("resource__spec__privilege", flat=True).distinct()
-    due = {claimant(privilege) for privilege in queued}
+    The host asks as a pass starts and none is under way, so a claimed run's
+    worker died: it starts too, for the report its journal holds, as does
+    one whose run HQ gave up on within ``_REPORT_AWAITED``."""
+
+    now = timezone.now()
+    release_lapsed(now)
+    unreported = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, claim_attempt__gt="").filter(
+        Q(state=OperationRequest.State.CLAIMED) | Q(updated_at__gt=now - _REPORT_AWAITED)
+    )
+    work = (
+        rows.order_by().values_list("resource__spec__privilege", flat=True)
+        for rows in (claimable(capabilities), unreported)
+    )
+    due = {claimant(privilege) for privilege in chain.from_iterable(work)}
     return [profile for profile in profiles if profile in due]
 
 
@@ -485,7 +503,7 @@ def waiting_profiles(profiles: tuple[str, ...], *, capabilities: tuple[tuple[str
 def claim_next_operation(
     controller_id: str,
     *,
-    lease_seconds: int = 300,
+    lease_seconds: int = LEASE_SECONDS,
     capabilities: tuple[tuple[str, str], ...],
     attempt: str = "",
     profile: str | None = None,
@@ -610,9 +628,13 @@ def over_live(operation: OperationRequest) -> str:
     return ""
 
 
-def _leased(operation_id: str, controller_id: str, now: datetime, *, or_cancelled: bool = False) -> OperationRequest:
-    """The operation ``controller_id`` holds the lease of at ``now``, its row
-    locked; or one cancelled, which no one holds, where ``or_cancelled``."""
+def _leased(operation_id: str, controller_id: str, *, or_cancelled: bool = False) -> OperationRequest:
+    """The operation ``controller_id`` claimed, its row locked; or one
+    cancelled, which no one holds, where ``or_cancelled``.
+
+    A lease that ran out is still its claimant's until another claims the
+    work, as Kubernetes' leader election has it: a run HQ ended for it is
+    the claimant's to report (``resource_operations.end``)."""
 
     try:
         operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=operation_id)
@@ -620,12 +642,9 @@ def _leased(operation_id: str, controller_id: str, now: datetime, *, or_cancelle
         raise ValueError(f"Operation {operation_id!r} was not found.") from exc
     if operation.claimed_by and operation.claimed_by != controller_id:
         raise ValueError("Operation is leased by a different controller.")
-    if or_cancelled and operation.state == OperationRequest.State.CANCELLED:
-        return operation
-    if operation.state != OperationRequest.State.CLAIMED:
+    given_up = operation.state == OperationRequest.State.CANCELLED and (or_cancelled or operation.claim_attempt)
+    if operation.state != OperationRequest.State.CLAIMED and not given_up:
         raise ValueError(f"Operation is {operation.state!r}, not claimed.")
-    if OPERATION_LAPSE.holds(operation, now):
-        raise ValueError("Operation lease has expired.")
     return operation
 
 
@@ -638,20 +657,25 @@ def _stop(reason: str, lease_expires_at=None) -> dict[str, Any]:
     }
 
 
+def _going(lease_expires_at=None) -> dict[str, Any]:
+    return {"ok": True, "continue": True, "reason": "", "lease_expires_at": iso(lease_expires_at)}
+
+
 @transaction.atomic
 def renew_operation(
     operation_id: str,
     *,
     controller_id: str,
-    lease_seconds: int = 300,
+    lease_seconds: int = LEASE_SECONDS,
     events: list[RunEvent] | None = None,
 ) -> dict[str, Any]:
     """Extend the lease the claimant holds, hold a run's tasks so far, and say whether it may go on.
 
-    Only the claimant renews, and only before its lease runs out. ``continue``
-    is false once its asker is paused or blocked or the operation was
-    cancelled; the lease is still extended so the worker can report. No audit
-    row: a row per renewal would bury the claim and the outcome.
+    Only the claimant renews. ``continue`` is false once its asker is paused
+    or blocked or the operation was cancelled; the lease is still extended so
+    the worker can report. A run HQ ended as its lease ran out goes on, since
+    stopping it leaves a machine half changed. No audit row: a row per
+    renewal would bury the claim and the outcome.
 
     ``events``, a run's tasks so far (``RunProgress``), replace what the run's
     result held of them, so a renewal sent twice holds the same. They are the
@@ -664,9 +688,9 @@ def renew_operation(
     if not controller_id:
         raise ValueError("A renewal names the controller making it.")
     now = timezone.now()
-    operation = _leased(operation_id, controller_id, now, or_cancelled=True)
+    operation = _leased(operation_id, controller_id, or_cancelled=True)
     if operation.state == OperationRequest.State.CANCELLED:
-        return _stop("Cancelled")
+        return _going() if operation.claim_attempt else _stop("Cancelled")
     expires = now + timedelta(seconds=lease_seconds)
     progress: dict[str, Any] = {}
     if events is not None:
@@ -677,7 +701,7 @@ def renew_operation(
     held = OperationRequest.objects.filter(pk=operation.pk).filter(agent_access.held_askers()).exists()
     if held:
         return _stop("Held", expires)
-    return {"ok": True, "continue": True, "reason": "", "lease_expires_at": iso(expires)}
+    return _going(expires)
 
 
 def _read_back(operation: OperationRequest) -> None:
@@ -699,7 +723,7 @@ def report_operation(
     controller_id: str,
 ) -> dict[str, Any]:
     # Held to the bridge's secret door (``secret_shapes``) before it arrives.
-    operation = _leased(operation_id, controller_id, timezone.now())
+    operation = _leased(operation_id, controller_id)
     requested_generation = operation.input.get("generation")
     if report.observed_generation != requested_generation:
         raise ValueError("Report generation does not match the operation's requested generation.")
@@ -760,7 +784,11 @@ def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: 
         result[LEFT_OUT] = report.message
     if report.stated is not MISSING:
         result["stated"] = struck(report.stated, declared_names())[0]
-        keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
+        # A late report's were read before HQ gave the run up.
+        read_at = operation.completed_at or timezone.now()
+        if refused := keep_stated(result["stated"].get("readings") or {}, read_at=read_at):
+            misfit = f"{counted(refused, 'reading it stated is', 'readings it stated are')} not the shape HQ reads."
+            result[LEFT_OUT] = " ".join(filter(None, (report.message, misfit)))
     if report.preview is not MISSING:
         # Each text struck alone, so no machine's name reads as a secret's.
         for host, text in report.preview.items():

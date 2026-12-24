@@ -107,6 +107,8 @@ PARTS = (
 # The most Compose files a record keeps, which the controller reads from the
 # record's schema in the bridge contract.
 COMPOSE_KEPT = 500
+# How many commits of a default branch HQ reads back, at most the 100 GitHub answers in a page.
+HISTORY_KEPT = 100
 
 
 class WorkflowRunRecord(ObservationRecord):
@@ -303,13 +305,13 @@ class ComposeImage(TypedDict, total=False):
     build: bool
 
 
-class HostBuild(TypedDict, total=False):
-    """An app with a service built on its host, and each commit from the newest
-    that changed its directory to the head, newest first: a host that applied
-    one of them builds what a merge does."""
+class MainCommit(TypedDict, total=False):
+    """One commit of the default branch, and each app whose directory it changed."""
 
-    app: str
-    commits: list[str]
+    sha: str
+    subject: str
+    parents: list[str]
+    apps: list[str]
 
 
 class RepositoryRecord(ObservationRecord):
@@ -357,7 +359,8 @@ class RepositoryRecord(ObservationRecord):
     # Each service of those files as compose-go loads them at the default
     # branch's head (``head``): what a merge pins.
     compose_images: list[ComposeImage] = []
-    builds: list[HostBuild] = []
+    # Its newest commits, newest first, read with the Compose part.
+    history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
     # What GitHub's change query answered when this record was read, hashed,
     # and when it was read in full: the plan HQ sends the controller.
     fingerprint: str = ""

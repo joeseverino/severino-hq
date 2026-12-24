@@ -12,6 +12,7 @@ lazy from django.conf import settings
 lazy from hq.platform.application.routes import reverse
 
 from .derivations import derivation
+from .derived_inputs import repositories_told
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
 lazy from .pins import DASHBOARD_LINK, pinned
@@ -78,7 +79,7 @@ def outward_links(user=None) -> tuple[list[dict[str, str]], bool]:
         "control_plane.ProviderConnection",
         # Where a certificate's names are installed is placed from what was swept.
         "control_plane.ProviderInventory",
-        "control_plane.InboundFact",
+        repositories_told,
         "projects.Project",
     ),
 )

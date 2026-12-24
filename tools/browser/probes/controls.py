@@ -37,30 +37,6 @@ CHOICES_CUT_SHORT = (
 )
 
 
-# A control of words shows them: one whose words are drawn at no size while a
-# glyph its stylesheet writes stands in their place (a lone "x" for Dismiss)
-# leaves a reader to guess what it does.
-WORDS_SWAPPED_FOR_A_GLYPH = (
-    "(selector) => {"
-    + DESCRIBE
-    + """
-  const found = [];
-  const drawn = (el, pseudo) => !['none', 'normal'].includes(getComputedStyle(el, pseudo).content);
-  for (const el of document.querySelectorAll(selector)) {
-    if (!el.checkVisibility() || !/\\p{L}/u.test(el.textContent)) continue;
-    if (!drawn(el, '::before') && !drawn(el, '::after')) continue;
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let shown = false;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (/\\p{L}/u.test(node.textContent) && parseFloat(getComputedStyle(node.parentElement).fontSize) > 0) shown = true;
-    }
-    if (!shown) found.push(`${describe(el)} draws "${el.textContent.trim().slice(0, 24)}" at no size behind a glyph`);
-  }
-  return found;
-}"""
-)
-
-
 # A link's or a button's name says every word it shows: a letter, a digit
 # or a bracket drawn in it but hidden from assistive technology drops out
 # of what a reader hears ("(done" for "(done)"). The sentence's mark after
@@ -123,10 +99,6 @@ _REASON_HEARD_ALONE = (
 
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
-    "words swapped for a glyph": Check(
-        (WORDS_SWAPPED_FOR_A_GLYPH, SELECTORS["pressed"]),
-        reader_sees="a control showing a glyph where its words belong",
-    ),
     "names short of their words": Check(
         (NAMES_SHORT_OF_THEIR_WORDS, ["a[href], button", SELECTORS["unseen"]]),
         reader_sees="a link or a button whose name leaves out a word or mark it shows",

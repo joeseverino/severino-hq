@@ -10,6 +10,10 @@ It then says whether the release before could have served meanwhile
 (``schema_overlap``), which the deploy's rehearsal reads (controller/host/
 rehearse.go): ``overlap=yes``, or ``overlap=no:`` with the first reason's word
 and then where, which names a table or a migration.
+
+``--restored`` is ``hq-host restore`` readying an archive's database before
+HQ starts on it: one a later release migrated is refused, and its old work is
+ended (``application.restore``), as the last line says.
 """
 
 import os
@@ -18,12 +22,13 @@ from pathlib import Path
 from typing import Any, override
 
 from django.core.management import call_command
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.migration import Migration
 
 from hq.platform.core import schema_overlap
+lazy from hq.platform.application import restore
 
 
 def pending() -> list[Migration]:
@@ -48,11 +53,27 @@ def keep(target: Path) -> None:
     partial.replace(target)
 
 
+def unknown() -> list[str]:
+    """What a later release applied, which Django passes over: a migration
+    this one lacks, of an app it has."""
+
+    loader = MigrationExecutor(connection).loader
+    applied = set(loader.applied_migrations) - set(loader.disk_migrations)
+    return sorted(f"{app}.{name}" for app, name in applied if app in loader.migrated_apps)
+
+
 class Command(BaseCommand):
     help = "Apply migrations, keeping the database first where the host asks."
 
     @override
+    def add_arguments(self, parser: CommandParser) -> None:
+        parser.add_argument("--restored", action="store_true", help="The database is an archive's: end its old work.")
+
+    @override
     def handle(self, *args: Any, **options: Any) -> None:
+        if options["restored"] and (later := unknown()):
+            raise CommandError(f"The archive is a later release's: this one lacks {later[-1]}.")
+        stands = restore.last_act() if options["restored"] else ""
         named = os.environ.get("SEVERINO_SCHEMA_SNAPSHOT", "")
         plan = pending()
         if named and not Path(named).exists() and plan:
@@ -65,3 +86,5 @@ class Command(BaseCommand):
         if time.monotonic() - began > connection.settings_dict["OPTIONS"]["timeout"]:
             reason = reason or schema_overlap.Reason("too-long", "migrate")
         self.stdout.write(f"overlap=no:{reason.word} {reason.where}" if reason else "overlap=yes")
+        if stands:
+            self.stdout.write(f"restored={stands}|{restore.settle()}")

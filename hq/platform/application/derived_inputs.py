@@ -7,6 +7,7 @@ extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -19,7 +20,7 @@ lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIN
 
 from .derivations import derivation
 from .readings import HEARD, Heard, judged
-lazy from . import agent_access, first_seen, github_findings
+lazy from . import agent_access, first_seen, github_estate, github_findings
 lazy from .cadence import recently_used, silent_after
 lazy from .domains import composition
 lazy from .held_answer import is_no_credential
@@ -33,8 +34,6 @@ _CATALOG_TABLES = (
     "control_plane.ManagedResource",
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
-    # What the providers' events told since each reading, laid over it.
-    "control_plane.InboundFact",
     # The adopted playbooks, whose logins a machine lets in or refuses.
     "control_plane.AdoptedCatalog",
 )
@@ -94,6 +93,21 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
     return drifts()
 
 
+# A repository's events tell of each run and job of every branch, and the map
+# draws a pull request's checks alone, so what it draws keys it, not their rows.
+@derivation(
+    "estate.repositories_told", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+)
+def repositories_told() -> tuple[str, ...]:
+    """What the map draws of each repository, as read and told since: its
+    head, its open pull requests and its deployments."""
+
+    return tuple(
+        json.dumps([each.name, each.head, *(on.model_dump_json() for on in (*each.pull_requests, *each.deployments))])
+        for each in github_estate.repositories().values()
+    )
+
+
 # What a finding says of a worker's heartbeat, of a run asked and of when it
 # was first seen moves less often than the rows each is read from, so each is
 # a compared derivation whose answer, not those rows, keys the findings
@@ -119,8 +133,14 @@ def removals_pending() -> tuple[str, ...]:
 
 # A connection no probe reads stands as its event channel's heartbeat
 # (``connections.lifecycle.Use``), so the estate is keyed on their judgment.
-CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, judgment)
-ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near, judgment, removals_pending)
+CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, repositories_told, judgment)
+ESTATE_READS: tuple[str | Any, ...] = (
+    *_ESTATE_TABLES,
+    repositories_told,
+    drift_near,
+    judgment,
+    removals_pending,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +196,8 @@ def delivered() -> tuple[str, ...]:
 # record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str | Any, ...] = (
     *ESTATE_READS,
+    # Each run and job the events told of, which fails a branch before a read says so.
+    "control_plane.InboundFact",
     judgment,
     "control_plane.OperationRequest",
     runs_asked,

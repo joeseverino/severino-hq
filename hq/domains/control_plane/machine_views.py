@@ -30,6 +30,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
+from hq.platform.application.projection import projected
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
@@ -155,6 +156,7 @@ def _machine_cells(item: Mapping[str, Any]) -> tuple[Cell, ...]:
     )
 
 
+@projected
 def policy_edit(key: str) -> PageAction | None:
     """The tailnet policy's editor, when its declaration offers one."""
 

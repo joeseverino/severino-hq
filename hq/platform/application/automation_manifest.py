@@ -3,6 +3,9 @@
 What each term holds and why: docs/Architecture.md, "Adopted playbooks".
 """
 
+import glob
+import re
+from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self
 
@@ -90,15 +93,21 @@ PLAYBOOK_LONGEST = 200
 PATH_PATTERN = r"^!?[^!/\s][^\s]*$"
 
 
-def selects(patterns: tuple[str, ...], path: str) -> bool:
-    """Whether ``patterns`` take ``path``: the last pattern that matches it
-    decides, as GitHub's ``paths`` filter does, and none leaves it out."""
+@lru_cache
+def _matcher(pattern: str) -> re.Pattern[str]:
+    """``pattern`` as ``PurePosixPath.full_match`` reads it, compiled once for every path of a commit."""
 
-    taken = False
-    for pattern in patterns:
-        if PurePosixPath(path).full_match(pattern.removeprefix("!")):
-            taken = not pattern.startswith("!")
-    return taken
+    return re.compile(glob.translate(str(PurePosixPath(pattern)), recursive=True, include_hidden=True, seps="/"))
+
+
+def selects(patterns: tuple[str, ...], path: str) -> bool:
+    """Whether ``patterns`` take ``path``, a path as git writes it: the last
+    pattern that matches it decides, as GitHub's ``paths`` filter does, and none leaves it out."""
+
+    for pattern in reversed(patterns):
+        if _matcher(pattern.removeprefix("!")).match(path):
+            return not pattern.startswith("!")
+    return False
 
 
 _HOST_NAMES = Reason("host_names", "must each be a host name in HQ's spelling, lowercase with no trailing dot")

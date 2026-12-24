@@ -24,7 +24,7 @@ from .answer_clock import reached
 from .asks import DONE, FAILED, QUEUED, Standing
 from .entity_links import kind_label
 from .inbound_reads import event_title, events, item_of
-from .moments import moment
+from .moments import as_yesterday_began, moment
 from .read_requests import ReadMoments, forced_reads, read_request_lifetime
 from .sequence_steps import Step
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
@@ -98,20 +98,24 @@ def _events(filed: Filed | None) -> dict[str, InboundEvent]:
     """The event ``filed`` names by its id, whatever became of it; else each
     kept with a kind it made due not read since it arrived
     (``ReadMoments.answered``), newest first: one whose every kind was read
-    is done, as the events list says, and on its way no longer."""
+    is done, as the events list says, and on its way no longer. One of a
+    kind HQ never read stands as what ended does, through the day after."""
 
     if filed is not None:
         found = events().filter(pk=filed.key) if filed.key.isdigit() else ()
         return {str(event.pk): event for event in found}
     adapt = connection.ops.adapt_datetimefield_value
-    read = json.dumps({kind: adapt(at) for kind, at in ReadMoments.now().with_own_work().read.items()})
+    due = {kind for spec in INBOUND.values() for kinds in spec.events.values() for kind in kinds}
+    read = {kind: at for kind, at in ReadMoments.now().with_own_work().read.items() if kind in due}
+    never = as_yesterday_began()
     unread = RawSQL(
-        "EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
-        " WHERE seen.value IS NULL OR seen.value <= applied_at)",
-        (read,),
+        "reads <> '[]' AND EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
+        " WHERE COALESCE(seen.value, %s) <= applied_at)",
+        (json.dumps({kind: adapt(at) for kind, at in read.items()}), adapt(never)),
         output_field=BooleanField(),
     )
-    return {str(event.pk): event for event in events().filter(unread)}
+    # None that arrived before every kind's last read is unread, so the log behind it is never read.
+    return {str(event.pk): event for event in events().filter(unread, applied_at__gte=min((never, *read.values())))}
 
 
 # An event, or a person's press, is its own ask: received and asked are each

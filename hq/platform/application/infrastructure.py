@@ -30,7 +30,7 @@ from hq.domains.control_plane.providers import (
 )
 from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.models import free_slug
-lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
+lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext, written_as_is
 lazy from hq.domains.control_plane.providers import last_reported
 
 from .adoption import Live, live_read, require_writable
@@ -91,7 +91,12 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
     validated: dict[str, Any] = validate(spec)
     # No kind is there when its own field was refused, or the spec is read alone.
     kind = (info.data or {}).get("kind")
-    return validate_spec(kind, validated) if kind in DECLARABLE else validated
+    if kind not in DECLARABLE:
+        return validated
+    whole = validate_spec(kind, validated)
+    # A person's words left out stay out, so the record's are kept (``_declaration``).
+    left_out = {*written_as_is(PROVIDERS[kind].spec_type)} - validated.keys()
+    return {name: value for name, value in whole.items() if name not in left_out}
 
 
 type ManagedResourceSpec = Annotated[
@@ -484,11 +489,18 @@ def removed(_command: object, current: ManagedResource) -> Change:
         after={},
         label="Would be removed",
         read=baseline_of(current),
+        declares=(
+            Declaration(kind=current.kind, key=current.key, spec=current.spec, enabled=False, was=current, gone=True),
+        ),
     )
 
 
 def _declaration(command: ManagedResourceCommand, was: ManagedResource | None) -> Declaration:
-    return Declaration(kind=command.kind, key=command.key, spec=command.spec, enabled=command.enabled, was=was)
+    held = was.spec if was is not None and was.kind == command.kind else {}
+    kept = {name: held[name] for name in written_as_is(PROVIDERS[command.kind].spec_type) if name in held}
+    return Declaration(
+        kind=command.kind, key=command.key, spec={**kept, **command.spec}, enabled=command.enabled, was=was
+    )
 
 
 @transaction.atomic
@@ -588,13 +600,15 @@ def _save(
     # An adopted spec is never asked: it asserts exactly what the provider
     # holds, so nothing anybody would agree to, publish or manage has changed.
     if consented is not None:
-        require(declaring(declaration), declaration)
+        require(declaring(declaration, consent(consented).principal), declaration)
         # Asked of the kind to be written and of the record's kind as it is
         # locked, so a gated record is not rewritten as another kind either.
         for kind in {command.kind, resource.kind or command.kind}:
             consent(consented).require(kind)
     provider = PROVIDERS[command.kind]
-    changed = write_desired(resource, command.spec, key=command.key, kind=command.kind, enabled=command.enabled)
+    changed = write_desired(
+        resource, dict(declaration.spec), key=command.key, kind=command.kind, enabled=command.enabled
+    )
     # The sweeps before this write judged the declaration it replaced, or, new
     # or switched off, none at all.
     observe_last_read(resource)

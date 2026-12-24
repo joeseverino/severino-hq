@@ -1,9 +1,11 @@
+from datetime import timedelta
+
 from hq.platform.core.testing import declare
 
 from ....findings.steps import ByHand, Do, Why
 from ....tone import Tone
-from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
-from ..restart_flow import edge
+from .. import NOW, Example, Examples, Raised, Says, Stored, ago, on, stored
+from ..restart_flow import KIND as REBOOT_KIND, OUT_OF_DATE, edge
 from .health import EDGE, KIND as HEALTH, health, on_edge
 from .render_status import KIND as RENDERED, read
 
@@ -135,6 +137,12 @@ def declared(unit: str, *records: dict, raises: tuple[Says, ...]) -> Example:
 STALLED = on_host(f"{TIMER} is not starting its job")
 LOOPING = on_host("“Example upload” keeps restarting")
 UNREAD = on_host()
+
+
+def lapsed(age: timedelta) -> Stored:
+    """The machine's restart reading, last answered ``age`` ago and failed since."""
+
+    return stored({"pending": False, "read_at": NOW}, age=age, reachable=False, error="unreachable")
 
 
 # Units that run: a job, its timer, a template's instance, the controller
@@ -538,7 +546,17 @@ EXAMPLES = (
             Example(readings={KIND: stored(reachable=False, error="no unit state was mounted")}, raises=(UNREAD,)),
             # A record the schema refused is said beside the units that were read.
             raising(failed(), error="1 record did not match the reading's schema", raises=(UNREAD,)),
+            # Another reading of the machine, failed until its last answer was out of date.
+            Example(
+                readings={REBOOT_KIND: lapsed(OUT_OF_DATE)},
+                raises=(
+                    Raised(
+                        on_host("Pending restart could not be read"), presses=("infrastructure.controller.refresh",)
+                    ),
+                ),
+            ),
         ),
-        quiet=QUIET,
+        # One that failed lately is judged by its last answer.
+        quiet=(*QUIET, Example(readings={REBOOT_KIND: lapsed(timedelta(hours=1))})),
     ),
 )

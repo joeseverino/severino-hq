@@ -49,11 +49,10 @@ encrypted to it ages out, `SEVERINO_BACKUP_RETENTION_DAYS` after the change.
 
 A missing database fails the run instead of skipping it.
 
-`controller/host/backup_test.go` is the restore drill. It builds a database
-with media, exports and a sealing seed, and runs the backup for a freshly
-generated post-quantum identity. It then decrypts the archive with it, extracts
-it with `tar`, queries the restored database and compares the files. CI
-runs it on every pull request.
+`controller/host/restore_test.go` is the restore drill, which CI runs on every
+pull request: a backup, then a crash that leaves SQLite's log, later uploads
+and another sealing seed, then the restore, whose result is compared with the
+backup's.
 
 Back up the snapshot, never the live `.sqlite3` file.
 
@@ -129,28 +128,36 @@ npx wrangler r2 object get <bucket>/severino-hq-<timestamp>.tar.gz.age --file se
 
 ## Restore
 
-Stop HQ's port, and HQ with it: with HQ alone stopped, the next request starts
-it again. Decrypting needs age 1.3 or later, which reads post-quantum
-identities:
+Decrypt the archive where its key is, with age 1.3 or later, which reads
+post-quantum identities, and send it to the host:
 
 ```sh
-sudo systemctl stop severino-hq-web.socket
-age -d -i severino-backup.key -o restore.tar.gz severino-hq-<timestamp>.tar.gz.age
-mkdir restore && tar -xzf restore.tar.gz -C restore
+age -d -i severino-backup.key severino-hq-<timestamp>.tar.gz.age | ssh <host> 'umask 077; cat > restore.tar.gz'
 ```
 
-Copy `severino.sqlite3`, `media/` and `exports/` into the volumes
-(`docker volume inspect --format '{{.Mountpoint}}' severino-hq_severino_data`,
-and `_media`, `_exports`), owned by the image's account (`10001:10001`).
-Copy `seal/` to `/opt/apps/severino-hq/secrets/seal/`, the directory mode
-`0700` and each seed `0400`, owned by the same account. First remove any seed
-a new host already made, since a pass refuses to choose between two. The next
-controller pass writes the public key from it. Then:
+Then, on the host, which runs a release at least as new as the archive's:
 
 ```sh
-sqlite3 <database> 'PRAGMA integrity_check;'
-sudo systemctl start severino-hq-web.service
+sudo hq-host restore restore.tar.gz
 ```
 
-`integrity_check` answers `ok`. Sign in and confirm the dashboard and the
-audit log's recent events. The container migrates on start.
+It takes the directory an archive was extracted to as well. It either puts
+back exactly what the archive holds, or changes nothing and says why
+([`controller/host/restore.go`](../controller/host/restore.go)). While HQ still
+serves, it checks the archive and has the installed release migrate its
+database. It says when the archive's last act was and asks you to type
+`restore`. Then it stops HQ, puts the archive's state in its place and starts
+HQ. If HQ does not serve it, what was there before goes back. A playbook
+that is running is never cut off: the restore refuses until it ends.
+
+What the archive held waiting or under way ends on Runs as "HQ was restored
+from a backup". Every agent is paused and everyone signed out, since HQ may
+have shut one out after the archive was made: read the Agents page, then
+resume them there. HQ then applies what it declared at the archive's moment
+over anything changed since.
+
+An archive leaves out what is uploaded again (the exports an extension reads,
+beside the database) and what the host holds or makes itself (`host.json`, the
+vault's secrets, certificates, HQ's sign-in key).
+
+Delete `restore.tar.gz` afterwards: it is every secret HQ holds, in the clear.

@@ -150,6 +150,17 @@ keeps (a theme, calendar choices, pins and set-asides) is that person's, and a
 machine's own token keeps none ([Security](Security.md#agents),
 [API](API.md#what-each-surface-exposes)).
 
+Two things about a managed record are a signed-in person's alone, whatever a
+token or the host's shell holds (`declaring` in `record_needs.py`):
+
+- text a provider writes into a configuration as it stands, which a field says
+  with `WRITTEN_AS_IS` (a proxy host's `advanced_config`). An edit that leaves
+  it out keeps it;
+- where HQ's own names and its identity provider's go, and whom they let in,
+  on any kind that says where its names lead (`ProviderSpec.origin`, by the
+  fields in `leads_by`). Every other field of those records stays an agent's
+  to change.
+
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what
 [What HQ does not do](Security.md#what-hq-does-not-do) lists, such as a

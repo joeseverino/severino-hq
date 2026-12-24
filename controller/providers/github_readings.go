@@ -440,7 +440,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	record = runtime.GitHubRepositoryRecord{
 		ConnectionRef: g.c.ref, Repository: g.name, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
 		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: head, Compose: []string{},
-		ComposeImages: []runtime.ComposeImage{}, Builds: []runtime.HostBuild{},
+		ComposeImages: []runtime.ComposeImage{}, History: []runtime.MainCommit{},
 	}
 	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
 		record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
@@ -450,7 +450,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if g.optedIn() {
 		if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, branch, commit.Sha) }); ok {
 			record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
-			record.ComposeImages, record.Builds = apps.images, apps.builds
+			record.ComposeImages, record.History = apps.images, apps.history
 		}
 	}
 	workflows, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))

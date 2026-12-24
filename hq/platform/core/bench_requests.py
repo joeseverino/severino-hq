@@ -18,7 +18,6 @@ from typing import Any
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.db import transaction
-from django.http import QueryDict
 from django.test import Client, override_settings
 from django.urls import URLPattern
 from django.utils import timezone
@@ -33,6 +32,7 @@ from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core import page_costs
 from hq.platform.core.bench import ZONES, Seeded
 from hq.platform.core.example_estate import automation
+from hq.platform.core.models import ReleaseSnapshot
 lazy from hq.domains.jobs.testing import held_jobs
 
 # Who the bench's machine client says signed its token, and for which API.
@@ -57,13 +57,21 @@ SKIPPED = {
     "receipts:picture": "image bytes, none are stored by the seed",
     "control_plane:certificate_download": "file bytes",
     "control_plane:upload_certificate": "the seed uploads no certificate",
+    "calendar:feed": "a calendar app reads it, by its own token",
     "contacts:detail": "read from Cloudflare D1, not this database",
+    "contacts:delete": "read from Cloudflare D1, not this database",
+    "design": "drawn from examples, no record of the estate",
+    **dict.fromkeys(
+        (f"control_plane:{action}" for action in ("reconcile", "renew", "restart", "start", "approve_routes")),
+        "only stop asks first, on a page",
+    ),
     "hq_api:execute": "write",
     "hq_api:resource-list": "a resource's own cost",
     "hq_api:resource-detail": "a resource's own cost",
 }
 
-# The seeded record each argument-taking route is requested with.
+# The seeded record each argument-taking route of the host's is requested with: one named
+# neither here nor above fails the walk that asks for it.
 SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "projects:detail": lambda s: {"slug": s.project.slug},
     "projects:edit": lambda s: {"slug": s.project.slug},
@@ -96,35 +104,21 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "control_plane:edit": lambda s: {"key": s.resource.key},
     "control_plane:remove": lambda s: {"key": s.resource.key},
     "control_plane:report_download": lambda s: {"key": s.resource.key},
+    "control_plane:stop": lambda _s: {"key": "container-0"},
     "core:audit_detail": lambda s: {"pk": s.audit.pk},
     "approvals:request": lambda s: {"approval_id": s.approval.pk},
     "command": lambda _s: {"name": "expense.create"},
+    "errors:detail": lambda _s: {"error_id": "bench-0"},
+    "jobs:run": lambda s: {"pk": s.resource.operations.earliest("created_at").pk},
+    "jobs:workflow": lambda _s: {"key": "app_update:example/repo-0#8000"},
+    "releases:detail": lambda _s: {"commit": ReleaseSnapshot.objects.earliest("pk").commit},
 }
 
-# The same page asked a narrower question: searched, filtered, sorted, paged.
-VARIANTS: dict[str, tuple[str, ...]] = {
-    "search": ("q=example", "q=purchase"),
-    "expenses:list": ("q=hosting", "category=hosting&year=2025", "sort=vendor", "page=40", "no_receipts=1"),
-    "receipts:list": ("q=hosting", "page=30"),
-    "assets:list": ("q=asset", "sort=item_name"),
-    "core:audit_list": ("q=expense", "page=50"),
-    "control_plane:list": ("q=app1",),
-    "jobs:list": ("q=example", "state=failed", "host=lab-1", "sort=-created_at", "page=3"),
-}
-
-
-def _run_command(_seeded: Seeded) -> dict[str, Any] | None:
-    """The command the bench's runs on lab-1 are asked through."""
-
-    supplied = automation.procedures()
-    return {"name": capability_name(supplied[0].id)} if supplied else None
-
-
-# A route asked again of another record, under a name of its own: (route, its
-# arguments, or None where the bench holds no such record).
-ALSO: dict[str, tuple[str, Callable[[Seeded], dict[str, Any] | None]]] = {
+# A page asked again another way, under a name of its own.
+ALSO: dict[str, Callable[[], str]] = {
     # A procedure's command, whose page lists its runs.
-    "command:run": ("command", _run_command),
+    "command:run": lambda: reverse("command", kwargs={"name": capability_name(automation.CACHE_FLUSH)}),
+    "search?q=example": lambda: with_query(reverse("search"), {"q": "example"}),
 }
 
 
@@ -144,7 +138,7 @@ ACTIONS: dict[str, PostedAction] = {
 
 def _answers_get(pattern: URLPattern) -> bool:
     view = getattr(pattern.callback, "view_class", None)
-    return view is None or hasattr(view, "get")
+    return view is None or ("get" in view.http_method_names and hasattr(view, "get"))
 
 
 def page_routes() -> dict[str, RoutedView]:
@@ -161,21 +155,15 @@ def page_routes() -> dict[str, RoutedView]:
 
 
 def pages(seeded: Seeded) -> dict[str, str]:
-    """The address of each page an operator loads, by its route's name; one
-    whose route takes arguments ``SAMPLES`` gives none for is left out."""
+    """The address of each page an operator loads, by its route's name. An
+    extension's page of one record is left out, since the bench holds none."""
 
-    found: dict[str, str] = {}
-    for name, route in page_routes().items():
-        if route.pattern.pattern.converters and name not in SAMPLES:
-            continue
-        found[name] = url = reverse(name, kwargs=SAMPLES[name](seeded) if name in SAMPLES else None)
-        # A variant is named as its address reads.
-        # ast-grep-ignore: query-added-by-with-query
-        found |= {f"{name}?{query}": with_query(url, QueryDict(query)) for query in VARIANTS.get(name, ())}
-    for also, (at, sample) in ALSO.items():
-        if (kwargs := sample(seeded)) is not None:
-            found[also] = reverse(at, kwargs=kwargs)
-    return found
+    found = {
+        name: reverse(name, kwargs=SAMPLES[name](seeded) if route.pattern.pattern.converters else None)
+        for name, route in page_routes().items()
+        if not route.pattern.pattern.converters or route.view.__module__.startswith("hq.")
+    }
+    return found | {name: address() for name, address in ALSO.items()}
 
 
 def actions(seeded: Seeded) -> dict[str, tuple[str, PostedAction]]:

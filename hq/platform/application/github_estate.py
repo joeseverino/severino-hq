@@ -16,6 +16,7 @@ from functools import partial
 from typing import Any, NamedTuple, Self
 
 from django.utils import timezone
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
 from hq.domains.control_plane.observations.github import (
@@ -40,6 +41,7 @@ from hq.domains.control_plane.observations.github_pulls import (
     check_word,
 )
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
+from hq.domains.control_plane.reading_parts import refused_parts
 from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline
@@ -283,8 +285,8 @@ class Repository:
     name: str
     record: RepositoryRecord
     observed_at: datetime | None
-    # Labels of the parts GitHub would not answer for this repository.
-    refused: tuple[str, ...] = field(default=())
+    # The parts GitHub does not offer on this repository, by name.
+    unoffered: frozenset[str] = frozenset()
 
     @property
     def runs(self) -> tuple[WorkflowRunRecord, ...]:
@@ -478,19 +480,43 @@ class Repository:
     @property
     def alerts_said(self) -> Phrase:
         """The open alerts counted in their tone, the serious ones named in the
-        words the action queue counts them in: "Not available" where GitHub
-        offers none. Every page that counts a repository's alerts says this."""
+        words the action queue counts them in, and none as clear only where
+        every part was read. Every page that counts a repository's alerts says
+        this."""
 
         if not self.record.alerts:
-            return Phrase("Not available")
+            return Phrase("Not offered" if self.unoffered.issuperset(part.name for part in ALERT_PAGES) else "Not read")
         if not self.open_alerts:
-            return Phrase("Clear", Tone.GOOD)
+            read = [part.label for part in ALERT_PAGES if part.name in self.record.alerts]
+            return Phrase(f"No open {get_text_list(read, 'or')}") if self.alerts_unread else Phrase("Clear", Tone.GOOD)
         if not self.serious_alerts:
             return Phrase(counted(self.open_alerts, "open alert", "open alerts"), Tone.ATTENTION)
         serious = counted(self.serious_alerts, *self.serious_said)
         if self.serious_alerts == self.open_alerts:
             return Phrase(serious, Tone.SERIOUS)
         return Phrase(f"{counted(self.open_alerts, 'open alert', 'open alerts')}, {serious}", Tone.SERIOUS)
+
+    @property
+    def alerts_unread(self) -> str:
+        """The parts whose alerts were not read while another's were, and those GitHub does not offer here."""
+
+        if not self.record.alerts:
+            return ""
+        missing = [part for part in ALERT_PAGES if part.name not in self.record.alerts]
+        unoffered = [part.label for part in missing if part.name in self.unoffered]
+        unread = [part.label for part in missing if part.name not in self.unoffered]
+        return str(
+            dotted(
+                f"{', '.join(unread)} not read" if unread else "",
+                f"{', '.join(unoffered)} not offered" if unoffered else "",
+            )
+        )
+
+    @property
+    def alerts_detail(self) -> str:
+        """What stands behind ``alerts_said``: the open alerts by severity, and the parts not read."""
+
+        return str(dotted(*self.severities, self.alerts_unread))
 
     @property
     def update_pulls(self) -> tuple[PullRequestRecord, ...]:
@@ -746,17 +772,15 @@ def repositories() -> dict[str, Repository]:
 
     found: dict[str, Repository] = {}
     for snapshot in snapshots_of(REPOSITORY_KIND):
-        refused_by_repo: dict[str, list[str]] = {}
-        for item in snapshot.refused_parts:
-            if isinstance(item, Mapping):
-                refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
+        unoffered = {(refused.scope, refused.part.name) for refused in refused_parts(snapshot) if refused.unoffered}
         for record in loaded(snapshot, RepositoryRecord):
             if record.repository:
                 name = record.repository
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
                 read_at = record.read_at or snapshot.observed_at
-                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(repository_key(name), ())))
+                off = frozenset(part for scope, part in unoffered if scope == repository_key(name))
+                found[name] = Repository(name, record, read_at, off)
     return found
 
 

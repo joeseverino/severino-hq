@@ -75,6 +75,14 @@ EXAMPLES = (
                 given=edge,
                 raises=(NEWER,),
             ),
+            # An edge that did not answer since still waits, as it last said.
+            Example(
+                readings={
+                    EDGE_KIND: stored(reading(connection_ref="example-edge"), reachable=False, error="unreachable")
+                },
+                given=edge,
+                raises=(NEWER,),
+            ),
             # A controller on its own edge waits once, as its newer reading says.
             on_its_own_edge(KIND, EDGE_KIND),
             on_its_own_edge(EDGE_KIND, KIND),

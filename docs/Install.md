@@ -664,6 +664,7 @@ journalctl -u severino-hq-secrets.service -n 50
 | `class=content`, "must resolve to exactly one item" | `env_item` matches no item, or two | make the item's title unique and equal to `env_item` |
 | HQ answers 400 | the host name is not in `DJANGO_ALLOWED_HOSTS` | add it to the item; start `severino-hq-secrets.service` |
 | `hq-host deploy` refuses the image | not a digest-pinned reference to your repository's composition, or not signed by its Compose on `main` | use the digest from step 3 |
+| `hq-host deploy` refuses the run that asks | the runner brought no token GitHub signed for this image from `deploy.yml` on `main`, or GitHub's keys were not read; the line says which | run Deploy on `main`, and approve it |
 
 The rest of the failure classes are in [Secrets](Secrets.md#renderer-behavior).
 A web unit that stays `activating`, a CSRF error on sign-in, a 502 from the

@@ -22,6 +22,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inbound_testing
 from hq.platform.application.app_update_approval import APPROVE
 from hq.platform.application.app_update_open import OPEN
+from hq.platform.application.app_updates import head_of
 from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.images import ImageRef
 from hq.platform.application.instance_rows import close_ended
@@ -32,7 +33,18 @@ from . import automation, docker, doors
 from .automation import numbered
 from .names import GITHUB, HQ, hexed, iso
 from .sweep import amend, containers_read, store
-from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update, update_opened
+from .work import (
+    APPS,
+    BUILT,
+    HELD_APP,
+    UPDATED_APP,
+    app_update,
+    check_run,
+    held_branch,
+    landed,
+    source_update,
+    update_opened,
+)
 
 # How the app update's approval ends in each seed that draws one: its merge
 # waiting for the controller, its merge made and the apply refused, that and
@@ -79,13 +91,19 @@ def opened() -> None:
 def _moved_on(merged: str) -> None:
     """A commit merged after ``merged`` that changes none of the apps: the default branch's head moves alone."""
 
-    amend(REPOSITORY_KIND, change={"head": {"sha": hexed("since", merged, length=40)}}, repository=f"example/{APPS}")
+    since = hexed("since", merged, length=40)
+    amend(
+        REPOSITORY_KIND,
+        change=lambda each: {**each, **landed(each, since, "Say how the apps are applied")},
+        repository=f"example/{APPS}",
+    )
 
 
 def merge_made(merged: str, passes: Passes) -> OperationRequest:
     """The merge the press queued made by the controller as ``merged``: the apply its report queued."""
 
-    doors.settled(("github.pull_request", "merge"), {"merge_sha": merged}, works=partial(passes, _MERGES))
+    made = {"merge_sha": merged, "onto": head_of(f"example/{APPS}")}
+    doors.settled(("github.pull_request", "merge"), made, works=partial(passes, _MERGES))
     return OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=merged)
 
 
@@ -130,9 +148,8 @@ def _merged_on_main(update: dict, merged: str) -> None:
         REPOSITORY_KIND,
         change=lambda each: {
             **each,
-            "head": {"sha": merged},
+            **landed(each, merged, update["title"], *(app["app"] for app in update["apps"])),
             "compose_images": [*(each.get("compose_images") or ()), *pins],
-            "builds": [{"app": app["app"], "commits": [merged]} for app in update["apps"] if not app["images"]],
         },
         repository=f"example/{APPS}",
     )

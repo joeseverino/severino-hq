@@ -4177,9 +4177,9 @@
             },
             "type": "array"
           },
-          "builds": {
+          "history": {
             "items": {
-              "$ref": "#/components/schemas/HostBuild"
+              "$ref": "#/components/schemas/MainCommit"
             },
             "type": "array"
           }
@@ -4188,7 +4188,7 @@
           "head",
           "compose",
           "compose_images",
-          "builds"
+          "history"
         ],
         "type": "object"
       },
@@ -5137,9 +5137,13 @@
       },
       "GitHubPullRequestStatus": {
         "additionalProperties": false,
-        "description": "What a merge reports: the commit it made, or why GitHub refused it.",
+        "description": "What a merge reports: the commit it made and the one it was made onto, \"\" where GitHub did not say, or why GitHub refused it.",
         "properties": {
           "merge_sha": {
+            "default": "",
+            "type": "string"
+          },
+          "onto": {
             "default": "",
             "type": "string"
           },
@@ -5486,11 +5490,12 @@
             },
             "type": "array"
           },
-          "builds": {
+          "history": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/HostBuild"
+              "$ref": "#/components/schemas/MainCommit"
             },
+            "maxItems": 100,
             "type": "array"
           },
           "fingerprint": {
@@ -5530,7 +5535,7 @@
           "compose",
           "updater",
           "compose_images",
-          "builds",
+          "history",
           "fingerprint",
           "read_at",
           "carried"
@@ -6061,26 +6066,6 @@
           "author",
           "date",
           "url"
-        ]
-      },
-      "HostBuild": {
-        "additionalProperties": false,
-        "description": "An app with a service built on its host, and each commit from the newest that changed its directory to the head, newest first: a host that applied one of them builds what a merge does.",
-        "properties": {
-          "app": {
-            "type": "string"
-          },
-          "commits": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "app",
-          "commits"
         ]
       },
       "HostEdgeRebootRecord": {
@@ -7117,7 +7102,7 @@
         "type": "object"
       },
       "LeaseSeconds": {
-        "default": 300,
+        "default": 600,
         "description": "How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.",
         "maximum": 3600,
         "minimum": 30,
@@ -7183,6 +7168,37 @@
           "hosts"
         ],
         "type": "object"
+      },
+      "MainCommit": {
+        "additionalProperties": false,
+        "description": "One commit of the default branch, and each app whose directory it changed.",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "apps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sha",
+          "subject",
+          "parents",
+          "apps"
+        ]
       },
       "Material": {
         "additionalProperties": false,
@@ -7604,8 +7620,9 @@
           },
           "forward_host": {
             "description": "The service's address, usually an internal IP.",
-            "maxLength": 255,
+            "maxLength": 253,
             "minLength": 1,
+            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\\])$",
             "type": "string"
           },
           "forward_port": {
@@ -7656,7 +7673,7 @@
           },
           "advanced_config": {
             "default": "",
-            "description": "Passed through as-is. Usually blank.",
+            "description": "Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.",
             "type": "string"
           },
           "client_max_body_size": {
@@ -10273,6 +10290,16 @@
             "description": "The bytes of HTML its records' rows took.",
             "minimum": 0,
             "type": "integer"
+          },
+          "unsettled": {
+            "default": "",
+            "description": "The derivation that kept running, so its queries are compared with nothing; empty where it settled.",
+            "type": "string"
+          },
+          "moved": {
+            "default": "",
+            "description": "What moved that derivation, the tables something else wrote; empty where nothing did, so the release never keeps its answer.",
+            "type": "string"
           }
         },
         "required": [
@@ -10282,7 +10309,9 @@
           "repeated_queries",
           "rows",
           "html_bytes",
-          "row_html_bytes"
+          "row_html_bytes",
+          "unsettled",
+          "moved"
         ],
         "type": "object"
       },

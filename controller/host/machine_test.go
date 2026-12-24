@@ -331,9 +331,20 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 		container := fmt.Sprintf("c%d", len(f.Calls()))
 		f.containers[container] = image
 		return c.Says(container + "\n")
-	case c.Is("docker image prune --all --force"):
+	case c.Is("docker image ls --all --digests "):
+		var listed strings.Builder
+		for image := range f.images {
+			fmt.Fprintln(&listed, untagged(image))
+		}
+		return c.Says(listed.String())
+	case c.Is("docker image rm "):
 		used := slices.Collect(maps.Values(f.containers))
-		maps.DeleteFunc(f.images, func(image string, _ bool) bool { return !slices.Contains(used, image) })
+		maps.DeleteFunc(f.images, func(image string, _ bool) bool {
+			return slices.Contains(c.Args[3:], untagged(image)) && !slices.Contains(used, image)
+		})
+		if slices.ContainsFunc(used, func(image string) bool { return slices.Contains(c.Args[3:], image) }) {
+			return c.Fails("conflict: a container is using its referenced image")
+		}
 	case c.Is("docker rm --force "):
 		delete(f.containers, last)
 	case c.Is("docker pull "):
@@ -376,6 +387,9 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 	}
 	return nil
 }
+
+// untagged is image as docker lists one pulled by its digest, under no tag.
+func untagged(image string) string { return strings.Replace(image, ":1.2.3@", "@", 1) }
 
 // setUp is what the playbook of the tree does to the host: its units
 // installed, a unit it does not ship retired, and each timer, and each unit
@@ -454,7 +468,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		images: map[string]bool{running: true, keptRunner: true, next: true}, made: map[string]bool{}, trusted: map[string]bool{}, containers: map[string]string{}, enabled: map[string]bool{},
 		networks: map[string]string{}, tables: map[string]string{},
 		runners: []string{"actions.runner.example.service"}, runnerUser: "deployer",
-		sudoRules: fmt.Sprintf(sudoListing, "deployer", "    (root) NOPASSWD: "+filepath.Join(lib, "deploy", "bin", "hq-host")+" deploy *\n")}
+		sudoRules: fmt.Sprintf(sudoListing, "deployer", "    (root) NOPASSWD: "+filepath.Join(lib, "deploy", "bin", "hq-host")+" deploy *, "+filepath.Join(lib, "deploy", "bin", "hq-host")+" rehearse *\n")}
 	f.Answer = f.answer
 	f.machine = &Machine{
 		Lib:        lib,

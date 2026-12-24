@@ -536,12 +536,6 @@ def vitals_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
     return summary
 
 
-def latest_reading() -> date | None:
-    """The most recent day any site reported, or None before the first sweep."""
-
-    return RumDaily.objects.order_by("-date").values_list("date", flat=True).first()
-
-
 def last_observed_at():
     """When the controller last wrote a reading, not what day it was about.
 
@@ -552,7 +546,7 @@ def last_observed_at():
     duplicates its timer.
     """
 
-    return RumDaily.objects.order_by("-observed_at").values_list("observed_at", flat=True).first()
+    return AnalyticsSite.objects.aggregate(at=Max("observed_at"))["at"]
 
 
 def site_totals(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
@@ -626,7 +620,7 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
         "totals": totals,
         "coverage": coverage,
         "days": days,
-        "latest": latest_reading(),
+        "recorded": RumDaily.objects.exists(),
         # Recorded with each sweep, so judged by the sweep's cadence.
         "reading": freshness("", last_observed_at()),
         "vitals": vitals_summary(days=days),
@@ -702,7 +696,6 @@ __all__ = [
     "breakdowns",
     "coverage_summary",
     "last_observed_at",
-    "latest_reading",
     "list_analytics",
     "location_of",
     "measured_path_count",

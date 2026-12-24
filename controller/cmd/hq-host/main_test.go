@@ -40,6 +40,19 @@ func TestADeployTakesExactlyOneImage(t *testing.T) {
 	}
 }
 
+// Who asks for a deploy is who sudo says runs it. A host whose configuration
+// names no runner takes any such account for it.
+func TestADeployThroughSudoIsHeldToItsApproval(t *testing.T) {
+	var stderr strings.Builder
+	asker := func(name string) string { return map[string]string{"SUDO_USER": "example"}[name] }
+
+	code := run(context.Background(), []string{"deploy", "example"}, asker, 0, strings.NewReader("user\ntoken\n"), io.Discard, &stderr)
+
+	if code != host.DeployNotDeployed.Exit || !strings.Contains(stderr.String(), "brought no statement") {
+		t.Errorf("exited %d: %s", code, stderr.String())
+	}
+}
+
 // A unit request is answered in JSON before the root check every other
 // command makes, so its caller reads a refusal the same way from any account.
 func TestAUnitRequestIsAnsweredInJSONAsAnyAccount(t *testing.T) {

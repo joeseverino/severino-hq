@@ -301,6 +301,13 @@ controller ever runs) is judged by no rule: `unit-state-unread` says when it
 was read and, while the bridge refuses the controller's sweep, why
 (`reading_facts.unjudged`).
 
+A read of any kind that fails leaves what HQ held of it said, and judged,
+until that is out of date (`facts.stands`); what it does not list is never
+taken as gone meanwhile (`paths.reads_whole`). Past that nothing judges by it,
+and one finding says so: `connection-not-answering` for the readings through
+one connection, `unit-state-unread` for one of HQ's own machine, and
+`kind-never-swept` for a kind HQ declares records of.
+
 `hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
 its bars.

@@ -29,7 +29,7 @@ from hq.domains.control_plane.observations.github import (
     FULL_READ_EVERY,
     PROVIDER,
     ComposeImage,
-    HostBuild,
+    MainCommit,
     ReleasePull,
     RepositoryRecord,
     WorkflowRunRecord,
@@ -131,7 +131,7 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
         "head": head,
         "compose": record.compose,
         "compose_images": record.compose_images,
-        "builds": record.builds,
+        "history": record.history,
     }
 
 
@@ -229,7 +229,7 @@ class GitHubAppsHeld(TypedDict):
     head: str
     compose: list[str]
     compose_images: list[ComposeImage]
-    builds: list[HostBuild]
+    history: list[MainCommit]
 
 
 @MESSAGE

@@ -37,9 +37,16 @@ class ImageStandingWords(ImageFindings):
     def checkable(self) -> bool:
         """Whether anything was checked for vulnerabilities: its source's
         advisories, or its packages against OSV. A source named but never
-        read has checked nothing."""
+        read has checked nothing, nor has OSV where it knows none of the
+        packages."""
 
-        return self.upstream_read_at is not None or self.checked is not None
+        return self.upstream_read_at is not None or bool(self.checked and self.checked.checked)
+
+    @property
+    def unrated(self) -> int:
+        """How many of what OSV matched HQ has yet to read the severity of."""
+
+        return len(self.checked.unresolved) if self.checked is not None else 0
 
     @property
     def awaiting_read(self) -> bool:
@@ -56,6 +63,8 @@ class ImageStandingWords(ImageFindings):
         if not self.checkable:
             return "cannot check"
         if not self.known_vulnerabilities:
+            if self.unrated:
+                return f"{self.unrated} not rated yet"
             return "none serious" if self.findings else "none known"
         said = f"{len(self.known_vulnerabilities)} {'known' if self.advisories else 'serious'}"
         return said if self.actionable or self.fix_unread else f"{said}, {self.unfixed_said}"
@@ -73,6 +82,8 @@ class ImageStandingWords(ImageFindings):
             return self.unread or "HQ has not read its source's advisories yet."
         if not self.checkable and self.built_here:
             return "Built on its host, with no package list to check."
+        if not self.checkable and self.checked is not None:
+            return "The vulnerability database covers none of its packages."
         if not self.checkable:
             return "The image does not say where its source is, and its publisher provides no package list."
         if self.unfixed and self.fix_unread:
@@ -123,14 +134,15 @@ class ImageStandingWords(ImageFindings):
     @property
     def vulnerability_tone(self) -> str:
         """What is known against it as a tone: good only once its packages were
-        checked, since its project's advisories alone miss what its image adds,
-        and neutral while what is known has no fix to move to."""
+        checked and what matched rated, since its project's advisories alone
+        miss what its image adds, and neutral while what is known has no fix
+        to move to."""
 
         if self.actionable:
             return Tone.SERIOUS if self.serious else Tone.ATTENTION
         if self.known_vulnerabilities:
             return Tone.NEUTRAL
-        return Tone.GOOD if self.checked else ""
+        return Tone.GOOD if self.checked and self.checked.checked and not self.unrated else ""
 
     @property
     def vulnerabilities_said(self) -> Answer:

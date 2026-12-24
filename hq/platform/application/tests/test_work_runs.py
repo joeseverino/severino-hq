@@ -201,8 +201,10 @@ class StatedTests(WorkRunsTestCase):
     def test_a_reading_a_run_reads_is_kept_by_its_machine_and_any_other_stays_on_the_run(self):
         # One short of a field is left out, never read as zero.
         short = {name: value for name, value in HEALTH.items() if name != "security_upgrades"}
-        self.report(self.claimed(self.run_of(APP)), {"readings": {APP: {"host.health": [short]}}})
+        misfit = self.claimed(self.run_of(APP))
+        self.report(misfit, {"readings": {APP: {"host.health": [short]}}})
         self.assertFalse(ProviderInventory.objects.filter(kind="host.health").exists())
+        self.assertIn("1 reading it stated", misfit.result["left_out"])
 
         run = self.claimed(self.run_of(APP))
         self.report(run, {"readings": {APP: {"host.health": [HEALTH], "host.filesystem": [FILESYSTEM]}}})

@@ -21,9 +21,9 @@ from hq.platform.core.lapses import Lapse
 from hq.platform.core.rules import Rule, one_of
 lazy from hq.platform.application import asks
 
-# How long a running job may go without a heartbeat before it is presumed
-# dead. Generous: a slow step that reports nothing for two minutes is working,
-# and declaring it dead is worse than waiting.
+# How long a running job may go without a heartbeat (``runner.BEAT_SECONDS``)
+# before it is presumed dead. Generous: its beat waits while another writer
+# has the database, and declaring it dead is worse than waiting.
 HEARTBEAT_GRACE = timedelta(minutes=5)
 
 # What a job whose process stopped says went wrong.
@@ -107,7 +107,7 @@ class Job(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
-    # Touched by every progress report. Not `auto_now`, which any unrelated
+    # Touched by the runner's beat. Not `auto_now`, which any unrelated
     # write would also move: this has to stop when the process stops.
     heartbeat_at = models.DateTimeField(null=True, blank=True)
     # The chain it was asked for in, which its rows continue (``attribution.own_operation``).

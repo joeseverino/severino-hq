@@ -3021,10 +3021,10 @@ type GitHubAllowanceRecord struct {
 
 // GitHubAppsHeld The Compose layout HQ holds, as read at the “head“ commit, which fixes it.
 type GitHubAppsHeld struct {
-	Builds        []HostBuild    `json:"builds"`
 	Compose       []string       `json:"compose"`
 	ComposeImages []ComposeImage `json:"compose_images"`
 	Head          string         `json:"head"`
+	History       []MainCommit   `json:"history"`
 }
 
 // GitHubDeliveryProduction What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
@@ -3229,9 +3229,10 @@ type GitHubPullRequestSpec struct {
 	Repository Repository `json:"repository"`
 }
 
-// GitHubPullRequestStatus What a merge reports: the commit it made, or why GitHub refused it.
+// GitHubPullRequestStatus What a merge reports: the commit it made and the one it was made onto, "" where GitHub did not say, or why GitHub refused it.
 type GitHubPullRequestStatus struct {
 	MergeSha string              `json:"merge_sha,omitempty"`
+	Onto     string              `json:"onto,omitempty"`
 	Refused  *GitHubMergeRefusal `json:"refused,omitempty"`
 }
 
@@ -3269,7 +3270,6 @@ type GitHubRepositoryRecord struct {
 	Alerts            map[string]map[string]int `json:"alerts"`
 	Archived          bool                      `json:"archived"`
 	Artifacts         []RunArtifact             `json:"artifacts"`
-	Builds            []HostBuild               `json:"builds"`
 	CalledWorkflows   *[]string                 `json:"called_workflows,omitempty"`
 	Carried           bool                      `json:"carried"`
 	CheckRuns         []CheckRun                `json:"check_runs"`
@@ -3283,6 +3283,7 @@ type GitHubRepositoryRecord struct {
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
 	Head              HeadCommit                `json:"head"`
+	History           []MainCommit              `json:"history"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
 	Private           bool                      `json:"private"`
 	PullRequestChecks []string                  `json:"pull_request_checks"`
@@ -3455,12 +3456,6 @@ type HeadCommit struct {
 	Message string `json:"message"`
 	Sha     string `json:"sha"`
 	URL     string `json:"url"`
-}
-
-// HostBuild An app with a service built on its host, and each commit from the newest that changed its directory to the head, newest first: a host that applied one of them builds what a merge does.
-type HostBuild struct {
-	App     string   `json:"app"`
-	Commits []string `json:"commits"`
 }
 
 // HostEdgeRebootRecord Whether an edge waits on a restart: the host.edge_reboot reading's record for each edge, read the same way by its receiver's reboot operation and handed over its SSH transport.
@@ -3851,6 +3846,14 @@ type LoginsInput struct {
 	Hosts []string `json:"hosts"`
 }
 
+// MainCommit One commit of the default branch, and each app whose directory it changed.
+type MainCommit struct {
+	Apps    []string `json:"apps"`
+	Parents []string `json:"parents"`
+	Sha     string   `json:"sha"`
+	Subject string   `json:"subject"`
+}
+
 // Material A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.
 type Material struct {
 	Domains []string `json:"domains"`
@@ -3952,7 +3955,7 @@ type NPMProxyHostSpec struct {
 	// AccessListID An Nginx Proxy Manager access list id. 0 means none.
 	AccessListID int `json:"access_list_id"`
 
-	// AdvancedConfig Passed through as-is. Usually blank.
+	// AdvancedConfig Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.
 	AdvancedConfig string `json:"advanced_config"`
 
 	// BlockExploits Nginx Proxy Manager's built-in request filtering.
@@ -4712,6 +4715,9 @@ type RehearsedPage struct {
 	// HTMLBytes The bytes of HTML it answered.
 	HTMLBytes int `json:"html_bytes"`
 
+	// Moved What moved that derivation, the tables something else wrote; empty where nothing did, so the release never keeps its answer.
+	Moved string `json:"moved"`
+
 	// Page The page's path.
 	Page string `json:"page"`
 
@@ -4729,6 +4735,9 @@ type RehearsedPage struct {
 
 	// Status The HTTP status it answered.
 	Status int `json:"status"`
+
+	// Unsettled The derivation that kept running, so its queries are compared with nothing; empty where it settled.
+	Unsettled string `json:"unsettled"`
 }
 
 // ReleasePull The merged pull request a release's commit came from.

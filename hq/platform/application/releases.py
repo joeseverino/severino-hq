@@ -29,7 +29,7 @@ from .moments import moment
 from .projection import iso, page_of, projected
 from .record_errors import RecordNotFound
 from .release_measures import MEASURES, Testbed
-from .release_snapshots import ReleaseReading, deployments, every_reading, past, readings_of
+from .release_snapshots import ReleaseReading, charted, deployments, past, readings_of
 from .release_verdicts import Verdict, VerdictRecord, verdict
 from .resources import EmptyQuery
 from .routes import reverse
@@ -41,6 +41,8 @@ lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 
 RELEASES = "releases"
+# How many releases a chart draws.
+CHARTED = 100
 
 
 class PullRecord(TypedDict):
@@ -142,7 +144,9 @@ class ReleaseRecord(ReleaseItem):
     previous: Annotated[ReleaseLink | None, Describe("The release production ran before it; null for none.")]
     history: Annotated[
         list[HistoryRecord],
-        Describe("Each release production ran whose readings HQ kept, newest first."),
+        Describe(
+            f"The {CHARTED} releases production ran last, or around an older one, whose readings HQ kept, newest first."
+        ),
     ]
 
 
@@ -160,6 +164,12 @@ class Timeline:
     def line(self) -> tuple[release_timeline.Deployed, ...]:
         return tuple(_deployed(item) for item in self.deployments)
 
+    @cached_property
+    def places(self) -> dict[int, int]:
+        """Where each deployment stands, by the object it is: comparing two reads every field of both."""
+
+        return {id(item): at for at, item in enumerate(self.deployments)}
+
     def of(self, found: release_timeline.Deployed | None) -> Deployment | None:
         return self.deployments[self.line.index(found)] if found is not None else None
 
@@ -171,22 +181,22 @@ class Timeline:
     def window(self, deployment: Deployment) -> tuple[datetime, datetime | None] | None:
         """When ``deployment`` was live: every instant ``live_at`` gives it."""
 
-        return release_timeline.window(self.line, self.deployments.index(deployment))
+        return release_timeline.window(self.line, self.places[id(deployment)])
 
     def before(self, deployment: Deployment) -> Deployment | None:
         """The release production ran before ``deployment``, never its own commit."""
 
-        return self.of(release_timeline.before_at(self.line, self.deployments.index(deployment)))
+        return self.of(release_timeline.before_at(self.line, self.places[id(deployment)]))
 
     def redeploys(self, deployment: Deployment) -> bool:
         """Whether ``deployment`` ran again the release production already ran."""
 
-        return release_timeline.redeploys(self.line, self.deployments.index(deployment))
+        return release_timeline.redeploys(self.line, self.places[id(deployment)])
 
     def retries(self, deployment: Deployment) -> bool:
         """Whether ``deployment`` tried again a commit an earlier deploy never put live."""
 
-        return release_timeline.retries(self.line, self.deployments.index(deployment))
+        return release_timeline.retries(self.line, self.places[id(deployment)])
 
     def find(self, commit: str) -> Deployment | None:
         """The newest deployment whose commit is ``commit``, or starts with it."""
@@ -311,27 +321,33 @@ def list_releases() -> ResourceCollection:
     """HQ's releases, newest first."""
 
     line = timeline()
-    readings = every_reading()
 
     def items(drawn: list[Deployment]) -> list[ReleaseItem]:
+        readings = readings_of(*{_sha(each) for item in drawn for each in (item, line.before(item))})
         errors = _errors(line, drawn)
         return [_item(line, each, _verdict(line, each, readings, errors), readings) for each in drawn]
 
     return page_of(line.deployments, together=items)
 
 
-def history() -> list[HistoryRecord]:
-    """Each release production ran whose readings HQ kept, newest first."""
+def history(commit: str = "") -> list[HistoryRecord]:
+    """The ``CHARTED`` releases production ran last, or those around an older
+    ``commit``, newest first: each whose readings HQ kept."""
 
-    line = timeline()
-    readings = every_reading()
     # A commit deployed again is one release: its newest deployment.
-    newest: list[HistoryRecord] = [
-        {**link(item), "went_live_at": iso(_deployed(item).at) or "", "measurements": _whole(readings[sha])}
-        for sha, item in {_sha(item): item for item in reversed(line.deployments)}.items()
-        if deploy_outcomes.went_live(item) and sha in readings
+    newest = {_sha(item): item for item in reversed(timeline().deployments)}
+    ran = [sha for sha, item in newest.items() if deploy_outcomes.went_live(item)][::-1]
+    at = ran.index(commit) if commit in ran else 0
+    readings = charted(*ran[at - CHARTED // 2 if at >= CHARTED else 0 :][:CHARTED])
+    return [
+        {
+            **link(newest[sha]),
+            "went_live_at": iso(_deployed(newest[sha]).at) or "",
+            "measurements": _whole(readings[sha]),
+        }
+        for sha in ran
+        if sha in readings
     ]
-    return newest[::-1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,7 +389,7 @@ def judged(commit: str) -> Judged:
 
 def get_release(commit: str) -> ReleaseRecord:
     """One release by its commit, or the prefix of one, beside the release
-    production ran before it, and the history of every release HQ read."""
+    production ran before it, and the history of the releases around it."""
 
     found = judged(commit)
     taken = found.taken
@@ -387,7 +403,7 @@ def get_release(commit: str) -> ReleaseRecord:
         "pages": found.pages,
         "pages_unread": taken.pages_unread if taken is not None else "",
         "previous": link(found.before) if found.before is not None else None,
-        "history": history(),
+        "history": history(found.item["commit"]),
     }
 
 

@@ -293,6 +293,13 @@ def stale_readings(found: ProviderSight | None) -> tuple[Sight, ...]:
     return tuple(seen for seen in (found.sights if found else ()) if Standing.of(seen).stale)
 
 
+def lapsed(found: ProviderSight | None) -> tuple[Sight, ...]:
+    """The readings through a connection that failed until what they last
+    answered was out of date, so HQ judges nothing by them (``facts.stands``)."""
+
+    return tuple(seen for seen in unread(found) if Standing.of(seen).lapsed)
+
+
 def _taken(kind: str) -> bool:
     """Whether anything here would take ``kind``: a reading only a playbook's
     run states waits for no sweep, so with none adopted it is owed nothing."""
@@ -391,6 +398,12 @@ class Standing:
     def stale(self) -> bool:
         # Only a reading that was taken can be out of date; a refused one says so.
         return self.read and self.age.stale
+
+    @property
+    def lapsed(self) -> bool:
+        """Whether it failed until its last answer was out of date."""
+
+        return self.failed and self.age.stale
 
     @property
     def state(self) -> str:

@@ -24,8 +24,10 @@ name: Deploy
 # here rather than by the environment's job, which would record the commit
 # main was at when this run started, and call it a success once approved.
 #
-# Only a dispatch starts it, so no pull request, and no run of anything else,
-# can reach the self-hosted runner.
+# Only a dispatch starts it. Any branch's workflow can name the self-hosted
+# runner, so what keeps a release behind its approval is root on the host:
+# hq-host deploys for the runner only on GitHub's signed word that this
+# workflow on main asks (controller/host/approval.go).
 on:
   workflow_dispatch:
     inputs:
@@ -174,8 +176,8 @@ jobs:
     needs: [resolve, approve]
     if: success() && needs.resolve.outputs.image != ''
     # Self-hosted runner ON the homelab. It dials out to GitHub; GitHub never
-    # connects in. Only this job runs there, only for main, and it holds no
-    # key of HQ's app.
+    # connects in. Of HQ's workflows only this job runs there, only for main,
+    # and it holds no key of HQ's app.
     runs-on: [self-hosted, severino-hq]
     # Allows for the release's rehearsal, bounded in controller/host/rehearse.go.
     timeout-minutes: 40
@@ -185,10 +187,14 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
-    # Only to pull the image: the token is handed to root for that and kept
-    # nowhere on this machine.
     permissions:
+      # Only to pull the image: the token is handed to root for that and kept
+      # nowhere on this machine.
       packages: read
+      # So GitHub states to root that this approved job asks. No other job on
+      # the runner may hold it, since root takes it for the approval. It signs
+      # as this workflow, whose signature root takes on no image.
+      id-token: write
     # Kept when the step fails, so Report can say whether the release stands.
     outputs:
       status: ${{ steps.deploy.outputs.status }}
@@ -209,7 +215,10 @@ jobs:
         #
         # The registry token goes over stdin, not as an argument: arguments are
         # readable in the process table while the command runs. Root writes it
-        # to a directory of this deploy's alone and removes it after.
+        # to a directory of this deploy's alone and removes it after. GitHub's
+        # answer goes the same way, whole, stated for this image alone. One
+        # that did not come leaves its line empty, so root answers for it and
+        # Report has a status to read.
         #
         # hq-host's exit status is the deploy's outcome, as deploy/outcomes.json
         # declares each; Report reads it there. The step fails on any but live.
@@ -220,7 +229,10 @@ jobs:
         run: |
           set -euo pipefail
           status=0
-          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" \
+          statement=$(printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            | curl --fail --silent --show-error --max-time 30 --retry 3 --header @- \
+                --get --data-urlencode "audience=$IMAGE" "$ACTIONS_ID_TOKEN_REQUEST_URL") || statement=""
+          printf '%s\n%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" "$statement" \
             | sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy "$IMAGE" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit "$status"

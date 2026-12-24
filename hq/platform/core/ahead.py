@@ -158,10 +158,11 @@ class Keeper:
         if (writes := self._writes) is not None:
             writes.ring()
 
-    def turn(self, *, due: bool = False) -> set[str]:
+    def turn(self) -> set[str]:
         """One pass: the tables written since the last, each duty settled,
-        every question that reads one asked again (every one, when an answer's
-        moment is ``due``), and only then the pages told. The tables written.
+        every question that reads one asked again (every one on the first
+        pass, or when an answer's moment has come), and only then the pages
+        told. The tables written.
 
         Duties come first, and a duty asked or come due meanwhile is settled
         between two questions, so a ring never waits on deriving, which grows
@@ -172,17 +173,18 @@ class Keeper:
         self._started.set()
         if found is None:
             return set()
-        was, self._seen = self._seen, dict(found.counts)
+        was, now = self._seen, dict(found.counts)
         changed = (
-            {table for table in was.keys() | self._seen.keys() if was.get(table) != self._seen.get(table)}
+            {table for table in was.keys() | now.keys() if was.get(table) != now.get(table)}
             if was is not None
             else set()
         )
         self._settle_duties(changed)
         try:
-            if due or any(map(derivations.asked_of, changed)):
-                derivations.derive_ahead(between=lambda: self._settle_duties(set()))
-            # Every remembered question now stands at what this pass read.
+            derivations.derive_ahead(lambda: self._settle_duties(set()), written=changed if was is not None else None)
+            # Every remembered question now stands at what this pass read,
+            # which the next, or this one tried again, measures from.
+            self._seen = now
             derived_flight.settled(found.total)
         finally:
             live.HUB.told(changed)
@@ -215,7 +217,7 @@ class Keeper:
                             derived_flight.moved_on()
                             self._settle(writes)
                             now = _version()
-                        self.turn(due=monotonic() >= due)
+                        self.turn()
                         self.interrupted(written=_version() != now)
                         version, due = now, self._due()
                 except Exception:  # the next pass tries again

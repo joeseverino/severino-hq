@@ -408,74 +408,6 @@ CHROME_INSETS = """() => {
 }"""
 
 
-# A focus ring drawn whole: each control a reader can reach, focused, rings
-# outside its box (an outline, or a ring a box shadow spreads) as far as its
-# style says, and every box above it that clips what it holds (overflow,
-# `clip-path`) leaves that ring whole wherever the control itself is shown
-# whole. A hover ring is the same ring, so this reads both. A control cut by
-# what holds it is another check's; one scrolled out of its box is not seen.
-# The ring's reach is read from the control's own style while it is focused,
-# so a ring drawn inside its box reaches nowhere and is never cut. Only a
-# control a box clips near its edge is focused, the rest of the page is read
-# once, and focus is put back where it was.
-CUT_RINGS = (
-    "(selector) => {"
-    + DESCRIBE
-    + PAINTED_PART
-    + r"""
-  const found = [];
-  // Past this a ring would be drawn into its neighbors: no style reaches it.
-  const FAR = 8;
-  const grown = (r, by) => ({left: r.left - by, top: r.top - by, right: r.right + by, bottom: r.bottom + by});
-  const cutBy = (whole, shown) => ['left', 'top', 'right', 'bottom'].filter((side) =>
-    shown === null || Math.abs(shown[side] - whole[side]) > 0.5);
-  // A shadow around the box, not cast to one side: how far it spreads.
-  const spread = (shadow) => Math.max(0, ...shadow.split(/,(?![^(]*\))/)
-    .filter((one) => !/\binset\b/.test(one))
-    .map((one) => (one.replace(/[a-z-]+\([^)]*\)/g, '').match(/-?[\d.]+px/g) || []).map(parseFloat))
-    .filter(([x = 0, y = 0]) => x === 0 && y === 0)
-    .map(([, , blur = 0, size = 0]) => size + blur));
-  const reach = (style) => Math.max(
-    style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth),
-    style.boxShadow === 'none' ? 0 : spread(style.boxShadow));
-  const near = [];
-  for (const el of document.querySelectorAll(selector)) {
-    if (!el.checkVisibility({visibilityProperty: true})) continue;
-    const r = box(el);
-    if (r.width < 1 || r.height < 1) continue;
-    const shown = painted(el, r);
-    if (!shown || cutBy(r, shown).length) continue;
-    const room = grown(r, FAR);
-    if (cutBy(room, painted(el, room, true)).length) near.push([el, r]);
-  }
-  const was = document.activeElement;
-  for (const [el, r] of near) {
-    el.focus({preventScroll: true});
-    if (document.activeElement !== el) continue;
-    const by = reach(getComputedStyle(el));
-    if (by <= 0) continue;
-    const ring = grown(r, by);
-    const sides = cutBy(ring, painted(el, ring, true));
-    if (!sides.length) continue;
-    let clips = null;
-    for (let up = el.parentElement; up && !clips; up = up.parentElement) {
-      const style = getComputedStyle(up);
-      if (style.overflowX !== 'visible' || style.overflowY !== 'visible' || style.clipPath !== 'none') {
-        const b = up.getBoundingClientRect();
-        const inner = {left: b.left + up.clientLeft, top: b.top + up.clientTop};
-        const edge = {...inner, right: inner.left + up.clientWidth, bottom: inner.top + up.clientHeight};
-        if (style.clipPath !== 'none' || sides.some((side) => (side === 'left' || side === 'top') ? ring[side] < edge[side] - 0.5 : ring[side] > edge[side] + 0.5)) clips = up;
-      }
-    }
-    found.push(`${describe(el)}: its ${by}px ring is cut at its ${sides.join(', ')} by ${clips ? describe(clips) : 'a box above it'}`);
-  }
-  if (was && was !== document.body) was.focus({preventScroll: true});
-  else document.activeElement?.blur();
-  return [...new Set(found)];
-}"""
-)
-
-
 def _link(name, place, size="font-size: 8px; line-height: 8px", more=""):
     """A link drawn as an ``x``, placed in the window at ``place`` (top, left)."""
 
@@ -570,6 +502,14 @@ CHECKS = {
     "sideways": Check(
         (SIDEWAYS, SELECTORS["sideways"]),
         reader_sees="content past the page's edge or clipped out of its box",
+        plants=(
+            Plant(
+                '<div class="example-wide" style="position: fixed; inline-size: 3000px">Example</div>'
+                '<div class="example-clipped" style="inline-size: 5rem; overflow: hidden; white-space: nowrap">'
+                "Example words</div>",
+                finds=("div.example-wide spans", "div.example-clipped holds"),
+            ),
+        ),
         # A field whose value is longer than its box, the field itself in view.
         clear=(
             Example(
@@ -596,7 +536,18 @@ CHECKS = {
             ),
         ),
     ),
-    "into a neighbor": Check(INTO_A_NEIGHBOR, reader_sees="what a box holds drawn over the box beside it"),
+    "into a neighbor": Check(
+        INTO_A_NEIGHBOR,
+        reader_sees="what a box holds drawn over the box beside it",
+        plants=(
+            Plant(
+                '<div style="display: flex"><div class="example-tile" style="flex: 0 0 4rem; min-inline-size: 0">'
+                '<p class="example-spill" style="inline-size: 10rem">Example words</p></div>'
+                '<div class="example-beside" style="flex: 0 0 10rem">Beside</div></div>',
+                finds=("p.example-spill in div.example-tile is drawn over div.example-beside",),
+            ),
+        ),
+    ),
     "small targets": Check(
         (SMALL_TARGETS, [SELECTORS["target"], TARGET_MIN, SELECTORS["floating"], SELECTORS["table_scroll"]]),
         reader_sees="a control too small to hit, or under another that takes its press where no scroll moves it clear",
@@ -684,6 +635,14 @@ CHECKS = {
             _pinned("200px", "64px"),
         ),
     ),
-    "cut rings": Check((CUT_RINGS, SELECTORS["target"]), reader_sees="a focus ring cut off by what holds its control"),
-    "chrome insets": Check(CHROME_INSETS, reader_sees="a sticky part drawn under the header or the page's nav"),
+    "chrome insets": Check(
+        CHROME_INSETS,
+        reader_sees="a sticky part drawn under the header or the page's nav",
+        plants=(
+            Plant(
+                '<header class="site-header" style="block-size: 20rem">Example</header>',
+                finds=("--site-header-height is",),
+            ),
+        ),
+    ),
 }

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,17 +72,6 @@ func archives(t *testing.T, dir string) []string {
 	return found
 }
 
-// restore decrypts archive with identity and extracts it the way
-// docs/Backup.md does, with tar.
-func restore(t *testing.T, archive []byte, identity age.Identity) string {
-	t.Helper()
-	plain, err := age.Decrypt(bytes.NewReader(archive), identity)
-	if err != nil {
-		t.Fatalf("the archive does not decrypt: %v", err)
-	}
-	return extract(t, plain)
-}
-
 func extract(t *testing.T, archive io.Reader) string {
 	t.Helper()
 	into := t.TempDir()
@@ -93,63 +81,6 @@ func extract(t *testing.T, archive io.Reader) string {
 		t.Fatalf("the archive does not extract: %v %s", err, out)
 	}
 	return into
-}
-
-// The restore drill: what the backup wrote is an age file each recipient the
-// unit names reads and no other, extracted at the names the restore runbook
-// copies into a database that answers, beside the files. The pass reads the
-// archive as the controller's group, given before it appears, so it is never
-// in place readable by root alone.
-func TestABackupRestoresIntoAFreshDatabase(t *testing.T) {
-	f := newFakeHost(t)
-	settings, identity := f.volumes(t)
-	second := hybridIdentity(t)
-	settings["SEVERINO_BACKUP_AGE_RECIPIENTS"] += ", " + second.Recipient().String()
-	dir := f.machine.Backups
-	var inPlace []int
-	f.machine.Lend = func(path string) error {
-		if filepath.Dir(path) == dir {
-			placed, _ := filepath.Glob(filepath.Join(dir, ArchivePrefix+"*"))
-			inPlace = append(inPlace, len(placed))
-		}
-		return nil
-	}
-
-	if err := f.backup(t, settings); err != nil {
-		t.Fatal(err)
-	}
-
-	found := archives(t, dir)
-	if len(found) != 1 || !IsArchive(filepath.Base(found[0])) || !slices.Equal(inPlace, []int{0}) {
-		t.Fatalf("wrote %v, lent with %v archives in place, want one lent before it appeared", found, inPlace)
-	}
-	if info, _ := os.Stat(found[0]); info.Mode().Perm() != 0o640 {
-		t.Errorf("the archive is %v, readable beyond root and the controller's group", info.Mode().Perm())
-	}
-	sealed, _ := os.ReadFile(found[0])
-	if _, err := age.Decrypt(bytes.NewReader(sealed), hybridIdentity(t)); err == nil {
-		t.Error("an identity the unit does not name read the archive")
-	}
-	for _, identity := range []age.Identity{identity, second} {
-		restored := restore(t, sealed, identity)
-		value, err := exec.CommandContext(t.Context(), "sqlite3", filepath.Join(restored, Database), "SELECT value FROM proof;").Output()
-		if err != nil || strings.TrimSpace(string(value)) != "restorable" {
-			t.Errorf("the restored database answers %q, %v", value, err)
-		}
-		held := treeText(t, restored)
-		delete(held, Database)
-		if want := map[string]string{
-			"media/receipts/receipt.txt": "receipt-proof\n",
-			"media/receipts/latest":      "-> receipt.txt",
-			"exports/report.txt":         "export-proof\n",
-			"seal/" + sealProof:          "seed-proof",
-		}; !maps.Equal(held, want) {
-			t.Errorf("beside the database it restored %v", held)
-		}
-		if info, err := os.Stat(filepath.Join(restored, "seal", sealProof)); err != nil || info.Mode().Perm() != 0o400 {
-			t.Errorf("the sealing seed restored as %v, %v", info, err)
-		}
-	}
 }
 
 // treeText is each file under dir by its path there, with its text, or where

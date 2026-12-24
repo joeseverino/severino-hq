@@ -14,16 +14,25 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.host import UNIT_KIND, HostUnitRecord, SystemdName
+from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.host import (
+    PROVIDER as HOST,
+    RENDER_STATUS_KIND,
+    UNIT_KIND,
+    HostUnitRecord,
+    SystemdName,
+)
 
-from ..action_links import ActionLink, Press
+from ..action_links import READ_NOW_CAPABILITY, ActionLink, Press
+from ..connections.credential_sight import standing
 from ..display_words import Code
+from ..facts import snapshots_of
 from ..figured import Figure
 from ..freshness import behind, last_read
-from ..labels import capfirst, prose, say
+from ..labels import capfirst, dotted, prose, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
-from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
+from ..reading_facts import OnEachMachine, ReadingRow, placed, read, stated, unjudged
 from ..security import Capability
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
@@ -645,9 +654,32 @@ _restarting = OnEachMachine(
 )
 
 
+def _lapsed(estate: FindingEstate) -> Iterator[Finding]:
+    """Each other reading of the controller's own machine that failed until
+    its last answer was out of date."""
+
+    nodes = {node.id: node for node in estate.nodes()}
+    for kind, spec in OBSERVATIONS.items():
+        if spec.provider != HOST or kind in (UNIT_KIND, RENDER_STATUS_KIND):
+            continue
+        for snapshot in snapshots_of(kind):
+            if (reading := standing(kind, snapshot)).lapsed:
+                yield Finding(
+                    subject=placed(nodes, snapshot.controller_id).id,
+                    scope=kind,
+                    claim=f"{spec.label} could not be read",
+                    gist=ended(dotted(snapshot.error, reading.age.last_read)),
+                    steps=(Press(READ_NOW_CAPABILITY),),
+                    remedy=Yours(
+                        Do("Fix what the error says on the controller's machine.", label="Fix reading"),
+                        "HQ reads that it failed, not why.",
+                    ),
+                )
+
+
 def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     """A machine whose unit state could not be read, or was read too long ago
-    to say how its units stand now.
+    to say how its units stand now, or any other reading of it (``_lapsed``).
 
     HQ cannot say whether its units run, which is not the same as saying
     they do.
@@ -671,7 +703,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 ),
             )
         )
-    return tuple(found)
+    return (*found, *_lapsed(estate))
 
 
 # The rules this module raises, beside the detectors that decide them.
@@ -682,6 +714,7 @@ RULES: tuple[FindingRule, ...] = (
         (_STAYS_DOWN, _RUNS_AGAIN),
         _any_failed,
         gathered=True,
+        reads=UNIT_KIND,
         follows=(
             Follows(NOT_INSTALLED, _set_up_first),
             # The renderer's own status says the same failure with its class.
@@ -701,6 +734,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.SERIOUS, "a job HQ needs is not installed or not turned on"),),
         _absent,
         gathered=True,
+        reads=UNIT_KIND,
         remedy=Yours(
             Do("Install HQ's release on the machine, or start the job there.", label="Install HQ"),
             "Only a deploy of HQ installs its jobs on the machine.",
@@ -717,6 +751,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _stalled,
         gathered=True,
+        reads=UNIT_KIND,
         remedy=Yours(
             _READ_JOB,
             "HQ reads that the job is late, not why.",
@@ -734,6 +769,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _restarting,
         gathered=True,
+        reads=UNIT_KIND,
         remedy=Yours(
             Do(
                 "Read the service's log on the machine, fix the error it reports, then clear its restart count.",
@@ -745,8 +781,8 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "unit-state-unread",
-        "HQ units not checked",
-        (Level(Tone.ATTENTION, "HQ cannot read whether its units run"),),
+        "HQ's machine not checked",
+        (Level(Tone.ATTENTION, "HQ cannot read whether its units run, or another reading of its machine"),),
         _unread,
         gathered=True,
         claim="HQ cannot check its units",

@@ -34,7 +34,7 @@ func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, 
 		running: {ExtensionLock: lockOf(runs...)},
 		next:    nextFiles,
 	}
-	return f, newDeployer(f).Deploy(context.Background(), next, nil)
+	return f, newDeployer(f).Deploy(context.Background(), next, "", nil)
 }
 
 // A release that drops an extension the running one carries deploys only where
@@ -95,7 +95,7 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 			f.files = map[string]map[string]string{running: {ExtensionLock: lockOf("example.alpha")}, next: {ExtensionLock: lockOf("example.alpha")}}
 			c.arrange(f)
 
-			err := newDeployer(f).Deploy(context.Background(), next, nil)
+			err := newDeployer(f).Deploy(context.Background(), next, "", nil)
 
 			if c.deploys != (err == nil && f.handed != nil) {
 				t.Fatalf("handed over %v: %v", f.handed, err)

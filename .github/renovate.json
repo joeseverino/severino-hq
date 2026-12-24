@@ -11,6 +11,7 @@
   "ignorePaths": ["**/node_modules/**", "**/tests/**"],
   "schedule": ["* * * * 1"],
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "prConcurrentLimit": 3,
   "labels": ["dependencies"],
   "automerge": false,

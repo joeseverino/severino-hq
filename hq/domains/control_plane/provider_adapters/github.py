@@ -159,9 +159,11 @@ class GitHubPullRequestSpec(ProviderModel):
 
 
 class GitHubMergeStatus(ProviderModel):
-    """What a merge reports: the commit it made, or why GitHub refused it."""
+    """What a merge reports: the commit it made and the one it was made onto,
+    "" where GitHub did not say, or why GitHub refused it."""
 
     merge_sha: str = ""
+    onto: str = ""
     refused: GitHubMergeRefusal | None = None
 
 

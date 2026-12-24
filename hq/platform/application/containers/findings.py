@@ -44,7 +44,7 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
-lazy from ..app_update_approval import also_released, also_said, releases_of
+lazy from ..app_update_approval import beside_said, releasing
 lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..instances import instances
@@ -167,8 +167,8 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     # words it; while its run is under way, the run's own standing says it.
     lines = state.lines
     asked = lines is not None and (state.flow.at_work or lines.failed)
-    # The row holds the press, so it names the other apps that press releases too.
-    also = also_said(releases_of(also_released(tuple(running)))) if state.offered is not None else ""
+    # The row holds the press, so it says what else that press releases too.
+    also = beside_said(releasing(tuple(running))) if state.offered is not None else ""
     said = (
         prose(_way_said(state), ended(capfirst(also)))
         if asked and state.working is None

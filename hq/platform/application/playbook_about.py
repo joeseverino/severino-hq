@@ -29,6 +29,7 @@ from .tables import Fact
 from .tone import Tone
 lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
+lazy from .app_update_approval import carried_said, reach_fact
 lazy from .approval_review import ChangePreview
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
@@ -180,7 +181,8 @@ def run_preview(manifest: AdoptedProcedure, held: ApprovalRequest) -> ChangePrev
         "correlation": str(held.payload.get("correlation") or ""),
     }
     rows = (*changed_words({}, {"playbook": title, str(MACHINES.title): hosts}), *leads, *changed_words({}, pins))
-    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads)
+    facts = tuple(reach_fact(*said) for said in carried_said(held.baseline.get("commits") or {}))
+    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts)
 
 
 def run_said(manifest: AdoptedProcedure, held: ApprovalRequest) -> str:

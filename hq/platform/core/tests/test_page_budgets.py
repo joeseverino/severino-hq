@@ -1,27 +1,54 @@
 """What a page costs over the bench estate: the same at any size, and nothing derived twice."""
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import closing
 from datetime import timedelta
+from functools import partial
 from http import HTTPStatus
 from itertools import count
+from typing import Any
+from uuid import UUID
 
+from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings, tag
 
-from hq.domains.control_plane.models import ProviderConnection
-from hq.platform.application import readings
+from hq.domains.analytics.models import RumDaily
+from hq.domains.control_plane.models import InboundEvent, ProviderConnection, WorkflowInstance
+from hq.platform.application import inbound_testing, readings
 from hq.platform.application.cadence import ask
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.findings import rules, rules_testing
+from hq.platform.application.github_estate import repositories
+from hq.platform.application.resources import list_resource, resource_registry
+from hq.platform.application.security import web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs, seeds
 from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.bench_requests import pages
+from hq.platform.core.database import optimize
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.models import ServerError
+from hq.platform.core.models import AuditLog, ServerError
 
-from .estate_sizes import SMALL, at_both_sizes
+from .estate_sizes import SMALL, at_both_sizes, long_ago, steps_by
+
+# What only accrues, as it stands once it is done with, and how much of each is laid behind the
+# estate: enough that reading one whole, a step a row at the least, is told from what a page moves.
+HISTORY_ROWS = 2000
+HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]]], ...] = (
+    (InboundEvent.objects.all, lambda _row, name: {"delivery_id": name}),
+    (
+        AuditLog.objects.all,
+        lambda row, name: {
+            "object_id": name,
+            "connection": ProviderConnection.objects.values_list("connection_ref", flat=True)[0],
+            "metadata": {**row.metadata, "trace": name},
+        },
+    ),
+    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
+    (RumDaily.objects.all, lambda _row, _name: {}),
+)
 
 
 class _Numbered(RuntimeError):
@@ -40,6 +67,7 @@ STORED_PAGES = (
     "action_items",
     "control_plane:findings",
     "control_plane:topology",
+    "control_plane:list",
     "control_plane:tailnet",
     "control_plane:machine",
     "control_plane:detail",
@@ -151,6 +179,9 @@ class StoredPageBudgetTests(TestCase):
 class DerivedOnceTests(TestCase):
     """What changes nothing the estate is derived from derives none of it again."""
 
+    # A failure names every statement that grew.
+    maxDiff = None
+
     @classmethod
     def setUpTestData(cls):
         cls.seeded = seed(SMALL)
@@ -158,6 +189,30 @@ class DerivedOnceTests(TestCase):
     def setUp(self):
         forget()
         self.client.force_login(self.seeded.user)
+
+    def test_what_ended_long_ago_costs_a_page_or_an_agents_read_nothing(self):
+        reads: dict[str, Callable[[], object]] = {
+            url: partial(self.client.get, url, secure=True) for url in page_costs.listed_pages()
+        }
+        reads |= {
+            name: partial(list_resource, name, principal=web_principal(self.seeded.user))
+            for name, spec in resource_registry().items()
+            if spec.listing is not None
+        }
+        with host_only(), frozen():
+            for read in reads.values():
+                read()
+            before = {name: steps_by(read) for name, read in reads.items()}
+            for kept, anew in HISTORY:
+                long_ago(kept(), HISTORY_ROWS, anew)
+            optimize()
+            grown = {
+                (name, sql): taken - before[name][sql]
+                for name, read in reads.items()
+                for sql, taken in steps_by(read).items()
+                if taken - before[name][sql] > HISTORY_ROWS
+            }
+        self.assertEqual(grown, {})
 
     def test_a_heartbeat_a_read_asked_or_a_sign_in_leaves_the_estate_derived_as_it_was(self):
         urls = pages(self.seeded)
@@ -176,6 +231,23 @@ class DerivedOnceTests(TestCase):
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
+
+    def test_a_run_told_of_a_repository_leaves_the_map_as_it_was_and_a_push_or_a_pull_request_draws_it_again(self):
+        urls = pages(self.seeded)
+        repository, commit = next(iter(repositories())), "a" * 40
+        told = (
+            ("workflow_run.in_progress", {"event": "push"}, False),
+            ("push", {"ref": "refs/heads/main"}, True),
+            ("pull_request.opened", {"action": "opened", "number": "4242"}, True),
+        )
+        with host_only(), frozen() as clock:
+            self.client.get(urls["dashboard"])
+            for event, says, drawn in told:
+                clock.shift(timedelta(seconds=1))
+                inbound_testing.told(repository, event, commit, says)
+                with self.subTest(event), counting() as (ran, _served):
+                    self.assertEqual(self.client.get(urls["dashboard"]).status_code, 200)
+                self.assertEqual((ran["estate.findings"], ran["estate.topology"] > 0), (1, drawn))
 
     # A check that raises is logged, not raised, as on a served page.
     @override_settings(SEVERINO_STRICT_PRINT=False)

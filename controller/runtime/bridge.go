@@ -33,6 +33,11 @@ type BridgeError struct{ Message string }
 
 func (e *BridgeError) Error() string { return e.Message }
 
+// BridgeRefusal is a call HQ will not take, however often it is made.
+type BridgeRefusal struct{ BridgeError }
+
+func (e *BridgeRefusal) Unwrap() error { return &e.BridgeError }
+
 // bridgeOrigin is the URL the generated client builds on. The socket decides
 // where a request goes; the name only fills the Host header.
 const bridgeOrigin = "http://hq-bridge"
@@ -88,10 +93,10 @@ func call(ctx context.Context, b *SocketBridge, payload, result any, request sen
 		if !json.Valid(encoded) {
 			// Only a secret that spans the payload's own quotes or braces
 			// strikes JSON apart; such a payload is not sent.
-			return &BridgeError{"bridge payload could not be sent without a secret it holds"}
+			return &BridgeRefusal{BridgeError{"bridge payload could not be sent without a secret it holds"}}
 		}
 		if len(encoded) > MaxBridgeOutput {
-			return &BridgeError{"bridge payload is too large"}
+			return &BridgeRefusal{BridgeError{"bridge payload is too large"}}
 		}
 		body = bytes.NewReader(encoded)
 	}
@@ -161,7 +166,11 @@ func refusal(response *http.Response) error {
 	if json.Unmarshal(raw, &problem) != nil || problem.Detail == "" {
 		problem.Detail = http.StatusText(response.StatusCode)
 	}
-	return &BridgeError{"bridge failed: " + Clip(problem.Detail, VerdictLimit)}
+	said := BridgeError{"bridge failed: " + Clip(problem.Detail, VerdictLimit)}
+	if response.StatusCode < http.StatusInternalServerError {
+		return &BridgeRefusal{said}
+	}
+	return &said
 }
 
 func (b *SocketBridge) Registry(ctx context.Context) (ControllerRegistry, error) {
@@ -194,6 +203,13 @@ func (b *SocketBridge) Claim(ctx context.Context, controllerID string, capabilit
 func (b *SocketBridge) Material(ctx context.Context, resource string) (Material, error) {
 	return fetch[Material](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Material(ctx, &MaterialParams{Resource: resource})
+	})
+}
+
+// Renew extends the lease on an operation this controller claimed.
+func (b *SocketBridge) Renew(ctx context.Context, controllerID, operation string) error {
+	return call(ctx, b, RunProgress{}, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+		return b.client.RenewWithBody(ctx, &RenewParams{ControllerID: controllerID, Operation: operation, LeaseSeconds: ClaimLeaseSeconds}, kind, body)
 	})
 }
 

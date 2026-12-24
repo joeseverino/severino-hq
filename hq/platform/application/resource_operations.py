@@ -51,7 +51,7 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .instance_rows import close_ended
+lazy from .instance_rows import close_ended, reopen
 lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
@@ -340,19 +340,29 @@ CALLED_OFF = {
 RELEASED = {"claimed_by": "", "claimed_at": None, "lease_expires_at": None, "claim_attempt": ""}
 
 
-def end(operation: OperationRequest, state: str, result: dict[str, Any], *, given_back: bool = False) -> None:
+def end(
+    operation: OperationRequest,
+    state: str,
+    result: dict[str, Any],
+    *,
+    given_back: bool = False,
+    lapsed: bool = False,
+) -> None:
     """End ``operation`` in ``state``: the one way an operation ends.
 
-    It ended now, or when its lease ran out. Its one ending row
+    It ended now, or when its lease ran out, where it ``lapsed``. Its ending row
     (``work_ended``), under the binding in force, says how, so its record is
     written past its audit signal. Then its workflow goes on (``follow``) and
     closes where this was its last step, and the next run is rung. A claim
     ``given_back`` is let go whole, so the work reads as never started
-    (``automation_runs.NEVER_STARTED``).
+    (``automation_runs.NEVER_STARTED``); one that ``lapsed`` keeps its claim's
+    name, under which its worker's own report still ends it, as it really did.
     """
 
     now = timezone.now()
-    ended_at = min(now, operation.lease_expires_at or now)
+    ended_at = min(now, operation.lease_expires_at or now) if lapsed else now
+    if operation.completed_at:
+        reopen(operation)
     outcome = result.get(OUTCOME) or {}
     cancelled = outcome.get("ending") == Ending.CANCELLED
     succeeded = state == OperationRequest.State.SUCCEEDED
@@ -368,7 +378,8 @@ def end(operation: OperationRequest, state: str, result: dict[str, Any], *, give
         "routine": routine,
         "completed_at": ended_at,
         "updated_at": now,
-        **(RELEASED if given_back else {"lease_expires_at": None, "claim_attempt": ""}),
+        **(RELEASED if given_back else {"lease_expires_at": None}),
+        **({} if lapsed else {"claim_attempt": ""}),
     }
     OperationRequest.objects.filter(pk=operation.pk).update(**fields)
     for name, value in fields.items():

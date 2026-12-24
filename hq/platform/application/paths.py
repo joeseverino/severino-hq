@@ -24,7 +24,7 @@ lazy from hq.platform.core.network import split_host_port
 
 from .checks import Reading
 from .entity_links import EntityLink, entity_link, kind_label, record_name
-from .facts import Joined, Subject, part_refusals, readings, refusals_about, snapshots_of
+from .facts import Joined, Subject, part_refusals, readings, refusals_about, snapshots_of, stands
 from .infrastructure import enabled_resources
 from .labels import Listed, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
@@ -114,7 +114,7 @@ def _swept(kind: str) -> dict[str, list[_Row]]:
     }
     found: dict[str, list[_Row]] = {}
     for snapshot in snapshots_of(kind):
-        if not snapshot.reachable or not provider.sweeps:
+        if not stands(snapshot) or not provider.sweeps:
             continue
         for record in snapshot.loaded:
             spec = record_spec(kind, record)

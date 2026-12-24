@@ -154,6 +154,26 @@ class AskedAgainTests(Remembering):
             self.assertEqual(asked, ["test.ahead.works"])
             self.assertEqual(derivations._ASKS["test.ahead.fails"], {})
 
+    def test_what_a_moment_alone_moves_is_asked_again_with_all_it_keys_and_a_write_asks_only_its_readers(self):
+        ends = MOMENT + timedelta(minutes=5)
+        with (
+            frozen(MOMENT) as clock,
+            declared("test.ahead.ended", reads=(READING,), compared=True) as (ended_as, _),
+            declared("test.ahead.apart", reads=("projects.Project",)) as (apart_as, _),
+        ):
+            ended = ended_as(lambda: answer_clock.reached(ends))
+            apart = apart_as(lambda: 0)
+            with declared("test.ahead.keyed", reads=(ended,)) as (keyed_as, _):
+                keyed = keyed_as(ended)
+                with projection_scope():
+                    self.assertEqual((keyed(), apart()), (False, 0))
+                with mock.patch.object(derivations, "_ask_once", wraps=derivations._ask_once) as looked:
+                    derive_ahead(written={UpstreamReading._meta.db_table})
+                self.assertNotIn("test.ahead.apart", [call.args[0] for call in looked.call_args_list])
+
+                clock.shift(timedelta(minutes=6))
+                self.assertIn("test.ahead.keyed", derive_ahead(written=set()))
+
     def test_an_answer_that_cannot_be_kept_is_not_derived_in_a_loop(self):
         with declared("test.ahead.unkept", reads=(READING,)) as (register, calls):
             read = register(lambda: (*(lambda: None, _readings())[1:], lambda: None))

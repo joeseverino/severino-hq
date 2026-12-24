@@ -4,7 +4,8 @@ makes, the records its tables hold and the HTML it sends.
 `manage.py page_costs` walks it for perf and for a release's rehearsal on a copy of production's
 data (controller/host/rehearse.go), so the numbers come from the measured release's own code. A
 repeat of a statement is a query the page runs again for another row (N+1), so
-`repeated_queries` grows with the rows a page draws.
+`repeated_queries` grows with the rows a page draws. A page is measured settled: on an ask that
+derives nothing, after another that did not, so what it sent is its own (``cost``).
 
 The walk reads as the active operator who signed in last, through a session of its own that
 records no sign-in, lasts minutes at most, is deleted when the walk ends and is never printed, and
@@ -13,10 +14,12 @@ process walks the listed pages the same way once (``visit_listed``).
 """
 
 import logging
+import re
 import time
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import closing, contextmanager
+from datetime import timedelta
 from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, NamedTuple, override
@@ -25,20 +28,20 @@ lazy from django.conf import settings
 lazy from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY, get_user_model
 lazy from django.db import connection
 lazy from django.test import Client
+lazy from django.utils import timezone
 
-lazy from hq.platform.application.derivations import counting
+lazy from hq.platform.application.derivations import DERIVATIONS, counting, storing
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.role_choices import Role
 lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.core import redirects
+lazy from hq.platform.core import redirects, revisions
 
 logger = logging.getLogger("severino.ahead")
 
-# How long the walk's session could sign a request in, in seconds, were the process to end before
-# it deletes it.
-LASTS = 300
+# How long the walk's session could sign a request in, were the process to end before it deletes it.
+LASTS = timedelta(minutes=5)
 # Why a walk measured nothing, in the document it writes.
 NO_OPERATOR = "no active operator to sign in as"
 SIGNED_OUT = "the walk was answered signed out"
@@ -46,8 +49,10 @@ SIGNED_OUT = "the walk was answered signed out"
 _VOID = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 )
-# The most times a page is asked before its cost is measured (``_warm``).
-WARM_ASKS = 3
+# The most times a page is asked for it to settle (``cost``).
+ASKS = 4
+# The table a statement writes.
+_WRITES = re.compile(r'\s*(?:INSERT|REPLACE|UPDATE|DELETE)\b[^"]*"(\w+)"', re.IGNORECASE)
 # A table body's rows that are no record: a group's heading, and the line held beneath an open row.
 _NOT_RECORDS = frozenset({"row-group", "row-detail"})
 # A group's heading is drawn once for many records, so its markup is the page's, not a record's.
@@ -131,7 +136,8 @@ def _session(user):
     session[SESSION_KEY] = user._meta.pk.value_to_string(user)
     session[BACKEND_SESSION_KEY] = settings.AUTHENTICATION_BACKENDS[0]
     session[HASH_SESSION_KEY] = user.get_session_auth_hash()
-    session.set_expiry(LASTS)
+    # As a moment: a number of seconds would start again at each save.
+    session.set_expiry(timezone.now() + LASTS)
     session["oidc_id_token_expiration"] = session.get_expiry_date().timestamp()
     session.save()
     return session
@@ -146,14 +152,31 @@ class _SignedOut(Exception):
     be a signed-out reader's."""
 
 
-def cost(client: Client, page: str) -> dict[str, int]:
-    """What ``page`` costs once what a first request derives is stored (``_warm``)."""
+def cost(client: Client, page: str) -> dict[str, int | str]:
+    """What ``page`` costs once an ask of it and the one before derived nothing.
 
-    _warm(client, page)
-    response, requests = visits(client, page)
+    An ask that derives cannot stand for it: the derivation's queries are not the page's, and the
+    page finds some of its own reads already made. Nor can the first after it, which has yet to
+    read its stored answers together. A page that does not settle within ``ASKS`` says which
+    derivation kept running (``unsettled``) and what moved it (``moved``)."""
+
+    quiet, again, before = False, ("", ""), _Ask({}, {}, [])
+    # No reader waits on the walk, so what it derives is stored once its turn to write comes.
+    with storing():
+        for _ in range(ASKS):
+            found = revisions.read()
+            with counting() as (ran, _served):
+                response, requests = visits(client, page)
+            if signed_in(response.wsgi_request) is None:
+                raise _SignedOut(page)
+            ask = _Ask(found.counts if found is not None else {}, ran, requests)
+            if ran:
+                again = _kept_running(ask, before)
+            elif quiet:
+                again = ("", "")
+                break
+            quiet, before = not ran, ask
     body = response.getvalue()
-    if signed_in(response.wsgi_request) is None:
-        raise _SignedOut(page)
     rows = data_rows(body.decode("utf-8", errors="replace"))
     return {
         "status": response.status_code,
@@ -162,7 +185,30 @@ def cost(client: Client, page: str) -> dict[str, int]:
         "rows": rows.records,
         "html_bytes": len(body),
         "row_html_bytes": rows.html_bytes,
+        "unsettled": again[0],
+        "moved": again[1],
     }
+
+
+class _Ask(NamedTuple):
+    """One ask of a page: the tables' revisions as it began, what it derived, and each request's statements."""
+
+    revisions: Mapping[str, int]
+    ran: Mapping[str, int]
+    sent: list[Counter[str]]
+
+
+def _kept_running(ask: _Ask, before: _Ask) -> tuple[str, str]:
+    """A derivation ``ask`` ran, and the tables it reads that something other
+    than the page wrote since ``before``: none where it ran on both all the
+    same, which is the release's own fault, an answer it never keeps."""
+
+    wrote = {found[1] for sent in before.sent for sql in sent if (found := _WRITES.match(sql))}
+    written = {name for name, count in ask.revisions.items() if count != before.revisions.get(name)} - wrote
+    moved = {name: ", ".join(sorted(filter(DERIVATIONS[name].reads_table, written))) for name in ask.ran}
+    unkept = next((name for name in ask.ran if name in before.ran and not moved[name]), "")
+    first = next(iter(ask.ran))
+    return (unkept, "") if unkept else (first, moved[first] or "the clock")
 
 
 def visits(client: Client, page: str) -> tuple[Any, list[Counter[str]]]:
@@ -207,21 +253,6 @@ def repeats(sent: Counter[str]) -> Counter[str]:
     the first: the one definition of a repeat, which the release record and the page budgets read."""
 
     return Counter({sql: times - 1 for sql, times in sent.items() if times > 1})
-
-
-def _warm(client: Client, page: str) -> None:
-    """Ask ``page`` until a request derives nothing, or no less than the one
-    before it, at most ``WARM_ASKS`` times. A request stores what it derived
-    only while the write lock is free (``derivations._keep``), and a walk beside
-    a live process that holds it would otherwise measure the page cold."""
-
-    last = None
-    for _ in range(WARM_ASKS):
-        with counting() as (ran, _served):
-            visits(client, page)
-        if not ran or (last is not None and ran.total() >= last):
-            return
-        last = ran.total()
 
 
 class Rows(NamedTuple):

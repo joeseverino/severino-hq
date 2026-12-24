@@ -333,13 +333,16 @@ process starts in, which `lazily()` replaces. The module budgets in
 turn over the same data: `hq.platform.core.bench.seed`, a few years of one
 operator's records. `manage.py page_costs` prints a page's queries, how many
 repeat a statement already sent in the request whatever its values, its rows
-and its size, with no browser. An empty database hides every cost that grows
+and its size, with no browser. It counts an ask that derives nothing, after
+another that did not; a page that never settles within `page_costs.ASKS` says
+which derivation kept running and what moved it, or that nothing did, so the
+release never keeps its answer. An empty database hides every cost that grows
 with rows. Timings move with the machine and query counts do not, so read the
 counts first.
 
 `pages` in `hq/platform/core/bench_requests.py` reads the pages to hold from
 the URL configuration. A route with arguments is asked for with the seeded
-record `SAMPLES` names for it, and one with no sample is left out.
+record `SAMPLES` names for it, and one with no sample fails.
 
 ### A page while HQ writes
 
@@ -590,8 +593,8 @@ comes before its commit is visible. It then reads SQLite's
 `PRAGMA data_version`, which moves when any other connection commits, and
 the revisions' sum, which moves with its own duties' writes too. Once either
 moves, the thread reads the table revisions and finds the
-tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
-no longer stands. Only then does it tell the pages open on HQ which read sets
+tables written since its last pass. `derive_ahead` looks at the remembered
+questions that read one, and asks again whatever no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
@@ -1383,8 +1386,10 @@ already leased rather than a second one. A claimed run's answer carries its
 of the logins its machines (`LoginsInput`); a claim of other work
 carries none.
 
-Long work keeps its lease through `renew`, which only the claimant may call and
-only before the lease runs out. A run's renewal also carries its tasks so far
+Long work keeps its lease through `renew`, which only the claimant may call. A
+lease (`LEASE_SECONDS`) is longer than the longest restart a deploy allows, and
+a worker HQ does not answer goes on with its work, tries the renewal again and
+sends its report until HQ answers, so a restart of HQ stops no run. A run's renewal also carries its tasks so far
 (`RunProgress`), each a `RunEvent` that reads `started` while its task is under
 way and then how it ended; they replace what the run's result held of them,
 so a renewal sent twice holds the same, and one that carries none keeps them.
@@ -1394,14 +1399,17 @@ the run's page draws it as it changes, as AWX streams ansible-runner's events
 into a job's rows. It answers `continue: false` once the asker is
 held by the pause or a block (the lease is still extended, so the worker has
 time to stop and report) or the operation was cancelled. A run whose lease
-lapses may have changed machines. So the next claim, or the next ask for a
+lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
 run (`controller.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
 its playbook's `retry` is `safe`. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
-(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. A run's report
+(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. Its own
+worker's report may still come, from the worker or from its journal once the
+host starts it again (`controller.waiting_profiles`): the run then reads as it
+really ended, and the audit log keeps both. A run's report
 writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
@@ -2289,6 +2297,16 @@ applied there, with its release, and what restarting it interrupts, and the row 
 apps after the move. A held request is bound to them: one merged on GitHub
 after it was asked stales it.
 
+A commit that edits an app without moving its pin is applied the same way, so
+each of those requests, and a run of the playbook asked for by itself, is also
+bound to every commit the release applies (`app_releases.carried_by`): for each
+app the machine's last pull names, those that changed its directory since the
+revision that machine last released it at, by the parents in the default
+branch's `history`, the newest `HISTORY_KEPT` commits HQ reads with the Compose
+part. The card links each by its subject. The hardening Fix's approval is bound to them
+too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
+one older than that history, the card says the app's commits are unknown.
+
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
 the repository's Compose service that runs it declares `build:` (the record's
@@ -2300,9 +2318,8 @@ app's change, a Dockerfile or a lock file moving no image
 (`github_compose.go`'s `appChanges`), so an open pull request that changes
 what it is built from is Approve, and what it brings is never called clean,
 since no scan reads a build's inputs. Once merged, it is Apply while its
-machine last released it at a revision outside the record's `builds` for
-the app: the commits from the newest that changed its directory to the head,
-exact because the default branch takes squash merges alone. That revision is
+directory was changed by a commit of the record's `history` since the revision its
+machine last released it at (`app_releases.commits_since`). That revision is
 the `revision` of the newest run that succeeded on the machine whose
 `apps.pull` reading has a record of the app with `result` "ok"
 (`app_update_approval.applied_at`).
@@ -2325,6 +2342,9 @@ Its security properties:
   are its record's, and the apply's playbook, revision and machines are held
   under the merge's own id by its instance. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
+- The merge reports the commit it was made onto. Where that brings a released
+  app a commit the approval did not name, or GitHub did not say it, nothing is
+  applied: the update says so, and its Apply is a new approval that names it.
 - Each runs as the approver and never exceeds them. Each step is asked as
   the requester of the one before, keyed to its approval
   (`attribution.own_operation` rebinds an operation only to its own
@@ -2534,7 +2554,7 @@ fetches nothing. Renovate's ansible-galaxy manager moves each pin, and the
 smoke holds what is installed to the file.
 What Ansible loads from beside a playbook or inside a role, no setting turns
 off, so a scan reports each such directory. While it runs the worker renews
-the lease and stops when HQ answers stop or a renewal fails, and
+the lease and stops when HQ answers stop, never for want of an answer, and
 ansible-runner's own job timeout ends it at the playbook's `timeout_seconds`.
 Each task's start on a machine (`runner_on_start`), each pass of a task that
 polls with `until:` and goes again (`runner_retry`), and its outcome reach HQ

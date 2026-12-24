@@ -51,7 +51,11 @@ class Tally:
 
         if self.vulnerable:
             return Phrase(counted(self.vulnerable, "container"), self.vulnerable_tone)
-        return Phrase(self.unfixed_said, Tone.NEUTRAL) if self.unfixed else Phrase("None serious", Tone.GOOD)
+        if self.unfixed:
+            return Phrase(self.unfixed_said, Tone.NEUTRAL)
+        if not self.checkable:
+            return Phrase("Not checked")
+        return Phrase("None serious", "" if self.unchecked else Tone.GOOD)
 
     @property
     def unfixed_said(self) -> str:
@@ -108,7 +112,7 @@ def tally(found: list[Container]) -> Tally:
         update_unknown=pulled.count(UPDATE_UNKNOWN),
         pinned=sum(1 for item in found if item.standing.pinned),
         pulled=len(pulled),
-        checkable=sum(1 for item in found if item.standing.checkable),
+        checkable=sum(1 for item in found if item.standing.checkable and not item.standing.unrated),
     )
 
 

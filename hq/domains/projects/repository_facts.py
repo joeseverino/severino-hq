@@ -70,9 +70,7 @@ def standing_facts(repo: Repository) -> tuple[Fact, ...]:
         Fact(
             "Security",
             repo.alerts_said,
-            (dotted(*repo.severities) if repo.severities else "No open alerts.")
-            if repo.alerts
-            else "GitHub does not offer security alerts for this repository's plan.",
+            repo.alerts_detail,
             url=repo.alerts_url if repo.alerts else "",
             icon="shield",
         ),
@@ -128,7 +126,7 @@ def _changes(repo: Repository) -> Fact | None:
 
     label, rules = f"Changes to {repo.default_branch}", repo.rules
     if not rules:
-        return Fact(label, "Not on this plan") if "branch_rules" in repo.refused else None
+        return Fact(label, "Not on this plan") if "branch_rules" in repo.unoffered else None
     checks, left_out = rules.get("required_checks", ()), repo.unrequired_checks
     said = "No ruleset"
     if repo.ruled:

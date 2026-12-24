@@ -15,19 +15,24 @@ from typing import Any, Final
 from django.conf import settings
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.provider_spec import written_as_is
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     controller_action_policy,
     enabled_controller_actions,
     spec_withheld,
 )
+from hq.platform.core.network import host_of
 
 from .adoption import manages_through, observes_only, write_gap
 from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
 from .projection import read_once
+from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
+lazy from .hq_self import hq_hostnames
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .resource_operations import supervision
 
@@ -106,6 +111,53 @@ OF_ITS_SOURCE = Need(
 )
 
 
+def _persons_words_kept(each: Declaration) -> Reading:
+    held = each.was.spec if each.was is not None and each.was.kind == each.kind else {}
+    for name in written_as_is(PROVIDERS[each.kind].spec_type):
+        if (each.spec.get(name) or "") != (held.get(name) or ""):
+            return Reading.unmet(details={"field": name})
+    return Reading.met()
+
+
+# What a program reads as its own directives is a person's to write.
+PERSONS_WORDS = Need(
+    "a-persons-words",
+    _persons_words_kept,
+    "Only a signed-in person changes text HQ writes into a configuration as it stands. "
+    "Leave that field out to keep what is there",
+)
+
+
+def _own_names_lead(kind: str, spec: Mapping[str, Any], enabled: bool) -> tuple[Any, ...] | None:
+    """Where a declaration sends the names HQ and its sign-in are reached at,
+    a wildcard's too, or None where it answers for neither."""
+
+    provider = PROVIDERS[kind]
+    if provider.origin is None or provider.hostnames is None:
+        return None
+    own = {*hq_hostnames(), normalized_hostname(host_of(settings.OIDC_ISSUER))} - {""}
+    names = tuple(map(normalized_hostname, provider.hostnames(dict(spec))))
+    if not any(name in names or any(each[:2] == "*." and name.endswith(each[1:]) for each in names) for name in own):
+        return None
+    fields = provider.spec_type.model_fields
+    return kind, enabled, [spec.get(name, fields[name].default) for name in provider.leads_by or fields]
+
+
+def _own_names_stay(each: Declaration) -> bool:
+    was = each.was
+    before = None if was is None else _own_names_lead(was.kind, was.spec, was.enabled)
+    return before == (None if each.gone else _own_names_lead(each.kind, each.spec, each.enabled))
+
+
+# Whoever moves one of these names receives every session and sign-in sent to it.
+OWN_NAMES = Need(
+    "own-names",
+    _own_names_stay,
+    "Only a signed-in person changes where HQ's own address or its sign-in's goes, or who it lets in. "
+    "The record's other settings are yours to change",
+)
+
+
 @cache
 def acting(verb: str) -> tuple[Need, ...]:
     """What a record must meet for HQ to be asked for ``verb`` of it.
@@ -142,8 +194,10 @@ def forgotten(record) -> bool:
 REMOVABLE = (replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),)
 
 
-def declaring(each: Declaration) -> tuple[Need, ...]:
-    """What ``each`` must meet to be written: one HQ would act on, saved
-    switched on, needs what acting on it does."""
+def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:
+    """What ``each`` must meet for ``author`` to write it, None for a press
+    drawn before anyone asks: one HQ would act on, saved switched on, needs
+    what acting on it does."""
 
-    return (OF_ITS_SOURCE, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))
+    own = () if author is None or is_interactive(author) else (PERSONS_WORDS, OWN_NAMES)
+    return (OF_ITS_SOURCE, *own, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))

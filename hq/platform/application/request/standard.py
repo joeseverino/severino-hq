@@ -16,7 +16,9 @@ from django.utils import timezone
 from django.utils.csp import CSP
 
 from hq.domains.control_plane.names import is_hostname
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD
 from hq.domains.control_plane.provider_adapters.npm import DEFINITION as NPM_HOST, FORWARDING_HEADERS
+from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
 lazy from hq.domains.control_plane.providers import operator_label
@@ -24,7 +26,7 @@ lazy from hq.domains.control_plane.providers import operator_label
 from .. import tailnet
 from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
-from ..freshness import PAGE_VISIT, freshness
+from ..freshness import OUT_OF_DATE, PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
 from ..posture import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
 from ..standards import Measurement, measure
@@ -76,6 +78,8 @@ class RequestFacts:
     secure: bool = False
     # What public DNS answers for the name in ``host``, from the zones HQ reads.
     public_answers: tuple[str, ...] = ()
+    # Whether HQ read every record of the domain it is in, so no answer there means none.
+    name_read: bool = True
     # Who handed it to HQ, and which of them HQ trusts: decided once, read here.
     forwarding: Forwarding = field(default_factory=Forwarding)
     # The tailnet as swept, read once for every question asked of it.
@@ -151,6 +155,12 @@ class RequestFacts:
         observed = self.tailnet_observed_at
         return not freshness(PAGE_VISIT, observed).due
 
+    @property
+    def tailnet_lapsed(self) -> bool:
+        """Whether the tailnet was last read too long ago to judge by."""
+
+        return freshness(TAILNET_KIND, self.tailnet_observed_at).stale
+
 
 def measure_request(facts: RequestFacts) -> Measurement:
     """``facts`` against the request standard."""
@@ -159,6 +169,9 @@ def measure_request(facts: RequestFacts) -> Measurement:
 
 
 # ----- The checks -----------------------------------------------------------------
+
+
+_TAILNET_LAPSED = Reading.unavailable(OUT_OF_DATE, detail="HQ last read the tailnet too long ago to say.")
 
 
 def _name(facts: RequestFacts) -> Reading:
@@ -171,6 +184,8 @@ def _name(facts: RequestFacts) -> Reading:
         return Reading.unmet(
             f"{host} resolves to {', '.join(facts.public_answers)}", detail="A public DNS record exists for this name."
         )
+    if not facts.name_read:
+        return Reading.unavailable(evidence=host, detail="HQ has not read the public DNS of this name's domain.")
     return Reading.met(host, detail="No public DNS record exists for this name in any domain HQ reads.")
 
 
@@ -215,6 +230,8 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
             evidence=f"port {port}",
             detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
         )
+    if facts.tailnet_lapsed:
+        return _TAILNET_LAPSED
     known = facts.known
     verdict = tailnet.may_reach(source.key, target.key, port, known)
     owners = tailnet.alias_owners(known)
@@ -262,6 +279,8 @@ def _device(facts: RequestFacts) -> Reading:
         return Reading.unavailable(detail="The last tailnet read has no device at this address.")
     if device is None:
         return Reading.unmet(detail="No device on the tailnet has this address.")
+    if facts.tailnet_lapsed:
+        return _TAILNET_LAPSED
     named = facts.named(device)
     if device.authorized is None:
         return Reading.unavailable(evidence=named, detail=f"HQ has not read whether {named} has been approved.")
@@ -301,6 +320,8 @@ def _lock(facts: RequestFacts) -> Reading:
         )
     if not lock.get("enabled"):
         return Reading.unavailable("Lock off", detail="Tailnet lock is off, so node keys are not signed.")
+    if facts.tailnet_lapsed:
+        return _TAILNET_LAPSED
     return Reading.met(
         dotted("Signed", counted(len(lock.get("signers") or ()), "signing key", "signing keys")),
         detail=f"Tailnet lock is on and {facts.named(device)}'s node key has a valid signature.",
@@ -639,6 +660,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "",
         None,
         unmet="The name is in public DNS",
+        tools=DNS_RECORD.connection_providers,
         hop="dns",
         boundary="Exposure",
         mechanism="Public DNS records",
@@ -896,6 +918,7 @@ def _example(record: Mapping[str, Any]) -> RequestFacts:
     return RequestFacts(
         request=SimpleNamespace(META=dict(record["meta"])),
         public_answers=tuple(record.get("public_answers", ())),
+        name_read=record.get("name_read", True),
         address=record["address"],
         channel=_CHANNELS[record["channel"]],
         identity=Identity(**record["identity"]),
@@ -943,6 +966,12 @@ EXAMPLES = Examples(
         {**KEPT, "lock": {"enabled": False}},
         # HQ's own machine not placed, so the observer is no evidence about it.
         {**KEPT, "placed": False},
+        # A name in no domain HQ reads, on a tailnet it read too long ago.
+        {
+            **KEPT,
+            "name_read": False,
+            "devices": {name: {**fields, "observed_at": _LONG_AGO} for name, fields in KEPT["devices"].items()},
+        },
         # An old reading from before this device joined.
         {
             **KEPT,

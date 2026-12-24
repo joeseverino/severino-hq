@@ -60,8 +60,8 @@ func (r *Registry) portainerEnvironmentReading(ctx context.Context) ([]runtime.P
 // before failing, with the failure.
 type portainerBuild[T any] func(context.Context, portainerSite) ([]T, error)
 
-// portainerEach reads every reachable environment. One that cannot be read is
-// that machine refused; every environment refusing is that connection refused.
+// portainerEach reads every environment. One that cannot be read, or that
+// Portainer cannot reach, is that machine refused; every environment refusing is that connection refused.
 func portainerEach[T any](r *Registry, what string, build portainerBuild[T]) func(context.Context) ([]T, error) {
 	return func(ctx context.Context) ([]T, error) {
 		local := r.controllerID()
@@ -70,8 +70,10 @@ func portainerEach[T any](r *Registry, what string, build portainerBuild[T]) fun
 			if err != nil {
 				return nil, err
 			}
-			reachable := slices.DeleteFunc(slices.Clone(environments), func(item PortainerEnvironment) bool { return !item.Reachable })
-			return gather(reachable, "", func(item PortainerEnvironment) ([]T, error) {
+			return gather(environments, "", func(item PortainerEnvironment) ([]T, error) {
+				if !item.Reachable {
+					return nil, &ProviderError{Message: "Portainer cannot reach this machine", Failure: runtime.FailureClassNetwork}
+				}
 				records, err := build(ctx, portainerSite{ConnectionRef: ref, EnvironmentID: item.ID, Host: machineName(item, local), HostAddress: item.Address})
 				if err != nil {
 					err = readRefused(err, what, portainerNeeds)

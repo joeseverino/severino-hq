@@ -312,9 +312,14 @@ class MachineIndex:
 
     by_name: Mapping[str, Machine]
     by_address: Mapping[str, Machine]
-    by_device: Mapping[str, Machine]
     # The machine HQ runs on, where an address names one.
     own: Machine | None
+
+    @property
+    def by_device(self) -> Mapping[str, Machine]:
+        """Each machine by its tailnet device's key, read only for what holds one."""
+
+        return _by_device()
 
     def named(self, name: Any) -> Machine | None:
         """The machine called this in any letter case: by its name, else by an
@@ -351,9 +356,14 @@ def machine_index() -> MachineIndex:
     return MachineIndex(
         by_name,
         by_address,
-        {key: found for key, device in devices().items() if (found := by_name.get(device.label.lower()))},
         next((item for item in catalog if item.runs_hq), None),
     )
+
+
+@projected
+def _by_device() -> Mapping[str, Machine]:
+    by_name = machine_index().by_name
+    return {key: found for key, device in devices().items() if (found := by_name.get(device.label.lower()))}
 
 
 def machine(name: str) -> Machine | None:

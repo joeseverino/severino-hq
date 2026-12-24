@@ -70,6 +70,7 @@ from hq.platform.application.security import CONTROLLER_INTERFACE, Principal, in
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
 from hq.platform.core import bindings
+from hq.platform.core.lapses import LEASE_SECONDS
 from hq_bridge.protocol import MAX_BODY_BYTES
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 
@@ -78,8 +79,6 @@ logger = logging.getLogger("severino.bridge")
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
 
-# How long a claim leases its work when the controller names no length.
-LEASE_SECONDS = 300
 type LeaseSeconds = Annotated[
     int,
     Field(

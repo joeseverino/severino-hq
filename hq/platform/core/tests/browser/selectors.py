@@ -322,8 +322,6 @@ _DECLARED = {
     "ask_why": _S("[data-ask-why]", "partials/_ask.html"),
     # Words said to a reader and never drawn: cadence.css's one rule for them.
     "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
-    # The flow of sibling sections or cards (layout.css).
-    "flow": _S(".section-flow", "layout", optional=True),
     # One fact of a band, and the label that names its value.
     "band_fact": _S(".facts-band > .fact", "facts"),
     "band_label": _S(".fact-label", "facts"),
@@ -340,7 +338,6 @@ _DECLARED = {
     # that says it opens a dialog and names it, the platform's own invoker,
     # and a queue row, once its panel is drawn (what raised it,
     # static/js/app.js).
-    "dialog": _S('dialog.modal[id^="modal-"]', "partials/_modal.html", optional=True),
     "dialog_opener": _S(
         '[data-modal-open="{id}"], [aria-haspopup="dialog"][aria-controls="modal-{id}"],'
         ' [command="show-modal"][commandfor="modal-{id}"], :root:has(#modal-{id}.origin-panel) [data-origin]',

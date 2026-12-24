@@ -172,6 +172,8 @@ SUPPORT = (
 )
 # The one container whose image its host builds.
 BUILT = "thumbnailer"
+# The commit of the apps repository its machine last applied.
+APPLY_REVISION = hexed("applied", "homelab", length=40)
 # Every container: name, port, image.
 CONTAINERS = (*((c, p, i) for _h, c, p, i in SERVICES), *SUPPORT)
 # What the edge machine runs behind its proxy, and the proxy: name, ports, image.
