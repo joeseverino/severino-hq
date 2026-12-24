@@ -60,6 +60,8 @@ BESIDE_STALE = "applying-beside-stale"
 APPLY_QUEUED = "apply-queued"
 # Applied, its containers not read since, so its Health check waits on that read.
 APPLIED_UNREAD = "applied-unread"
+# Every app released and running its release, and the pull's unit failed at a step after them.
+UNIT_FAILED = "unit-failed"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4"
@@ -226,7 +228,8 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
             automation.pressed(APPROVE, asked, person=person, key="example-approve")
             run = merge_made(merged, clock.shift) if ended != MERGING else None
             if run is not None and ended != APPLY_QUEUED:
-                finished = REFUSED if failed else automation.released(app, merged, image)
+                unit = "exit-code" if ended == UNIT_FAILED else "success"
+                finished = REFUSED if failed else automation.released(app, merged, image, unit=unit)
                 site = "" if ended == MERGED_SINCE else HQ
                 applied(run, None if ended in _UNDER_WAY else finished, clock.shift, site=site)
         if ended != APPLIED_UNREAD:
@@ -234,7 +237,7 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
         # GitHub's events make the read that holds the merge long before an apply ends.
         if run is not None and (built or ended != APPLYING):
             _merged_on_main(update, merged)
-        if ended == APPLIED and not built:
+        if ended in (APPLIED, UNIT_FAILED) and not built:
             # Read after its apply, the container runs what the pull request pins.
             docker.recreated(app, image)
             _opened_by_last_run(update)

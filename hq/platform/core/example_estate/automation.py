@@ -1404,9 +1404,10 @@ def started(run: OperationRequest, events: Events) -> None:
     run.refresh_from_db()
 
 
-def released(app: str, revision: str, image: str = "") -> Ended:
+def released(app: str, revision: str, image: str = "", *, unit: str = "success") -> Ended:
     """The applier's pull of ``revision`` that released ``app`` alone, on
-    ``image`` where a registry publishes it, each other app left as it ran."""
+    ``image`` where a registry publishes it, each other app left as it ran,
+    its unit ended as ``unit``."""
 
     moved = {"changed": True, **({"image": image} if image else {})}
     return Ended(
@@ -1414,7 +1415,7 @@ def released(app: str, revision: str, image: str = "") -> Ended:
         events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
         readings={
             "apps.pull": [{**each, **(moved if each["project"] == app else {"changed": False})} for each in RELEASES],
-            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True}],
+            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True, "unit_result": unit}],
         },
     )
 

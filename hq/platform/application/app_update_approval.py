@@ -94,6 +94,7 @@ lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
 lazy from .quoted import Quoted
+lazy from .run_evidence import stated
 lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
@@ -283,8 +284,9 @@ def beside_said(bound: Mapping[str, Any]) -> str:
     """What a press moves beside its app, as it is ``bound`` (``releasing``), in its one line; "" for nothing."""
 
     also = f"also releases {get_text_list(list(bound['also']), 'and')}" if bound.get("also") else ""
-    commits = (lower_first(f"{label} {answer.short}") for label, answer in carried_said(bound.get("commits") or {}))
-    return str(dotted(also, *commits))
+    carried = bound.get("commits") or {}
+    commits = (lower_first(f"{label} {answer.short}") for label, answer in carried_said(carried) if label != UNKNOWN)
+    return str(dotted(also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
 
 
 def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None) -> tuple[tuple[str, Answer], ...]:
@@ -673,12 +675,13 @@ def after_apply(run: OperationRequest) -> dict[str, Any]:
     may have moved, so its health check says now what it left them as."""
 
     if run.completed_at is None:
-        return deployments.asked(run, "in_progress")
+        return deployments.asked(run)
     cadence.ask(reads=CONTAINER_CHANGED)
     # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
     try:
         with transaction.atomic():
-            return deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
+            succeeded = run.state == OperationRequest.State.SUCCEEDED
+            return deployments.asked(run, pulls_applied(stated(run.result or {})) if succeeded else ())
     except PolicyError as refused:
         return {REFUSAL: str(refused)}
 
@@ -865,8 +868,10 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
     receipt = read_as(PullReceipt, record)
     if receipt is None:
         said, tone = Unreadable("not a pull receipt").words, Tone.NEUTRAL
-    elif receipt.ok:
+    elif receipt.applied:
         return Stated(title, "Applied", Tone.GOOD, "")
+    elif receipt.ok:
+        said, tone = f"Apps released, unit failed: {receipt.unit_result}", Tone.SERIOUS
     elif receipt.last_attempt == receipt.revision:
         said, tone = "Not every app released", Tone.SERIOUS
     else:
@@ -883,19 +888,22 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
 RECEIPT_KIND = StatedKind("Pull", _receipt)
 
 
-def pull_applied(stated: Iterable[StatedReading]) -> bool:
-    """Whether a run's readings say every machine's pull applied the revision it asked."""
+def pulls_applied(readings: Iterable[StatedReading]) -> frozenset[str]:
+    """The machines whose pull a run's readings say applied the revision it asked."""
 
     receipts = [
-        read_as(PullReceipt, record) for each in stated if each["kind"] == RECEIPT for record in each["records"]
+        (each["host"], read_as(PullReceipt, record))
+        for each in readings
+        if each["kind"] == RECEIPT
+        for record in each["records"]
     ]
-    return bool(receipts) and all(receipt is not None and receipt.ok for receipt in receipts)
+    return frozenset(host for host, receipt in receipts if receipt is not None and receipt.applied)
 
 
 def applied_at(machine: str, app: str) -> str:
     """The revision ``machine`` last released ``app`` at: that of the newest
-    run that succeeded there whose ``apps.pull`` reading has the app
-    released, or "" where none has."""
+    run there whose ``apps.pull`` reading has the app released, however the
+    run ended, or "" where none has."""
 
     released = _pulls().released
     return released.get((normalized_hostname(machine), app), "")
@@ -910,14 +918,12 @@ def _pulls() -> Pulls:
     ).order_by("-created_at")
     released: dict[tuple[str, str], str] = {}
     apps: dict[str, frozenset[str]] = {}
-    for run in runs.only("input", "result", "state").iterator():
+    for run in runs.only("input", "result").iterator():
         revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
         for host, readings in (run.result["stated"]["readings"] or {}).items():
             pulled = [release for each in (readings or {}).get(PULLED) or () if (release := read_as(AppRelease, each))]
             if pulled:
                 apps.setdefault(host, frozenset(release.project for release in pulled))
-            if run.state != OperationRequest.State.SUCCEEDED:
-                continue
             for release in pulled:
                 if release.result == RELEASED:
                     released.setdefault((host, release.project), revision)

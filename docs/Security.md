@@ -287,7 +287,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   and every change to a resource or credential are kept indefinitely. The
   same job deletes an automation proposal past that window unless it is the
   newest or the one adopted now; each adopted
-  catalog is kept, so the history of what HQ ran from stays whole.
+  catalog is kept, so the history of what HQ ran from stays whole. It deletes
+  the routine jobs and runs themselves too, except the newest of each kind and
+  any that a workflow, an approval, a scan result or a kept audit row names.
 - The audit log is append-only by SQLite's own rule
   (`hq/platform/core/append_only.py`). Three triggers refuse an UPDATE or
   DELETE of an audit row, and an INSERT that would replace one (SQLite's

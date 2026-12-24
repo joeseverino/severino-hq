@@ -36,6 +36,7 @@ from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourcePropo
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.platform.core.audit import say_on_delete
+lazy from hq.platform.core.database import delete_by_rows
 
 from . import automation_sources
 from .answer_fields import CallMessage
@@ -984,12 +985,7 @@ def prune_proposals() -> int:
     adopted = AdoptedCatalog.objects.values_list("proposal_id", flat=True).first()
     keep = [kept for kept in (newest, adopted) if kept is not None]
     stale = SourceProposal.objects.filter(created_at__lt=cutoff).exclude(pk__in=keep)
-    deleted = 0
-    for proposal in stale.iterator():
-        with transaction.atomic():
-            proposal.delete()
-        deleted += 1
-    return deleted
+    return delete_by_rows(stale)[SourceProposal._meta.label]
 
 
 def capability_specs() -> tuple[CapabilitySpec, ...]:

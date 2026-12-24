@@ -70,6 +70,8 @@ class ControlPlaneConfig(AppConfig):
             ),
             connection=lambda operation: _resource_connection(operation.resource),
             subject=lambda operation: Reference(Kind.RESOURCE, operation.resource.key),
+            # HQ's own upkeep, once ended, only ever goes (``host_work.prune_audit``).
+            unrecorded=lambda operation: operation.routine,
         )
         # An operator's choice that a record stays unmanaged, and its reversal.
         register_audit(NotManaged, "Not managed")

@@ -22,8 +22,6 @@ from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import OuterRef, Subquery
-
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
@@ -673,8 +671,9 @@ def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None]]:
     apply that ended before it started, which can be asked for again."""
 
     at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
-    newest = at_heads.filter(resource=OuterRef("resource")).order_by("-instance__opened_at", "-created_at")
-    found = at_heads.filter(pk=Subquery(newest.values("pk")[:1])).select_related("resource", "approval")
+    # In that order the last of each playbook's is its newest.
+    newest = dict(at_heads.order_by("instance__opened_at", "created_at").values_list("resource", "pk"))
+    found = OperationRequest.objects.filter(pk__in=newest.values()).select_related("resource", "approval")
     asked = {applying(each): each for each in found}
     applies = (
         OperationRequest.objects.exclude(NEVER_STARTED)

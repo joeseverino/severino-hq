@@ -639,7 +639,12 @@ class OperationRequest(TimestampedModel):
     # The time through a workflow it is work of, null for none. HQ writes it,
     # never an asker: it is what HQ finds offering the call (``instances.filed_for``), and it grants nothing.
     instance = models.ForeignKey(
-        "WorkflowInstance", on_delete=models.SET_NULL, null=True, editable=False, related_name="operations"
+        "WorkflowInstance",
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="operations",
+        db_index=False,
     )
     requested_actor = models.CharField(max_length=160)
     requested_interface = models.CharField(max_length=32)
@@ -679,6 +684,11 @@ class OperationRequest(TimestampedModel):
             # The latest of an action on a record, and a list newest first, read by index.
             models.Index(fields=("resource", "action", "created_at")),
             models.Index(fields=("created_at", "id")),
+            # Most work is a step of no workflow, and SQLite counts null as one more value: with those in it,
+            # an instance looks to hold hundreds and its work is found by reading every run.
+            models.Index(
+                fields=("instance",), name="operation_by_instance", condition=models.Q(instance__isnull=False)
+            ),
         ]
         constraints = [
             models.UniqueConstraint(

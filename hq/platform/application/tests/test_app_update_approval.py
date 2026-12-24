@@ -54,11 +54,11 @@ def applies(hosts=(APP,), **fields):
     return manifest(id=APPLY, **{"inputs": AT_REVISION, **fields}, hosts=hosts, fixes=("container-image-update",))
 
 
-def receipt(revision=MERGED, *, last=MERGED, ok=True, apps=()):
+def receipt(revision=MERGED, *, last=MERGED, ok=True, unit="success", apps=()):
     """What the applier states of the machine's last pull beside ``revision``,
     and each app it released when that pull was of it."""
 
-    readings = {"apps.receipt": [{"revision": revision, "last_attempt": last, "ok": ok}]}
+    readings = {"apps.receipt": [{"revision": revision, "last_attempt": last, "ok": ok, "unit_result": unit}]}
     return {"readings": {APP: {**readings, **({"apps.pull": list(apps)} if apps else {})}}}
 
 
@@ -445,7 +445,7 @@ class ApproveUpdateTests(TestCase):
             idempotency_key="example-later-apply",
             input={**first.input, "parameters": {"revision": "d" * 40}},
         )
-        asked(later, "success")
+        asked(later, (APP,))
 
         self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
 
@@ -638,16 +638,29 @@ class ApproveUpdateTests(TestCase):
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
         self.assertIsNotNone(self.act(page.context["view"].container))
 
-    def test_an_apply_that_did_not_release_every_app_never_stands_applied_nor_quotes_its_failed_task(self):
-        for result, success in (("rolled_back", True), ("failed", False)):
-            with self.subTest(result), transaction.atomic():
+    def test_an_apply_that_did_not_end_well_never_stands_applied_and_an_app_it_released_stays_released(self):
+        from ..app_update_approval import applied_at
+
+        for result, unit, success in (
+            ("rolled_back", "exit-code", True),
+            ("failed", "exit-code", False),
+            ("ok", "exit-code", True),
+            ("ok", "exit-code", False),
+            # Its start was refused: only the task's own message says so.
+            ("ok", "success", False),
+        ):
+            with self.subTest(result, unit=unit, success=success), transaction.atomic():
                 self.merged()
                 app = {"project": "app", "result": result, "changed": True}
                 events = () if success else stopped("Require the pull released every app", STOPPED)
-                self.worked(success=success, events=events, stated=receipt(ok=False, apps=[app]))
+                stated = receipt(ok=result == "ok", unit=unit, apps=[app])
+                self.worked(success=success, events=events, stated=stated)
 
                 standing = self.standing()
                 self.assertNotEqual(standing.tone, "good")
                 self.assertNotIn("applied", standing.words.lower())
-                self.assertNotIn(STOPPED, standing.words)
+                self.assertEqual(STOPPED in standing.words, unit == "success", standing.words)
+                self.assertEqual("exit-code" in standing.words, result == "ok" and unit != "success", standing.words)
+                self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
+                self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)

@@ -61,7 +61,7 @@ lazy from .app_update_approval import (
     REFUSED,
     made_in,
     moves_in,
-    pull_applied,
+    pulls_applied,
     reached,
     rows_naming,
 )
@@ -292,8 +292,8 @@ def _apply(state: UpdateState) -> Read | None:
         return Read(stands, parts)
     if stands.state != DONE:
         return Read(replace(stands, word="Failed"), parts, yours=True)
-    # Applied only where every machine's pull released every app.
-    if not pull_applied(run.evidence.stated):
+    # Applied only where every machine's pull released every app and its unit ended well.
+    if set(run.evidence.hosts) - pulls_applied(run.evidence.stated):
         return Read(replace(stands, state=FAILED, word="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_scope(state).items, apply) if state.behind(item)]:
@@ -641,6 +641,8 @@ UPDATE = SequenceSpec(
         ),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY, row="run"),
+        # Each app released, and the pull's unit failed at a step after them: no container waits on an apply again.
+        "unit-failed": Example("update-unit-failed", _UPDATED, APPLY, FAILED, row="yours"),
         # Approved, merged, and its apply waiting behind the run on its machine.
         "apply-queued": Example("update-apply-queued", _UPDATED, APPLY, QUEUED, row="waiting"),
         # Applied, its Health check waits on HQ's next read of its containers.

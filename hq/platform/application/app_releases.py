@@ -39,14 +39,23 @@ class AppRelease(BaseModel):
 
 class PullReceipt(BaseModel):
     """The machine's last pull, beside the revision a run asked for: the
-    revision that pull attempted, and whether it was of the one asked and
-    released every app."""
+    revision that pull attempted, whether it was of the one asked and
+    released every app, and how its unit ended, in systemd's word (its
+    ``Result``), "" from a playbook that states none."""
 
     model_config = ConfigDict(frozen=True)
 
     revision: str
     last_attempt: str
     ok: bool
+    unit_result: str = ""
+
+    @property
+    def applied(self) -> bool:
+        """Whether it released every app and its unit ended well: a step after
+        the apps' may fail the unit with each app released."""
+
+        return self.ok and self.unit_result in ("", "success")
 
 
 def read_as[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Model | None:

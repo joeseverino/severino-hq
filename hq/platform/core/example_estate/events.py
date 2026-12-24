@@ -118,8 +118,9 @@ def github_told() -> None:
 
 def unread() -> None:
     """A push told a moment ago, and a unit's failure told longer ago than
-    its ask forces a read, neither kind read since: so an event's way stands
-    waiting on its read, and one stands not read."""
+    its ask forces a read, the push's kind not read since and the unit's only
+    tried, by a read that failed: so an event's way stands waiting on its
+    read, and one stands not read."""
 
     lapsed = read_request_lifetime() + timedelta(minutes=1)
     with doors.controller("events"):
@@ -134,4 +135,6 @@ def unread() -> None:
             (UNIT_KIND,),
         )
     before = timezone.now() - lapsed - timedelta(minutes=1)
-    ProviderInventory.objects.filter(kind__in=(REPOSITORY_KIND, UNIT_KIND)).update(read_at=before)
+    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(read_at=before, observed_at=before)
+    failed = {"reachable": False, "error": "The machine's report timed out."}
+    ProviderInventory.objects.filter(kind=UNIT_KIND).update(observed_at=before, **failed)

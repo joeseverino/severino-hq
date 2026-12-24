@@ -877,7 +877,7 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     }
 
 
-def prune_routine(*, days: int, check_only: bool = False) -> int:
+def prune_routine(*, days: int) -> int:
     """Delete routine machine events older than ``days``; return how many.
 
     Only ROUTINE_EVENTS with no user are eligible.
@@ -893,6 +893,4 @@ def prune_routine(*, days: int, check_only: bool = False) -> int:
         user__isnull=True,
         created_at__lt=timezone.now() - timedelta(days=days),
     )
-    if check_only:
-        return eligible.count()
     return database.delete_by_rows(eligible).total()

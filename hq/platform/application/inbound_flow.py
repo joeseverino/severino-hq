@@ -1,7 +1,7 @@
 """An event's way from arriving to the readings it made due landing,
 declared as a sequence (``sequences.SequenceSpec``): received, the read it
 asked, and that read landed, a part for each kind it made due. Each kind has
-landed once it was read after HQ stored the event (``ReadMoments.answered``),
+landed once a read after HQ stored the event answered (``ReadMoments.that_landed``),
 so the way keeps no state of its own, and its last step opens the audit chain
 the event arrived in, which the read's ask and its answer join."""
 
@@ -69,7 +69,7 @@ def _landed(arrived: Arrived) -> Read | None:
 
     if not arrived.reads:
         return None
-    moments = ReadMoments.now().with_own_work()
+    moments = ReadMoments.now().that_landed()
     lapsed = reached(arrived.applied_at + read_request_lifetime())
     parts = tuple(_part(kind, arrived.applied_at, moments, lapsed) for kind in arrived.reads)
     url = arrived.audit
@@ -97,25 +97,24 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
 def _events(filed: Filed | None) -> dict[str, InboundEvent]:
     """The event ``filed`` names by its id, whatever became of it; else each
     kept with a kind it made due not read since it arrived
-    (``ReadMoments.answered``), newest first: one whose every kind was read
-    is done, as the events list says, and on its way no longer. One of a
-    kind HQ never read stands as what ended does, through the day after."""
+    (``ReadMoments.that_landed``), newest first: one whose every kind was read
+    is done, as the events list says, and on its way no longer. One whose
+    read never lands stands as what ended does, through the day after."""
 
     if filed is not None:
         found = events().filter(pk=filed.key) if filed.key.isdigit() else ()
         return {str(event.pk): event for event in found}
     adapt = connection.ops.adapt_datetimefield_value
     due = {kind for spec in INBOUND.values() for kinds in spec.events.values() for kind in kinds}
-    read = {kind: at for kind, at in ReadMoments.now().with_own_work().read.items() if kind in due}
-    never = as_yesterday_began()
+    read = {kind: at for kind, at in ReadMoments.now().that_landed().read.items() if kind in due}
+    since = as_yesterday_began()
     unread = RawSQL(
         "reads <> '[]' AND EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
         " WHERE COALESCE(seen.value, %s) <= applied_at)",
-        (json.dumps({kind: adapt(at) for kind, at in read.items()}), adapt(never)),
+        (json.dumps({kind: adapt(at) for kind, at in read.items()}), adapt(since)),
         output_field=BooleanField(),
     )
-    # None that arrived before every kind's last read is unread, so the log behind it is never read.
-    return {str(event.pk): event for event in events().filter(unread, applied_at__gte=min((never, *read.values())))}
+    return {str(event.pk): event for event in events().filter(unread, applied_at__gte=since)}
 
 
 # An event, or a person's press, is its own ask: received and asked are each

@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from copy import copy
 from datetime import timedelta
 from typing import Any
+from uuid import uuid4
 
 from django.db import connection
 from django.db.models import DateField, QuerySet
@@ -113,8 +114,11 @@ def long_ago(kept: QuerySet, rows: int, anew: Callable[[Any, str], dict[str, Any
     while len(made) < rows:
         row = copy(like[len(made) % len(like)])
         back = timedelta(days=730) * (len(made) // len(like) + 1)
-        moved = {name: at - back for name in dated if (at := getattr(row, name)) is not None}
-        for name, value in ({"pk": None} | moved | anew(row, f"{len(made):032x}")).items():
+        row.pk = None
+        for name in dated:
+            if (at := getattr(row, name)) is not None:
+                setattr(row, name, at - back)
+        for name, value in anew(row, uuid4().hex).items():
             setattr(row, name, value)
         made.append(row)
     kept.model.objects.bulk_create(made, batch_size=1000)

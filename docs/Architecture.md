@@ -2275,10 +2275,13 @@ apply names each app its machine did not release, in the tone the `apps.pull`
 reading declares for that app's result. The applier states two readings of
 each machine, each record read through its model (`AppRelease`,
 `PullReceipt`): `apps.receipt`, the machine's last pull beside the revision
-asked (`{revision, last_attempt, ok}`, a preview's too), and `apps.pull`, what
+asked (`{revision, last_attempt, ok}`, a preview's too, and `unit_result`,
+how the pull's unit ended in systemd's word, where it says), and `apps.pull`, what
 each app runs once that pull is of the revision asked (`{project, result,
-health, changed}`). An apply stands applied only where every machine's receipt
-is `ok`, and a preview says the last pull as attempted, never as applied. An
+health, changed}`). An apply stands applied, and its machine's GitHub
+deployment a success, only where that machine's receipt is `ok` and its unit did
+not fail: one that failed after every app released says both, and each app stays
+released. A preview says the last pull as attempted, never as applied. An
 app released with `changed` false reads as unchanged.
 
 Before it is pressed, Approve says what applying it interrupts while its

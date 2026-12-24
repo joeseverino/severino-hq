@@ -236,10 +236,11 @@ COPY --from=programs /hq-controller /usr/local/bin/hq-controller
 WORKDIR /app
 # The controller's source is the controller stage's input: its programs are
 # copied in built, and HQ never reads the source. The worker's source is the
-# runner stage's, whose image the web process never runs. The toolchain and dependency
+# runner stage's, whose image the web process never runs, and the test of the two together needs both.
+# The toolchain and dependency
 # manifests and locks are the tools and build stages' inputs in the same way.
 # The host playbook's Molecule scenarios run from a checkout.
-COPY --exclude=controller --exclude=hq_runner --exclude=deploy/ansible/molecule --exclude=mise.toml --exclude=mise.lock --exclude=pyproject.toml --exclude=uv.lock . /app
+COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_runs.py --exclude=deploy/ansible/molecule --exclude=mise.toml --exclude=mise.lock --exclude=pyproject.toml --exclude=uv.lock . /app
 # The renderer root runs on the host. It ships in the root-run tree, beside
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.

@@ -4,8 +4,8 @@ path but the ones HQ's contract makes, of which routine rows' expiry is one."""
 
 import json
 import threading
-from datetime import timedelta
-from io import StringIO
+from datetime import datetime, timedelta
+from typing import Any
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
@@ -14,6 +14,9 @@ from django.db.utils import DatabaseError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
+from hq.domains.jobs.models import Job
+from hq.platform.application.host_work import prune_audit
 from hq.platform.application.security import Principal, cli_principal
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, prune_routine, record_event, record_operation
 from hq.platform.core.bindings import Rebound, audit_operation, operation_context
@@ -125,21 +128,58 @@ class PruneTests(TestCase):
             prune_routine(days=0)
 
     @override_settings(SEVERINO_AUDIT_ROUTINE_DAYS=10)
-    def test_the_command_deletes_what_the_setting_says_is_old_and_records_it(self):
-        for days_old in (11, 9):
-            AuditLog.objects.create(
-                action=AuditLog.Action.OBSERVED,
-                object_type=CONNECTION_AUDIT_TYPE,
-                created_at=timezone.now() - timedelta(days=days_old),
-            )
+    def test_the_daily_pass_deletes_old_routine_work_nothing_names_and_records_it(self):
+        def ago(days: int) -> datetime:
+            return timezone.now() - timedelta(days=days)
 
-        call_command("prune_audit", "--check-only", stdout=StringIO())
-        self.assertEqual(AuditLog.objects.filter(action=AuditLog.Action.OBSERVED).count(), 2)
+        def event(action: AuditLog.Action, days: int, **about: str) -> None:
+            AuditLog.objects.create(action=action, object_type=CONNECTION_AUDIT_TYPE, created_at=ago(days), **about)
 
-        call_command("prune_audit", stdout=StringIO())
+        def job(days: int, *, routine: bool = True) -> str:
+            made = Job.objects.create(kind="example.tidy", state="succeeded", routine=routine)
+            Job.objects.filter(pk=made.pk).update(created_at=ago(days), finished_at=ago(days))
+            return str(made.pk)
+
+        def run(days: int, **filed: Any) -> str:
+            made = OperationRequest.objects.create(
+                action="scan", state="succeeded", routine=True, completed_at=ago(days),
+                idempotency_key=f"example-{OperationRequest.objects.count()}", **filed,
+            )  # fmt: skip
+            OperationRequest.objects.filter(pk=made.pk).update(created_at=ago(days))
+            return str(made.pk)
+
+        for days in (11, 9):
+            event(AuditLog.Action.OBSERVED, days)
+        gone = {job(12), run(12)}
+        kept = {
+            "the newest of its kind": {job(11), run(11)},
+            "asked for, or changed something": {job(12, routine=False)},
+            "filed in a workflow": {run(12, instance=WorkflowInstance.objects.create(workflow="example", key="a"))},
+            "a kept audit row names": {named := job(12)},
+            "a workflow's step links": {step := run(12)},
+            "an approval answered with": {answer := run(12)},
+        }
+        event(AuditLog.Action.UPDATED, 12, operation_id=named)
+        WorkflowInstance.objects.create(
+            workflow="example",
+            key="b",
+            ended_at=timezone.now(),
+            steps=[{"title": "Scan", "url": f"/jobs/runs/{step}/"}],
+        )
+        ApprovalRequest.objects.create(expires_at=timezone.now(), result={"operation": {"id": answer}})
+
+        with audit_operation(operation="audit.prune", principal=cli_principal()):
+            prune_audit()
+
         self.assertEqual(AuditLog.objects.filter(action=AuditLog.Action.OBSERVED).count(), 1)
-        # The prune is itself on the record, and not routine.
-        self.assertTrue(AuditLog.objects.filter(object_type="audit.prune", action=AuditLog.Action.DELETED).exists())
+        left = {str(pk) for model in (Job, OperationRequest) for pk in model.objects.values_list("pk", flat=True)}
+        self.assertEqual(left & gone, set())
+        for why, ids in kept.items():
+            with self.subTest(why):
+                self.assertLessEqual(ids, left)
+        # The prune is itself on the record once, and not routine.
+        (said,) = AuditLog.objects.filter(action=AuditLog.Action.DELETED)
+        self.assertEqual((said.object_type, said.metadata["deleted"], said.metadata["work"]), ("audit.prune", 1, 2))
 
 
 class _BindsSomeoneElse(BaseCommand):

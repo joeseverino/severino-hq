@@ -643,6 +643,7 @@ SEEDS: dict[str, Seed] = {
             "applied",
             "applied-unread",
             "applied-behind",
+            "unit-failed",
             "applying-beside-stale",
             "apply-queued",
         )

@@ -6,7 +6,9 @@ learns something is due sooner or, for work a boot leaves, once it serves
 (``due_at_start``).
 """
 
+import re
 from datetime import datetime, timedelta
+from itertools import chain
 from typing import Any
 
 from django.conf import settings
@@ -15,10 +17,10 @@ from django.utils.text import get_text_list
 lazy from django.contrib.sessions.models import Session
 lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
-lazy from django.db.models import Max
+lazy from django.db.models import Max, Q
 
 from hq.platform.core.duties import Duty, earliest
-lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
+lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest, WorkflowInstance
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
 lazy from hq.domains.control_plane.observations.host import SIGN_IN_KEY_KIND
@@ -26,8 +28,8 @@ lazy from hq.domains.jobs import runner
 lazy from hq.domains.jobs.models import LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import Failed
 lazy from hq.platform.core import sign_in_key
-lazy from hq.platform.core.audit import prune_routine, record_operation
-lazy from hq.platform.core.database import optimize
+lazy from hq.platform.core.audit import OPERATION_AUDIT_TYPE, prune_routine, record_operation
+lazy from hq.platform.core.database import delete_by_rows, newest, optimize
 lazy from hq.platform.core.models import AuditLog
 lazy from hq.platform.search_index.models import SearchDocument
 lazy from hq.platform.search_index.services import left, reproject
@@ -43,26 +45,58 @@ lazy from .playbook_reach import reachable
 lazy from .public_registry import refresh
 lazy from .reading_due import Clock, declare, next_due
 
+# A run's id as what HQ keeps of one names it, alone or in its page's address.
+_RUN_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def _prune_work(cutoff: datetime) -> int:
+    """Delete the routine jobs and runs that ended before ``cutoff``; how many.
+    Kept are the newest of each kind and any that a workflow, an approval, a
+    scan result or a kept audit row names, so no page links to one that is gone."""
+
+    said = chain(
+        WorkflowInstance.objects.values_list("steps", "carries"),
+        ApprovalRequest.objects.values_list("result", "decision_note"),
+    )
+    named = {run for each in said for run in _RUN_ID.findall(str(each))}
+    alone = OperationRequest.objects.filter(instance=None, approval=None, proposal=None)
+    deleted = 0
+    for rows, end, *kind in ((Job.objects.all(), "finished_at", "kind"), (alone, "completed_at", "resource", "action")):
+        # By the rows it finds, since a kind with no routine row is a NULL, which no exclusion passes.
+        kept = list(rows.filter(pk__in=newest(rows.model, *kind, where="routine")).values_list("pk", flat=True))
+        spent = rows.filter(routine=True, **{f"{end}__lt": cutoff}).exclude(pk__in=kept)
+        old = set(map(str, spent.values_list("pk", flat=True)))
+        about = Q(object_type__in=(runner.AUDIT_TYPE, OPERATION_AUDIT_TYPE), object_id__in=old)
+        for names in AuditLog.objects.filter(about | Q(operation_id__in=old)).values_list("object_id", "operation_id"):
+            named.update(names)
+        deleted += delete_by_rows(rows.filter(pk__in=old - named))[rows.model._meta.label]
+    return deleted
+
 
 def prune_audit(_progress: Any = None) -> dict[str, Any]:
-    """Delete routine audit events, and the procedure proposals nothing
-    still needs, past the one routine window, on the record."""
+    """Delete routine audit events, the procedure proposals nothing still
+    needs and HQ's own routine work, past the one routine window, on the record."""
 
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
-    deleted = prune_routine(days=days)
-    if deleted:
-        record_operation(
-            "audit.prune",
-            f"Deleted {counted(deleted, 'routine event', 'routine events')} older than {Span(timedelta(days=days))}.",
-            action=AuditLog.Action.DELETED,
-            metadata={"deleted": deleted, "days": days},
-        )
+    events = prune_routine(days=days)
     # Each proposal's deletion is audited as itself.
     proposals = prune_proposals()
+    # Last, since an event or a proposal kept keeps the work it names.
+    work = _prune_work(timezone.now() - timedelta(days=days))
+    if events or work:
+        gone = (
+            f"{counted(events, 'routine event', 'routine events')} and {counted(work, 'routine run', 'routine runs')}"
+        )
+        record_operation(
+            "audit.prune",
+            f"Deleted {gone} older than {Span(timedelta(days=days))}.",
+            action=AuditLog.Action.DELETED,
+            metadata={"deleted": events, "work": work, "days": days},
+        )
     # The one job that holds the database every day is when SQLite refreshes
     # its planner statistics.
     optimize()
-    return {"deleted": deleted, "days": days, "proposals": proposals}
+    return {"deleted": events + work, "days": days, "proposals": proposals}
 
 
 def _clear_sessions(_progress: Any) -> dict[str, Any]:
