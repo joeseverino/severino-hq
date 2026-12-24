@@ -7,6 +7,7 @@ addresses): the ledger, the registries, a swept infrastructure and its history.
 pin counts against it at a smaller ``scale``.
 """
 
+import json
 import random
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -528,6 +529,7 @@ def _machines(now: datetime) -> tuple[list[ManagedResource], list[dict[str, Any]
         _resource("network", f"network-{index}", {"name": f"lan-{index}", "cidr": f"192.0.2.{index * 64}/26"}, now)
         for index in range(3)
     ]
+    resources.append(_resource("tailscale.policy", "tailnet-policy", {"document": json.dumps({"grants": []})}, now))
     devices = [
         {
             "node_id": f"n-{name}",
@@ -648,6 +650,19 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                     now,
                 )
             )
+    # Records that send no traffic, enough that the list of every declaration is
+    # past one page of the API's in a larger estate.
+    for index in range(_count(scale, 320)):
+        zone = ZONES[index % len(ZONES)]
+        note = {
+            "zone": zone,
+            "name": f"note-{index}.{zone}",
+            "record_type": "TXT",
+            "content": f"example-note={index}",
+            "ttl": 1,
+        }
+        records.append({**note, "proxied": False, "connection_ref": "example-cloudflare_api"})
+        resources.append(_resource("cloudflare.dns_record", f"note-{index}", note, now))
     for index, zone in enumerate(ZONES):
         resources.append(
             _resource(
@@ -793,7 +808,8 @@ _WAITING = (1, 4, 7)
 
 def _operations(scale: float, resources: list[ManagedResource]) -> None:
     """Applies over a year, a few failed: each third the controller's own, every
-    other one of those changing nothing, so Runs leaves it out as routine."""
+    other one of those changing nothing, so Runs leaves it out as routine; and
+    more that wait in a larger estate."""
 
     now = timezone.now()
     operations = OperationRequest.objects.bulk_create(
@@ -815,6 +831,19 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         batch_size=500,
     )
     _spread(OperationRequest, "created_at", operations, 365)
+    # Applies still waiting for the controller, each offering its own cancel.
+    operations += OperationRequest.objects.bulk_create(
+        OperationRequest(
+            resource=resource,
+            action="reconcile",
+            title=f"Apply HQ's config: {resource.key}",
+            state="queued",
+            requested_actor="bench",
+            requested_interface=WEB_INTERFACE,
+            idempotency_key=f"example-waiting-{resource.key}",
+        )
+        for resource in resources[-_count(scale, 32) :]
+    )
     held = [
         ApprovalRequest(
             capability="example.change",

@@ -658,7 +658,8 @@ class OperationRequest(TimestampedModel):
     lease_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
     # The claimant's name for the claim that leased it, so a claim retried
     # with the same name is answered this operation again
-    # (``controller.claim_next_operation``).
+    # (``controller.claim_next_operation``). A run HQ ended as its lease ran
+    # out keeps it while its worker's own report may still come.
     claim_attempt = models.CharField(max_length=64, blank=True, default="", editable=False)
     attempt_count = models.PositiveIntegerField(default=0, editable=False)
     completed_at = models.DateTimeField(null=True, blank=True)

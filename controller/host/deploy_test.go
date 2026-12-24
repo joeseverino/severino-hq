@@ -40,9 +40,10 @@ func newDeployer(f *fakeHost) *Deployer {
 			SecretDir: secrets, ACME: filepath.Join(f.root, "acme"),
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
+			Lock: filepath.Join(f.root, "rehearsal.lock"),
 		},
 		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"),
-		Asks: Asks(filepath.Join(f.root, "asks")),
+		Asks: Asks(filepath.Join(f.root, "asks")), GitHub: published(f.t),
 	}
 }
 
@@ -254,7 +255,7 @@ func (r *release) boots(restarted bool, err error) error {
 
 // deploy is the whole deploy, both halves, as hq-host runs them.
 func (r *release) deploy() error {
-	err := r.d.Deploy(context.Background(), next, strings.NewReader("deployer\nsecret-token\n"))
+	err := r.d.Deploy(context.Background(), next, "", strings.NewReader("deployer\nsecret-token\n"))
 	if err != nil {
 		return err
 	}
@@ -580,7 +581,7 @@ func TestAFullDiskStopsADeployBeforeThePull(t *testing.T) {
 	d := newDeployer(f)
 	d.FreeBytes = 1 << 62
 
-	if err := d.Deploy(context.Background(), next, nil); err == nil {
+	if err := d.Deploy(context.Background(), next, "", nil); err == nil {
 		t.Fatal("deployed onto a full disk")
 	}
 	if f.called("docker pull") {

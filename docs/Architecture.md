@@ -333,7 +333,10 @@ process starts in, which `lazily()` replaces. The module budgets in
 turn over the same data: `hq.platform.core.bench.seed`, a few years of one
 operator's records. `manage.py page_costs` prints a page's queries, how many
 repeat a statement already sent in the request whatever its values, its rows
-and its size, with no browser. An empty database hides every cost that grows
+and its size, with no browser. It counts an ask that derives nothing, after
+another that did not; a page that never settles within `page_costs.ASKS` says
+which derivation kept running and what moved it, or that nothing did, so the
+release never keeps its answer. An empty database hides every cost that grows
 with rows. Timings move with the machine and query counts do not, so read the
 counts first.
 
@@ -1383,8 +1386,10 @@ already leased rather than a second one. A claimed run's answer carries its
 of the logins its machines (`LoginsInput`); a claim of other work
 carries none.
 
-Long work keeps its lease through `renew`, which only the claimant may call and
-only before the lease runs out. A run's renewal also carries its tasks so far
+Long work keeps its lease through `renew`, which only the claimant may call. A
+lease (`LEASE_SECONDS`) is longer than the longest restart a deploy allows, and
+a worker HQ does not answer goes on with its work, tries the renewal again and
+sends its report until HQ answers, so a restart of HQ stops no run. A run's renewal also carries its tasks so far
 (`RunProgress`), each a `RunEvent` that reads `started` while its task is under
 way and then how it ended; they replace what the run's result held of them,
 so a renewal sent twice holds the same, and one that carries none keeps them.
@@ -1394,14 +1399,17 @@ the run's page draws it as it changes, as AWX streams ansible-runner's events
 into a job's rows. It answers `continue: false` once the asker is
 held by the pause or a block (the lease is still extended, so the worker has
 time to stop and report) or the operation was cancelled. A run whose lease
-lapses may have changed machines. So the next claim, or the next ask for a
+lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
 run (`controller.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
 its playbook's `retry` is `safe`. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
-(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. A run's report
+(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. Its own
+worker's report may still come, from the worker or from its journal once the
+host starts it again (`controller.waiting_profiles`): the run then reads as it
+really ended, and the audit log keeps both. A run's report
 writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
@@ -2534,7 +2542,7 @@ fetches nothing. Renovate's ansible-galaxy manager moves each pin, and the
 smoke holds what is installed to the file.
 What Ansible loads from beside a playbook or inside a role, no setting turns
 off, so a scan reports each such directory. While it runs the worker renews
-the lease and stops when HQ answers stop or a renewal fails, and
+the lease and stops when HQ answers stop, never for want of an answer, and
 ansible-runner's own job timeout ends it at the playbook's `timeout_seconds`.
 Each task's start on a machine (`runner_on_start`), each pass of a task that
 polls with `until:` and goes again (`runner_retry`), and its outcome reach HQ

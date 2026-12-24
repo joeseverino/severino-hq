@@ -1,17 +1,19 @@
 """One pass of the automation worker: claim a run or a scan, hold a run's lease while it runs, and report how it ended.
 
 The runner and the scan are handed in, so a test runs the whole pass with
-fakes. The worker stops when HQ answers a renewal with stop or a renewal fails;
-past the timeout, ansible-runner stops it.
+fakes. The worker stops when HQ answers that the run is no longer to go on, and
+never for want of an answer; past the timeout, ansible-runner stops it.
 """
 
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Protocol
 
-from . import logins, tracing
-from .bridge import BridgeError
+from . import contract, logins, tracing
+from .bridge import BridgeError, BridgeRefused
 from .claim import (
     SCAN_ACTION,
     TRY_LOGINS_ACTION,
@@ -42,10 +44,11 @@ from .events import (
 from .journal import Journal
 from .preview import Preview, kept
 
-# The lease a claim asks for, and how often a running run renews it: three
-# renewals fit in one lease, so one lost renewal never lets it lapse.
-LEASE_SECONDS = 120
+# How long HQ leases a claim and each renewal, how often a running run renews
+# it, and how soon a call HQ did not answer is made again.
+LEASE_SECONDS = contract.limit("LeaseSeconds", "default")
 RENEW_EVERY_SECONDS = 40
+RETRY_SECONDS = 5
 
 # How a run ended (the contract's ``RunOutcome``), which HQ words its result from.
 SUCCEEDED = "succeeded"
@@ -71,14 +74,10 @@ def ending(kind: str, *, task: str = "", host: str = "", message: str = "") -> d
 
 
 class Bridge(Protocol):
-    def claim(
-        self, controller_id: str, *, profile: str, capabilities: Sequence[str], lease_seconds: int, attempt: str
-    ) -> dict[str, Any]:
+    def claim(self, controller_id: str, *, profile: str, capabilities: Sequence[str], attempt: str) -> dict[str, Any]:
         """Claim the next queued run of ``profile`` this worker can do, under a lease."""
 
-    def renew(
-        self, controller_id: str, operation: str, *, lease_seconds: int, progress: Mapping[str, Any]
-    ) -> dict[str, Any]:
+    def renew(self, controller_id: str, operation: str, *, progress: Mapping[str, Any]) -> dict[str, Any]:
         """Extend the lease on a claimed run, with its tasks so far (``RunProgress``)."""
 
     def report(self, controller_id: str, operation: str, report: Mapping[str, Any]) -> dict[str, Any]:
@@ -135,7 +134,9 @@ class _Hold:
         self._run = run
         self._clock = clock
         self._secrets = secrets
-        self._renewed = clock()
+        # When it next renews with no task to tell of, and before when it asks nothing.
+        self._due = clock() + RENEW_EVERY_SECONDS
+        self._quiet_until = clock()
         self.tasks = Tasks()
         # How the run ended once it was told to stop (``ending``).
         self.stopped: dict[str, str] | None = None
@@ -146,30 +147,34 @@ class _Hold:
         if self.stopped is not None:
             return True
         now = self._clock()
-        if self.tasks.changed or now - self._renewed >= RENEW_EVERY_SECONDS:
+        if now >= self._quiet_until and (self.tasks.changed or now >= self._due):
             self._renew(now)
         return self.stopped is not None
 
     def told(self) -> None:
-        """Tell HQ the tasks it has yet to hear once the playbook has ended,
-        unless the lease is lost; whether it may go on no longer matters."""
+        """Tell HQ the tasks it has yet to hear once the playbook has ended;
+        whether it may go on no longer matters."""
 
-        if self.tasks.changed and (self.stopped is None or self.stopped["ending"] != LEASE_LOST):
-            self._renew(self._clock(), ended=True)
+        if self.tasks.changed:
+            self._say()
 
-    def _renew(self, now: float, *, ended: bool = False) -> None:
+    def _say(self) -> dict[str, Any]:
+        return self._bridge.renew(self._controller_id, self._run.operation, progress=self.tasks.progress())
+
+    def _renew(self, now: float) -> None:
         try:
-            answer = self._bridge.renew(
-                self._controller_id, self._run.operation, lease_seconds=LEASE_SECONDS, progress=self.tasks.progress()
-            )
-        except BridgeError as exc:
-            # A lease that cannot be held lapses, and HQ then treats the run
-            # as unknown; stopping now keeps what it did as small as it can be.
+            answer = self._say()
+        except BridgeRefused as exc:
             self.stopped = ending(LEASE_LOST, message=strike(str(exc), self._secrets))
             return
-        self._renewed = now
+        except BridgeError:
+            # HQ restarting: the playbook goes on, since stopping it leaves a
+            # machine half changed.
+            self._quiet_until = now + RETRY_SECONDS
+            return
+        self._due = now + RENEW_EVERY_SECONDS
         tracing.event(self.span, "lease renewed")
-        if not ended and answer.get("continue") is not True:
+        if answer.get("continue") is not True:
             self.stopped = ending(CANCELLED if answer.get("reason") == "Cancelled" else PAUSED)
 
 
@@ -225,13 +230,17 @@ _FAILED = {"failed": TASK_FAILED, "unreachable": UNREACHABLE, LOGIN_REFUSED: KEY
 def _ended(run: Run, status: str, result: str | None, events: Sequence[Event], stopped: str | None) -> dict[str, str]:
     """How a run ansible-runner ended as ``status`` ended (``ending``).
 
-    One that succeeded carries the result its playbook stated, if any; one
-    that failed names its first task to fail, or machine unreached or that
+    One that succeeded ran a task on each of its machines, which Ansible
+    does not ask of a playbook whose plays match none of them, and carries the
+    result its playbook stated, if any; one that failed names its first task to fail, or machine unreached or that
     refused the key of the login it names, else the error Ansible stopped it
     with (``events.Stopped``).
     """
 
     if status == "successful":
+        ran = {name for event in events for name in (event.host, event.play_host)}
+        if idle := [host for host in run.hosts if host not in ran]:
+            return ending(ERRORED, message=f"No task ran on {', '.join(idle)}.")
         return ending(SUCCEEDED, message=result or "")
     if status == "timeout":
         return ending(TIMED_OUT)
@@ -251,7 +260,6 @@ def _ended(run: Run, status: str, result: str | None, events: Sequence[Event], s
 def _finish(
     run: Run, status: str, hold: _Hold, said: Stated | None, stopped: str | None, preview: Preview
 ) -> dict[str, Any]:
-    hold.told()
     events = hold.tasks.every
     unlisted = bounded(events)[1]
     outcome = hold.stopped or _ended(run, status, said.result if said else None, events, stopped)
@@ -281,8 +289,8 @@ def run_claimed(
     runner: Runner,
     clock: Callable[[], float],
     secrets: Collection[str] = (),
-) -> dict[str, Any]:
-    """Run ``run`` under its held lease and answer the report it ends with,
+) -> tuple[dict[str, Any], _Hold]:
+    """Run ``run`` under its held lease and answer the report it ends with, and its hold,
     struck of ``secrets``, of its secret parameters and of its key paths, and
     stating and handing over what it wrote only about ``run``'s own machines
     (``events.stated``, ``preview.kept``)."""
@@ -312,7 +320,7 @@ def run_claimed(
     report = _finish(run, ran.status, hold, said[-1] if said else None, stopped.message, preview)
     if hold.stopped is not None:
         tracing.note(**{"hq.stopped": hold.stopped["ending"]})
-    return report
+    return report, hold
 
 
 def scan_claimed(claim: Claimed, scan: Scan, secrets: Collection[str] = ()) -> dict[str, Any]:
@@ -352,6 +360,29 @@ def logins_claimed(claim: Claimed, profile: str, reach: Reach, secrets: Collecti
     return report
 
 
+def _until_heard(
+    call: Callable[[], object], clock: Callable[[], float], sleep: Callable[[float], None], *, again: bool = False
+) -> None:
+    """Make ``call`` until HQ answers it, for as long as a lease stands. One
+    HQ refuses after a try whose answer was lost, or made ``again``, it may
+    have taken then."""
+
+    until = clock() + LEASE_SECONDS
+    while True:
+        try:
+            call()
+        except BridgeRefused:
+            if not again:
+                raise
+        except BridgeError:
+            if clock() >= until:
+                raise
+            again = True
+            sleep(RETRY_SECONDS)
+            continue
+        return
+
+
 def work_once(
     bridge: Bridge,
     *,
@@ -363,6 +394,7 @@ def work_once(
     runner: Runner,
     scan: Scan,
     clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
     secrets: Collection[str] = (),
 ) -> Outcome | None:
     """Claim one run or scan and see it through to its report; None when nothing waits.
@@ -385,6 +417,7 @@ def work_once(
             runner=runner,
             scan=scan,
             clock=clock,
+            sleep=sleep,
             secrets=secrets,
         )
         if outcome is not None:
@@ -403,14 +436,21 @@ def _pass(
     runner: Runner,
     scan: Scan,
     clock: Callable[[], float],
+    sleep: Callable[[float], None],
     secrets: Collection[str],
 ) -> Outcome | None:
     entry = journal.begin()
+    if entry.report is not None:
+        # A run that ended and HQ never heard of: its report, before anything else is
+        # claimed. One HQ fails on while it answers claims gives way to the next run.
+        with suppress(BridgeError):
+            _until_heard(partial(bridge.report, controller_id, entry.operation, entry.report), clock, sleep, again=True)
+            journal.clear()
+            return Outcome(entry.operation, entry.report)
     pending = bridge.claim(
         controller_id,
         profile=profile,
         capabilities=capabilities(profile),
-        lease_seconds=LEASE_SECONDS,
         attempt=entry.attempt,
     )
     try:
@@ -434,8 +474,9 @@ def _pass(
             report = _ran(claim.generation, ending(REFUSED, message=strike(refused.message, secrets)))
         else:
             entry = journal.started(entry, claim.operation)
-            report = run_claimed(bridge, controller_id, run, runner, clock, secrets)
+            report, hold = run_claimed(bridge, controller_id, run, runner, clock, secrets)
             journal.finished(entry, report)
-    bridge.report(controller_id, claim.operation, report)
+            _until_heard(hold.told, clock, sleep, again=True)
+    _until_heard(partial(bridge.report, controller_id, claim.operation, report), clock, sleep)
     journal.clear()
     return Outcome(claim.operation, report)

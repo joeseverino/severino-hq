@@ -377,6 +377,15 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         serialized(partial(_end, some))
 
 
+def reopen(work: OperationRequest) -> None:
+    """Open the instance ``work`` is filed in again, as ``work`` HQ had given up on
+    ends as it really did, unless another under its key is open."""
+
+    row = work.instance
+    if row is not None and open_row(row.workflow, row.key) is None:
+        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, steps=[])
+
+
 def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:
     for row, sequence in closing:
         said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in sequence.steps]

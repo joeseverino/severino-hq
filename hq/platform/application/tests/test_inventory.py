@@ -53,6 +53,20 @@ class RecordingTests(TestCase):
         missing = estate_findings(principal=cli_principal(), rule="skipped-by-a-sweep")
         self.assertEqual([finding.claim for finding in missing], ["Missing from HQ's last read"])
 
+    def test_a_machine_refused_while_another_answers_keeps_its_records(self):
+        def sweep(*hosts, **report):
+            records = [
+                {"connection_ref": "example", "environment_id": 1, "host": host, "id": f"sha256:{host}"}
+                for host in hosts
+            ]
+            bridged("inventory", {"portainer.image": {"ok": True, "records": records, **report}})
+            return [each["host"] for each in ProviderInventory.objects.get(kind="portainer.image").records]
+
+        sweep("Example-a", "Example-b")
+        refused = refused_part("", connection_ref="example", scope="Example-b", reason="unreachable")
+        self.assertEqual(sweep("Example-a", refused_parts=[refused]), ["Example-a", "Example-b"])
+        self.assertEqual(sweep("Example-a"), ["Example-a"])
+
 
 class DriftTests(TestCase):
     """What a declaration and its provider's record differ in, as HQ says it."""

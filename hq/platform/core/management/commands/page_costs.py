@@ -22,4 +22,6 @@ class Command(BaseCommand):
 
     @override
     def handle(self, *args, **options):
-        self.stdout.write(json.dumps(page_costs.walk(options["pages"] or page_costs.listed_pages())))
+        said = page_costs.walk(options["pages"] or page_costs.listed_pages())
+        # A rehearsal lets a copy with nobody to sign in as through by this alone, never by the reason's words.
+        self.stdout.write(json.dumps(said | {"no_operator": said.get("unread") == page_costs.NO_OPERATOR}))

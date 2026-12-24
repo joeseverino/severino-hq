@@ -345,7 +345,7 @@ class EveryRuleTests(TestCase):
             if finding.scope:
                 self.assertEqual(
                     getattr(finding.read_now, "kinds", ()),
-                    (finding.scope,),
+                    (finding.reads or finding.scope,),
                     "a claim about a kind asks to read it again",
                 )
             # One that follows from another is queued as its cause's item, and

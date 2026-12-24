@@ -24,6 +24,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
@@ -38,10 +39,16 @@ import (
 // directories its units name (preinstall), which only add to the host.
 //
 // Its security properties:
-//   - It runs inside `hq-host release`, so as root only through the runner's
-//     one deploy rule, after the deployment was approved, and only on the
-//     digest Deploy verified with cosign and pulled: every container is run
-//     with --pull never, so nothing else can be fetched in its place.
+//   - It runs as root only through the runner's sudo rule, and only on the
+//     digest admit verified with cosign: every container is run with --pull
+//     never, so nothing else can be fetched in its place.
+//   - It has two halves. Rehearse runs the one that needs no approval: the
+//     program already installed drives it, and the image runs only in
+//     containers with no network. Release runs both. What waits for the
+//     approval is what runs a program of the image as root on the host
+//     (sandboxes), or reads the providers' credentials with a network (probe).
+//   - One runs at a time (alone): a deploy waits for the one under way, and
+//     Rehearse beside either is refused before it touches the other's copy.
 //   - The database copy, the secret copies and the doorbell live in a
 //     root-only scratch directory on /run and in volumes of the rehearsal's
 //     own, all removed however it ends, and cleared first in case a killed
@@ -60,9 +67,10 @@ import (
 //     the live tree's drop-ins do not widen it.
 //   - It is lent no sealing key (SealDir), and its web no public key, so
 //     nothing in it seals a secret or opens one.
-//   - Only the verdict line reaches the public log; each step's output is
-//     the private host log's rehearsal.log. The record HQ reads holds the
-//     line's words, page paths and costs, never a step's output.
+//   - Only the verdict and the checks it failed reach the public log; each
+//     step's output is the private host log's rehearsal.log. The record HQ
+//     reads holds the line's words, page paths and costs, never a step's
+//     output.
 type Rehearsal struct {
 	// SecretDir is the renderer's tmpfs (SecretDir on a host), and ACME the
 	// controller's certificate state (ACMEDir).
@@ -73,6 +81,18 @@ type Rehearsal struct {
 	// how long it has to answer (RehearsalReady on a host), and Migrate how
 	// long the release phase has (ReleaseBound on a host).
 	Poll, Ready, Migrate time.Duration
+	// Lock is held while one runs (RehearsalLock on a host).
+	Lock string
+}
+
+// alone holds the rehearsal's names on the host for one run, waiting at most
+// wait for another's.
+func (r Rehearsal) alone(ctx context.Context, wait time.Duration) (func(), error) {
+	release, err := flock.Lock{Path: r.Lock, Wait: wait}.Exclusive(ctx)
+	if _, held := errors.AsType[flock.Held](err); held {
+		return nil, errors.New("another rehearsal or a deploy is under way")
+	}
+	return release, err
 }
 
 const (
@@ -94,6 +114,7 @@ const (
 	rehearsalPagesBound = 3 * time.Minute
 	// rehearsalStoredBound bounds the load of every stored value.
 	rehearsalStoredBound = 2 * time.Minute
+	rehearsalBegins      = "Rehearsing the release on a copy of production's data."
 	// rehearsalCgroup is the web container's own cgroup, as it sees it: the
 	// daemon runs each container in a private cgroup namespace
 	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
@@ -133,20 +154,54 @@ func (v *verdict) ok(name runtime.RehearsedCheckName, outcome string) bool {
 	return v.says(name, outcome, outcome == "ok")
 }
 
+// failed is each check that did not hold, with what it found.
+func (v verdict) failed() []string {
+	var failed []string
+	for _, check := range v {
+		if !check.Held {
+			failed = append(failed, string(check.Name)+"="+check.Outcome)
+		}
+	}
+	return failed
+}
+
 // result is pass when every check it ran held. A check that fails ends the
 // checks that depend on it, so one not run never passes a release.
 func (v verdict) result() runtime.HostRehearsalRecordResult {
-	for _, check := range v {
-		if !check.Held {
-			return runtime.Fail
-		}
+	if len(v.failed()) > 0 {
+		return runtime.Fail
 	}
 	return runtime.Pass
 }
 
-// rehearse refuses image, whose tree is staged at tree, unless it passes its
-// rehearsal, and is what that said of image running beside the live web
-// (overlap).
+// Rehearse is the half of image's rehearsal that needs no approval, on an
+// image admitted as Deploy admits it. said gets the verdict and nothing
+// before it, so a run's summary shows it as it stands; what comes before goes
+// where a deploy's progress does. It prunes nothing, since an image a deploy
+// just pulled is in no container yet; the next deploy's prune takes image.
+func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, said io.Writer) error {
+	stage, _, err := d.admit(ctx, image, readGiven(piped))
+	defer os.RemoveAll(stage)
+	if err != nil {
+		return err
+	}
+	if err := d.pull(ctx, image); err != nil {
+		return err
+	}
+	release, err := d.Rehearsal.alone(ctx, 0)
+	if err != nil {
+		return err
+	}
+	defer release()
+	fmt.Fprintln(d.Out, rehearsalBegins)
+	d.Out = said
+	_, err = d.rehearse(ctx, image, "")
+	return err
+}
+
+// rehearse refuses image unless it passes its rehearsal, and is what that
+// said of image running beside the live web (overlap). tree is the approved
+// release's tree, staged, or "" for the half that needs no approval.
 func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, error) {
 	mountpoint, err := d.dataDir(ctx)
 	if err != nil {
@@ -164,7 +219,6 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 		return "", err
 	}
 	defer log.Discard()
-	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
 	r := &rehearsing{Deployer: d, image: image, tree: tree, data: volumeAt("/data").Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
 	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
@@ -174,12 +228,14 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 	r.keep()
 	_ = log.Replace()
 	fmt.Fprintln(d.Out, "Rehearsal: "+verdictLine(r.record))
+	if failed := checks.failed(); len(failed) > 0 {
+		fmt.Fprintf(d.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
+	}
 	for _, name := range r.unset {
 		fmt.Fprintf(d.Out, "%s is unset on the application environment. Set it (rehearsal.log names the vault and item): %s, then on this host: sudo systemctl start %s. Then deploy again.\n",
 			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
 	}
 	if r.record.Result != runtime.Pass {
-		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was held, synced or restarted.")
 		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
 	return r.overlap, nil
@@ -209,7 +265,7 @@ func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
 
 type rehearsing struct {
 	*Deployer
-	// tree is the release's tree, staged (stageTree).
+	// tree is the release's tree, staged (stageTree), once it is approved.
 	image, tree, data, scratch string
 	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
@@ -241,8 +297,11 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		}
 	}()
 
-	said.ok(runtime.Sandbox, r.sandboxes(ctx))
-	said.ok(runtime.Env, r.environment())
+	approved := r.tree != ""
+	if approved {
+		said.ok(runtime.Sandbox, r.sandboxes(ctx))
+	}
+	said.ok(runtime.Env, r.environment(ctx))
 	if !said.ok(runtime.Copy, r.copyDatabase(ctx)) {
 		return said
 	}
@@ -290,14 +349,15 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		memory = "ok"
 	}
 	said.ok(runtime.Memory, memory)
-	// The verdict and every stored record name the probe `plan`.
-	said.ok(runtime.Plan, r.probe(ctx))
+	if approved {
+		// The verdict and every stored record name the probe `plan`.
+		said.ok(runtime.Plan, r.probe(ctx))
+	}
 	// Last, so a second process in the web container's memory cannot trip
-	// the memory check or starve the bridge the probe asks. A walk that could
-	// not run says nothing of the release.
+	// the memory check or starve the bridge the probe asks.
 	r.warmed(ctx)
 	pages := r.pages(ctx)
-	said.says(runtime.Pages, pages, pages == "ok" || pages == "unread")
+	said.says(runtime.Pages, pages, pages == "ok" || pages == noOperator)
 	return said
 }
 
@@ -346,12 +406,17 @@ func (r *rehearsing) keep() {
 
 // walk is what `manage.py page_costs` prints (hq.platform.core.page_costs.walk):
 // the extensions its image composed, and each page's costs by its address, or
-// why it read none.
+// why it read none, and whether that is for want of an operator to read as.
 type walk struct {
+	NoOperator bool                             `json:"no_operator"`
 	Unread     string                           `json:"unread"`
 	Extensions []runtime.ComposedExtension      `json:"extensions"`
 	Pages      map[string]runtime.RehearsedPage `json:"pages"`
 }
+
+// noOperator is the walk of a copy that holds nobody to sign in as, as an HQ
+// not yet set up does: the one that reads no page and lets a release through.
+const noOperator = "no-operator"
 
 var (
 	rehearsalRevision   = api.MustPattern("HostRehearsalRecord", "properties", "revision")
@@ -419,10 +484,10 @@ func measured(value int64) *int {
 }
 
 // pages walks every page the release lists, in its web process on the copy,
-// and adds the walk to the record, with the peak after it. It is "ok" when
-// every page answers 200 or a redirect, "<n>-failed" when n answer anything else, and "unread" when the
-// walk read nothing. Page names go only to the private log and the root-only
-// record.
+// and adds the walk to the record, with the peak after it. It is "ok" when it
+// read a page and every one answers 200 or a redirect, "<n>-failed" when n
+// answer anything else, noOperator, and "unread" when it read nothing for any
+// other reason. Page names go only to the private log and the root-only record.
 func (r *rehearsing) pages(ctx context.Context) string {
 	args := []string{"exec", rehearsalName, "timeout", strconv.Itoa(int(rehearsalPagesBound.Seconds())),
 		"python", "manage.py", "page_costs"}
@@ -443,7 +508,10 @@ func (r *rehearsing) pages(ctx context.Context) string {
 	}
 	r.walked(found)
 	r.record.MemoryPeak = measured(r.cgroup(ctx, "memory.peak")[""])
-	if found.Unread != "" {
+	if found.NoOperator {
+		return noOperator
+	}
+	if found.Unread != "" || len(found.Pages) == 0 {
 		fmt.Fprintf(r.log, "The walk read no page: %s\n", found.Unread)
 		return "unread"
 	}
@@ -637,7 +705,7 @@ func instanceOf(name string) string {
 }
 
 // environment is "ok" when the live application environment sets every
-// variable the release cannot run without, as its own tree's registry
+// variable the release cannot run without, as its own image's registry
 // declares them (hq/config/settings.py REQUIRED_APP_VARIABLES), "unset-" and
 // each it lacks, "unread", or "host-config" for a host.json this release
 // does not read (a field it no longer knows), which each of its readers would
@@ -645,13 +713,13 @@ func instanceOf(name string) string {
 // is refused with the command that sets it, before a web of it would not
 // start. The command, with the host's vault and item, goes to the private
 // log alone.
-func (r *rehearsing) environment() string {
+func (r *rehearsing) environment(ctx context.Context) string {
 	config, err := LoadConfig(r.HostConfig)
 	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "host-config"
 	}
-	registry, err := os.ReadFile(filepath.Join(r.tree, filepath.FromSlash(project.RegistryFile)))
+	registry, err := r.fileOf(ctx, r.image, "/app/"+project.RegistryFile)
 	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "unread"

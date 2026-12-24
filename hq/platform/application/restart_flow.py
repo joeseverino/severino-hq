@@ -180,6 +180,8 @@ def states() -> dict[str, RebootState]:
     for row in (RebootState, EdgeRebootState):
         for snapshot in snapshots_of(row.KIND):
             for item in row.rows(snapshot):
+                if item.reason:
+                    continue
                 node = placed({}, snapshot.controller_id, item.through).id
                 if (held := found.get(node)) is None or item.read_at > held.read_at:
                     found[node] = item
@@ -230,9 +232,11 @@ class Restart:
 
     @property
     def waiting(self) -> bool:
-        """Whether the reading still shows this period's flag."""
+        """Whether this period's flag still stands: only a reading without it, or a start since, says it went."""
 
-        return self.reading is not None and self.reading.pending and self.reading.since == self.since
+        if self.reading is None:
+            return not self.restarted
+        return self.reading.pending and self.reading.since == self.since
 
     @property
     def scheduled_at(self) -> datetime | None:
@@ -501,6 +505,7 @@ def _pending(estate: FindingEstate) -> tuple[Finding, ...]:
             found[node] = Finding(
                 subject=node,
                 scope=REBOOT_KIND,
+                reads=restart.reading.KIND if restart.reading else "",
                 claim="Restart flag cleared",
             )
     return tuple(_said(restarts[node], each) if node in restarts else each for node, each in found.items())

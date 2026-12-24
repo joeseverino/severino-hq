@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from hq_runner.ansible import arguments
-from hq_runner.bridge import BridgeError
 from hq_runner.claim import Refused
 from hq_runner.events import STATED_BYTES
 from hq_runner.journal import Journal
@@ -197,10 +196,10 @@ class EventTests(PassTestCase):
         self.assertEqual(
             [(e["host"], e["task"], e["outcome"]) for e in bridge.events],
             [
-                ("localhost", "Say hello", "ok"),
-                ("localhost", "Touch a file", "changed"),
-                ("localhost", "Hidden", "ok"),
-                ("localhost", "Skip me", "skipped"),
+                (fakes.APP, "Say hello", "ok"),
+                (fakes.APP, "Touch a file", "changed"),
+                (fakes.APP, "Hidden", "ok"),
+                (fakes.APP, "Skip me", "skipped"),
             ],
         )
 
@@ -258,14 +257,14 @@ class EndingTests(PassTestCase):
         }
         unparsed, absent = fakes.STOPPED["broken_role"], fakes.STOPPED["missing_collection"]
         for case, events, status, outcome, last in (
-            ("a failed task", fakes.RECORDED, "failed", ("task_failed", "Fail", "localhost"), "failed"),
+            ("a failed task", fakes.RECORDED, "failed", ("task_failed", "Fail", fakes.APP), "failed"),
             ("a delegated one", [delegated], "failed", ("task_failed", "Fail", "delegate.example.com"), "failed"),
             # An error line never replaces it.
             (
                 "a failed task and an error",
                 [*unparsed, *fakes.RECORDED],
                 "failed",
-                ("task_failed", "Fail", "localhost"),
+                ("task_failed", "Fail", fakes.APP),
                 "failed",
             ),
             ("a machine not reached", [fakes.UNREACHED], "failed", ("unreachable", None, fakes.APP), "unreachable"),
@@ -312,7 +311,9 @@ class EndingTests(PassTestCase):
         bridge = fakes.Bridge(fakes.pending())
         self.work(bridge, fakes.Runner(quiet, between=self.tick))
         self.assertEqual([action for action, _ in bridge.calls].count("renew"), len(quiet))
-        self.assertTrue(bridge.reports[0]["success"])
+        # Ansible ends well a playbook whose plays match none of the run's machines.
+        self.assertFalse(bridge.reports[0]["success"])
+        self.assertIn(fakes.APP, bridge.reports[0]["outcome"]["message"])
 
         for reason, ending in (("Held", "paused"), ("Cancelled", "cancelled")):
             stop = {"ok": True, "continue": False, "reason": reason, "lease_expires_at": None}
@@ -475,16 +476,6 @@ class RestartTests(PassTestCase):
         self.work(bridge, runner)
 
         self.assertEqual((bridge.calls[0][1]["attempt"], len(runner.runs)), (attempt, 1))
-
-    def test_a_report_that_was_not_delivered_is_sent_again_as_written(self):
-        undelivered = fakes.Bridge(fakes.pending())
-        undelivered.fail_report = True
-        self.interrupted(undelivered, fakes.Runner(fakes.WELL), BridgeError)
-        bridge, runner = fakes.Bridge(fakes.pending()), fakes.Runner(fakes.RECORDED)
-
-        self.work(bridge, runner)
-
-        self.assertEqual((runner.runs, [report["success"] for report in bridge.reports]), ([], [True]))
 
 
 class ScanTests(PassTestCase):

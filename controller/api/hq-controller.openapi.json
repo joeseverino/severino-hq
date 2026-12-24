@@ -7117,7 +7117,7 @@
         "type": "object"
       },
       "LeaseSeconds": {
-        "default": 300,
+        "default": 600,
         "description": "How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.",
         "maximum": 3600,
         "minimum": 30,
@@ -10274,6 +10274,16 @@
             "description": "The bytes of HTML its records' rows took.",
             "minimum": 0,
             "type": "integer"
+          },
+          "unsettled": {
+            "default": "",
+            "description": "The derivation that kept running, so its queries are compared with nothing; empty where it settled.",
+            "type": "string"
+          },
+          "moved": {
+            "default": "",
+            "description": "What moved that derivation, the tables something else wrote; empty where nothing did, so the release never keeps its answer.",
+            "type": "string"
           }
         },
         "required": [
@@ -10283,7 +10293,9 @@
           "repeated_queries",
           "rows",
           "html_bytes",
-          "row_html_bytes"
+          "row_html_bytes",
+          "unsettled",
+          "moved"
         ],
         "type": "object"
       },

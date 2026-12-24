@@ -2718,6 +2718,7 @@
               "pages.moved",
               "pages.moved.said",
               "pages.moved.worse",
+              "pages.unsettled",
               "pages_unread",
               "previous",
               "previous.commit",
@@ -25237,13 +25238,18 @@
               }
             ],
             "description": "The previous release's figures, where its rehearsal drew the page."
+          },
+          "unsettled": {
+            "description": "Why its queries were not measured: the derivation that kept running; empty where they were.",
+            "type": "string"
           }
         },
         "required": [
           "page",
           "figures",
           "previous",
-          "moved"
+          "moved",
+          "unsettled"
         ],
         "type": "object"
       },
@@ -25266,6 +25272,9 @@
           },
           "previous": {
             "$ref": "#/components/schemas/PageRecord/properties/previous"
+          },
+          "unsettled": {
+            "$ref": "#/components/schemas/PageRecord/properties/unsettled"
           }
         },
         "type": "object"
@@ -30194,56 +30203,6 @@
         ],
         "type": "object"
       },
-      "RecordItemPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "additionalProperties": false,
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "count": {
-                "$ref": "#/components/schemas/AnyPage/properties/count"
-              },
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/RecordItemPartial"
-                },
-                "type": "array"
-              },
-              "next": {
-                "$ref": "#/components/schemas/AnyPage/properties/next"
-              },
-              "previous": {
-                "$ref": "#/components/schemas/AnyPage/properties/previous"
-              },
-              "total": {
-                "$ref": "#/components/schemas/AnyPage/properties/total"
-              },
-              "truncated": {
-                "$ref": "#/components/schemas/AnyPage/properties/truncated"
-              }
-            },
-            "required": [
-              "total",
-              "truncated",
-              "next",
-              "previous",
-              "items",
-              "count"
-            ],
-            "type": "object"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "RecordItemPartial": {
         "additionalProperties": false,
         "description": "One record a reading holds, as its type's schema admits it.",
@@ -30300,6 +30259,64 @@
           "type": "integer"
         },
         "type": "array"
+      },
+      "RecordsPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/RecordItemPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              },
+              "unread": {
+                "description": "Each type of reading asked for whose last read failed or was never taken, so its records are the ones last read, or none; empty when every one was read.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "unread"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
       },
       "RefusalCode": {
         "description": "Which cause, from HQ's table of codes (docs/API.md, Errors). Branch on the status.",
@@ -37968,7 +37985,7 @@
             "type": "string"
           },
           "said": {
-            "description": "What moved, in a few words: 2 pages heavier, Nothing moved, or Redeploy of 6e4a9b8 before what got worse; empty where it never went live or nothing was kept to compare.",
+            "description": "What moved, in a few words: 2 pages heavier, Nothing moved, or Redeploy of 6e4a9b8 before what got worse; where nothing did, what could not be compared beside it; empty where it never went live or nothing was kept to compare.",
             "type": "string"
           },
           "sentence": {
@@ -50464,7 +50481,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordItemPageSuccess"
+                  "$ref": "#/components/schemas/RecordsPageSuccess"
                 }
               }
             },

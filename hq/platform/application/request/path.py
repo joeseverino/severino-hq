@@ -283,6 +283,8 @@ def _device_check(found: Connection) -> HopCheck | None:
 
 def _tailnet_device_check(found: Connection) -> HopCheck:
     device = found.caller_device
+    if device is not None and found.facts.tailnet_lapsed:
+        return HopCheck(Standing.UNAVAILABLE, "HQ last read the tailnet too long ago to say.")
     if device is not None:
         return HopCheck(
             Standing.MET,

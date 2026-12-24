@@ -10,10 +10,10 @@ import logging
 import threading
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, override
 
-from django.db import IntegrityError, transaction
-from django.db.models import Count, Max, Q
+from django.db import DatabaseError, IntegrityError, transaction
+from django.db.models import Count, Max, Q, QuerySet
 from django.utils import timezone
 
 from hq.platform.application.labels import capfirst
@@ -79,7 +79,7 @@ class Progress:
         if note:
             self._note = note
         self._last = now.timestamp()
-        fields: dict[str, Any] = {"heartbeat_at": now}
+        fields: dict[str, Any] = {}
         if note:
             fields["note"] = note[:200]
         if percent is not None:
@@ -87,7 +87,44 @@ class Progress:
         # `update`, not `save`: this runs while the work holds its own
         # transactions, and a full save would write columns it is changing.
         # It also cannot resurrect a job something else has finished.
-        Job.objects.filter(pk=self._job.pk).update(**fields)
+        if fields:
+            Job.objects.filter(pk=self._job.pk).update(**fields)
+
+
+# How often a running job's heartbeat moves: several times within ``HEARTBEAT_GRACE``.
+BEAT_SECONDS = 60.0
+
+
+class _Heartbeat(threading.Thread):
+    """Beats for a job while its work runs, however long the work says nothing."""
+
+    def __init__(self, job_id: Any):
+        super().__init__(name=f"heartbeat:{job_id}", daemon=True)
+        self._job_id = job_id
+        self._ended = threading.Event()
+
+    @override
+    def run(self) -> None:
+        with off_request(), connections_of_its_own():
+            while not self._ended.wait(BEAT_SECONDS):
+                try:
+                    _running(self._job_id).update(heartbeat_at=timezone.now())
+                except DatabaseError:
+                    # The database is another writer's for now: the next beat says it.
+                    logger.warning("jobs.beat_missed job=%s", self._job_id, exc_info=True)
+
+    def __enter__(self) -> None:
+        self.start()
+
+    def __exit__(self, *_exc: object) -> None:
+        self._ended.set()
+        self.join()
+
+
+def _running(job_id: Any) -> QuerySet[Job]:
+    """The job while it runs: its beat and its end write no other, so neither writes over a verdict."""
+
+    return Job.objects.filter(pk=job_id, state=Job.State.RUNNING)
 
 
 # What a person is told when a job of the same kind is live, whatever the kind.
@@ -210,7 +247,10 @@ def run_job(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
 
 def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
     started = timezone.now()
-    Job.objects.filter(pk=job_id).update(state=Job.State.RUNNING, started_at=started, heartbeat_at=started)
+    queued = Job.objects.filter(pk=job_id, state=Job.State.QUEUED)
+    if not queued.update(state=Job.State.RUNNING, started_at=started, heartbeat_at=started):
+        # Found lost before its thread ran, so another of its kind may be under way.
+        return
     job = Job.objects.get(pk=job_id)
     progress = Progress(job)
 
@@ -226,7 +266,8 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
         # finished already existing. The other order is a race that hides,
         # since the audit lands microseconds later.
         try:
-            result = work(progress) or {}
+            with _Heartbeat(job_id):
+                result = work(progress) or {}
             ended = timezone.now()
             # Counts come from the work, which is the only thing that knows
             # what it changed. Reported as a facet so `counts.created` means
@@ -244,7 +285,7 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
                 facets=tuple(counts),
                 detail={key: value for key, value in result.items() if key not in counted},
             )
-            Job.objects.filter(pk=job_id).update(
+            _running(job_id).update(
                 state=Job.State.SUCCEEDED,
                 result=result,
                 routine=routine,
@@ -268,7 +309,7 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
 
 def _fail(job: Job, error: str, failure: Failure) -> None:
     ended = _end(job, "failed", timezone.now(), ok=False, facets=(failure,))
-    Job.objects.filter(pk=job.pk).update(
+    _running(job.pk).update(
         state=Job.State.FAILED,
         error=error,
         finished_at=ended,
@@ -407,7 +448,7 @@ def reap(kind: str | None = None) -> int:
             ok=False,
             detail={"last_said": job.note, "last_beat": iso(job.heartbeat_at)},
         )
-    return Job.objects.filter(pk__in=[job.pk for job in lost]).update(
+    return Job.objects.filter(LAPSE.q(ended), pk__in=[job.pk for job in lost]).update(
         state=Job.State.LOST,
         error=LOST_ERROR,
         finished_at=ended,

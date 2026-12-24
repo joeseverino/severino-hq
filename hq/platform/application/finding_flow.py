@@ -29,6 +29,7 @@ from .sequence_steps import INSTANCE, PERSON
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, named
 lazy from .action_links import Press
 lazy from .capabilities import command_spec
+lazy from .facts import kinds_read
 lazy from .findings.derived import finding_key, raised_findings
 lazy from .findings.model import rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
@@ -78,7 +79,11 @@ def _settled(way: FindingRun) -> Read | None:
     if look is None or look.observed_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Reading again"))
     if way.key not in (look.value or {}):
-        return Read(Standing(DONE, word="Cleared", ended=look.observed_at))
+        # Gone because its reading failed is no answer: only one taken since says it cleared.
+        rule = rule_for(rule_of(way.key))
+        read = kinds_read().get(rule.reads) if rule is not None and rule.reads else None
+        waits = _waits_on_a_reading(ended, read) if read is not None else None
+        return Read(waits or Standing(DONE, word="Cleared", ended=look.observed_at))
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
     read_at = way.seen[0] if way.seen is not None else _read_at(way.key)

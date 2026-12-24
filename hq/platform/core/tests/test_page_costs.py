@@ -3,6 +3,7 @@ says when it could not."""
 
 import io
 import json
+from contextlib import ExitStack, closing
 from unittest import mock
 
 from asgiref.sync import async_to_sync
@@ -10,16 +11,21 @@ from django.conf import settings
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
 from django.core.management import call_command
-from django.test import AsyncClient, TestCase, modify_settings
+from django.db import connection
+from django.test import AsyncClient, TestCase, modify_settings, override_settings
 
+from hq.domains.projects.models import Project
 from hq.platform.application import derivations
+from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.plugin_testing import installed, sibling
-from hq.platform.core import page_costs
+from hq.platform.core import page_costs, server_errors
 from hq.platform.core.example_estate.testing import as_production
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AuditLog, Revision
 from hq.platform.core.testing import operator
 
 MISSING = "/example-missing/"
+# A table the findings read.
+TABLE = Project._meta.db_table
 
 
 def walked(*pages: str) -> dict:
@@ -59,6 +65,7 @@ class PageCostsTests(TestCase):
     def test_a_walk_nothing_signs_in_reads_nothing_and_says_so(self):
         said = walked()
         self.assertEqual((said["pages"], said["unread"]), ({}, "no active operator to sign in as"))
+        self.assertTrue(said["no_operator"])
         self.assertEqual(page_costs.visit_listed(), 0)
 
         operator()
@@ -66,6 +73,65 @@ class PageCostsTests(TestCase):
             said = walked("/")
         self.assertEqual(said["pages"], {})
         self.assertTrue(said["unread"])
+        self.assertFalse(said["no_operator"])
+
+
+class SettledTests(TestCase):
+    """A page is measured on an ask that derives nothing; one that never settles says what kept it from it."""
+
+    PAGE = "/infrastructure/findings/"
+
+    def setUp(self):
+        derivations.forget()
+        self.addCleanup(derivations.forget)
+        operator()
+
+    def _cost(self, moving: int = 0) -> dict:
+        """What the page costs while another process writes a table it reads before each of ``moving`` asks."""
+
+        real, left = page_costs.visits, iter(range(moving))
+
+        def ask(client, page):
+            if next(left, None) is not None:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"UPDATE {Revision._meta.db_table} SET value = value + 1 WHERE name = %s",
+                        [TABLE],
+                    )
+            return real(client, page)
+
+        with (
+            as_production(),
+            mock.patch.object(page_costs, "visits", ask),
+            closing(page_costs.as_operator([self.PAGE])) as asked,
+        ):
+            return next(page_costs.cost(client, page) for page, client in asked)
+
+    def test_a_write_that_ends_leaves_a_page_costing_what_it_did(self):
+        quiet = self._cost()
+        self.assertEqual((quiet["unsettled"], quiet["moved"]), ("", ""))
+        self.assertEqual(self._cost(moving=2), quiet)
+
+    def test_a_table_something_else_keeps_writing_is_named_and_is_no_fault_of_the_release(self):
+        self.assertEqual(self._cost(moving=page_costs.ASKS)["moved"], TABLE)
+
+    def test_an_answer_the_release_never_keeps_is_its_own_fault_whoever_else_writes(self):
+        """A failure met while deriving, written on every ask, which moved the
+        table the findings are keyed on; and an answer that cannot be stored."""
+
+        never_seen = mock.Mock(__contains__=lambda *_: False, __len__=lambda _: 0, __setitem__=lambda *_: None)
+        failing = rules_testing.raising(rules.RULES[0], RuntimeError("An example check raised."))
+        for fault, broken in (
+            ("it writes what it reads", (failing, mock.patch.object(server_errors, "_DERIVING", never_seen))),
+            ("it cannot be stored", (mock.patch.object(derivations, "_pickled", return_value=None),)),
+        ):
+            derivations.forget()
+            with self.subTest(fault), override_settings(SEVERINO_STRICT_PRINT=False), ExitStack() as held:
+                for each in broken:
+                    held.enter_context(each)
+                found = self._cost()
+                self.assertTrue(found["unsettled"])
+                self.assertEqual(found["moved"], "")
 
 
 class VisitListedTests(TestCase):

@@ -3,12 +3,14 @@ package host
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,6 +93,8 @@ type Deployer struct {
 	// Asks is where the web's supervisor takes a handover (WebAsksDir on a
 	// host).
 	Asks Asks
+	// GitHub asks GitHub for the keys it signs its statements with (approved).
+	GitHub *http.Client
 }
 
 // What a deploy runs beside the live app, it runs at the lowest CPU weight
@@ -134,40 +138,23 @@ func (d *Deployer) verified(ctx context.Context, image, what string) error {
 // Deploy is the first half, run by the release already on the host: it
 // verifies and pulls the image, then hands over to the image's own hq-host,
 // so the release being installed is the one that installs it.
-// credentials holds "user\ntoken\n", or nothing for a host with its own.
-func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Reader) (err error) {
-	image, err = d.Source.Deployable(image)
-	if err != nil {
+// asker is the account sudo ran this for, "" for root itself, and piped what
+// it was given (readGiven).
+func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Reader) (err error) {
+	given := readGiven(piped)
+	if err := d.approved(ctx, image, asker, given.statement); err != nil {
 		return err
 	}
-	// Everything this deploy stages lives here, the registry credential with
-	// it, and the release removes it whether it succeeds or not.
-	stage, err := os.MkdirTemp(d.Runtime, "severino-hq-release.")
-	if err != nil {
-		return err
-	}
+	stage, env, err := d.admit(ctx, image, given)
+	// The release removes the stage whether it succeeds or not.
 	defer func() {
 		if err != nil {
 			os.RemoveAll(stage)
 		}
 	}()
-	config, err := d.registryConfig(stage, credentials)
 	if err != nil {
 		return err
 	}
-	env := []string{"PATH=" + hostcore.RootPath}
-	if config != "" {
-		env = append(env, "DOCKER_CONFIG="+config)
-		d.Command = withEnv(d.Command, env)
-	}
-	// The signature is checked here, by root, and nowhere before it: the
-	// runner that asked for this deploy is the party the sudoers rule
-	// distrusts, and the shape above is exactly what a stolen registry token
-	// could also push.
-	if err := d.verified(ctx, image, "it"); err != nil {
-		return err
-	}
-	fmt.Fprintln(d.Out, "Signature verified.")
 	// Read before the prune below, so a release image it pulls again is one
 	// the prune keeps.
 	running, err := d.runningExtensions(ctx)
@@ -175,10 +162,7 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 		return fmt.Errorf("refusing to deploy %s: %w", image, err)
 	}
 	d.prune(ctx, d.standing()...)
-	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
-		return fmt.Errorf("a deploy needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
-	}
-	if err := d.private(ctx, "Image pull", "pull", "docker", "pull", image); err != nil {
+	if err := d.pull(ctx, image); err != nil {
 		return err
 	}
 	if err := d.keepsExtensions(ctx, image, running); err != nil {
@@ -195,6 +179,44 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
 	}
 	return nil
+}
+
+// admit refuses image unless it is the source's composition, signed. It
+// returns the directory everything this run stages lives in, the registry
+// credential with it, which the caller removes, and the environment that
+// reads that credential.
+func (d *Deployer) admit(ctx context.Context, image string, credentials given) (stage string, env []string, err error) {
+	if _, err := d.Source.Deployable(image); err != nil {
+		return "", nil, err
+	}
+	if stage, err = os.MkdirTemp(d.Runtime, "severino-hq-release."); err != nil {
+		return "", nil, err
+	}
+	config, err := d.registryConfig(stage, credentials)
+	if err != nil {
+		return stage, nil, err
+	}
+	env = []string{"PATH=" + hostcore.RootPath}
+	if config != "" {
+		env = append(env, "DOCKER_CONFIG="+config)
+		d.Command = withEnv(d.Command, env)
+	}
+	// The signature is checked here, by root, and nowhere before it: the
+	// runner that asked is the party the sudoers rule distrusts, and the shape
+	// above is exactly what a stolen registry token could also push.
+	if err := d.verified(ctx, image, "it"); err != nil {
+		return stage, nil, err
+	}
+	fmt.Fprintln(d.Out, "Signature verified.")
+	return stage, env, nil
+}
+
+// pull pulls an admitted image, where the host has the room.
+func (d *Deployer) pull(ctx context.Context, image string) error {
+	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
+		return fmt.Errorf("a release needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
+	}
+	return d.private(ctx, "Image pull", "pull", "docker", "pull", image)
 }
 
 // Release is the second half, run from the image being deployed. It makes
@@ -214,6 +236,12 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err != nil {
 		return err
 	}
+	// A rehearsal nobody approved is waited out, so it never fails a deploy.
+	release, err := d.Rehearsal.alone(ctx, rehearsalBound+time.Minute)
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Before anything live is held: a release refused here leaves production
 	// running as it was, with only what preinstall adds beside it. The
 	// programs its units run come first, at this release's pins and the
@@ -234,6 +262,7 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err := d.preinstall(ctx, tree); err != nil {
 		return err
 	}
+	fmt.Fprintln(d.Out, rehearsalBegins)
 	overlap, err := d.rehearse(ctx, image, tree)
 	if err != nil {
 		return err
@@ -723,32 +752,38 @@ func (d *Deployer) fileOf(ctx context.Context, image, from string) ([]byte, erro
 	return os.ReadFile(to)
 }
 
+// given is what a deploy or a rehearsal is piped, a line each: the registry's
+// user and token, none for a host with its own, and GitHub's answer to the
+// Deploy job that asked it to state which run it is (approved). It arrives on
+// stdin, never as an argument or variable, which the process table and sudo
+// would expose.
+type given struct{ user, token, statement string }
+
+func readGiven(piped io.Reader) (read given) {
+	if piped == nil {
+		return read
+	}
+	lines := bufio.NewScanner(io.LimitReader(piped, 16<<10))
+	for _, line := range []*string{&read.user, &read.token, &read.statement} {
+		if lines.Scan() {
+			*line = strings.TrimSpace(lines.Text())
+		}
+	}
+	return read
+}
+
 // registryConfig writes the registry credential, if one was given, to a
-// private directory for this deploy alone. It arrives on stdin, never as an
-// argument or variable, which the process table and sudo would expose.
-func (d *Deployer) registryConfig(stage string, credentials io.Reader) (string, error) {
-	if credentials == nil {
+// private directory for this deploy alone.
+func (d *Deployer) registryConfig(stage string, credentials given) (string, error) {
+	if credentials.token == "" {
 		return "", nil
 	}
-	lines := bufio.NewScanner(io.LimitReader(credentials, 8<<10))
-	var user, token string
-	if lines.Scan() {
-		user = strings.TrimSpace(lines.Text())
-	}
-	if lines.Scan() {
-		token = strings.TrimSpace(lines.Text())
-	}
-	if token == "" {
-		return "", nil
-	}
-	if user == "" {
-		user = "x-access-token"
-	}
+	user := cmp.Or(credentials.user, "x-access-token")
 	dir := filepath.Join(stage, "docker")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
-	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + token))
+	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + credentials.token))
 	config := `{"auths":{"ghcr.io":{"auth":"` + auth + `"}}}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o600); err != nil {
 		return "", err

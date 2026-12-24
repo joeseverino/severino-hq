@@ -25,7 +25,7 @@ var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissio
 const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name }
-    pullRequest(number: $number) { headRefOid baseRefName ` + githubRollup + ` }
+    pullRequest(number: $number) { merged mergeCommit { oid } headRefOid baseRefName ` + githubRollup + ` }
   }
 }`
 
@@ -35,6 +35,10 @@ type githubMerging struct {
 		Name string `json:"name"`
 	} `json:"defaultBranchRef"`
 	PullRequest struct {
+		Merged      bool `json:"merged"`
+		MergeCommit struct {
+			Oid string `json:"oid"`
+		} `json:"mergeCommit"`
 		HeadRefOid        string           `json:"headRefOid"`
 		BaseRefName       string           `json:"baseRefName"`
 		StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
@@ -44,7 +48,8 @@ type githubMerging struct {
 // githubMerge merges the pull request at its approved head, once every check
 // on that head is read and has passed. The security boundary of a merge is
 // here, whatever HQ approved: one it cannot tell of (a query GitHub refused in
-// any part, more checks than one page holds, none at all) merges nothing.
+// any part, more checks than one page holds, none at all) merges nothing. One
+// GitHub already merged at that head is the answer.
 func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
 	c, err := r.githubConnection("")
@@ -75,6 +80,10 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	moved := mergeRefused(runtime.GitHubMergeRefusalHeadMoved, which+" moved past the approved head "+head+".")
 	if pull.HeadRefOid != spec.HeadSha {
 		return Result{}, moved
+	}
+	// A merge whose report never reached HQ is asked for again.
+	if pull.Merged && pull.MergeCommit.Oid != "" {
+		return Result{Status: runtime.GitHubPullRequestStatus{MergeSha: pull.MergeCommit.Oid}, Message: which + " is merged as " + short(pull.MergeCommit.Oid, 7) + "."}, nil
 	}
 	checks, _ := pull.StatusCheckRollup.checks(spec.HeadSha)
 	if failing := checksFailing(checks); len(failing) > 0 {

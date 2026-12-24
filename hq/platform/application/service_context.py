@@ -147,12 +147,15 @@ def operation_history(runs: Sequence[WorkRun], *, principal: Principal) -> Secti
     return Section("History", _work_table(("Action",), _run_lead, runs, principal=principal), follows=_following(runs))
 
 
-def change_table(runs: Iterable[WorkRun], *beside: tuple[_Cells, _Cells], principal: Principal) -> DataTable:
+def change_table(
+    runs: Iterable[WorkRun], *beside: tuple[_Cells, _Cells], principal: Principal, evidence: bool = True
+) -> DataTable:
     """Changes to several records, each led by its record, then the work
-    ``beside`` them that is no run, each its lead and its ``work_cells``."""
+    ``beside`` them that is no run, each its lead and its ``work_cells``.
+    Without its ``evidence``, a change says it on its run's page alone."""
 
     leads = (Field("Record", kind="identifier"), "Change")
-    return _work_table(leads, _change_lead, runs, *beside, principal=principal, result_in_state=True)
+    return _work_table(leads, _change_lead, runs, *beside, principal=principal, result_in_state=True, evidence=evidence)
 
 
 type _Cells = tuple[Cell, ...]
@@ -180,16 +183,17 @@ def _work_table(
     *beside: tuple[_Cells, _Cells],
     principal: Principal,
     result_in_state: bool = False,
+    evidence: bool = True,
 ) -> DataTable:
     """Every list of work but Runs' own: each run's ``lead`` under ``leads``,
     then what every run says, less what leads it. It ends with its Cancel
-    where ``principal`` may cancel it, its evidence beneath where they may
+    where ``principal`` may cancel it, its ``evidence`` beneath where they may
     open Runs. ``result_in_state`` says how each ended beside its state, kept
     at every width, for a list of many records' changes; a list of one
     thing's runs lets it leave a narrow box."""
 
     said = [column.label not in leads and not (result_in_state and column.label == "State") for column in _WORK_COLUMNS]
-    evident = reads_page(principal, "jobs:list")
+    evident = evidence and reads_page(principal, "jobs:list")
 
     def cells(led: _Cells, says: _Cells) -> _Cells:
         state, note, *rest = says

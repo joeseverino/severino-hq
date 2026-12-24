@@ -4712,6 +4712,9 @@ type RehearsedPage struct {
 	// HTMLBytes The bytes of HTML it answered.
 	HTMLBytes int `json:"html_bytes"`
 
+	// Moved What moved that derivation, the tables something else wrote; empty where nothing did, so the release never keeps its answer.
+	Moved string `json:"moved"`
+
 	// Page The page's path.
 	Page string `json:"page"`
 
@@ -4729,6 +4732,9 @@ type RehearsedPage struct {
 
 	// Status The HTTP status it answered.
 	Status int `json:"status"`
+
+	// Unsettled The derivation that kept running, so its queries are compared with nothing; empty where it settled.
+	Unsettled string `json:"unsettled"`
 }
 
 // ReleasePull The merged pull request a release's commit came from.

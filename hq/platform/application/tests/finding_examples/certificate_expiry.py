@@ -1,8 +1,9 @@
 from datetime import timedelta
 
 from ...decisions import Doing
+from ...report_testing import refused_part
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised, Says
+from . import Ago, Example, Examples, Raised, Says, stored
 
 EDGE = "cloudflare.edge_certificate"
 
@@ -97,6 +98,22 @@ EXAMPLES = (
                 raises=(
                     "NPM certificate lapsed.example.com from Let's Encrypt expired 4\xa0days ago",
                     "Uploaded NPM certificate lapsed.example.com expired 4\xa0days ago",
+                ),
+            ),
+            # One whose uses were refused may serve a name, so it is no less urgent.
+            Example(
+                readings={
+                    "npm.certificate": stored(
+                        npm(1, "letsencrypt"),
+                        refused_parts=[refused_part("proxy_hosts", connection_ref="example-npm", reason="Timed out")],
+                    )
+                },
+                raises=(
+                    Raised(
+                        "NPM certificate lapsed.example.com expired 4\xa0days ago",
+                        severity=Tone.SERIOUS,
+                        gist="What it serves was not read.",
+                    ),
                 ),
             ),
         ),

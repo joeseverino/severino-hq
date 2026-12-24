@@ -36,6 +36,7 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
@@ -1684,7 +1685,7 @@ def restarting(owner, stand: str) -> None:
     the machine was then read no more, "blocked" once it found a lock, "asked" with the agent's schedule held for ``owner``,
     "cleared" once the flag went while that schedule waited, and HQ asked its check,
     "refused" once ``owner``'s schedule failed for want of its unit,
-    "scheduled" once it holds, "cancelled" once a reading after it holds
+    "scheduled" once it holds and the machine answered no more, "cancelled" once a reading after it holds
     none, "verifying" once the machine is back and HQ's check runs, and
     "verified" once that check found it came back."""
 
@@ -1732,6 +1733,7 @@ def restarting(owner, stand: str) -> None:
         return
     if stand == "scheduled":
         _restart_read(scheduled_action="reboot", scheduled_at=stamp(-timedelta(hours=7)))
+        ProviderInventory.objects.filter(kind__in=_RESTART_KINDS).update(reachable=False, error="No answer in time.")
     elif stand == "cancelled":
         _restart_read()
     else:

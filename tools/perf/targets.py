@@ -131,14 +131,16 @@ def run(command: list[str], *, env: dict[str, str] | None = None, cwd: Path | No
 
 
 def page_queries(output: str) -> dict[str, dict[str, int] | None]:
-    """Each page's queries from what `manage.py page_costs` printed, None for one that did not answer 200."""
+    """Each page's queries from what `manage.py page_costs` printed, None for one that did not answer 200 or never settled."""
 
     lines = output.strip().splitlines()
     walked = json.loads(lines[-1]) if lines else {}
     if "pages" not in walked or walked.get("unread"):
         raise NotMeasured(f"page_costs measured no page: {walked.get('unread') or output.strip()[-400:]!r}")
     return {
-        page: {name: cost[name] for name in runs.QUERIES} if cost["status"] == 200 else None
+        page: {name: cost[name] for name in runs.QUERIES}
+        if cost["status"] == 200 and not cost.get("unsettled")
+        else None
         for page, cost in walked["pages"].items()
     }
 

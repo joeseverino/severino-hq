@@ -97,6 +97,21 @@ class StartedJobTests(TransactionTestCase):
         self.wait(first)
         self.assertEqual(ran("example.solo", "Third", lambda progress: {}).state, Job.State.SUCCEEDED)
 
+    def test_one_that_says_nothing_still_beats_and_one_found_lost_stays_lost(self):
+        def silent(progress):
+            job = Job.objects.filter(pk=progress.job_id)
+            began = job.get().heartbeat_at
+            beaten = threading.Event()
+            deadline = timezone.now() + timedelta(seconds=10)
+            while job.get().heartbeat_at == began and timezone.now() < deadline:
+                beaten.wait(0.01)
+            self.assertGreater(job.get().heartbeat_at, began)
+            job.update(state=Job.State.LOST, finished_at=timezone.now())
+            return {}
+
+        with mock.patch("hq.domains.jobs.runner.BEAT_SECONDS", 0.01):
+            self.assertEqual(ran("example.silent", "Silent", silent).state, Job.State.LOST)
+
     def test_a_thread_that_cannot_start_ends_the_job_and_frees_its_kind(self):
         with (
             mock.patch("hq.domains.jobs.runner.threading.Thread.start", side_effect=RuntimeError(HELD)),

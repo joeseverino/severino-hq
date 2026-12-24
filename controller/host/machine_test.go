@@ -454,7 +454,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		images: map[string]bool{running: true, keptRunner: true, next: true}, made: map[string]bool{}, trusted: map[string]bool{}, containers: map[string]string{}, enabled: map[string]bool{},
 		networks: map[string]string{}, tables: map[string]string{},
 		runners: []string{"actions.runner.example.service"}, runnerUser: "deployer",
-		sudoRules: fmt.Sprintf(sudoListing, "deployer", "    (root) NOPASSWD: "+filepath.Join(lib, "deploy", "bin", "hq-host")+" deploy *\n")}
+		sudoRules: fmt.Sprintf(sudoListing, "deployer", "    (root) NOPASSWD: "+filepath.Join(lib, "deploy", "bin", "hq-host")+" deploy *, "+filepath.Join(lib, "deploy", "bin", "hq-host")+" rehearse *\n")}
 	f.Answer = f.answer
 	f.machine = &Machine{
 		Lib:        lib,

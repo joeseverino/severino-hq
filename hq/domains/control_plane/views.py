@@ -315,7 +315,9 @@ class InfrastructureListView(RecordListMixin, TemplateView):
             Section(
                 "Recent changes",
                 change_table(
-                    run_rows(changes(OperationRequest.objects.all(), 12)), principal=web_principal(self.request.user)
+                    run_rows(changes(OperationRequest.objects.all(), 12)),
+                    principal=web_principal(self.request.user),
+                    evidence=False,
                 ),
             ),
         )

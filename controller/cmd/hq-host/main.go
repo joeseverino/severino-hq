@@ -80,7 +80,11 @@ var commands = []command{
 		return c.ended(automation(c.stdout, c.stderr).Run(ctx))
 	}},
 	{usage.Form{Words: "deploy IMAGE", Does: "verify and pull IMAGE, then hand over to its hq-host"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).Deploy(ctx, values[0], piped(c.stdin)))
+		return c.ended(deployer(c.stdout).Deploy(ctx, values[0], c.getenv("SUDO_USER"), piped(c.stdin)))
+	}},
+	// Its progress is on stderr, so stdout is what a run's summary shows.
+	{usage.Form{Words: "rehearse IMAGE", Does: "verify and pull IMAGE, then run the half of its rehearsal that needs no approval, changing nothing live"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stderr).Rehearse(ctx, values[0], piped(c.stdin), c.stdout))
 	}},
 	{usage.Form{Words: "release IMAGE", Does: "switch HQ to IMAGE, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Release(ctx, values[0]))
@@ -533,8 +537,10 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Rehearsal: host.Rehearsal{
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
+			Lock: host.RehearsalLock,
 		},
 		Lock: host.DeployLock, WebLock: host.WebLock, Asks: host.WebAsksDir,
+		GitHub: &http.Client{Timeout: 30 * time.Second},
 	}
 }
 

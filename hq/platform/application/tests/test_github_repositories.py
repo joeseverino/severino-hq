@@ -18,6 +18,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from ..deploy_outcomes import AWAITING, standings
 from ..github_repositories import due, plan
 from ..inventory import record_inventory
+from ..report_testing import refused_part
 
 READ_AT = datetime(2030, 1, 2, 12, 0, tzinfo=UTC)
 
@@ -34,8 +35,8 @@ def read(name, *, fingerprint="f1", sha="abc", read_at=READ_AT):
     }
 
 
-def sweep(*records):
-    record_inventory({REPOSITORY_KIND: {"ok": True, "records": list(records)}})
+def sweep(*records, **report):
+    record_inventory({REPOSITORY_KIND: {"ok": True, "records": list(records), **report}})
     return {record["repository"]: record for record in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records}
 
 
@@ -168,6 +169,18 @@ class PlanTests(TestCase):
 
         sweep(read("example/alpha", read_at=timezone.now() + timedelta(seconds=1)))
         self.assertEqual(held(), [5, 6])
+
+    def test_a_carried_repository_keeps_the_parts_github_would_not_answer(self):
+        def off():
+            (part,) = ProviderInventory.objects.get(kind=REPOSITORY_KIND).refused_parts or (None,)
+            return part and part["part"]
+
+        alpha = read("example/alpha")
+        sweep(alpha, refused_parts=[refused_part("code_scanning", scope="example/alpha", refusal="unoffered")])
+        sweep({**alpha, "carried": True})
+        self.assertEqual(off(), "code_scanning")
+        sweep(alpha)
+        self.assertIsNone(off(), "a read that asked again says what it was answered")
 
     def test_a_held_record_the_schema_now_refuses_is_never_carried(self):
         # Stored under an older contract, as a record the bridge struck to text.

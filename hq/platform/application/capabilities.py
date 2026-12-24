@@ -173,7 +173,7 @@ def unmet(
     record does not meet, then of what each declaration it would write must,
     then that it would change nothing. None where nothing does, or HQ holds no
     such record by a target, which the target answers. A press ``drawn`` is
-    judged on the record its answer already read (``Target.drawn``)."""
+    judged on the record its answer already read (``Target.drawn``, ``Addressed.shared``)."""
 
     if not (spec.addressed or spec.needs or spec.change):
         return None
@@ -185,7 +185,7 @@ def unmet(
     elif spec.addressed is not None:
         if not isinstance(named, Mapping) or (command is None and not all(map(named.get, spec.addressed.by))):
             return None
-        if (current := spec.addressed.record(named, asker)) is None:
+        if (current := spec.addressed.record(named, asker, drawn=drawn)) is None:
             return Refused(spec.addressed.missing, code=Code.NOT_FOUND)
     found = broken(spec.needs, current)
     try:

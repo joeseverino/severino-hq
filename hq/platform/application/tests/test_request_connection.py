@@ -39,11 +39,13 @@ class ReadFromTheEstateTests(TestCase):
         return next((result for result in results if result.check.id == layer_id), None)
 
     def test_a_published_name_is_not_treated_as_a_defense(self):
+        published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}
+        self.assertEqual(self.layer("name").state, "unavailable", "its domain is not one HQ read")
+
+        store("cloudflare.dns_record", {**published, "name": "www.example.test"})
         self.assertTrue(self.layer("name").met)
 
-        published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}
         store("cloudflare.dns_record", published)
-
         self.assertFalse(self.layer("name").met)
 
     def test_a_proxy_on_hqs_own_host_is_one_policed_hop_never_a_second_for_the_loopback_socket(self):

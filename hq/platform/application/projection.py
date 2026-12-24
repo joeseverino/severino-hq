@@ -287,8 +287,8 @@ class PageScope:
     one its list declares first, whether it counts its rows, the condition its
     filters and toggles keep a row by, what reads the matched rows' totals,
     whether its query offers a page after this one, the page's size where the
-    read cuts a list its handler derives whole, and, once a cut claims it,
-    whether more follow."""
+    read cuts a list its handler derives whole, whether every page is asked
+    for as one, and, once a cut claims it, whether more follow."""
 
     page: int = 1
     # The rows the caller's text finds, ranked by ``_search_rank``.
@@ -300,6 +300,7 @@ class PageScope:
     totals: Callable[[QuerySet], Mapping[str, Any]] | None = None
     paged: bool = True
     limit: int | None = None
+    whole: bool = False
     claimed: bool = False
     more: bool = False
 
@@ -416,13 +417,17 @@ def page_of(
 
     scope = _claimed()
     limit = scope.limit if limit is None else limit
-    size = len(rows) if limit is None and isinstance(rows, Sequence) else page_size(limit or 0, maximum=maximum)
-    start = (scope.page - 1) * size
+    size: int | None = None
+    # A list whose query has no page is cut at its limit however it is asked.
+    if not (scope.whole and scope.paged):
+        size = len(rows) if limit is None and isinstance(rows, Sequence) else page_size(limit or 0, maximum=maximum)
+    start = (scope.page - 1) * (size or 0)
+    end = None if size is None else start + size
     total: int | None
     summed: dict[str, Any] = {}
     if isinstance(rows, Combined):
         # Uncounted, a page reads no row past the next page's first from any part.
-        cut = None if scope.counted or scope.search or scope.totals or then else start + size + 1
+        cut = None if end is None or scope.counted or scope.search or scope.totals or then else end + 1
         rows = rows.kept(scope.keeps, order=scope.order or scope.default or order, first=cut)
     elif isinstance(rows, QuerySet):
         rows = rows.filter(scope.keeps)
@@ -434,13 +439,13 @@ def page_of(
         if scope.totals is not None:
             summed["totals"] = scope.totals(rows)
         rows = _ordered(rows, scope.order or (("_search_rank",) if scope.search else scope.default or order))
-        ahead = list(rows[start : start + size + 1])
-        page, more = ahead[:size], len(ahead) > size
+        ahead = list(rows[start : None if end is None else end + 1])
+        page, more = ahead[:size], size is not None and len(ahead) > size
         total = start + len(page) if not more and (page or not start) else rows.count() if scope.counted else None
     else:
         if scope.search is not None or scope.order or scope.keeps or scope.totals is not None:
             raise RuntimeError("A list derived whole has its own search, order and filters, so its read declares none.")
-        page, more = list(rows[start : start + size]), start + size < len(rows)
+        page, more = list(rows[start:end]), end is not None and end < len(rows)
         total = len(rows) if scope.counted else None
     scope.more = more
     if each is not None:

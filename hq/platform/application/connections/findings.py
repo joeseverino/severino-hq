@@ -1,7 +1,10 @@
 """Findings about reach: a connection that does not answer, and a certificate consumer HQ cannot get to."""
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_adapters.contracts import ADDRESS_FAILURE
 
+from ..action_links import READ_NOW_CAPABILITY, Press
 from ..automation_logins import RULE as LOGIN_REFUSED, refused_there
 from ..entity_links import entity_link
 from ..findings.controller import LOST, lost_with
@@ -16,27 +19,34 @@ from ..findings.model import (
     reconcile_remedy,
 )
 from ..findings.steps import Do, Yours
+from ..freshness import LAST_READ
 from ..labels import say
 from ..moments import when
 from ..tone import Tone
+from ..topology_model import TopologyNode
 from ..ui import agreed, ended
 from . import credential_findings
+from .credential_sight import Sight, lapsed, sight_by_connection
 from .lifecycle import STATE_FACT, Lifecycle
 lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
 
-# The states in which nothing reads through a connection. One that answers
-# while a reading through it fails is that reading's to say.
+# The states in which nothing reads through a connection.
 _SHUT = (Lifecycle.UNREPORTED, Lifecycle.REVOKED, Lifecycle.UNREACHABLE)
 
 
 def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
     """A connection whose last probe got no answer, whose credential is
-    refused, or that its controller no longer reports."""
+    refused, that its controller no longer reports, or that answers while a
+    reading through it has failed for longer than HQ judges by the last one."""
 
     found: list[Finding] = []
     for node in estate.nodes():
         states = fact_values(node, STATE_FACT) if node.kind == "connection" else ()
         if (state := next((each for each in _SHUT if each in states), None)) is None:
+            # A kind HQ declares records of is ``kind-never-swept``'s to say.
+            seen = lapsed(sight_by_connection().get(node.connection_ref)) if states else ()
+            if failed := tuple(each for each in seen if each.kind not in estate.declared_kinds):
+                found.append(_reading_lapsed(node, failed))
             continue
         refusal = next(iter(fact_values(node, "credential-refused")), "")
         refused = state is Lifecycle.REVOKED
@@ -67,6 +77,23 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
+
+
+def _reading_lapsed(node: TopologyNode, failed: tuple[Sight, ...]) -> Finding:
+    return Finding(
+        subject=node.id,
+        claim=str(Lifecycle.READ_FAILED.label),
+        gist=ended(failed[0].failure if len(failed) == 1 else get_text_list([each.label for each in failed], "and")),
+        evidence=tuple(
+            line
+            for each in failed
+            for line in (
+                (each.label, each.error),
+                *(((LAST_READ, when(each.observed_at)),) if each.observed_at else ()),
+            )
+        ),
+        steps=(Press(READ_NOW_CAPABILITY),),
+    )
 
 
 def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -120,7 +147,12 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "connection-not-answering",
         "Connection not answering",
-        (Level(Tone.ATTENTION, "a connection fails its check"),),
+        (
+            Level(
+                Tone.ATTENTION,
+                "a connection fails its check, or a reading through it fails until the last one is out of date",
+            ),
+        ),
         _connection_not_answering,
         gathered=True,
         remedy=Yours(

@@ -145,6 +145,17 @@ def written_with(table: str, records: frozenset[str]) -> Iterator[None]:
 
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
 _AHEAD: ContextVar[bool] = ContextVar("hq_derivation_ahead", default=False)
+_STORES: ContextVar[bool] = ContextVar("hq_derivation_stores", default=False)
+
+
+@contextmanager
+def storing() -> Iterator[None]:
+    """Store what the block derives once its turn to write comes, waiting at
+    most the connection's timeout for each answer and holding no lock
+    meanwhile: for work no reader waits on."""
+
+    with _STORES.set(True):
+        yield
 
 
 def as_of(lapse: Lapse, rows: Any) -> datetime:
@@ -740,10 +751,10 @@ def _keep(key: _Key | None, value: bytes | None, until: datetime | None) -> bool
     if until is not None and (timeout := (until - timezone.now()).total_seconds() - _STEP) <= 0:
         return False
 
-    # The pass stores what it asks. A request stores what it derived only if
+    # The pass and a walk store what they ask. A request stores what it derived only if
     # the write lock is free: waiting behind an import would hold the page for
     # an answer it already has, and the pass stores it once the import commits.
-    waits = _AHEAD.get()
+    waits = _AHEAD.get() or _STORES.get()
     try:
         # An answer made of a demo's stand-ins is kept under its own variant.
         with nullcontext() if waits else without_waiting(), stored_values():

@@ -64,15 +64,15 @@ class BridgeTestCase(unittest.TestCase):
         self.bridge = Bridge(str(self.socket))
 
     def renew(self) -> None:
-        self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+        self.bridge.renew("example-worker", "op-1", progress={})
 
 
 class CallTests(BridgeTestCase):
     def test_each_call_is_an_action_of_the_contract_with_the_query_it_takes_and_its_body(self):
         paths = json.loads(contract.PATH.read_text(encoding="utf-8"))["paths"]
         report = {"success": True, "observed_generation": 2, "message": ""}
-        self.bridge.claim("example", profile="read", capabilities=("a:b", "c:d"), lease_seconds=120, attempt="a1")
-        self.bridge.renew("example", "op-1", lease_seconds=120, progress={"events": []})
+        self.bridge.claim("example", profile="read", capabilities=("a:b", "c:d"), attempt="a1")
+        self.bridge.renew("example", "op-1", progress={"events": []})
         self.bridge.report("example", "op-1", report)
 
         for sent in self.requests:
@@ -128,4 +128,4 @@ class TrustTests(BridgeTestCase):
     def test_a_relative_or_unclean_path_is_refused(self):
         for path in ("bridge.sock", f"{self.socket.parent}/../{self.socket.parent.name}/bridge.sock"):
             with self.subTest(path=path), self.assertRaisesRegex(BridgeError, "absolute, clean"):
-                Bridge(path).renew("example-worker", "op-1", lease_seconds=120, progress={})
+                Bridge(path).renew("example-worker", "op-1", progress={})

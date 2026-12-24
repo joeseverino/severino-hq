@@ -192,6 +192,10 @@ const (
 	// and taken shared as the web unit starts, so a request the held port
 	// queues cannot start HQ on a database being replaced.
 	WebLock = DeployLockDir + "/web.lock"
+	// RehearsalLock is held exclusively by a rehearsal, and by a deploy from
+	// before its own to its end: every rehearsal uses the same names, and one
+	// reads whether the live web restarted.
+	RehearsalLock = DeployLockDir + "/rehearsal.lock"
 	// ACMEDir is the controller's certificate state on the host.
 	ACMEDir = "/opt/apps/severino-hq/secrets/acme"
 	// SealDir holds the private keys HQ's web seals secrets to: the

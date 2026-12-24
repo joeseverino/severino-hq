@@ -1,6 +1,7 @@
 """What HQ says of its releases, read from the example estate's, and the
 snapshot the one production runs keeps, not yet taken."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from django.test import TestCase, override_settings
@@ -18,7 +19,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import cadence, error_reads, release_snapshots, releases
+from hq.platform.application import cadence, error_reads, release_snapshots, release_verdicts, releases
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.release_measures import ANONYMOUS, SETTLE, UNIT_RUN, Testbed
@@ -270,6 +271,22 @@ class ReleaseTests(TestCase):
         self.assertEqual(
             [found[commit]["verdict"]["compared_with"] for commit in (rehearsals.IMPORTED_SHA, after)], ["", ""]
         )
+
+    def test_a_verdict_says_nothing_moved_only_of_what_was_compared(self):
+        kept = release_snapshots.every_reading().values()
+        read = next(each for each in kept if each.rehearsed and each.read_live and not each.unsettled)
+        unread, unmeasured = (
+            replace(read, read_live=False),
+            replace(read, unsettled={"/": ("example", "example_table")}),
+        )
+        for case, taken, earlier, said in (
+            ("all of it", read, read, "Nothing moved"),
+            ("this release's production unread", unread, read, "No page moved, production not compared"),
+            ("the one before's", read, unread, "No page moved, production not compared"),
+            ("a page's queries", unmeasured, read, "Nothing moved, 1 page not measured"),
+        ):
+            with self.subTest(case):
+                self.assertEqual(release_verdicts.verdict(True, taken, "b" * 40, earlier).said, said)
 
     def test_a_change_is_the_difference_of_the_figures_as_written(self):
         mb = 1_048_576

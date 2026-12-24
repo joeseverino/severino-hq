@@ -536,6 +536,15 @@ class RehearsedPage(ObservationRecord):
     rows: int = Field(ge=0, description="The records its tables drew.")
     html_bytes: int = Field(ge=0, description="The bytes of HTML it answered.")
     row_html_bytes: int = Field(ge=0, description="The bytes of HTML its records' rows took.")
+    unsettled: str = Field(
+        default="",
+        description="The derivation that kept running, so its queries are compared with nothing; empty where it settled.",
+    )
+    moved: str = Field(
+        default="",
+        description="What moved that derivation, the tables something else wrote; empty where nothing did, so the"
+        " release never keeps its answer.",
+    )
 
 
 class ComposedExtension(ObservationRecord):

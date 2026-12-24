@@ -130,9 +130,16 @@ class Addressed[Record]:
     by: tuple[str, ...] = ()
     # Whether a caller may act on it; one who may not is told it is missing.
     may: Callable[[Record, Principal], bool] | None = None
+    # ``find`` from a read the answer shares, for a press drawn on many rows.
+    shared: Callable[[Mapping[str, Any]], Record | None] | None = None
 
-    def record(self, fields: Mapping[str, Any], asker: Principal | None = None) -> Record | None:
-        found = self.find(fields)
+    def record(
+        self, fields: Mapping[str, Any], asker: Principal | None = None, *, drawn: bool = False
+    ) -> Record | None:
+        """The record ``fields`` names, None for one there is not or ``asker`` may not act on;
+        for a press ``drawn``, from one read however many rows draw it."""
+
+        found = ((self.shared if drawn else None) or self.find)(fields)
         if found is None or (asker is not None and self.may is not None and not self.may(found, asker)):
             return None
         return found

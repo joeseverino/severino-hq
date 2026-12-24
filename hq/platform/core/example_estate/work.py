@@ -735,13 +735,13 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
         production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
         production(UNIT_RUN, 3, DRIFT_UNIT),
     )
-    return KeptRelease(
-        went_live_at=timezone.now() - rehearsals.ended(release),
-        failed=release.failed,
-        measurements=(
-            *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
-            *(live if release.read_live else ()),
-        ),
+    kept = release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release)))
+    return kept.model_copy(
+        update={
+            "went_live_at": timezone.now() - rehearsals.ended(release),
+            "failed": release.failed,
+            "measurements": (*kept.measurements, *(live if release.read_live else ())),
+        }
     )
 
 

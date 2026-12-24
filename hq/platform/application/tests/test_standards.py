@@ -30,7 +30,7 @@ def _check(label, unmet, reading=None):
 
 
 class MeasureTests(SimpleTestCase):
-    def test_a_mixed_measurement_names_what_fails_and_leaves_out_what_was_not_read(self):
+    def test_a_mixed_measurement_names_what_fails_and_counts_what_was_not_read(self):
         measurement = Measurement(
             subject=None,
             results=(
@@ -42,7 +42,7 @@ class MeasureTests(SimpleTestCase):
         )
 
         self.assertEqual(
-            measurement.summary, "1 of 3 checks pass; vulnerability alerts are off, secret scanning is off"
+            measurement.summary, "1 of 3 checks pass, 1 not read; vulnerability alerts are off, secret scanning is off"
         )
 
     def test_a_check_failed_on_purpose_is_by_design_and_one_not_read_is_never_by_design(self):

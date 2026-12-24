@@ -27,7 +27,7 @@ lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, Insight
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
 lazy from .answers.parts import CheckPart, MeasurementPart
 lazy from .answers.path import HopRow, ObservedPart, PathRecord, RequestPathPage, RoutePart
-lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, record_filter
+lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, RecordsPage, record_filter
 lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
 lazy from .command_center import estate_search
 lazy from .connections.answers import CredentialRecord, TallyPart
@@ -417,9 +417,10 @@ def get_reading(kind: str) -> ReadingRecord:
 
 def list_reading_records(
     *, kind: str | None = None, where: dict[str, Any] | None = None, limit: int = 50
-) -> ResourceCollection:
+) -> RecordsPage:
     """Every record of one reading kind, or of every kind, that ``where``'s
-    field values keep, as its schema admits it."""
+    field values keep, as its schema admits it, and the kinds whose last read
+    did not answer, whose records are the ones last read or none."""
 
     kinds = [kind] if kind else [name for name, spec in OBSERVATIONS.items() if not spec.withheld]
     rows = _rows(kinds)
@@ -429,7 +430,8 @@ def list_reading_records(
         for record in _stored(each, rows.get(each))
         if not where or record_filter(each).keeps(record, where)
     ]
-    return page_of(found, limit)
+    unread = [each for each in kinds if not standing(each, rows.get(each)).read]
+    return {**page_of(found, limit), "unread": unread}
 
 
 # ----- Credentials ------------------------------------------------------------

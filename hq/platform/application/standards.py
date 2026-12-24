@@ -104,10 +104,10 @@ class Measurement:
 
     @property
     def tone(self) -> Tone:
-        """Good when every check read passes, a check failed by design among
-        them, else the tone of its worst unmet check."""
+        """Good when every check passes, a check failed by design among them,
+        neutral while one is not read, else the tone of its worst unmet check."""
 
-        return Tone.worst(result.tone for result in self.unmet)
+        return Tone.NEUTRAL if self.unread and not self.unmet else Tone.worst(result.tone for result in self.unmet)
 
     @property
     def count_line(self) -> str:
@@ -129,10 +129,13 @@ class Measurement:
 
     @property
     def passing(self) -> Phrase:
-        """How many checks pass, those failed by design among them and named, in ``tone``."""
+        """How many checks pass, those failed by design among them and named,
+        and how many were not read, in ``tone``."""
 
         said = f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}"
-        return Phrase(f"{said}, {len(self.intended)} by design" if self.intended else said, self.tone)
+        designed = f"{len(self.intended)} by design" if self.intended else ""
+        unread = f"{self.unread} not read" if self.unread else ""
+        return Phrase(", ".join(filter(None, (said, designed, unread))), self.tone)
 
     @property
     def summary(self) -> str:

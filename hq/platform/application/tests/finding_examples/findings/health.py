@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from ....findings.steps import ByHand, Why
 from ....freshness import stale_after
-from .. import NOW, Example, Examples, Raised, ago, on, stored
+from .. import NOW, Ago, Example, Examples, Raised, ago, on
 from ..restart_flow import edge
 
 KIND = "host.health"
@@ -63,10 +63,10 @@ EXAMPLES = (
         ),
         quiet=(
             on_edge(health()),
-            # A reading out of date is withheld.
-            Example(
-                readings={KIND: stored(health(sources_disabled=["example-a.list.disabled"]), age=OUT_OF_DATE)},
-                given=edge,
+            # A machine's own reading out of date is withheld, whenever another was read.
+            on_edge(
+                health(sources_disabled=["example-a.list.disabled"], read_at=Ago(OUT_OF_DATE)),
+                health(machine="example-other", read_at=NOW),
             ),
         ),
     ),

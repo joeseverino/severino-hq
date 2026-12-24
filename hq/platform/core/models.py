@@ -715,6 +715,13 @@ class ReleaseSnapshot(models.Model):
     deployments = StoredJSONField(
         default=list, blank=True, load="hq.platform.application.release_snapshots.deployments"
     )
+    # With a default of the database's own, so the release before writes a row without naming it.
+    unsettled = StoredJSONField(
+        default=dict,
+        db_default=models.Value({}, models.JSONField()),
+        blank=True,
+        load="hq.platform.application.release_snapshots.unsettled",
+    )
 
     class Meta:
         ordering = ("-taken_at",)

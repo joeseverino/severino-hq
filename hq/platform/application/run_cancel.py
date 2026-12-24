@@ -43,6 +43,14 @@ def _run(named: Mapping[str, Any]) -> OperationRequest | None:
     return stored(OperationRequest)(str(named.get("operation_id", "")))
 
 
+def _drawn(named: Mapping[str, Any]) -> OperationRequest | None:
+    """The run from one read of every run that has not ended, the only ones a
+    list offers this on; one that has ended is read alone, so its press says so."""
+
+    waiting = stored(OperationRequest, state__in=UNENDED)
+    return waiting.among(str(named.get("operation_id", ""))) or _run(named)
+
+
 def _may_cancel(operation: OperationRequest, principal: Principal) -> bool:
     """A person cancels any run they have the authority to ask for. An agent
     cancels only a run it asked for, and another's reads as no run at all."""
@@ -108,7 +116,11 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             CancelRunCommand,
             cancel_run,
             addressed=Addressed(
-                find=_run, missing="No run you may cancel has that id.", by=("operation_id",), may=_may_cancel
+                find=_run,
+                missing="No run you may cancel has that id.",
+                by=("operation_id",),
+                may=_may_cancel,
+                shared=_drawn,
             ),
             needs=CANCELLABLE,
             execution_notes=(

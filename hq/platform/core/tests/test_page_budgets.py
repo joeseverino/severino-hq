@@ -40,6 +40,7 @@ STORED_PAGES = (
     "action_items",
     "control_plane:findings",
     "control_plane:topology",
+    "control_plane:list",
     "control_plane:tailnet",
     "control_plane:machine",
     "control_plane:detail",

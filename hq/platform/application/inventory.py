@@ -33,7 +33,7 @@ from hq.domains.control_plane.providers import (
     registry_label,
     reported_asks,
 )
-from hq.domains.control_plane.reading_parts import StoredPart, clean_refused_parts, refused_connections, refused_parts
+from hq.domains.control_plane.reading_parts import WHOLE, StoredPart, clean_refused_parts, refused_parts
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import record_event, say_on_delete
 from hq.platform.core.digests import canonical
@@ -199,16 +199,17 @@ def keep(
     )
 
 
-def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime) -> None:
+def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime) -> int:
     """Keep each reading a run stated whose kind a run reads (``read_by``
     "run"), one record per machine, named by the machine's name in the run.
 
     A run states only of its own machines (``run_outcome.hold_stated``), so
     a worker misstates only the machines of the runs it claims, and only the
     kinds a run reads. A record its kind's schema refuses is left out, never
-    kept as a zero.
+    kept as a zero, and how many were is what this answers.
     """
 
+    refused = 0
     for machine, kinds in readings.items():
         for kind, records in kinds.items():
             reading = OBSERVATIONS.get(kind)
@@ -216,8 +217,11 @@ def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime)
                 continue
             for record in records:
                 held = {**record, "machine": machine}
-                if not reading.record.clean([held])[1]:
+                if reading.record.clean([held])[1]:
+                    refused += 1
+                else:
                     keep(kind, "machine", held, read_at=read_at)
+    return refused
 
 
 def _record_report(
@@ -235,6 +239,7 @@ def _record_report(
     # A refused read refuses every part; only a read that answered has some.
     parts = clean_refused_parts(kind, report.get("refused_parts")) if reached else []
     if reached:
+        parts += _parts_carried(kind, records)
         records = _from_last(kind, records) + _held_over(kind, parts)
     state = {
         "reachable": reached,
@@ -276,13 +281,27 @@ def _from_last(kind: str, records: list[Any]) -> list[Any]:
 
 
 def _held_over(kind: str, parts: list[StoredPart]) -> list[Any]:
-    """The last records of each connection refused while another answered: what
-    a refused connection holds is unread, never gone."""
+    """The last records of each connection, or machine of one, refused while
+    another answered: what it holds is unread, never gone."""
 
-    refused = refused_connections(parts)
-    return (
-        [record for record in _stored_records(kind) or () if record.get("connection_ref") in refused] if refused else []
+    refused = {(part["connection_ref"], part["scope"]) for part in parts if part["part"] == WHOLE}
+
+    def held(record: Mapping[str, Any]) -> bool:
+        ref = record.get("connection_ref")
+        return (ref, "") in refused or (ref, str(record.get("host") or "").lower()) in refused
+
+    return [record for record in _stored_records(kind) or () if held(record)] if refused else []
+
+
+def _parts_carried(kind: str, records: list[Any]) -> list[StoredPart]:
+    """The refused parts of each repository carried this pass: nothing asked
+    for them again, so they stand as its record does."""
+
+    carried = {str(record["repository"]).lower() for record in records if record.get("carried") is True}
+    held = (
+        ProviderInventory.objects.filter(kind=kind).values_list("refused_parts", flat=True).first() if carried else ()
     )
+    return [part for part in held or () if part["part"] != WHOLE and part["scope"].partition("#")[0] in carried]
 
 
 def _stored_records(kind: str) -> list[Any] | None:

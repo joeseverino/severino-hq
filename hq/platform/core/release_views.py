@@ -186,7 +186,12 @@ class ReleaseView(RecordPageMixin, TemplateView):
         )
         unread = Cell("Not read while it ran" if record["replaced"] else unswept()) if record["live_from"] else Cell()
         testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in record["figures"]))
-        pages = release_verdicts.table(record)
+        still, unsettled = release_verdicts.table(record), release_verdicts.unsettled_table(record)
+        pages: tuple[DataTable | Section, ...] = (
+            release_verdicts.moved_table(record),
+            *((Section(unsettled.label, unsettled),) if unsettled.rows else ()),
+            Section(still.label, still, folded=True),
+        )
         # Who else may read an error reads it in the log, so only they are told of these.
         audited = web_principal(self.request.user).permits(Capability.READ_AUDIT_LOG)
         return (
@@ -195,9 +200,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
             *_charts(release_trend.charts(record["history"], testbeds, record["commit"])),
             Section(
                 "Pages",
-                (release_verdicts.moved_table(record), Section(pages.label, pages, folded=True))
-                if record["pages"]
-                else Cell(capfirst(record["pages_unread"])),
+                pages if record["pages"] else Cell(capfirst(record["pages_unread"])),
             ),
             Section("Server errors while live", DataTable.of("", RAISED, error_reads.while_live(record)), id="errors")
             if audited

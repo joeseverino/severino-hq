@@ -5,11 +5,13 @@ these."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from django.utils.text import get_text_list
 from pydantic import Field, with_config
+
+from hq.platform.core.lapses import LEASE_SECONDS
 
 from .display_words import Code
 from .quoted import Quoted
@@ -142,6 +144,12 @@ class RunEvidence:
             worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
             for each in self.stated
         )
+
+    @property
+    def heard(self) -> datetime | None:
+        """When its worker last reached HQ: each claim and renewal leases it for ``LEASE_SECONDS`` more."""
+
+        return self.lease_until - timedelta(seconds=LEASE_SECONDS) if self.lease_until else None
 
     @property
     def names_each_machine(self) -> bool:
