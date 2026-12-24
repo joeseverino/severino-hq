@@ -78,5 +78,5 @@ def seal_for_controller(plaintext: str, *, resource_key: str, slot: str) -> str:
 
     key_id, key = _controller_key()
     ciphertext = _SUITE.encrypt(plaintext.encode(), key, _info(resource_key, slot))
-    body = base64.urlsafe_b64encode(ciphertext).rstrip(b"=").decode()
+    body = base64.urlsafe_b64encode(ciphertext, padded=False).decode()
     return f"{SEALED_PREFIX}.{key_id}.{body}"

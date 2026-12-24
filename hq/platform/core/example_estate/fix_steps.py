@@ -21,12 +21,6 @@ CHECKING, CHECKS_FAILED, APPLIED = "checking", "checks-failed", "applied"
 _NUMBER = 64
 _COMMITTED = hexed("fix", BUILT, length=40)
 _MERGED = hexed("fix-merged", BUILT, length=40)
-# Its checks as each read finds them.
-_CHECKS = {
-    CHECKING: {"state": "pending", "total": 2, "failing": [], "running": 1, "names": ["validate", "scan"]},
-    CHECKS_FAILED: {"state": "failure", "total": 2, "failing": ["scan"], "running": 0, "names": ["validate", "scan"]},
-    APPLIED: {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["validate", "scan"]},
-}
 # How its scan check ends in each, still running where "".
 _SCAN = {CHECKING: "", CHECKS_FAILED: "failure", APPLIED: "success"}
 
@@ -67,15 +61,13 @@ def _pull(at: str, branch: str) -> dict:
     """The pull request the proposal opened from ``branch``, as GitHub lists
     it with its checks as ``at`` leaves them."""
 
-    module = {"status": "modified", "additions": 1, "deletions": 1, "app": BUILT}
     return app_update(APPS, BUILT, _NUMBER, {BUILT: ""}) | {
         "title": f"Not privileged: {BUILT}",
         "head": _COMMITTED,
         "branch": branch,
-        "files": [{**module, "path": f"compose/{BUILT}/compose.yaml"}],
+        "files": [{"app": BUILT, "path": f"compose/{BUILT}/compose.yaml"}],
         "changed_files": 1,
         "apps": [{"app": BUILT, "read": True, "images": []}],
-        "checks": _CHECKS[at],
         "check_runs": [
             check_run("validate", "success", timedelta(minutes=4), seconds=58),
             check_run("scan", _SCAN[at], timedelta(minutes=3), seconds=131),

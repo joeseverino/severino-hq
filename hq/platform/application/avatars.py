@@ -10,7 +10,6 @@ fetched is a picture that is not shown.
 import hashlib
 import logging
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx2
 from django.db import transaction
@@ -49,17 +48,14 @@ def _kind(image: bytes) -> str:
     return ""
 
 
-def _origin(url: str) -> tuple[str, str, int | None]:
-    parts = urlsplit(url)
-    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
-
-
 def picture_allowed(url: str, issuer: str) -> bool:
-    """Whether ``url`` is the provider's own: same scheme, host and port."""
+    """Whether ``url`` is the provider's own: same scheme, host and port, read
+    by the parser that fetches it. An address with no origin is nobody's."""
 
-    if not url or not issuer:
+    try:
+        return bool(web_url(url)) and httpx2.URL(url).origin == httpx2.URL(issuer).origin
+    except httpx2.InvalidURL, ValueError:
         return False
-    return bool(web_url(url)) and _origin(url) == _origin(issuer)
 
 
 def fetch_picture(url: str) -> tuple[str, bytes] | None:

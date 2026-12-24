@@ -516,7 +516,7 @@ INBOUND = {
     PROVIDER: InboundSpec(
         {
             **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
-            "workflow_job": (readings.PULL_REQUEST_KIND,),
+            "workflow_job": readings.REPOSITORY_KINDS,
         },
         named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job"},
         path="/github",
@@ -744,15 +744,25 @@ INBOUND = {
             ),
             # An app's checks of a commit as they ended, as GitHub's webhook
             # payload says them (docs.github.com, webhook events and payloads,
-            # check_suite): one that failed fails its commit's checks at once.
+            # check_suite), as one check named for the app
+            # (``github_estate.laid``): all that is told of an app other than
+            # GitHub Actions, whose jobs have events of their own.
             # It asks whatever it came to, since how the commit's checks stand
             # across every app, and why one failed, are only read.
             "check_suite.completed": EventFact(
                 _READ[readings.PULL_REQUEST_KIND],
-                "checks",
-                {"state": "/check_suite/conclusion"},
+                "check_runs",
+                {
+                    "name": "/check_suite/app/name",
+                    "status": "/check_suite/status",
+                    "conclusion": "/check_suite/conclusion",
+                    "completed_at": "/check_suite/updated_at",
+                },
                 about="/check_suite/head_sha",
                 said_at=("/check_suite/updated_at", "/check_suite/created_at"),
+                # What tells an app's suite from one check, and GitHub Actions'
+                # suites from another app's.
+                beside={"app": "/check_suite/app/slug"},
                 always_asks=True,
                 example={
                     "action": "completed",
@@ -765,7 +775,7 @@ INBOUND = {
                         "url": "https://api.github.com/repos/example/app/check-suites/8",
                         "created_at": "2026-01-15T12:00:00Z",
                         "updated_at": "2026-01-15T12:04:00Z",
-                        "app": {"slug": "github-actions"},
+                        "app": {"slug": "example-scan", "name": "Example Scan"},
                     },
                     "repository": {"full_name": "example/app"},
                 },

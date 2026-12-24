@@ -3,6 +3,8 @@ draft with its head's checks, and its workflows' newest runs."""
 
 from datetime import timedelta
 
+from hq.platform.application.github_estate_testing import check_runs
+
 from .names import GITHUB_LOGIN, hexed, iso
 
 
@@ -24,7 +26,7 @@ def everyday(name):
                 "head": hexed("draft", name, length=40),
                 "branch": "thumbnail-size",
                 "labels": [],
-                "checks": {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["lint", "test"]},
+                "check_runs": check_runs(lint="success", test="success"),
             },
         ],
         "runs": [

@@ -164,9 +164,9 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
                 "fingerprint": record.fingerprint,
                 "due": due(name, record.read_at, now),
                 "failures": _failures(
-                    record.checks.failures,
+                    record.failures,
                     *(run.failures for run in runs.get(name, [])),
-                    *(pull.checks.failures for pull in open_pulls if pull.checks),
+                    *(pull.failures for pull in open_pulls),
                 ),
                 "pulls": [
                     {

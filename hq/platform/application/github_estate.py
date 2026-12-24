@@ -9,12 +9,11 @@ few things on GitHub that wait on a person: a deploy held for approval, a
 default branch failing, a serious alert, an admission about to lapse.
 """
 
-import re
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 
 from django.utils import timezone
 
@@ -28,7 +27,6 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     AlertCounts,
     CheckRun,
-    Checks,
     DependabotAlert,
     Deployment,
     HeadCommit,
@@ -44,9 +42,10 @@ from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
-from .check_refusals import Refused, refused
+from .check_refusals import Refused
 from .containers.image_findings import SERIOUS
 from .expiry import days_until
+from .failure_causes import NO_CAUSE, failing_said, refused_by, stated
 from .freshness import Freshness, freshness
 from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
@@ -115,11 +114,72 @@ ALERT_PAGES: Mapping[ReadingPart, str] = {
     DEPENDABOT: "dependabot",
     LEAKED_CREDENTIALS: "secret-scanning",
 }
+# The app whose suites are workflow runs, as GitHub names it.
+_ACTIONS = "github-actions"
 # The branches an app update's pull request is opened from: Renovate's, and
 # HQ's own proposals of a Compose change (``github.PullBranch``).
 UPDATE_BRANCHES = (UPDATE_BRANCH, PROPOSAL_BRANCH)
 # The environment whose deployments are releases, as Deploy names it.
 PRODUCTION = "production"
+
+
+@dataclass(frozen=True, slots=True)
+class CommitChecks:
+    """A commit's checks, each as its last run stands, why the failing ones
+    failed, by name, and the one reading of them every answer takes: the
+    state, and what fails."""
+
+    runs: tuple[CheckRun, ...] = ()
+    failures: Mapping[str, JobFailure] = field(default_factory=dict)
+    # What fails its branch from another commit: a job of a workflow whose newest run was there.
+    beside: frozenset[str] = frozenset()
+
+    @classmethod
+    def of(cls, record: PullRequestRecord | RepositoryRecord) -> Self:
+        return cls(tuple(record.check_runs), record.failures)
+
+    @property
+    def failing(self) -> list[str]:
+        """The failing checks by name."""
+
+        return sorted({run.name for run in self.runs if run.conclusion in FAILING_CONCLUSIONS} | self.beside)
+
+    @property
+    def running(self) -> int:
+        """How many have not ended."""
+
+        return sum(run.status != "completed" for run in self.runs)
+
+    @property
+    def state(self) -> str:
+        """Failing once any fails, pending while any runs, "" where none is said."""
+
+        if self.failing:
+            return "failure"
+        return "pending" if self.running else "success" if self.runs else ""
+
+
+def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
+    record: R, member: str, said: Iterable[Told], aside: Collection[int]
+) -> R:
+    """``record`` with what events told of its checks, ``member``'s, since it
+    was read: each job as its own event says it, never one of a run ``aside``
+    holds. An app other than GitHub Actions tells of its suite alone, which
+    stands as one check named for the app, once it failed. A check told since
+    fails for a reason no read has given yet."""
+
+    runs = {run.name: run for run in getattr(record, member)}
+    failures = dict(record.failures)
+    for each in said:
+        if not isinstance(run := each.fact, CheckRun) or run.run_id in aside:
+            continue
+        if (app := each.said.get("app")) and (
+            app == _ACTIONS or (run.name not in runs and run.conclusion not in FAILING_CONCLUSIONS)
+        ):
+            continue
+        runs[run.name] = run
+        failures.pop(run.name, None)
+    return record.model_copy(update={member: list(runs.values()), "failures": failures})
 
 
 def workflow_run(run: WorkflowRunRecord) -> tuple[Said, ...]:
@@ -138,15 +198,6 @@ def workflow_run(run: WorkflowRunRecord) -> tuple[Said, ...]:
         ),
         str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
     )
-
-
-def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: str) -> tuple[str, str]:
-    """Failing checks as every page names them, and why in the failing tool's
-    own words: the first of ``first`` that says (an update run's artifact
-    problem), else the first failing check's cause (``failure_cause``)."""
-
-    causes = (*first, *(failure_cause(failures[job]) for job in failing if job in failures))
-    return ", ".join(failing), next((each for each in causes if each), "")
 
 
 def _age(stamp: datetime | None) -> str:
@@ -178,21 +229,18 @@ class PullChecks(NamedTuple):
     refused: Refused | None = None
 
 
-def pull_checks(
-    checks: Checks | None, artifact_problem: Sequence[str], runs: Sequence[CheckRun], url: str
-) -> PullChecks:
-    state = check_state(checks.state) if checks is not None and checks.state else None
+def pull_checks(checks: CommitChecks, artifact_problem: Sequence[str], url: str) -> PullChecks:
+    state = check_state(checks.state) if checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
-    if checks is None or checks.state != "failure":
+    if not checks.failing:
         return PullChecks(badge, tone, "", "", "")
-    failing, why = failing_said(checks.failing, checks.failures, _stated(artifact_problem))
-    named = sorted(runs, key=lambda run: run.name not in checks.failing)
-    failed = next((link for run in named if run.conclusion in FAILING_CONCLUSIONS and (link := web_url(run.url))), "")
+    failing, why = failing_said(checks.failing, checks.failures, stated(artifact_problem))
+    failed = next((link for run in checks.runs if run.name in checks.failing and (link := web_url(run.url))), "")
     shown = web_url(url)
     known = (
         None
-        if artifact_problem or not checks.failing or any(job not in checks.failures for job in checks.failing)
-        else _refused(*(checks.failures[job] for job in checks.failing))
+        if artifact_problem or any(job not in checks.failures for job in checks.failing)
+        else refused_by(*(checks.failures[job] for job in checks.failing))
     )
     run = failed or (f"{shown}/checks" if shown else "")
     return PullChecks(badge, tone, failing, why or NO_CAUSE, run, known)
@@ -201,7 +249,7 @@ def pull_checks(
 def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
     """``pull_checks`` of a ``github.open_pull_request`` record."""
 
-    return pull_checks(pull.checks, pull.artifact_problem, pull.check_runs, pull.url)
+    return pull_checks(CommitChecks.of(pull), pull.artifact_problem, pull.url)
 
 
 def check_step(run: CheckRun) -> Step:
@@ -220,75 +268,6 @@ def check_step(run: CheckRun) -> Step:
         )
     standing = asks.Standing(state.state, took, word=state.word, url=web_url(run.url))
     return Step(run.name, standing, by=PROVIDER)
-
-
-# What GitHub's log marks a step's end with when the tool said nothing of
-# its own: an exit code alone.
-_EXITED = re.compile(r"(Process completed|The process '.*' failed) with exit code \d+\.?")
-# A vulnerability govulncheck reports, by its id.
-VULNERABILITY = re.compile(r"^Vulnerability #\d+: (\S+)")
-# A line of a tool's output that says what failed.
-_SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECASE)
-# The most failure annotations a cause names before it counts the rest.
-_ANNOTATIONS_SHOWN = 3
-# What a failing check says where nothing it carries says why.
-NO_CAUSE = "Cause unknown"
-
-
-def failure_cause(said: JobFailure) -> str:
-    """Why a job failed, in its own words: where its sealed failure logs were
-    opened, what they say, since the public log only points at them; else
-    what its check run's failure annotations say; else the error GitHub's log
-    marks, where it says more than an exit code; else the first line of the
-    step's output that says what failed. Empty where none says: the lines
-    before a failure are output, not its cause (``JobFailure``)."""
-
-    if withheld := [line.strip() for each in said.withheld for line in each.log]:
-        return _stated(withheld)
-    if (known := _refused(said)) is not None:
-        return known.line
-    if annotated := _annotated(said):
-        return annotated
-    if said.error and not _EXITED.fullmatch(said.error):
-        return said.error
-    return _said_failed([line.strip() for line in said.log])
-
-
-def _said_failed(lines: Sequence[str]) -> str:
-    """The first of ``lines`` that says what failed, or ""."""
-
-    return next((line for line in lines if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)), "")
-
-
-def _stated(lines: Sequence[str]) -> str:
-    """What a failure's own statement of it says (its sealed log, what an
-    update run could not update): the line that says what failed, else its last."""
-
-    return _said_failed(lines) or (lines[-1] if lines else "")
-
-
-def _failures(said: JobFailure) -> list[str]:
-    """Each of a job's failure annotations by its message's first line, once,
-    leaving out GitHub's own mark of an exit code."""
-
-    messages = (each.message.strip().partition("\n")[0] for each in said.annotations if each.level == "failure")
-    return list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
-
-
-def _refused(*failed: JobFailure) -> Refused | None:
-    """What ``failed`` refused, where each job's every failure annotation
-    states a refusal HQ knows (``check_refusals``); None otherwise."""
-
-    lines = [_failures(each) for each in failed]
-    return refused(line for each in lines for line in each) if lines and all(lines) else None
-
-
-def _annotated(said: JobFailure) -> str:
-    """What a job's failure annotations say (``_failures``): the first few, then a count."""
-
-    shown = _failures(said)
-    more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
-    return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
 
 
 def _severity_rank(level: str) -> int:
@@ -319,7 +298,7 @@ class Repository:
         with what its events told since laid over them (``_told_pulls``)."""
 
         read = _pulls().get(self.name, ())
-        return self._told_over("pulls", read, partial(_told_pulls, record=self.record))
+        return self._told_over("pulls", read, partial(_told_pulls, record=self.record, aside=self._aside))
 
     def _told_over[T](self, part: str, read: T, lay: Callable[[T, _Said], T]) -> T:
         """``read`` with what its events told since laid over it by ``lay``, once per projection."""
@@ -339,13 +318,40 @@ class Repository:
         return _told_pushed_at(self.record, self.told)
 
     @property
-    def checks(self) -> Checks:
-        """Its head's checks as read, none for a head pushed since the read,
-        failing where a suite told since says so (``_told_checks``)."""
+    def checks(self) -> CommitChecks:
+        """Its head's checks as read and told since (``laid``), those told
+        alone for a head pushed since, with what fails the branch from
+        another commit: a workflow fails it until a run of it passes, by its
+        failing jobs, or by its own name where none of them says so."""
 
-        sha = self.head.get("sha", "")
-        read = self.record.checks if sha == self.record.head.get("sha", "") else Checks()
-        return _told_checks(read, sha, self.told) or read
+        sha, read = self.head.get("sha", ""), self.record
+        if sha != read.head.get("sha", ""):
+            read = read.model_copy(update={"check_runs": [], "failures": {}})
+        head = CommitChecks.of(laid(read, "check_runs", self.told.get(sha, ()), self._aside))
+        beside, failures = set(), dict(head.failures)
+        for run in self._failing_runs:
+            jobs = {job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS}
+            beside |= jobs or {run.name}
+            failures = {name: why for name, why in run.failures.items() if name in jobs} | failures
+        return replace(head, failures=failures, beside=frozenset(beside))
+
+    @property
+    def _failing_runs(self) -> tuple[WorkflowRunRecord, ...]:
+        """Each workflow's newest run on the default branch, where it failed."""
+
+        branch, aside = self.record.default_branch, self._aside
+        failed = (run for run in self.runs if run.branch == branch and run.conclusion in FAILING_CONCLUSIONS)
+        return tuple(run for run in failed if run.id not in aside)
+
+    @property
+    def _aside(self) -> frozenset[int]:
+        """The runs told since the read that may say nothing of the commit
+        they ran at, by id: GitHub's own, or one dispatched, which may check
+        another commit. The read, which has a run's title, says which."""
+
+        read = {run.id for run in _runs().get(self.name, ())}
+        told = (run for _, run in _of_record(self.told, WorkflowRunRecord))
+        return frozenset(run.id for run in told if run.event in _MAY_BE_ASIDE) - read
 
     @property
     def told(self) -> Mapping[str, tuple[Told, ...]]:
@@ -417,9 +423,7 @@ class Repository:
         """A link to each workflow whose newest run on the default branch failed."""
 
         found = []
-        for run in self.runs:
-            if run.branch != self.record.default_branch or run.conclusion not in FAILING_CONCLUSIONS:
-                continue
+        for run in self._failing_runs:
             if url := web_url(run.url):
                 name = run.name or "Workflow"
                 found.append(read_link("failing-run", f"{name} run", url, reason=f"{name} failed on this branch."))
@@ -758,21 +762,6 @@ def repositories() -> dict[str, Repository]:
     return found
 
 
-def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[CheckRun, ...]]]:
-    """Each repository's open pull requests' checks, by its name and the pull's number: each as it
-    was read, with what a job's event said since that read laid over it."""
-
-    checks: dict[str, dict[int, tuple[CheckRun, ...]]] = {}
-    for name, repository in found.items():
-        for pull in repository.pull_requests:
-            runs = {run.name: run for run in pull.check_runs}
-            for each in repository.told.get(pull.head, ()):
-                if isinstance(each.fact, CheckRun):
-                    runs[each.fact.name] = each.fact
-            checks.setdefault(name, {})[pull.number] = tuple(runs.values())
-    return checks
-
-
 def _by_repository[R: WorkflowRunRecord | PullRequestRecord](shape: type[R]) -> dict[str, list[R]]:
     """A kind's records by the repository each names, as its schema reads them."""
 
@@ -812,6 +801,9 @@ type _Said = Mapping[str, tuple[Told, ...]]
 # The events whose runs are a pull request's, which on the default branch are
 # never the branch's own (``WorkflowRunRecord``).
 _PULL_EVENTS = frozenset({"pull_request", "pull_request_target"})
+# The events whose runs may be set apart from the commit they ran at, as
+# ``githubAside`` in github_checks.go judges each by its title.
+_MAY_BE_ASIDE = frozenset({"dynamic", "workflow_dispatch"})
 # What a push that deletes its ref moves it to.
 _NO_COMMIT = "0" * 40
 
@@ -840,21 +832,12 @@ def _told_pushed_at(record: RepositoryRecord, told: _Said) -> datetime | None:
     return max((stamp for stamp in (record.pushed_at, *pushes) if stamp), default=None)
 
 
-def _told_checks(read: Checks | None, commit: str, told: _Said) -> Checks | None:
-    """``read``, ``commit``'s checks, failing at once where an app's suite of
-    it told since ended failing, which fails the commit whatever the rest come to."""
-
-    if any(each.about == commit and suite.state in FAILING_CONCLUSIONS for each, suite in _of_record(told, Checks)):
-        return (read or Checks()).model_copy(update={"state": "failure"})
-    return read
-
-
 def _told_runs(
     read: Sequence[WorkflowRunRecord], told: _Said, record: RepositoryRecord
 ) -> tuple[WorkflowRunRecord, ...]:
     """Each workflow's newest run on each branch, newest first, with each run
-    told since standing as its workflow's on its branch; the jobs read of it
-    kept only while it stands as read."""
+    told since standing as its workflow's on its branch, and each of its jobs
+    as told since. One that ran again keeps none of the jobs read of it."""
 
     found = {(run.name, run.branch): run for run in read}
     for _, run in _of_record(told, WorkflowRunRecord):
@@ -864,21 +847,27 @@ def _told_runs(
         same = held if held is not None and held.url == run.url else None
         if held and not same and held.created_at and run.created_at and run.created_at < held.created_at:
             continue
-        stands = same is not None and (same.status, same.conclusion) == (run.status, run.conclusion)
+        again = same is not None and same.conclusion and not run.conclusion
         found[run.name, run.branch] = run.over(
             same or WorkflowRunRecord(connection_ref=record.connection_ref, repository=record.repository)
-        ).model_copy(update={} if stands else {"jobs": [], "failures": {}})
+        ).model_copy(update={"jobs": [], "failures": {}} if again else {})
     newest = sorted(found.values(), key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True)
-    return tuple(newest)
+    return tuple(laid(run, "jobs", _jobs_of(run, told), ()) for run in newest)
+
+
+def _jobs_of(run: WorkflowRunRecord, told: _Said) -> Iterator[Told]:
+    """What was told of each of ``run``'s own jobs."""
+
+    return (each for each in told.get(run.sha, ()) if isinstance(each.fact, CheckRun) and each.fact.run_id == run.id)
 
 
 def _told_pulls(
-    read: Sequence[PullRequestRecord], told: _Said, record: RepositoryRecord
+    read: Sequence[PullRequestRecord], told: _Said, record: RepositoryRecord, aside: frozenset[int]
 ) -> tuple[PullRequestRecord, ...]:
     """The open pull requests, each opened since first: one told closed
-    gone, one told otherwise as its event says it, and each one's checks
-    failing where a suite of its head told since ended failing. A head moved
-    since the read has none of the checks or alerts read of the old one."""
+    gone, one told otherwise as its event says it, and each check of its head
+    as told since (``laid``). A head moved since the read has none of the
+    checks or alerts read of the old one."""
 
     found = {pull.number: pull for pull in read}
     for each, pull in _of_record(told, PullRequestRecord):
@@ -892,16 +881,11 @@ def _told_pulls(
         labels = [name for name in held.labels if name != label or action != "unlabeled"]
         if action == "labeled" and label not in labels:
             labels.append(label)
-        moved: dict[str, Any] = {} if pull.head == held.head else {"checks": None, "check_runs": [], "alerts": {}}
+        moved: dict[str, Any] = {} if pull.head == held.head else {"check_runs": [], "failures": {}, "alerts": {}}
         found[pull.number] = pull.over(held).model_copy(update={"labels": labels, **moved})
     numbers = [pull.number for pull in read]
     order = [number for number in reversed(found) if number not in numbers] + [n for n in numbers if n in found]
-    return tuple(
-        pull.model_copy(update={"checks": checked})
-        if (checked := _told_checks(pull.checks, pull.head, told)) is not pull.checks
-        else pull
-        for pull in map(found.__getitem__, order)
-    )
+    return tuple(laid(pull, "check_runs", told.get(pull.head, ()), aside) for pull in map(found.__getitem__, order))
 
 
 def _told_deployments(read: Sequence[Deployment], told: _Said) -> list[Deployment]:
@@ -945,7 +929,8 @@ def _tell_deployment(deployments: list[Deployment], fact: Deployment, at: dateti
 
 
 def repository_for(url: str) -> Repository | None:
-    """The repository a project's URL names, when the App reads it."""
+    """The repository a URL or an ``owner/name`` names, however its case is
+    written, when the App reads it."""
 
     def load() -> dict[RepositoryKey, Repository]:
         return {repository_key(name): repo for name, repo in repositories().items()}

@@ -320,9 +320,13 @@ func TestEveryStopForAnAllowanceIsMarkedLimited(t *testing.T) {
 
 // opened is example/app with this many open pull requests, each head failing
 // failing jobs of one workflow's run, as GitHub's REST and GraphQL APIs
-// answer them.
+// answer them: Renovate's updates while they pass, since a failing one has its
+// comments read each time.
 func (e *estate) opened(pulls, failing int) {
-	listed, states := []string{}, []string{}
+	listed, states, branch := []string{}, []string{}, "change"
+	if failing == 0 {
+		branch = string(runtime.GitHubPullBranchUpdate) + "change"
+	}
 	said := replies{
 		appAt + "/actions/runs?per_page=50": []byte(`{"workflow_runs":[{"id":2,"name":"CI","workflow_id":11,"status":"completed","conclusion":"success","event":"push","head_branch":"main","head_sha":"aaaa","created_at":"2030-01-02T00:00:00Z"},
 			{"id":90,"name":"CI","workflow_id":11,"status":"completed","conclusion":"failure","event":"pull_request","head_branch":"feature","head_sha":"ffff","check_suite_id":900,"created_at":"2030-01-02T00:00:00Z"}]}`),
@@ -330,7 +334,7 @@ func (e *estate) opened(pulls, failing int) {
 	}
 	for i := range pulls {
 		number, head := 100+i, fmt.Sprintf("%040x", 0xf000+i)
-		listed = append(listed, fmt.Sprintf(`{"number":%d,"title":"Change","user":{"login":"octo"},"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":{"sha":%q,"ref":"change-%d","repo":{"full_name":"example/app"}},"base":{"sha":"dddd","ref":"main"},"labels":[]}`, number, head, i))
+		listed = append(listed, fmt.Sprintf(`{"number":%d,"title":"Change","user":{"login":"octo"},"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":{"sha":%q,"ref":"%s-%d","repo":{"full_name":"example/app"}},"base":{"sha":"dddd","ref":"main"},"labels":[]}`, number, head, branch, i))
 		check := func(job int, name, conclusion string) string {
 			return fmt.Sprintf(`{"__typename":"CheckRun","databaseId":%d,"name":%q,"status":"COMPLETED","conclusion":%q,"startedAt":"2030-01-01T00:00:00Z","checkSuite":{"databaseId":900,"workflowRun":{"event":"pull_request","displayTitle":"Change"}}}`, job, name, conclusion)
 		}
@@ -342,7 +346,7 @@ func (e *estate) opened(pulls, failing int) {
 			said[appAt+"/actions/jobs/"+strconv.Itoa(job)+"/steps/2/logs"] = e.answers[appAt+"/actions/jobs/61/steps/2/logs"]
 		}
 		said[fmt.Sprintf(appAt+"/code-scanning/alerts?ref=refs/pull/%d/merge&state=open&per_page=100", number)] = []byte(`[]`)
-		states = append(states, fmt.Sprintf(`{"number":%d,"mergeStateStatus":"BLOCKED","reviewDecision":null,"statusCheckRollup":{"contexts":{"nodes":[%s]}}}`, number, strings.Join(contexts, ",")))
+		states = append(states, fmt.Sprintf(`{"number":%d,"mergeStateStatus":"BLOCKED","reviewDecision":null,"changedFiles":1,"files":{"nodes":[{"path":"README.md"}]},"statusCheckRollup":{"contexts":{"nodes":[%s]}}}`, number, strings.Join(contexts, ",")))
 	}
 	said[appAt+"/pulls?state=open&per_page=30"] = []byte(`[` + strings.Join(listed, ",") + `]`)
 	said["POST api.github.com/graphql?pulls=example/app"] = []byte(`{"data":{"repository":{"pullRequests":{"nodes":[` + strings.Join(states, ",") + `]}}}}`)
@@ -392,7 +396,7 @@ func planned(pass *githubPass) string {
 	if len(repository.Compose) > 0 {
 		held.Apps = &runtime.GitHubAppsHeld{Head: repository.Head.Sha, Compose: repository.Compose, ComposeImages: repository.ComposeImages, Builds: repository.Builds}
 	}
-	named(repository.Checks.Failures)
+	named(repository.Failures)
 	for _, run := range pass.runs {
 		named(run.Failures)
 		if run.Status == "completed" && run.UpdatedAt != "" && run.Conclusion != "timed_out" {
@@ -400,11 +404,8 @@ func planned(pass *githubPass) string {
 		}
 	}
 	for _, pull := range pass.pulls {
-		if pull.Checks == nil {
-			continue
-		}
-		named(pull.Checks.Failures)
-		if counts, read := pull.Alerts[string(runtime.PartCodeScanning)]; read && pull.Checks.Running == 0 {
+		named(pull.Failures)
+		if counts, read := pull.Alerts[string(runtime.PartCodeScanning)]; read && checksEnded(pull.CheckRuns) {
 			held.Pulls = append(held.Pulls, runtime.GitHubPullHeld{Number: pull.Number, Head: pull.Head, CheckRuns: pull.CheckRuns, CodeScanning: counts})
 		}
 	}

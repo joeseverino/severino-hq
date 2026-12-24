@@ -800,11 +800,11 @@ func (r reading) told(good reading) []runtime.FailureClass {
 // short of an item, by its place in its record, and why nothing takes that for
 // a reading.
 var unsaid = map[string]string{
-	"github.repository.fingerprint":                     "HQ holds an empty one to be unknown, and has the repository read whole",
-	"github.workflow_run.failures.test.job":             "0 has why the job failed asked again",
-	"github.open_pull_request.checks.failures.test.job": "0 has why the job failed asked again",
-	"github.repository.pins.sha":                        "a ref nothing resolved stays as its workflow writes it",
-	"tailscale.device.reach":                            "a port it does not name was not asked about",
+	"github.repository.fingerprint":              "HQ holds an empty one to be unknown, and has the repository read whole",
+	"github.workflow_run.failures.test.job":      "0 has why the job failed asked again",
+	"github.open_pull_request.failures.test.job": "0 has why the job failed asked again",
+	"github.repository.pins.sha":                 "a ref nothing resolved stays as its workflow writes it",
+	"tailscale.device.reach":                     "a port it does not name was not asked about",
 }
 
 // unlike is where got says something good does not, or "" where it says no

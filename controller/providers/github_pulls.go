@@ -12,53 +12,71 @@ import (
 )
 
 // What GitHub says of each open pull request beyond its REST listing: whether
-// it can merge, where its review stands and every check on its head, commit
-// statuses among them, asked in one GraphQL query per repository. GraphQL
-// spends its own points budget, not the installation's REST requests: a
-// connection of 100 under each of 30 pull requests costs one point
+// it can merge, where its review stands, every check on its head, commit
+// statuses among them, and the files it changes, asked in one GraphQL query per
+// repository. GraphQL spends its own points budget, not the installation's REST
+// requests: two connections of 100 under each of 30 pull requests cost one point
 // (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api),
-// where the REST API spends a request for each head's check runs.
+// where the REST API spends a request for each head's check runs and two for its files.
 
-// githubPullStatesRead is what the query reads; a commit status needs a
-// permission of its own, so the query runs under a token of its own and is
-// refused alone where the installation lacks it.
+// githubPullStatesRead is what the query, and a merge's, reads: Contents for
+// the files and the default branch, and a commit status needs a permission of
+// its own, so they run under a token of their own and are refused alone where
+// the installation lacks one.
 var githubPullStatesRead = githubapi.AppPermissions{
 	Metadata:     githubapi.AppPermissionsMetadataRead,
+	Contents:     githubapi.AppPermissionsContentsRead,
 	PullRequests: githubapi.AppPermissionsPullRequestsRead,
 	Checks:       githubapi.AppPermissionsChecksRead,
 	Statuses:     githubapi.AppPermissionsStatusesRead,
 	Actions:      githubapi.AppPermissionsActionsRead,
 }
 
-// githubPullStatesQuery asks for the same page of open pull requests the REST
-// listing reads, newest first. A check of a run githubAside sets apart is
-// not the pull request's, so each check run names its run's event and title;
-// one in a workflow run's suite is that run's job, by the same id, whose
-// failure its log says, and any other says why in its own title and summary.
-const githubPullStatesQuery = `query($owner: String!, $name: String!, $pulls: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: $pulls, orderBy: {field: CREATED_AT, direction: DESC}) {
-      nodes {
-        number mergeStateStatus reviewDecision
-        statusCheckRollup { contexts(first: 100) { nodes {
+// githubRollup asks for a page of the checks on a pull request's head. A check
+// of a run githubAside sets apart is not the pull request's, so each check run
+// names its run's event and title; one in a workflow run's suite is that run's
+// job, by the same id, whose failure its log says, and any other says why in
+// its own title and summary.
+const githubRollup = `statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
           __typename
           ... on CheckRun { databaseId name status conclusion startedAt completedAt url title summary checkSuite { databaseId workflowRun { event displayTitle } } }
           ... on StatusContext { context state createdAt targetUrl }
-        } } }
+        } } }`
+
+// githubPullStatesQuery asks for the same page of open pull requests the REST
+// listing reads, newest first.
+const githubPullStatesQuery = `query($owner: String!, $name: String!, $pulls: Int!, $files: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $pulls, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        number mergeStateStatus reviewDecision changedFiles files(first: $files) { nodes { path } }
+        ` + githubRollup + `
       }
     }
   }
 }`
 
 type githubPullState struct {
-	Number            int    `json:"number"`
-	MergeStateStatus  string `json:"mergeStateStatus"`
-	ReviewDecision    string `json:"reviewDecision"`
-	StatusCheckRollup *struct {
-		Contexts struct {
-			Nodes []githubRollupContext `json:"nodes"`
-		} `json:"contexts"`
-	} `json:"statusCheckRollup"`
+	Number           int    `json:"number"`
+	MergeStateStatus string `json:"mergeStateStatus"`
+	ReviewDecision   string `json:"reviewDecision"`
+	ChangedFiles     int    `json:"changedFiles"`
+	Files            *struct {
+		Nodes []struct {
+			Path string `json:"path"`
+		} `json:"nodes"`
+	} `json:"files"`
+	StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
+}
+
+// githubRollupPage is what githubRollup answers, empty for a head with no checks.
+type githubRollupPage struct {
+	Contexts struct {
+		PageInfo struct {
+			HasNextPage bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
+		Nodes []githubRollupContext `json:"nodes"`
+	} `json:"contexts"`
 }
 
 type githubRollupContext struct {
@@ -85,9 +103,9 @@ type githubRollupContext struct {
 	TargetURL string `json:"targetUrl"`
 }
 
-// pullStates fills each pull request's merge state, review decision and
-// checks from one query, or refuses that part for the repository and leaves
-// its checks unsaid; it answers each head's check runs, for pullFailures.
+// pullStates fills each pull request's merge state, review decision, checks
+// and, for an update's, files from one query, or refuses that part for the
+// repository and leaves them unsaid; it answers each head's check runs, for pullFailures.
 func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord) map[int]githubHeadRuns {
 	heads := map[int]githubHeadRuns{}
 	if len(pulls) == 0 {
@@ -103,18 +121,32 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHu
 			continue
 		}
 		pulls[i].MergeableState, pulls[i].ReviewState = strings.ToLower(state.MergeStateStatus), strings.ToLower(state.ReviewDecision)
-		if state.StatusCheckRollup == nil || pulls[i].Head == "" {
+		if pulls[i].Head == "" {
 			continue
 		}
-		runs, said, workflows := rollupRuns(state.StatusCheckRollup.Contexts.Nodes, pulls[i].Head)
-		pulls[i].CheckRuns = make([]runtime.CheckRun, 0, len(runs))
-		for _, run := range latestChecks(runs, nil) {
-			pulls[i].CheckRuns = append(pulls[i].CheckRuns, said[run.ID])
+		if isUpdateBranch(pulls[i].Branch) && state.Files != nil {
+			files := []runtime.PullFile{}
+			for _, file := range state.Files.Nodes {
+				app, _ := appDirectory(file.Path)
+				files = append(files, runtime.PullFile{Path: file.Path, App: app})
+			}
+			pulls[i].Files, pulls[i].ChangedFiles = &files, state.ChangedFiles
 		}
-		checks := summarizeChecks(runs, nil)
-		pulls[i].Checks, heads[i] = &checks, githubHeadRuns{runs, workflows}
+		pulls[i].CheckRuns, heads[i] = state.StatusCheckRollup.checks(pulls[i].Head)
 	}
 	return heads
+}
+
+// checks is each check of the page as its last run on head stands, and the
+// runs themselves.
+func (p githubRollupPage) checks(head string) ([]runtime.CheckRun, githubHeadRuns) {
+	runs, said, workflows := rollupRuns(p.Contexts.Nodes, head)
+	latest := latestChecks(runs, nil)
+	checks := make([]runtime.CheckRun, 0, len(latest))
+	for _, run := range latest {
+		checks = append(checks, said[run.ID])
+	}
+	return checks, githubHeadRuns{latest, workflows}
 }
 
 // githubHeadRuns is one head's check runs and which of their suites are
@@ -131,10 +163,10 @@ func (g *githubRepository) pullFailures(ctx context.Context, pulls []runtime.Git
 	for _, i := range slices.Sorted(maps.Keys(heads)) {
 		head := heads[i]
 		failures := map[string]runtime.JobFailure{}
-		if err := g.failures(ctx, head.runs, nil, head.workflows, failures); err != nil {
+		if err := g.failures(ctx, head.runs, head.workflows, failures); err != nil {
 			return err
 		}
-		pulls[i].Checks.Failures = stated(failures)
+		pulls[i].Failures = stated(failures)
 	}
 	return nil
 }
@@ -144,7 +176,7 @@ func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPu
 		PullRequests struct {
 			Nodes []githubPullState `json:"nodes"`
 		} `json:"pullRequests"`
-	}](ctx, g, githubPullStatesRead, githubPullStatesQuery, map[string]any{"pulls": githubPullsPage}, "pull request states")
+	}](ctx, g, githubPullStatesRead, githubPullStatesQuery, map[string]any{"pulls": githubPullsPage, "files": githubPullFilesPage}, "pull request states")
 	if err != nil {
 		return nil, err
 	}

@@ -246,7 +246,6 @@
   .chart-grid, .chart-mark {
     stroke: var(--print-faint) !important;
     print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
   }
   .chart-trend { stroke: var(--print-rule) !important; }
   .chart-axis, .chart-mark-label { color: var(--print-ink); fill: var(--print-ink); }

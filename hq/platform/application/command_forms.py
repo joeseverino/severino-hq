@@ -24,7 +24,7 @@ from .contracts import Effect
 from .describe import meanings
 from .forms import FieldWords, ListField, ReadAt, UploadField, mark
 from .input_errors import posted_field_error
-from .integration_specs import IDEMPOTENCY_FIELD, capability_schema, command_schema
+from .integration_specs import capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
@@ -547,13 +547,7 @@ def command_form_class(
     agents_only = for_agents(spec.command_type)
     if asked := sorted(agents_only & required):
         raise ValueError(f"{spec.name} must be sent {', '.join(asked)}, so a form cannot leave it out.")
-    # A command that keeps its retry key is handed the one key the form
-    # posts, which ``{% write_token %}`` draws (``web_writes``).
-    properties = {
-        name: field
-        for name, field in whole_fields(schema).items()
-        if name != IDEMPOTENCY_FIELD and name not in agents_only
-    }
+    properties = {name: field for name, field in whole_fields(schema).items() if name not in agents_only}
     if fields is not None:
         if unknown := sorted(set(fields) - set(properties)):
             raise ValueError(f"{spec.name} takes no {', '.join(unknown)} a person fills.")

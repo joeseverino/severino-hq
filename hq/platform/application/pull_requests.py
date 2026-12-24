@@ -86,11 +86,10 @@ def _row(pull: Stored) -> PullRequestRow:
 
 
 def _record(pull: Stored) -> PullRequestRecord:
-    failures = pull.checks.failures if pull.checks is not None else {}
     return {
         **_row(pull),
         "jobs": [row(run, JobRow) for run in pull.check_runs],
-        "failures": {name: row(failure, FailureRow) for name, failure in failures.items()},
+        "failures": {name: row(failure, FailureRow) for name, failure in pull.failures.items()},
     }
 
 

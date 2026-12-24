@@ -2131,54 +2131,6 @@
           "url"
         ]
       },
-      "Checks": {
-        "description": "A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.",
-        "properties": {
-          "state": {
-            "default": "",
-            "type": "string"
-          },
-          "total": {
-            "default": 0,
-            "type": "integer"
-          },
-          "failing": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "running": {
-            "default": 0,
-            "type": "integer"
-          },
-          "names": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "failures": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JobFailure"
-            },
-            "default": {},
-            "maxProperties": 4,
-            "type": "object"
-          }
-        },
-        "type": "object",
-        "required": [
-          "state",
-          "total",
-          "failing",
-          "running",
-          "names",
-          "failures"
-        ]
-      },
       "ClientAssertionSeconds": {
         "type": "integer",
         "default": 60,
@@ -4702,7 +4654,7 @@
         ]
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, none where ``pull_states`` is refused, ``failures`` why the failing ones failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other, or where ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4786,17 +4738,13 @@
             },
             "type": "array"
           },
-          "checks": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Checks"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "alerts": {
             "additionalProperties": {
@@ -4873,6 +4821,7 @@
           "mergeable_state",
           "review_state",
           "check_runs",
+          "failures",
           "alerts",
           "changed_files",
           "artifact_problem",
@@ -5363,16 +5312,20 @@
             "$ref": "#/components/schemas/HeadCommit",
             "default": {}
           },
-          "checks": {
-            "$ref": "#/components/schemas/Checks",
-            "default": {
-              "state": "",
-              "total": 0,
-              "failing": [],
-              "running": 0,
-              "names": [],
-              "failures": {}
-            }
+          "check_runs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CheckRun"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "pull_request_checks": {
             "default": [],
@@ -5565,7 +5518,8 @@
           "default_branch",
           "pushed_at",
           "head",
-          "checks",
+          "check_runs",
+          "failures",
           "pull_request_checks",
           "waiting",
           "deployments",
@@ -9985,18 +9939,6 @@
             "default": "",
             "type": "string"
           },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "additions": {
-            "default": 0,
-            "type": "integer"
-          },
-          "deletions": {
-            "default": 0,
-            "type": "integer"
-          },
           "app": {
             "default": "",
             "type": "string"
@@ -10005,9 +9947,6 @@
         "type": "object",
         "required": [
           "path",
-          "status",
-          "additions",
-          "deletions",
           "app"
         ]
       },

@@ -34,9 +34,9 @@ def standing_facts(repo: Repository) -> tuple[Fact, ...]:
     head, checks, production, live = repo.head, repo.checks, repo.production, repo.running
     if checks.failing:
         on_it: Said = _names(checks.failing)
-    elif checks.total:
+    elif checks.runs:
         running = f"{checks.running} still running" if checks.running else ""
-        on_it = dotted(f"{checks.total} on this commit", running)
+        on_it = dotted(f"{len(checks.runs)} on this commit", running)
     else:
         on_it = "No checks on this commit."
     runs = (

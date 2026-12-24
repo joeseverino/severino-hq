@@ -461,7 +461,7 @@ EXAMPLE_PUBLIC_KEY = json.dumps(
         "kty": "AKP",
         "kid": EXAMPLE_KEY_ID,
         "alg": "ML-DSA-65",
-        "pub": base64.urlsafe_b64encode(hashlib.shake_256(b"example").digest(1952)).decode().rstrip("="),
+        "pub": base64.urlsafe_b64encode(hashlib.shake_256(b"example").digest(1952), padded=False).decode(),
     },
     separators=(",", ":"),
 )

@@ -32,7 +32,7 @@ from .conditions import DEGRADED, REPORTED, held_since
 from .deploy_outcomes import REVIEWED
 from .findings.steps import Yours
 from .freshness import record_age
-from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
+from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repository_for
 from .labels import say, short_commit
 from .moments import Span, moment
 from .sequence_steps import UNLESS_STALLED, Step
@@ -307,9 +307,7 @@ DEPLOYS = SequenceSpec(
     (MERGED, COMPOSE, APPROVAL, SIGNATURE, REHEARSAL, DEPLOY, PRODUCTION),
     about=lambda _deploy: "Deploy",
     record=KIND,
-    subject=lambda filed: Deploy(
-        filed.record, repositories().get(str((filed.record.spec or {}).get("repository", "")))
-    ),
+    subject=lambda filed: Deploy(filed.record, repository_for(str((filed.record.spec or {}).get("repository", "")))),
     stands_on=lambda deploy: (
         record_age(deploy.record),
         deploy.repository.reading if deploy.repository is not None else None,

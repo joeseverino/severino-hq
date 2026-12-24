@@ -19,8 +19,32 @@ import (
 // commit, Pull requests write to merge.
 var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsWrite, PullRequests: githubapi.AppPermissionsPullRequestsWrite}
 
-// githubMerge merges the pull request at its approved head, once its head's
-// checks are read and every one has passed.
+// githubMergeQuery asks what the merge is judged by, the checks as the reading
+// an approval was judged by asks for them: commit statuses among them, such as
+// Renovate's stability days.
+const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequest(number: $number) { headRefOid baseRefName ` + githubRollup + ` }
+  }
+}`
+
+// githubMerging is what githubMergeQuery answers of the repository.
+type githubMerging struct {
+	DefaultBranchRef struct {
+		Name string `json:"name"`
+	} `json:"defaultBranchRef"`
+	PullRequest struct {
+		HeadRefOid        string           `json:"headRefOid"`
+		BaseRefName       string           `json:"baseRefName"`
+		StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
+	} `json:"pullRequest"`
+}
+
+// githubMerge merges the pull request at its approved head, once every check
+// on that head is read and has passed. The security boundary of a merge is
+// here, whatever HQ approved: one it cannot tell of (a query GitHub refused in
+// any part, more checks than one page holds, none at all) merges nothing.
 func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
 	c, err := r.githubConnection("")
@@ -37,39 +61,36 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 		}
 		return Result{}, err
 	}
-	g := r.githubRepository(ctx, c, spec.Repository)
+	of := &githubRepository{r: r, c: c, name: spec.Repository, owner: owner, repo: repo}
+	found, err := queried[githubMerging](ctx, of, githubPullStatesRead, githubMergeQuery, map[string]any{"number": spec.Number}, "merge")
+	if err != nil {
+		return Result{}, err
+	}
 	// Only onto the default branch, which the host applies from: a pull
 	// request retargeted since it was approved merges nowhere.
-	pull, err := json200(g.api.PullsGetWithResponse(ctx, owner, repo, strconv.Itoa(spec.Number)))
-	if err != nil {
-		return Result{}, err
+	pull, head := found.PullRequest, short(spec.HeadSha, 7)
+	if found.DefaultBranchRef.Name == "" || pull.BaseRefName != found.DefaultBranchRef.Name {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotDefaultBranch, which+" is open against "+pull.BaseRefName+", not "+spec.Repository+"'s default branch.")
 	}
-	described, err := json200(g.api.ReposGetWithResponse(ctx, owner, repo))
-	if err != nil {
-		return Result{}, err
+	moved := mergeRefused(runtime.GitHubMergeRefusalHeadMoved, which+" moved past the approved head "+head+".")
+	if pull.HeadRefOid != spec.HeadSha {
+		return Result{}, moved
 	}
-	if described.DefaultBranch == "" || pull.Base.Ref != described.DefaultBranch {
-		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotDefaultBranch, which+" is open against "+pull.Base.Ref+", not "+spec.Repository+"'s default branch.")
+	checks, _ := pull.StatusCheckRollup.checks(spec.HeadSha)
+	if failing := checksFailing(checks); len(failing) > 0 {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksFailing, which+" fails its checks: "+strings.Join(failing, ", ")+".")
 	}
-	runs, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, owner, repo, &githubapi.ActionsListWorkflowRunsForRepoParams{HeadSha: new(spec.HeadSha), PerPage: new(githubRunsPage)}))
-	if err != nil {
-		return Result{}, err
+	if pull.StatusCheckRollup.Contexts.PageInfo.HasNextPage {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has more checks at "+head+" than HQ reads.")
 	}
-	checks, err := g.checks(ctx, spec.HeadSha, githubAsideSuites(runs.WorkflowRuns))
-	if err != nil {
-		return Result{}, err
-	}
-	if len(checks.Failing) > 0 {
-		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksFailing, which+" fails its checks: "+strings.Join(checks.Failing, ", ")+".")
-	}
-	if checks.State != "success" {
-		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+short(spec.HeadSha, 7)+" yet.")
+	if !checksEnded(checks) {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+head+" yet.")
 	}
 	body := githubapi.PullsMergeJSONRequestBody{MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: spec.HeadSha}
 	merged, err := json200(r.githubAs(ctx, c, []string{spec.Repository}, githubMergeWrite).PullsMergeWithResponse(ctx, owner, repo, strconv.Itoa(spec.Number), body))
 	switch httpStatus(err) {
 	case http.StatusConflict:
-		return Result{}, mergeRefused(runtime.GitHubMergeRefusalHeadMoved, which+" moved past the approved head "+short(spec.HeadSha, 7)+".")
+		return Result{}, moved
 	case http.StatusMethodNotAllowed:
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotMergeable, "GitHub cannot merge "+which+" as it stands.")
 	}

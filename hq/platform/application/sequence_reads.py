@@ -4,6 +4,7 @@ instance is on Needs you as its reader reads it (``instances``): the one
 answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
@@ -14,7 +15,7 @@ from .call_envelope import InstanceName
 from .describe import Describe
 from .instance_rows import by_id, newest, open_row, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
-from .projection import page_of, projection_scope
+from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
 from .security import Capability, Principal
 from .sequence_steps import Sequence
@@ -97,101 +98,115 @@ class InstanceAnswer(SequenceAnswer):
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class Addressed:
+    """What an address names (``addressed``), as its reader may read it."""
+
+    spec: SequenceSpec[Any]
+    # What its work is filed under.
+    key: str
+    way: Sequence
+    # The instance, None while its reader may read of no work filed in it.
+    row: WorkflowInstance | None
+    # Its row on Needs you, the first where several wait there.
+    item: Told | None
+    # The key and the subject it is of, None once that is gone or the instance ended.
+    subject: tuple[str, Any] | None = None
+
+    @property
+    def name(self) -> str:
+        return f"{self.spec.name}:{self.key}"
+
+
 def list_sequences(*, principal: Principal, limit: int = 50) -> ResourceCollection:
     """Every subject of every declared workflow ``principal`` may read (``SequenceSpec.now``), workflow by workflow."""
 
     with projection_scope():
-        rows = {item["instance"]: item for item in readable_queue(principal)}
+        rows = {item["instance"]: item for item in reversed(readable_queue(principal))}
         return page_of(
             [(spec, *each) for spec in declared() for each in spec.now(principal).items()],
             limit,
-            each=lambda one: _answer(one[0], one[1], one[2], one[0].open().get, rows.get, principal),
+            each=lambda one: _said(_of_subject(one[0], one[1], one[2], one[0].open().get, rows.get, principal)),
         )
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
-    """The way ``<workflow>:<subject>`` names, the instance
-    ``<workflow>:<key>`` its work is filed under, open or the last that
-    ended, or one instance by its id."""
+    """The way ``key`` names (``addressed``)."""
 
     with projection_scope():
-        row = by_id(key)
-        name, _, own = (key if row is None else row.name).partition(":")
-        if (spec := named(name)) is not None:
-            if row is not None and row.ended_at is not None:
-                return _instance(spec, row, principal)
-            if (found := spec.subject_of(own, principal)) is not None:
-                return _answer(spec, *found, partial(open_row, spec.name), partial(_row, principal), principal)
-            if (row := newest(spec.name, own)) is not None:
-                return _instance(spec, row, principal)
-        raise RecordNotFound(NO_WAY)
+        return _said(addressed(key, principal))
+
+
+@projected
+def addressed(address: str, reader: Principal) -> Addressed:
+    """What ``address`` names, for its read and its page alike: the subject
+    ``<workflow>:<subject>`` or the instance ``<workflow>:<key>`` its work is
+    filed under, open or the last that ended, or one instance by its id."""
+
+    row = by_id(address)
+    name, _, own = (address if row is None else row.name).partition(":")
+    drawn = partial(_row, reader)
+    if (spec := named(name)) is not None:
+        if row is None or row.ended_at is None:
+            if (found := spec.subject_of(own, reader)) is not None:
+                return _of_subject(spec, *found, partial(open_row, spec.name), drawn, reader)
+            row = newest(spec.name, own)
+        if row is not None and (told := way(spec, row, reader)) is not None:
+            return Addressed(spec, row.key, told, row, drawn(row.name))
+    raise RecordNotFound(NO_WAY)
 
 
 # What a name that no instance has, and one its reader may not read, are both answered.
 NO_WAY: Final = "No workflow's subject answers to that key."
 
 
-def _instance(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal) -> InstanceAnswer:
-    """``row`` as ``reader`` may read it, refused as one HQ holds none of where they may not."""
-
-    if (found := way(spec, row, reader)) is None:
-        raise RecordNotFound(NO_WAY)
-    return _said(spec, found, row, _row(reader, row.name))
-
-
 def _row(reader: Principal, instance: str) -> Told | None:
     """The row of ``instance`` on Needs you as ``reader`` reads it, no other row's reader asked."""
 
-    return next(reversed(readable_queue(reader, only=lambda item: item["instance"] == instance)), None)
+    return next(iter(readable_queue(reader, only=lambda item: item["instance"] == instance)), None)
 
 
-def _answer(
+def _of_subject(
     spec: SequenceSpec[Any],
     key: str,
     subject: Any,
     row_of: Callable[[str], WorkflowInstance | None],
     drawn: Callable[[str], Told | None],
     reader: Principal,
-) -> InstanceAnswer:
-    """The way of ``subject``, whose key is ``key``, in the open instance ``row_of`` reads
+) -> Addressed:
+    """``subject``, whose key is ``key``, in the open instance ``row_of`` reads
     by what files it, with the row on Needs you ``drawn`` reads by its name."""
 
-    held = row_of(filed := spec.instance(key, subject))
-    told = way(spec, held, reader) if held is not None else None
-    stands = told or spec.of(subject, key)
-    instance = f"{spec.name}:{filed}"
-    row = drawn(instance)
-    pressed = next_press.capability if (next_press := spec.press(subject)) and stands.next else ""
-    links = row["presses"] if row else []
-    link = next((each for each in links if each["capability"] == pressed), None)
-    offered = link is not None and not link.get("refusal")
-    press: PressAnswer | None = (
-        {
-            "capability": pressed,
-            "offered": offered,
-            "refusal": str((link or {}).get("refusal") or ""),
-            "settles": bool((link or {}).get("settles")),
-            "call": _call(next_press.target or key, filed and instance) if offered else None,
-        }
-        if next_press is not None and pressed
-        else None
-    )
-    return _said(spec, stands, held if held is not None and told else filed, row, press)
+    row = row_of(filed := spec.instance(key, subject))
+    told = way(spec, row, reader) if row is not None else None
+    item = drawn(f"{spec.name}:{filed}")
+    return Addressed(spec, filed, told or spec.of(subject, key), row if told else None, item, (key, subject))
 
 
-def _said(
-    spec: SequenceSpec[Any],
-    way: Sequence,
-    filed: str | WorkflowInstance,
-    row: Told | None,
-    press: PressAnswer | None = None,
-) -> InstanceAnswer:
-    instance = f"{spec.name}:{filed}" if isinstance(filed, str) else filed.name
+def _said(found: Addressed) -> InstanceAnswer:
     return {
-        **spec.answer(way, filed),
-        "instance": instance,
-        "row": str(row["doing"]) if row is not None else "",
-        "press": press,
+        **found.spec.answer(found.way, found.row or found.key),
+        "instance": found.name,
+        "row": str(found.item["doing"]) if found.item is not None else "",
+        "press": _press(found),
+    }
+
+
+def _press(found: Addressed) -> PressAnswer | None:
+    if found.subject is None or not found.way.next:
+        return None
+    key, subject = found.subject
+    if (press := found.spec.press(subject)) is None:
+        return None
+    links = found.item["presses"] if found.item else []
+    link = next((each for each in links if each["capability"] == press.capability), None)
+    offered = link is not None and not link.get("refusal")
+    return {
+        "capability": press.capability,
+        "offered": offered,
+        "refusal": str((link or {}).get("refusal") or ""),
+        "settles": bool((link or {}).get("settles")),
+        "call": _call(press.target or key, found.name) if offered else None,
     }
 
 
@@ -199,7 +214,7 @@ def _call(aim: Named, instance: str) -> PressCall:
     """The call of a press that names ``aim``, its target or its command's
     fields (a dotted name a field of a nested one), as ``instance`` offers it."""
 
-    call: PressCall = {"instance": instance} if instance else {}
+    call: PressCall = {"instance": instance}
     if not isinstance(aim, Mapping):
         return {**call, "target": aim}
     payload: dict[str, Any] = {}

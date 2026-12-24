@@ -79,12 +79,12 @@ def _record(**kwargs):
 from hq.example.services import save_thing
 
 
-def run_capability(name, payload, *, principal):
+def run_call(name, payload, *, principal):
     return save_thing(payload)
 
 
 def execute_capability(name, payload, *, principal):
-    return run_capability(name, payload, principal=principal)
+    return run_call(name, payload, principal=principal)
 """,
     "hq/platform/application/web_writes.py": """
 from hq.platform.application.capabilities import execute_capability

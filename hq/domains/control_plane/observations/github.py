@@ -42,6 +42,13 @@ _RUN = re.compile(r"/actions/runs/(\d+)")
 # nothing new: the bound on how stale what the query cannot see gets (alerts,
 # variables, runners, environments, branch rules, access, artifacts).
 FULL_READ_EVERY = timedelta(hours=1)
+
+
+def _run_id(url: str) -> int:
+    named = _RUN.search(url)
+    return int(named[1]) if named else 0
+
+
 # The conclusions that fail a check, a job or a run, as GitHub words them,
 # which the controller reads from the bridge contract (GitHubFailingConclusion).
 FAILING_CONCLUSIONS: frozenset[str] = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
@@ -87,12 +94,18 @@ COMPOSE = ReadingPart("compose", "Compose apps", requires=(GitHub.CONTENTS_READ,
 # A failing job's step log, refused one job at a time while the checks read.
 JOB_LOGS = ReadingPart("job_logs", "Failed job logs", requires=(GitHub.ACTIONS_READ,))
 # Of each open pull request, what GitHub's GraphQL answers in one query per
-# repository: its merge state, its review decision and every check on its head,
-# commit statuses among them.
+# repository: its merge state, its review decision, every check on its head,
+# commit statuses among them, and an update's files.
 PULL_STATES = ReadingPart(
     "pull_states",
     "Merge, review and check states",
-    requires=(GitHub.PULL_REQUESTS_READ, GitHub.CHECKS_READ, GitHub.COMMIT_STATUSES_READ),
+    requires=(
+        GitHub.CONTENTS_READ,
+        GitHub.PULL_REQUESTS_READ,
+        GitHub.CHECKS_READ,
+        GitHub.COMMIT_STATUSES_READ,
+        GitHub.ACTIONS_READ,
+    ),
 )
 PARTS = (
     CODE_SCANNING,
@@ -186,9 +199,6 @@ class PullFile(ObservationRecord):
     """One file a pull request changes."""
 
     path: str = ""
-    status: str = ""
-    additions: int = 0
-    deletions: int = 0
     # The app whose directory, ``compose/<app>/``, holds it at any depth, or
     # "" for a file outside every app's.
     app: str = ""
@@ -232,18 +242,6 @@ class JobFailure(ObservationRecord):
     job: int = 0
 
 
-class Checks(ObservationRecord):
-    """A commit's checks, each standing as its last run did, and why each
-    failing job of a workflow run failed, by the job's name."""
-
-    state: str = ""
-    total: int = 0
-    failing: list[str] = []
-    running: int = 0
-    names: list[str] = []
-    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
-
-
 class CheckRun(ObservationRecord):
     """One check as its last run stands: a workflow run's job, another app's
     check, or a commit status, in GitHub's words, lower-cased, with when it
@@ -255,6 +253,12 @@ class CheckRun(ObservationRecord):
     started_at: Stamp = None
     completed_at: Stamp = None
     url: str = ""
+
+    @property
+    def run_id(self) -> int:
+        """The workflow run its page names, 0 for a check that is no run's job."""
+
+        return _run_id(self.url)
 
 
 class ImageMove(TypedDict, total=False):
@@ -277,16 +281,16 @@ class AppChange(TypedDict, total=False):
 
 
 class PullRequestRecord(ObservationRecord):
-    """One open pull request. ``check_runs`` is every check on its head, and
-    ``mergeable_state`` and ``review_state`` GitHub's own words for whether it
-    can merge and where its review stands (``github_pulls.go``). ``checks`` is
-    the same checks with why each failing job failed, None for no head or
-    where ``pull_states`` is refused, and
-    ``alerts`` the open code scanning alerts on its merge ref, absent where
-    they were not read. For an app update's (its branch under one of
-    ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and
-    ``changed_files`` how many GitHub says it changes; they are None and 0
-    for any other. ``apps`` is each app whose directory it changes, in a
+    """One open pull request. ``check_runs`` is every check on its head, none
+    where ``pull_states`` is refused, ``failures`` why the failing ones
+    failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own
+    words for whether it can merge and where its review stands
+    (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its
+    merge ref, absent where they were not read. For an app update's (its
+    branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each
+    file it changes, one page of them, and ``changed_files`` how many GitHub
+    says it changes; they are None and 0 for any other, or where
+    ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a
     repository opted in to updates, and None otherwise (``github_compose.go``).
     """
 
@@ -316,7 +320,7 @@ class PullRequestRecord(ObservationRecord):
     mergeable_state: str = ""
     review_state: str = ""
     check_runs: list[CheckRun] = []
-    checks: Checks | None = None
+    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     alerts: dict[AlertPart, AlertCounts] = {}
     files: list[PullFile] | None = None
     changed_files: int = 0
@@ -412,8 +416,7 @@ class Deployment(ObservationRecord):
     def run_id(self) -> int:
         """The workflow run its log names, 0 for a log that names none."""
 
-        named = _RUN.search(self.url)
-        return int(named[1]) if named else 0
+        return _run_id(self.url)
 
     @property
     def awaiting(self) -> bool:
@@ -543,7 +546,9 @@ class RepositoryRecord(ObservationRecord):
     default_branch: str = ""
     pushed_at: Stamp = None
     head: HeadCommit = {}
-    checks: Checks = Checks()
+    # Every check on the head commit, as its last run stands, and why the failing ones failed, by name.
+    check_runs: list[CheckRun] = []
+    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     # The check names the newest pull request runs.
     pull_request_checks: list[str] = []
     waiting: list[WaitingRun] = []

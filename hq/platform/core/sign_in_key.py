@@ -197,7 +197,7 @@ def _public_jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, str]:
 
     jwk = ECAlgorithm.to_jwk(key.public_key(), as_dict=True)
     members = json.dumps({name: jwk[name] for name in ("crv", "kty", "x", "y")}, separators=(",", ":"))
-    thumbprint = base64.urlsafe_b64encode(hashlib.sha256(members.encode()).digest()).rstrip(b"=").decode()
+    thumbprint = base64.urlsafe_b64encode(hashlib.sha256(members.encode()).digest(), padded=False).decode()
     return {**jwk, "kid": thumbprint, "use": "sig", "alg": _ALGORITHMS[jwk["crv"]]}
 
 

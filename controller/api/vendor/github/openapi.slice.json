@@ -545,16 +545,6 @@
       }
      },
      {
-      "name": "head_sha",
-      "description": "Only returns workflow runs that are associated with the specified `head_sha`.",
-      "in": "query",
-      "required": false,
-      "schema": {
-       "type": "string",
-       "x-go-type-skip-optional-pointer": false
-      }
-     },
-     {
       "name": "per_page",
       "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
       "in": "query",
@@ -3418,104 +3408,6 @@
     }
    }
   },
-  "/repos/{owner}/{repo}/pulls/{pull_number}": {
-   "get": {
-    "operationId": "pulls/get",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "pull_number",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Pass the appropriate [media type](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types) to fetch diff and patch formats.",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/pull-request"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/repos/{owner}/{repo}/pulls/{pull_number}/files": {
-   "get": {
-    "operationId": "pulls/list-files",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "pull_number",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "per_page",
-      "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
-      "in": "query",
-      "schema": {
-       "type": "integer",
-       "x-go-type-skip-optional-pointer": false
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/diff-entry"
-         }
-        }
-       }
-      }
-     }
-    }
-   }
-  },
   "/repos/{owner}/{repo}/pulls/{pull_number}/merge": {
    "put": {
     "operationId": "pulls/merge",
@@ -5142,44 +5034,6 @@
      "created_at"
     ]
    },
-   "diff-entry": {
-    "title": "Diff Entry",
-    "description": "Diff Entry",
-    "type": "object",
-    "properties": {
-     "filename": {
-      "type": "string",
-      "example": "file1.txt"
-     },
-     "status": {
-      "type": "string",
-      "enum": [
-       "added",
-       "removed",
-       "modified",
-       "renamed",
-       "copied",
-       "changed",
-       "unchanged"
-      ],
-      "example": "added"
-     },
-     "additions": {
-      "type": "integer",
-      "example": 103
-     },
-     "deletions": {
-      "type": "integer",
-      "example": 21
-     }
-    },
-    "required": [
-     "additions",
-     "deletions",
-     "filename",
-     "status"
-    ]
-   },
    "empty-object": {
     "title": "Empty Object",
     "description": "An object without any properties.",
@@ -6087,29 +5941,12 @@
       "required": [
        "sha"
       ]
-     },
-     "base": {
-      "type": "object",
-      "properties": {
-       "ref": {
-        "type": "string"
-       }
-      },
-      "required": [
-       "ref"
-      ]
-     },
-     "changed_files": {
-      "type": "integer",
-      "example": 5
      }
     },
     "required": [
-     "base",
      "head",
      "html_url",
-     "number",
-     "changed_files"
+     "number"
     ],
     "x-github-breaking-changes": [
      {

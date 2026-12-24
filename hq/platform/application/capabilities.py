@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, fields as dataclass_fields, is_dataclass, replace
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, TypedDict, Unpack, final
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -20,7 +20,7 @@ from . import compiled_graph, idempotency
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approval_subjects import WAITS_FOR_APPROVAL, no_rule_allows
 from .approvals import Approved, Settled, approval, hold_for_approval, overtake
-from .call_envelope import read_call
+from .call_envelope import Beside, CallEnvelope, called, read_call
 from .capability_policy import Rule, decide, permit
 from .checks import broken
 from .command_target import CURRENT, TARGET_KINDS
@@ -48,6 +48,7 @@ from .refusal_codes import Code
 from .refusal_status import next_call, refusal_of
 from .sealing import Sealed, sealer
 from .security import (
+    API_INTERFACE,
     CLI_INTERFACE,
     Capability,
     Principal,
@@ -436,19 +437,30 @@ def run_capability(
     payload: dict[str, Any],
     *,
     principal: Principal,
-    target: str | int | None = None,
-    expected_updated_at: str | None = None,
     idempotency_key: str | None = None,
-    key_in_payload: bool = True,
-    instance: str | None = None,
+    **beside: Unpack[Beside],
+) -> Ran | Refused:
+    """``run_call`` of ``payload`` and each field of the envelope named ``beside`` it.
+
+    A door with no place for a retry key beside the payload sends it in the
+    payload, as its ``idempotency_key``. A read takes none, so one sent there
+    is a field its command does not have.
+    """
+
+    spec = capability_spec(name)
+    if idempotency_key is None and IDEMPOTENCY_FIELD in payload and spec is not None and spec.effect.changes:
+        payload = dict(payload)
+        idempotency_key = payload.pop(IDEMPOTENCY_FIELD)
+    return run_call(name, called(payload, **beside), principal=principal, idempotency_key=idempotency_key)
+
+
+def run_call(
+    name: str, sent: Mapping[str, Any], *, principal: Principal, idempotency_key: str | None = None
 ) -> Ran | Refused:
     """Run one capability, or its refusal: the one place a retry key is read, required and kept.
 
-    ``execute_capability`` is this as a dict alone, the signature
-    ``hq_sdk`` publishes. A door with no place beside the payload sends the key
-    as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
-    ``instance`` is the workflow instance the call is the press of
-    (``call_envelope.InstanceName``), None where it names none.
+    ``sent`` is the call as its door took it, read as a ``CallEnvelope`` once
+    the caller may run the capability.
     """
 
     # Its checks (authority, shape, consent) share one projection; its
@@ -460,16 +472,7 @@ def run_capability(
     ):
         ran: Ran | Refused
         try:
-            ran = _authorized_run(
-                name,
-                payload,
-                principal=principal,
-                target=target,
-                expected_updated_at=expected_updated_at,
-                sent_key=idempotency_key,
-                key_in_payload=key_in_payload,
-                instance=instance,
-            )
+            ran = _authorized_run(name, sent, principal, idempotency_key)
         except UndeclaredRefusal:
             raise
         except Exception as exc:  # noqa: BLE001 - every other failure is answered as the one refusal it stands for
@@ -513,17 +516,7 @@ def private_in_command(name: str) -> Callable[[str], Kind | None] | None:
     return kind_of
 
 
-def _authorized_run(
-    name: str,
-    payload: dict[str, Any],
-    *,
-    principal: Principal,
-    target: str | int | None,
-    expected_updated_at: str | None,
-    sent_key: str | None,
-    key_in_payload: bool,
-    instance: str | None,
-) -> Ran | Refused:
+def _authorized_run(name: str, sent: Mapping[str, Any], principal: Principal, given: str | None) -> Ran | Refused:
     """Check authority, the target, the retry key, shape and consent, then run once under the caller's key.
 
     Every refusal is raised, which rolls back the transaction it is raised in,
@@ -545,13 +538,16 @@ def _authorized_run(
     # record it names, and only of one HQ holds, whether HQ can act on it now
     # (``needs``): both as the call is held and as it runs.
     permit(spec, principal)
-    _check_call(spec, target, expected_updated_at, instance)
+    call = read_call(spec, sent)
+    payload, target = call.get("payload", {}), call.get("target")
     if (hidden := would_store_stand_ins(spec, "" if target is None else str(target))) is not None:
         raise HostRefusal(hidden)
-    key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
+    # A read takes no key, and the header the generic path takes says nothing of one.
+    key = idempotency.validate_key(given) if given is not None and spec.effect.changes else ""
     if not key and key_required(spec.effect, principal):
         # A retry of a change sent without a key could act twice.
-        where = f"payload.{IDEMPOTENCY_FIELD}" if key_in_payload else f"{IDEMPOTENCY_HEADER} header"
+        in_header = principal.interface == API_INTERFACE
+        where = f"{IDEMPOTENCY_HEADER} header" if in_header else f"payload.{IDEMPOTENCY_FIELD}"
         raise HostRefusal(
             Refused(
                 f"A capability that changes something needs an idempotency key. Send a new {where}, "
@@ -566,13 +562,13 @@ def _authorized_run(
     # its workflow's instance say since: the call may be what moved them. A
     # held request has acted on nothing, so it is answered afresh each time.
     actor = agent_subject(principal)
-    asked_as = {"command": payload, "target": target, "expected_updated_at": expected_updated_at}
+    asked_as = {"command": payload, "target": target, "expected_updated_at": call.get("expected_updated_at")}
     request = idempotency.request_fingerprint(spec.name, asked_as)
     if key and (first := idempotency.answered(actor=actor, key=key, request_sha256=request)) is not None:
         return Ran(first, replayed=True)
 
     def filed() -> Flow | None:
-        return filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
+        return filed_for(spec.name, named_by(spec, command, target), principal, call.get("instance", ""))
 
     consented = _consent(spec, payload, command, target, principal, filed, {key: request} if key else {})
     if not isinstance(consented, Consented):
@@ -582,15 +578,7 @@ def _authorized_run(
 
     def act() -> dict[str, Any] | Refused:
         try:
-            return _run(
-                spec,
-                command,
-                consented=consented,
-                target=target,
-                expected_updated_at=expected_updated_at,
-                sent=frozenset(payload),
-                asked=asked,
-            )
+            return _run(spec, command, call, consented=consented, sent=frozenset(payload), asked=asked)
         except Settled as settled:
             return settled.refused
 
@@ -620,48 +608,6 @@ def key_required(effect: Effect, principal: Principal) -> bool:
 
 # Not asked for a key: the host's shell, where a person runs a command once, by hand.
 KEYLESS_INTERFACES = frozenset({CLI_INTERFACE})
-
-
-def _retry_key(
-    spec: CapabilitySpec, payload: dict[str, Any], sent: str | None, *, key_in_payload: bool
-) -> tuple[str, dict[str, Any]]:
-    """``(key, payload)``: the caller's retry key, and the payload its command reads.
-
-    A call's key arrives one way: beside the payload (``sent``), or, where none
-    is and the door takes one there, in it. A key in the payload otherwise, or
-    of a read, is a field the command does not have. No command sees the key:
-    a retry is this runner's to answer.
-    """
-
-    if not spec.effect.changes or not isinstance(payload, dict):
-        return "", payload
-    if sent is not None or not key_in_payload or IDEMPOTENCY_FIELD not in payload:
-        return ("" if sent is None else idempotency.validate_key(sent)), payload
-    # A payload's key is judged whenever the field is there: a null is a key
-    # of the wrong shape, as the document declares it, never a key left out.
-    key = idempotency.validate_key(payload[IDEMPOTENCY_FIELD])
-    return key, {name: value for name, value in payload.items() if name != IDEMPOTENCY_FIELD}
-
-
-def _check_call(
-    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None
-) -> None:
-    """Refuse a target the capability requires and lacks or takes none of, or what the call carries.
-
-    The one read of every door's target and stale-write token (``read_call``).
-    Whether a target belongs is the capability's alone, so it is asked here
-    rather than of the envelope, whose schema every capability shares.
-    """
-
-    if spec.target and target is None:
-        said, code = "requires a target: send the record it acts on as target.", Code.TARGET_REQUIRED
-    elif not spec.target and target is not None:
-        said, code = "does not accept a target: send the call without one.", Code.TARGET_NOT_ALLOWED
-    else:
-        sent = {"target": target, "expected_updated_at": expected_updated_at, "instance": instance}
-        read_call(spec, {field: value for field, value in sent.items() if value is not None})
-        return
-    raise HostRefusal(Refused(f"{spec.name} {said}", code=code, details={"field": "target"}))
 
 
 def validate_command(
@@ -793,10 +739,9 @@ CAPABILITY_AUDIT_TYPE = "Capability"
 def _run(
     spec: CapabilitySpec,
     command: Any,
+    call: CallEnvelope,
     *,
     consented: Consented,
-    target: str | int | None,
-    expected_updated_at: str | None,
     sent: frozenset[str],
     asked: Any = None,
 ) -> dict[str, Any]:
@@ -810,7 +755,7 @@ def _run(
 
     # The decision every press of it was drawn by, asked again of the call
     # itself, so access or state that changed since the page drew refuses it.
-    principal = consent(consented).principal
+    principal, target = consent(consented).principal, call.get("target")
     current = acted_on(spec, command, target, principal)
     if (refused := refused_now(spec, named_by(spec, command, target), principal, command)) is not None:
         raise HostRefusal(refused)
@@ -833,7 +778,7 @@ def _run(
         ringing() as rung,
     ):
         try:
-            with read_at(current, expected_updated_at):
+            with read_at(current, call.get("expected_updated_at")):
                 # ast-grep-ignore: capability-handler-run-by-the-runner
                 result = spec.handler(command, **arguments)
         except StaleRecord as exc:
@@ -888,14 +833,8 @@ def execute_approved(approved: Approved, *, asked_under: Mapping[str, str] = fro
 
     change = approval(approved)
     consented = _seal(Consent(change.acting, approved=True, filed=change.filed))
-    result = _run(
-        change.spec,
-        change.command,
-        consented=consented,
-        target=change.target,
-        expected_updated_at=None,
-        sent=change.sent,
-    )
+    call = called({}, target=change.target)
+    result = _run(change.spec, change.command, call, consented=consented, sent=change.sent)
     for key, request in asked_under.items():
         idempotency.keep(actor=agent_subject(change.acting), key=key, request_sha256=request, response=result)
     return result

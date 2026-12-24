@@ -51,6 +51,7 @@ from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
+from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.host_work import declare_readings, read_here
 from hq.platform.application.labels import short_commit
@@ -223,7 +224,7 @@ def repositories():
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
             "head": {"sha": head},
-            "checks": {"state": "success", "total": 4, "failing": [], "running": 0},
+            "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,
             # Each repository's deploy key last used when its machine last pulled it.
@@ -547,20 +548,11 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
         "base_branch": "main",
         "head_repository": f"example/{name}",
         "labels": ["dependencies"],
-        "checks": {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["validate", "scan"]},
         "check_runs": [
             check_run("validate", "success", timedelta(hours=4), seconds=58),
             check_run("scan", "success", timedelta(hours=4), seconds=131),
         ],
-        "files": [
-            {
-                "path": f"compose/{app}/compose.yaml",
-                "status": "modified",
-                "additions": 1,
-                "deletions": 1,
-                "app": app,
-            }
-        ],
+        "files": [{"path": f"compose/{app}/compose.yaml", "app": app}],
         "changed_files": 1,
         "apps": [
             {
@@ -1017,13 +1009,8 @@ def _composed(record, state: str) -> dict:
         ],
     }
     return {
-        "checks": {
-            "state": "failure",
-            "total": 4,
-            "failing": ["Compose"],
-            "running": 0,
-            "failures": {"Compose": failure},
-        }
+        "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="failure"),
+        "failures": {"Compose": failure},
     }
 
 
@@ -1089,8 +1076,7 @@ def source_update() -> dict:
     checks passing: it changes the app's sources and pins no image. Returns it."""
 
     update = app_update(APPS, BUILT, 61, {BUILT: ""})
-    module = {"status": "modified", "additions": 1, "deletions": 1, "app": BUILT}
-    files = [{**module, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
+    files = [{"app": BUILT, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
     update |= {
         "title": "Update module example.com/imaging to v1.4.2",
         "files": files,

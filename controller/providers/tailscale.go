@@ -141,13 +141,6 @@ func (c tailnetClient) tailnetAutoUpdate(ctx context.Context, nodeID string) *bo
 	return nil
 }
 
-func nonNil(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-	return values
-}
-
 // sortedCopy is values in order, leaving them as they were: never nil, so an
 // empty list is encoded as [] rather than null.
 func sortedCopy(values []string) []string {
@@ -193,9 +186,9 @@ func apiDeviceRecord(device tailscaleapi.Device) (runtime.TailscaleDeviceRecord,
 		Online:     device.ConnectedToControl,
 		LastSeen:   stampText(device.LastSeen),
 		KeyExpires: keyExpires,
-		Addresses:  nonNil(device.Addresses),
+		Addresses:  device.Addresses,
 		Os:         device.Os,
-		Endpoints:  nonNil(device.ClientConnectivity.Endpoints),
+		Endpoints:  device.ClientConnectivity.Endpoints,
 
 		User:              &device.User,
 		Tags:              new(sortedCopy(device.Tags)),
@@ -389,7 +382,7 @@ func (r *Registry) tailscaleDNS(ctx context.Context) ([]runtime.TailscaleDNSReco
 		Nameservers:      resolverAddresses(found.Nameservers),
 		OverrideLocalDNS: found.Preferences.OverrideLocalDNS,
 		MagicDNS:         found.Preferences.MagicDNS,
-		SearchPaths:      nonNil(found.SearchPaths),
+		SearchPaths:      found.SearchPaths,
 		SplitDNS:         splitDNS,
 	}}, nil
 }

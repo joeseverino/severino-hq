@@ -17,6 +17,7 @@ from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import decision
+from ..github_estate_testing import check_runs
 from ..instances import instances
 from ..machines import Machine
 from ..report_testing import bridged
@@ -32,7 +33,7 @@ from .test_github_estate import store as github
 # The branch HQ proposes the app's not-root fix from, and the commit it makes there.
 PROPOSED = "hq/harden/app-app-not-root"
 COMMITTED = "e" * 40
-PASSED = {"state": "success", "total": 1, "failing": [], "running": 0}
+PASSED = check_runs(scan="success")
 
 
 class ProposedFixTests(TestCase):
@@ -90,7 +91,7 @@ class ProposedFixTests(TestCase):
         """GitHub read again, as a check's end on its head makes due: the
         pull request open at ``head`` with ``checks`` and ``fields``, stored by the sweep."""
 
-        opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "checks": checks} | fields
+        opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "check_runs": checks} | fields
         bridged(
             "inventory",
             a_sweep(**{PULL_REQUEST_KIND: [{"connection_ref": "github", "repository": "example/alpha", **opened}]}),
@@ -121,7 +122,7 @@ class ProposedFixTests(TestCase):
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
         self.opened()
-        self.read({"state": "pending", "total": 1, "failing": [], "running": 1})
+        self.read(check_runs(scan=""))
 
         # Its checks running, the press stands as its approval and nothing merges yet.
         self.assertFalse(self.merges().exists())
@@ -150,7 +151,7 @@ class ProposedFixTests(TestCase):
 
     def test_what_ends_the_press_merges_nothing_then_or_later_and_its_step_says_why(self):
         def failing():
-            self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
+            self.read(check_runs(scan="failure"))
 
         def may_no_longer_run_its_playbook():
             assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)

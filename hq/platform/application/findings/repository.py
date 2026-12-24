@@ -21,19 +21,17 @@ from ..checks import Check
 from ..dependency_updates import DEPENDENCY_UPDATES, RUN_NOW, Updater, updated_by
 from ..deploy_outcomes import signature_verified
 from ..derivations import reached
+from ..failure_causes import NO_CAUSE, VULNERABILITY, failure_cause
 from ..github_estate import (
     ALERT_PAGES,
     ARTIFACT_ATTENTION_DAYS,
     ARTIFACT_SERIOUS_DAYS,
-    NO_CAUSE,
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     SEVERITY_ORDER,
-    VULNERABILITY,
     WAITING_RULE,
     WAITING_SERIOUS_AFTER,
     Repository,
-    failure_cause,
     repositories,
     repository_for,
 )

@@ -6,6 +6,7 @@ from hq.domains.projects.models import Project
 from .... import deploy_outcomes
 from ....decisions import Doing
 from ....findings.steps import Do
+from ....github_estate_testing import check_runs
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
 from ....tone import Tone
@@ -72,7 +73,7 @@ def approved_since_read() -> Example:
 
 # A run of CI on main, as its event says it ended, since the read.
 TOLD_FAILED = ("workflow_run.completed", "abc", {"id": "9", "status": "completed", "conclusion": "failure", "url": RUN})
-SUITE_FAILED = ("check_suite.completed", "abc", {"state": "failure"})
+SUITE_FAILED = ("check_suite.completed", "abc", {"conclusion": "failure"})
 
 
 def dependabot(fixed: str | None) -> dict:
@@ -215,16 +216,18 @@ DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2
 def failed(conclusion: str = "failure", **failures: dict) -> dict[str, Any]:
     """The record of a workflow run whose jobs failed as ``failures`` say, and what it came to."""
 
+    jobs = check_runs(**dict.fromkeys(failures, "failure"))
     run = {
         "name": "CI",
         "branch": "main",
         "conclusion": conclusion,
         "url": "https://github.com/example/alpha/actions/runs/1",
+        "jobs": jobs,
     }
-    return {"checks": {"state": "failure", "failing": sorted(failures), "failures": failures}, "runs": (run,)}
+    return {"check_runs": jobs, "failures": failures, "runs": (run,)}
 
 
-QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
+QUIET = alpha(check_runs=check_runs(test="success"), alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
 WAITS = "alpha: Deploy to production needs your approval"
 
@@ -271,18 +274,20 @@ EXAMPLES = (
     Examples(
         "github-failing",
         fires=(
-            alpha(checks={"state": "failure", "failing": ["lint"]}, raises=("alpha: Failing on main",)),
+            alpha(check_runs=check_runs(lint="failure"), raises=("alpha: Failing on main",)),
             # A job of a workflow run says the step it failed at, and why where
             # its log was read.
             alpha(
-                checks={"state": "failure", "failing": ["lint", "test"], "failures": {"test": {"step": "Run tests"}}},
+                check_runs=check_runs(lint="failure", test="failure"),
+                failures={"test": {"step": "Run tests"}},
                 raises=(
                     Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests). Cause unknown"),
                 ),
             ),
             # A check no workflow owns says why in its own output.
             alpha(
-                checks={"state": "failure", "failing": ["license"], "failures": {"license": DENIED}},
+                check_runs=check_runs(license="failure"),
+                failures={"license": DENIED},
                 raises=(
                     Raised("alpha: Failing on main", gist="Failing job: license. 1 dependency has a denied license"),
                 ),
@@ -362,7 +367,8 @@ EXAMPLES = (
             # once, and the run told failing leads to itself.
             told_since_read(
                 alpha(
-                    checks={"state": "pending"}, raises=(Raised("alpha: Failing on main", primary=("Open run", RUN)),)
+                    check_runs=check_runs(test=""),
+                    raises=(Raised("alpha: Failing on main", primary=("Open run", RUN)),),
                 ),
                 SUITE_FAILED,
                 TOLD_FAILED,
@@ -372,10 +378,14 @@ EXAMPLES = (
         # a suite told failing is of a commit main no longer heads.
         quiet=(
             QUIET,
+            told_since_read(alpha(check_runs=check_runs(lint="failure")), ("push", "def", {"ref": "refs/heads/main"})),
+            told_since_read(QUIET, ("check_suite.completed", "old", {"conclusion": "failure"})),
+            # A run dispatched at main's head may check another commit: the next read says.
             told_since_read(
-                alpha(checks={"state": "failure", "failing": ["lint"]}), ("push", "def", {"ref": "refs/heads/main"})
+                QUIET,
+                (TOLD_FAILED[0], "abc", {**TOLD_FAILED[2], "event": "workflow_dispatch"}),
+                ("workflow_job.completed", "abc", {"name": "report", "conclusion": "failure", "url": f"{RUN}/job/1"}),
             ),
-            told_since_read(QUIET, ("check_suite.completed", "old", {"state": "failure"})),
         ),
     ),
     Examples(

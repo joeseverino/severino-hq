@@ -30,6 +30,7 @@ from ..findings.derived import finding_key
 from ..findings.repository import PROJECTS
 from ..findings.steps import ByHand
 from ..github_estate import Repository, workflow_run
+from ..github_estate_testing import check_runs
 from ..github_posture import EXAMPLES, STANDARD
 from ..report_testing import refused_part
 
@@ -80,7 +81,7 @@ UPDATE = {
     "head": "eeee",
     "branch": "renovate/example-lib-2.x",
     "labels": ["dependencies", "security"],
-    "checks": {"state": "failure", "total": 2, "failing": ["test"], "running": 0, "names": ["build", "test"]},
+    "check_runs": check_runs(build="success", test="failure"),
 }
 BUMP = {
     "number": 5,
@@ -93,7 +94,6 @@ BUMP = {
     "head": "bbbb",
     "branch": "bump",
     "labels": [],
-    "checks": None,
 }
 ANSWERED = {
     "number": 3,

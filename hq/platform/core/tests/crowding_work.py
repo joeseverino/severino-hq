@@ -14,6 +14,7 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work
+from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.releases import UNTRIED
 from hq.platform.core.example_estate import automation, failures, records, work
 from hq.platform.core.example_estate.names import GITHUB_LOGIN, UPDATER, ZONE, hexed, iso
@@ -144,13 +145,9 @@ def failing(name: str) -> dict:
         "error": "License denied",
         "log": ["example-lib 1.2.0: GPL-3.0"],
     }
-    failed["checks"] = {
-        "state": "failure",
-        "total": 5,
-        "failing": ["License", "Scan"],
-        "running": 0,
-        "failures": {"License": denied, "Scan": failure},
-    }
+    passed = dict.fromkeys(("Lint", "Test", "Build"), "success")
+    failed["check_runs"] = check_runs(**passed, License="failure", Scan="failure")
+    failed["failures"] = {"License": denied, "Scan": failure}
     # A critical alert a released version fixes, so the queue asks for
     # it, among alerts too slight for the queue.
     failed["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
@@ -216,7 +213,7 @@ def open_work(name):
                 "head": hexed("update", name, length=40),
                 "branch": "renovate/thumbnailer-3.x",
                 "labels": ["dependencies"],
-                "checks": {"state": "success", "total": 4, "failing": [], "running": 0, "names": ["lint", "test"]},
+                "check_runs": check_runs(lint="success", test="success"),
             },
             {
                 "number": 42,
@@ -230,19 +227,13 @@ def open_work(name):
                 "branch": "renovate/photo-uploader-2.x",
                 "labels": ["dependencies"],
                 # Its lock did not move with it, as the update run said.
-                "checks": {
-                    "state": "failure",
-                    "total": 4,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Install tools",
-                            "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
-                            "log": ["mise ERROR Failed to install photo-uploader@2.0.0: not in the lockfile"],
-                        }
-                    },
+                "check_runs": check_runs(lint="success", test="failure"),
+                "failures": {
+                    "test": {
+                        "step": "Install tools",
+                        "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
+                        "log": ["mise ERROR Failed to install photo-uploader@2.0.0: not in the lockfile"],
+                    }
                 },
                 "artifact_problem": ["mise ERROR cannot lock photo-uploader: not configured in this project"],
             },
@@ -257,7 +248,7 @@ def open_work(name):
                 "head": hexed("draft", name, length=40),
                 "branch": "thumbnail-size",
                 "labels": [],
-                "checks": {"state": "pending", "total": 2, "failing": [], "running": 1, "names": ["lint", "test"]},
+                "check_runs": check_runs(lint="success", test=""),
             },
             {
                 "number": 44,
@@ -271,19 +262,13 @@ def open_work(name):
                 "branch": "resize-on-upload",
                 "labels": [],
                 "mergeable_state": "blocked",
-                "checks": {
-                    "state": "failure",
-                    "total": 2,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Run tests",
-                            "error": "Process completed with exit code 1.",
-                            "log": ["FAILED tests/test_resize.py::test_keeps_aspect - assert 120 == 160"],
-                        }
-                    },
+                "check_runs": check_runs(lint="success", test="failure"),
+                "failures": {
+                    "test": {
+                        "step": "Run tests",
+                        "error": "Process completed with exit code 1.",
+                        "log": ["FAILED tests/test_resize.py::test_keeps_aspect - assert 120 == 160"],
+                    }
                 },
                 "alerts": {"code_scanning": {"high": 1}},
             },

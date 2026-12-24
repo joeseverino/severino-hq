@@ -7,7 +7,7 @@ grant learns nothing of either.
 
 import re
 from collections.abc import Mapping
-from typing import Annotated, Any, NotRequired, TypedDict, cast
+from typing import Annotated, Any, NotRequired, TypedDict, Unpack, cast
 
 from pydantic import (
     ConfigDict,
@@ -15,7 +15,6 @@ from pydantic import (
     Strict,
     StrictStr,
     TypeAdapter,
-    ValidationError as PydanticValidationError,
     ValidationInfo,
     WithJsonSchema,
     with_config,
@@ -28,9 +27,9 @@ from .integration_specs import CapabilitySpec
 from .json_schemas import json_schema
 from .moments import moment
 from .reasons import declared_only
-from .record_errors import HostRefusal
+from .record_errors import HostRefusal, Refused
 from .records.fields import RecordId
-from .refusal_status import refusal_of
+from .refusal_codes import Code
 
 
 def _as_its_kind(value: str | int, info: ValidationInfo) -> str | int:
@@ -146,45 +145,35 @@ declared_only(ENVELOPE.core_schema, "A call")
 ENVELOPE_SCHEMA: Mapping[str, Any] = json_schema(ENVELOPE)
 
 
-def _sent(value: Any) -> Any:
-    """``value``, refused where it is JSON's null: a field is left out, never sent as nothing."""
+class Beside(TypedDict, total=False):
+    """What HQ's own code names beside a call's payload, None naming nothing."""
 
-    if value is None:
-        raise _SENT.refused()
-    return value
-
-
-_SENT = Reason("null_sent", "must be left out of the body rather than sent as null")
+    target: str | int | None
+    expected_updated_at: str | None
+    instance: str | None
 
 
-@with_config(ConfigDict(extra="forbid"))
-class _Body(TypedDict):
-    """A request body's own form: its fields, a command that is an object, and nothing sent as null."""
-
-    payload: NotRequired[dict[str, Any]]
-    target: NotRequired[Annotated[Any, Checked(_sent)]]
-    expected_updated_at: NotRequired[Annotated[Any, Checked(_sent)]]
-    instance: NotRequired[Annotated[Any, Checked(_sent)]]
+if (beside_payload := CallEnvelope.__annotations__.keys() - {"payload"}) != Beside.__annotations__.keys():
+    raise TypeError(f"Beside names each field of CallEnvelope but its payload: {', '.join(sorted(beside_payload))}.")
 
 
-_BODY = TypeAdapter(_Body)
-declared_only(_BODY.core_schema, "A call's body")
+def called(payload: Mapping[str, Any], **beside: Unpack[Beside]) -> CallEnvelope:
+    """The call HQ's own code makes of ``payload`` and what it names beside it."""
 
-
-def read_body(name: str, body: Mapping[str, Any]) -> CallEnvelope:
-    """``body`` as the fields of a call of ``name``, refused by its form.
-
-    Judges no value its target or stamp holds, which ``read_call`` reads once
-    the caller may run the capability.
-    """
-
-    try:
-        return cast(CallEnvelope, _BODY.validate_python(body))
-    except PydanticValidationError as exc:
-        raise HostRefusal(refusal_of(exc, name=name)) from None
+    return cast(CallEnvelope, {"payload": payload} | {name: said for name, said in beside.items() if said is not None})
 
 
 def read_call(spec: CapabilitySpec, sent: Mapping[str, Any]) -> CallEnvelope:
-    """``sent`` as a call of ``spec``, refused by what it carries."""
+    """``sent`` as a call of ``spec``, refused by what it carries.
 
-    return ENVELOPE.validate_python(sent, context={"target_kind": spec.target and spec.target.sent_as})
+    Whether a target belongs is the capability's alone, so it is asked here
+    rather than of the envelope, whose schema every capability shares.
+    """
+
+    if spec.target and sent.get("target") is None:
+        said, code = "requires a target: send the record it acts on as target.", Code.TARGET_REQUIRED
+    elif not spec.target and "target" in sent:
+        said, code = "does not accept a target: send the call without one.", Code.TARGET_NOT_ALLOWED
+    else:
+        return ENVELOPE.validate_python(sent, context={"target_kind": spec.target and spec.target.sent_as})
+    raise HostRefusal(Refused(f"{spec.name} {said}", code=code, details={"field": "target"}))

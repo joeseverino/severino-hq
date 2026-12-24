@@ -14,7 +14,6 @@ DASHBOARD = "Dashboard"
 
 
 class ControlPlaneConfig(AppConfig):
-    default_auto_field = "django.db.models.BigAutoField"
     name = "hq.domains.control_plane"
     label = "control_plane"
     verbose_name = "Infrastructure Control Plane"

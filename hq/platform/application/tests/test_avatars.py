@@ -39,8 +39,12 @@ class FetchTests(SimpleTestCase):
             return fetch_picture(PICTURE), asked
 
     def test_only_the_providers_own_origin_is_asked(self):
-        self.assertTrue(picture_allowed(PICTURE, ISSUER))
-        self.assertFalse(picture_allowed(PICTURE, ""), "no issuer allows nothing")
+        for issuer in (ISSUER, f"{ISSUER}:443", ISSUER.upper()):
+            with self.subTest(issuer):
+                self.assertTrue(picture_allowed(PICTURE, issuer))
+        for nobody in ("", "https://", "https://[sso", f"{ISSUER}:port", "https://sso.exam ple.test"):
+            with self.subTest(nobody):
+                self.assertFalse(picture_allowed(PICTURE, nobody))
         for elsewhere in (
             "https://evil.example.test/a.png",
             "http://sso.example.test/a.png",

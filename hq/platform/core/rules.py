@@ -52,8 +52,17 @@ class Rule(_Worded, models.CheckConstraint):  # noqa: PLW1641 - unhashable, as D
     rest (``stored_columns.stored_rules``).
     """
 
-    def __init__(self, *, field: str = "", pattern: str = "", **kwargs: Any) -> None:
-        super().__init__(**kwargs)
+    condition: models.Q
+
+    def __init__(self, *, condition: models.Q, field: str = "", pattern: str = "", **kwargs: Any) -> None:
+        super().__init__(condition=condition, **kwargs)
+        # ``Q.referenced_base_fields``, which finds the columns a rule compares, reads no list.
+        if any(
+            isinstance(value, list | tuple)
+            and any(isinstance(item, list | tuple) or hasattr(item, "resolve_expression") for item in value)
+            for value in condition.flatten()
+        ):
+            raise TypeError("A list a rule compares with holds plain values.")
         self.field = field
         self.pattern = pattern
 

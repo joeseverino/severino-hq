@@ -345,9 +345,9 @@ call is filed under the one instance that offers it. The capability runner
 reads every door's target, `expected_updated_at` and `instance` with it once
 the caller's authority is settled. So the API, MCP, `hq_call` and `hq_sdk` refuse one off that shape
 alike, `invalid_input` with the same sentence. A caller who may not run the
-capability is refused `forbidden` whatever it sent. Before that, the API
-refuses a body's own form: a field the envelope does not name, a `payload` that
-is not an object, or a field sent as `null`.
+capability is refused `forbidden` whatever it sent. The API's body is that call
+whole, so a field the envelope does not name or one sent as `null` is refused
+there too, while MCP and `hq_sdk` read `null` as a field left out.
 
 An update sets the fields its `payload` holds, and every field it leaves
 out keeps its value; a new record takes each default its schema shows. An update
@@ -794,13 +794,12 @@ Domain-level idempotency remains useful. It protects imports arriving through
 web, CLI, or MCP, while this contract protects a client that did not receive
 the first response.
 
-Every interface reads and keeps the key in one place, `run_capability` in
+Every interface reads and keeps the key in one place, `run_call` in
 `hq/platform/application/capabilities.py`. A key belongs to its actor, so the
 same key with the same request replays whether it came by the API or by MCP.
 Over MCP each capability whose effect is not `read` accepts an optional
-`idempotency_key` in its payload, and its `input_schema` says so; the API's
-request schemas and its catalog leave the field out. The field is declared
-once, from the capability's effect, so no command rejects it and the schema
+`idempotency_key` in its payload, and the `input_schema` MCP answers says so,
+from the capability's effect, so no command declares it and the schema
 requires it of nobody; the browser and the shell may still run a change without
 one. Its shape is declared once (`IDEMPOTENCY_FIELD_SCHEMA` in
 `integration_specs.py`), so the OpenAPI document's header and MCP's payload

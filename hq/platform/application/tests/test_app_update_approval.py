@@ -17,7 +17,7 @@ from hq.platform.core.testing import run_ended
 from ..app_update_approval import APPLY as APPLY_UPDATE
 from ..app_updates import update_said
 from ..approvals import APPROVE as APPROVE_HELD
-from ..capabilities import enveloped, run_capability
+from ..capabilities import enveloped, refusal, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..security import Capability, Principal
@@ -451,6 +451,11 @@ class ApproveUpdateTests(TestCase):
             again = self.press(principal=asker, key=key)
             self.assertFalse(again["ok"], again)
             self.assertEqual(again["error"]["details"]["holding"]["id"], str(self.merge().pk))
+            # Said as the page that draws the press says it.
+            self.assertEqual(
+                again["error"]["message"],
+                refusal(APPROVE, {"repository": "example/alpha", "number": "7", "head_sha": HEAD}).said,
+            )
         self.assertEqual(ApprovalRequest.objects.count(), 1)
 
     def test_a_merge_that_ends_as_nothing_approved_applies_nothing(self):

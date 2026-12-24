@@ -33,7 +33,7 @@ lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
 lazy from hq.platform.application.work_runs import NOT_STARTED, cancel_action, run_word, worked_for
-lazy from hq.platform.application.workflow_pages import instance_of, workflow_page
+lazy from hq.platform.application.workflow_pages import workflow_page
 
 from .models import LIVE, Job, JobState
 
@@ -189,8 +189,7 @@ class WorkflowView(RecordPageMixin, TemplateView):
 
     @cached_property
     def shown(self):
-        row = instance_of(self.kwargs["key"])
-        return workflow_page(row, self.record["instance"], self.record["url"], user=self.request.user)
+        return workflow_page(self.kwargs["key"], self.record["url"], user=self.request.user)
 
     follows = property(lambda self: self.shown.follows)
     live = property(lambda self: self.shown.live)

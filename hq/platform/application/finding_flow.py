@@ -82,9 +82,15 @@ def _settled(way: FindingRun) -> Read | None:
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
     read_at = way.seen[0] if way.seen is not None else _read_at(way.key)
-    if read_at is None or read_at < ended:
-        return Read(Standing(RUNNING, since=ended, word=UNREAD))
-    return Read(Standing(FAILED, word="Still found"))
+    return Read(_waits_on_a_reading(ended, read_at) or Standing(FAILED, word="Still found"))
+
+
+def _waits_on_a_reading(ended: datetime, read_at: datetime | None) -> Standing | None:
+    """How work that ended at ``ended`` stands until what it was to settle,
+    last read at ``read_at``, is read since; None once it was."""
+
+    read_since = read_at is not None and read_at >= ended
+    return None if read_since else Standing(RUNNING, since=ended, word=UNREAD)
 
 
 def _read_at(key: str) -> datetime | None:
@@ -151,8 +157,7 @@ def unread(finding: Finding) -> Standing | None:
     row = _carried().get(finding_key(finding))
     if row is None or row.ended_at is None or any(step.state != DONE for step in steps_said(row)):
         return None
-    read_since = finding.observed_at is not None and finding.observed_at >= row.ended_at
-    return None if read_since else Standing(RUNNING, since=row.ended_at, word=UNREAD)
+    return _waits_on_a_reading(row.ended_at, finding.observed_at)
 
 
 def at_work(finding: Finding) -> bool:

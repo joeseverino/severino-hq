@@ -558,8 +558,6 @@ if RUNNING_TESTS:
 
     _enforce_warning_policy(BASE_DIR)
 
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-
 
 # ----- Auth --------------------------------------------------------------------
 

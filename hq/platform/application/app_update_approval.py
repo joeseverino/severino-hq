@@ -78,7 +78,7 @@ lazy from .card_items import Answer
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .findings.model import opens
-lazy from .github_estate import repositories
+lazy from .github_estate import repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried, save_managed_resource
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
@@ -440,7 +440,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
             raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
         # A press is carried through one conclusion of its checks: a running
         # or unread one waits, and a failure ends it, never resumed on a pass.
-        if update.checks is None or update.checks.state == "pending":
+        if update.checks.state in ("", "pending"):
             return None
         if update.checks.state != "success":
             raise PolicyError("Its checks failed. Run them again, then press Fix again.")
@@ -564,8 +564,8 @@ class ApplyUpdateCommand:
 def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
     """The containers of the app ``named`` that run something older than its default branch pins."""
 
-    repository = named.get("repository", "")
-    return (merged_of(repository, named.get("app", "")) if repository in repositories() else ()) or None
+    repository = repository_for(named.get("repository", ""))
+    return (merged_of(repository.name, named.get("app", "")) if repository else ()) or None
 
 
 def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) -> Change | Refused:
@@ -717,7 +717,7 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
 
     if said := _unreviewed(update):
         return Approval(Refused(said), clears="Review it on GitHub")
-    if (checks := update.checks.state if update.checks else "") == "pending":
+    if (checks := update.checks.state) == "pending":
         running = Refused("Its checks are running. Approve it once they pass.", settles=True)
         return Approval(running, clears="Wait for its checks")
     if checks != "success":

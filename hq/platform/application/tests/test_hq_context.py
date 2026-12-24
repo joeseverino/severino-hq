@@ -14,6 +14,7 @@ from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
 from ..containers.words import UPDATE_AVAILABLE
+from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
 
@@ -151,10 +152,11 @@ def arrive(event: str, body: dict) -> None:
     from .. import cadence
     from ..report_testing import bridged
 
+    spec, about = INBOUND[PROVIDER], {"full_name": HQ, **body.get("repository", {})}
     arrived = {
         "provider": PROVIDER, "event": event, "subject": HQ,
         "delivery_id": str(uuid.uuid4()), "received_at": stamp(),
-        **INBOUND[PROVIDER].facts[event.partition(".")[0]].read({**body, "repository": {"full_name": HQ}}),
+        **spec.facts[spec.declared(event)].read({**body, "repository": about}),
     }  # fmt: skip
     with mock.patch.object(cadence, "_ring", return_value=True), TestCase.captureOnCommitCallbacks(execute=True):
         bridged("events", {"source": "worker", "events": [arrived]})
@@ -198,6 +200,36 @@ def tell_run(status: str, conclusion: str | None, *, said: timedelta, made: time
         "conclusion": conclusion, "html_url": f"{RUN}/8", "created_at": stamp(made), "updated_at": stamp(said),
     }  # fmt: skip
     arrive(f"workflow_run.{status}", {"action": status, "workflow_run": run})
+
+
+def job(name: str, conclusion: str, *, sha: str, run: int, said: timedelta) -> dict:
+    """One job's check as GitHub says it once it is told: GitHub's workflow_job
+    event (docs.github.com, webhook events and payloads, workflow_job) for it
+    ``said`` ago, running where it came to nothing yet. Returns it as a read lists it."""
+
+    status = "completed" if conclusion else "in_progress"
+    began, ended = stamp(said + timedelta(minutes=1)), stamp(said) if conclusion else None
+    url = f"{RUN}/{run}/job/{run}1"
+    body = {
+        "id": run * 10 + 1, "run_id": run, "head_sha": sha, "html_url": url, "name": name, "status": status,
+        "conclusion": conclusion or None, "created_at": began, "started_at": began if conclusion else stamp(said),
+        "completed_at": ended,
+    }  # fmt: skip
+    arrive(f"workflow_job.{status}", {"action": status, "workflow_job": body})
+    return {key: body[key] or "" for key in ("name", "status", "conclusion", "started_at", "completed_at")} | {
+        "url": url
+    }
+
+
+def tell_suite(app: str, conclusion: str, *, sha: str, said: timedelta) -> None:
+    """GitHub's check_suite event as ``app``'s checks of ``sha`` end (docs.github.com, webhook events and
+    payloads, check_suite)."""
+
+    suite = {
+        "id": 8, "head_sha": sha, "status": "completed", "conclusion": conclusion, "created_at": stamp(said),
+        "updated_at": stamp(said), "app": {"slug": app.lower().replace(" ", "-"), "name": app},
+    }  # fmt: skip
+    arrive("check_suite.completed", {"action": "completed", "check_suite": suite})
 
 
 @SITE
@@ -336,11 +368,14 @@ class ResourceTests(TestCase):
 
     def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
         """A release's run started, its deploy waited for its reviewer, was
-        approved and ended live with a check failed, then its run ended: what
-        every answer says after each event is what it says once GitHub is
-        read again."""
+        approved and ended live with a check failed, then its run ended. An
+        open update's checks ran, failed, ran again and ran on a newer head,
+        and main moved past a commit whose nightly run fails it. What every
+        answer says after each event is what it says once GitHub is read again."""
 
         from .. import deploy_outcomes, releases
+        from ..app_update_approval import _unapprovable
+        from ..app_updates import of_pull
         from ..derivation_testing import uncached
         from ..findings.derived import estate_findings
         from ..github_estate import repositories
@@ -360,18 +395,40 @@ class ResourceTests(TestCase):
             "event": "push", "sha": HEAD, "url": f"{RUN}/8", "created_at": stamp(minutes[41]),
         }  # fmt: skip
 
-        def read(at: timedelta, release: dict, *runs: dict) -> None:
+        # Main fails by the nightly run of an older commit until one passes.
+        nightly = {
+            "connection_ref": "github", "repository": HQ, "branch": "main", "name": "Nightly", "id": 7,
+            "event": "schedule", "sha": "e" * 40, "status": "completed", "conclusion": "failure", "url": f"{RUN}/7",
+            "jobs": [{"name": "audit", "status": "completed", "conclusion": "failure"}],
+        }  # fmt: skip
+        pull = {
+            "connection_ref": "github", "repository": HQ, "number": 12, "head": "1" * 40, "author": "example-hq[bot]",
+            "branch": "renovate/app", "base_branch": "main", "head_repository": HQ, "changed_files": 1,
+            "files": [{"path": "compose/app/compose.yaml", "app": "app"}],
+            "apps": [{"app": "app", "read": True, "images": []}],
+        }  # fmt: skip
+        # Main's head, its checks, and the update's, as the next read holds them.
+        main, checks = {"sha": HEAD}, []
+
+        def read(at: timedelta, release: dict, *runs: dict, head: dict, checks: list, pull: dict) -> None:
             older = deployment("e" * 40, PREVIOUS)
             # The run GitHub holds for the release, as the controller lists it.
             held = {key: run[key] for key in ("id", "name", "sha", "url", "created_at")}
             waiting = [{**held, "environments": ["production"]}] if release["state"] == waits["state"] else []
-            store("github.repository", repository(deployments=[release, older], waiting=waiting, read_at=stamp(at)))
-            store("github.workflow_run", *runs)
+            fields = {"head": head, "check_runs": checks, "updater": "example-hq[bot]", "read_at": stamp(at)}
+            store("github.repository", repository(deployments=[release, older], waiting=waiting, **fields))
+            store("github.workflow_run", nightly, *runs)
+            store("github.open_pull_request", pull)
 
         def answers() -> dict:
             first, second = own("192.0.2.44")
             with first, second, uncached(), projection_scope():
+                (update,) = of_pull(f"{HQ}#12")
                 return {
+                    "main": (repositories()[HQ].checks.state, repositories()[HQ].checks.failing),
+                    "pull": get_resource("pull_requests", "Example.HQ.12", principal=principal),
+                    "update": update.checks_said,
+                    "approval": _unapprovable(update),
                     "page": get_resource("releases", HEAD, principal=principal),
                     "findings": {
                         (each.rule, each.subject, str(each.claim), str(each.evidence))
@@ -386,6 +443,7 @@ class ResourceTests(TestCase):
 
         estate()
         found, release = [], recorded
+        first = {"head": {"sha": HEAD}, "checks": [], "pull": {**pull, "check_runs": check_runs(scan="")}}
         for state, status, at in (
             (None, "in_progress", minutes[35]),
             (waits, "", minutes[33]),
@@ -404,14 +462,66 @@ class ResourceTests(TestCase):
                     ended = {} if state in (waits, began) else {"outcome": "live-check-failed", "ended_at": stamp(at)}
                     release = {**release, **said, "url": f"{RUN}/8/job/8", "state_at": stamp(at), **ended}
                 # Every event so far laid over the one read before them all.
-                read(minutes[39], recorded)
+                read(minutes[39], recorded, **first)
                 found.append(told := answers())
-                read(at - minutes[1], release, run)
+                read(at - minutes[1], release, run, **first)
                 self.assertEqual(told, answers())
                 self.assertIsNot(told["hq"]["runs_deployed"], False, "a deploy of what runs is never undeployed")
                 # Of the release that runs, which every deploy that went live found signed, never of the one under way.
                 signature = (told["hq"]["verification"], told["container"]["verified"])
                 self.assertEqual(signature, ("Signature verified", True))
+
+        def moved(at: timedelta) -> dict:
+            """What every answer says of the events told by now, which is what the next read says."""
+
+            read(minutes[39], recorded, **first)
+            told = answers()
+            now = {"head": main, "checks": checks, "pull": pull}
+            read(at - timedelta(seconds=30), release, run, **now)
+            self.assertEqual(told, answers())
+            return told
+
+        sha, newer, landed = pull["head"], "2" * 40, "3" * 40
+        pull["check_runs"] = [job("scan", "success", sha=sha, run=9, said=minutes[9])]
+        passed = moved(minutes[9])
+        self.assertEqual((passed["pull"]["checks"], passed["approval"]), ("Checks passed", None))
+
+        pull["check_runs"] = [job("scan", "failure", sha=sha, run=9, said=minutes[8])]
+        tell_suite("GitHub Actions", "failure", sha=sha, said=minutes[8])
+        failed = moved(minutes[8])
+        self.assertEqual((failed["pull"]["failing"], failed["update"].failing), ("scan", "scan"))
+
+        pull["check_runs"] = [job("scan", "success", sha=sha, run=9, said=minutes[7])]
+        self.assertEqual(moved(minutes[7])["update"].badge, "Checks passed", "a failed job that passes again passed")
+
+        # An app that sends no event of each check says its suite failed.
+        suite = {"name": "Example Scan", "status": "completed", "conclusion": "failure"}
+        tell_suite("Example Scan", "failure", sha=sha, said=minutes[6])
+        pull["check_runs"] = [*pull["check_runs"], {**suite, "completed_at": stamp(minutes[6])}]
+        self.assertEqual(moved(minutes[6])["pull"]["failing"], "Example Scan")
+
+        pull |= {"head": newer, "check_runs": []}
+        by = {"user": {"login": pull["author"]}, "base": {"sha": HEAD, "ref": "main"}, "draft": False, "state": "open"}
+        ends = {
+            "head": {"sha": newer, "ref": pull["branch"], "repo": {"full_name": HQ}},
+            "updated_at": stamp(minutes[5]),
+        }
+        arrive("pull_request.synchronize", {"action": "synchronize", "pull_request": {"number": 12, **by, **ends}})
+        pull["check_runs"] = [job("scan", "", sha=newer, run=10, said=minutes[4])]
+        running = moved(minutes[4])
+        self.assertEqual([each["status"] for each in running["pull"]["jobs"]], ["in_progress"])
+        self.assertIn("Its checks are running", str(running["approval"].held))
+
+        main = {"sha": landed, "url": "u", "message": "Say it", "author": "example", "date": stamp(minutes[3])}
+        commit = {"url": "u", "message": "Say it", "author": {"username": "example"}, "timestamp": main["date"]}
+        at = int((timezone.now() - minutes[3]).timestamp())
+        arrive(
+            "push", {"ref": "refs/heads/main", "after": landed, "head_commit": commit, "repository": {"pushed_at": at}}
+        )
+        checks = [job("lint", "", sha=landed, run=11, said=minutes[2])]
+        pushed = moved(minutes[2])
+        self.assertEqual(pushed["main"], ("failure", ["Deploy", "audit"]), "a push clears no run that failed")
+        self.assertIn("github-failing", {rule for rule, *_ in pushed["findings"]})
 
         _, held, approved, went, over = found
         self.assertEqual([[run["sha"] for run in each["waiting"]] for each in (held, approved)], [[HEAD], []])

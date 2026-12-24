@@ -177,13 +177,11 @@ type Named = str | Mapping[str, str | tuple[str, ...]]
 
 @cache
 def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
-    """The input a capability accepts: its command's schema and the retry key.
+    """The input a capability accepts: its command's schema.
 
-    A capability whose effect is not ``read`` takes an optional
-    ``idempotency_key``, whether or not its command type declares the field,
-    and never requires it. A ``read`` takes none. One that keeps what it is
-    not sent of the record it targets requires no field the record holds and
-    gives none a default (``records.as_an_update_declares``).
+    One that keeps what it is not sent of the record it targets requires no
+    field the record holds and gives none a default
+    (``records.as_an_update_declares``).
     """
 
     schema = command_schema(spec.command_type)
@@ -195,17 +193,7 @@ def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
             said = f"{whole[name].get('description', '')} Takes the `{needed}` permission too.".lstrip()
             properties[name] = {**whole[name], "description": said, TAKES: str(needed)}
         schema = {**schema, "properties": properties}
-    if not spec.effect.changes:
-        return schema
-    properties = dict(schema.get("properties", {}))
-    properties[IDEMPOTENCY_FIELD] = dict(IDEMPOTENCY_FIELD_SCHEMA)
-    derived = {**schema, "properties": properties}
-    required = [name for name in schema.get("required", ()) if name != IDEMPOTENCY_FIELD]
-    if required:
-        derived["required"] = required
-    else:
-        derived.pop("required", None)
-    return derived
+    return schema
 
 
 def capability_fields(spec: CapabilitySpec) -> dict[str, dict[str, Any]]:

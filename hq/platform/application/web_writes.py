@@ -12,7 +12,7 @@ import secrets
 from collections.abc import Iterable
 from dataclasses import fields
 from functools import cache
-from typing import Any, TypeAliasType, get_type_hints
+from typing import Any, TypeAliasType, Unpack, get_type_hints
 
 from django.contrib import messages
 from django.core.exceptions import ImproperlyConfigured
@@ -25,6 +25,7 @@ from pydantic_core import to_json
 lazy from django.forms import BaseForm
 
 from . import capabilities
+from .call_envelope import Beside
 from .capabilities import Ran, enveloped, first_answer, run_capability
 from .forms import file_as_sent
 from .integration_specs import command_adapter, command_schema
@@ -45,28 +46,20 @@ def new_key() -> str:
     return f"web:{secrets.token_urlsafe(24)}"
 
 
-def run_posted(
-    request: HttpRequest,
-    name: str,
-    payload: dict[str, Any],
-    *,
-    target: str | int | None = None,
-    expected_updated_at: str | None = None,
-) -> Ran | Refused:
+def run_posted(request: HttpRequest, name: str, payload: dict[str, Any], **beside: Unpack[Beside]) -> Ran | Refused:
     """Run ``name`` as the signed-in person, under the key their form posted,
     with what the form sent as text read in the command's types
     (``_as_documented``), as a press of the workflow instance its address
     names (``SequenceSpec.press_url``), a form's link or a control's route."""
 
     spec = capabilities.capability_spec(name)
+    named: Beside = {"instance": request.GET.get(INSTANCE), **beside}
     return run_capability(
         name,
         payload if spec is None else _as_documented(spec.command_type, payload),
         principal=web_principal(request.user),
-        target=target,
-        expected_updated_at=expected_updated_at,
         idempotency_key=_call_key(request),
-        instance=request.GET.get(INSTANCE),
+        **named,
     )
 
 

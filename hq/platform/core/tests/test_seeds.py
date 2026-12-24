@@ -38,9 +38,10 @@ from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
-from hq.platform.application.sequence_reads import get_sequence
+from hq.platform.application.sequence_reads import addressed, get_sequence
 from hq.platform.application.sequences import SequenceSpec, declared
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
+from hq.platform.application.workflow_pages import workflow_page
 from hq.platform.core import seeded_updates, seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
@@ -157,6 +158,14 @@ class BuiltTests(TestCase):
                     # Its instance has one row on Needs you, in the group its step puts it in,
                     # leading, while HQ moves it, to its one page, which says it the same once it ended.
                     read = get_sequence(instance, principal=reader)
+                    # The record's own key names what the instance its work is filed under does.
+                    named = get_sequence(f"{spec.name}:{example.key}", principal=reader) if subject else read
+                    self.assertEqual(named, read, f"{name}: {example.key} beside {instance}")
+                    if subject:
+                        found = addressed(f"{spec.name}:{example.key}", reader)
+                        self.assertEqual(found.row, addressed(instance, reader).row, name)
+                        drawn = workflow_page(f"{spec.name}:{example.key}", read["url"], user=owner)
+                        self.assertEqual(drawn, workflow_page(instance, read["url"], user=owner), name)
                     rows = [item for item in queue if item["instance"] == instance]
                     self.assertEqual(
                         [doing(item) for item in rows],

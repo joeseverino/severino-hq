@@ -58,11 +58,8 @@ const (
 	githubListPage        = 100
 )
 
-var (
-	// The conclusions that fail a check, as HQ declares them.
-	githubFailed  = nameSet(api.MustWords("GitHubFailingConclusion", "enum"))
-	githubRunning = map[string]bool{"queued": true, "in_progress": true, "requested": true, "pending": true, "waiting": true}
-)
+// githubFailed is the conclusions that fail a check, as HQ declares them.
+var githubFailed = nameSet(api.MustWords("GitHubFailingConclusion", "enum"))
 
 // githubRunBranchesKept is the most branches besides the default one whose
 // runs a repository's read keeps: the ones run most lately, each a check-runs
@@ -77,7 +74,8 @@ func isUpdateBranch(branch string) bool {
 	})
 }
 
-// githubPullFilesPage is the one page of files an update's read keeps.
+// githubPullFilesPage is the one page of files an update's read keeps: one
+// that changes more is a person's to review, since HQ read only some.
 const githubPullFilesPage = 100
 
 // githubPass is one read of every repository the installations cover, and
@@ -467,7 +465,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 		return record, runs, pulls, err
 	}
 	aside := githubAsideSuites(slices.Concat(page.WorkflowRuns, read))
-	if record.Checks, err = g.branchChecks(ctx, commit.Sha, onBranch, aside); err != nil {
+	if record.CheckRuns, record.Failures, err = g.headChecks(ctx, commit.Sha, onBranch, aside); err != nil {
 		return record, runs, pulls, err
 	}
 	if runs, err = g.workflowRuns(ctx, branch, onBranch, page.WorkflowRuns, workflows.Workflows); err != nil {
