@@ -3,7 +3,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -141,34 +140,16 @@ func (g *githubRepository) pullFailures(ctx context.Context, pulls []runtime.Git
 }
 
 func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPullState, error) {
-	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, githubPullStatesRead)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := g.r.githubQuery(ctx, token, githubPullStatesQuery, map[string]any{"owner": g.owner, "name": g.repo, "pulls": githubPullsPage})
-	if err != nil {
-		return nil, err
-	}
-	answer, err := decodeAnswer[struct {
-		Data struct {
-			Repository *struct {
-				PullRequests struct {
-					Nodes []githubPullState `json:"nodes"`
-				} `json:"pullRequests"`
-			} `json:"repository"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}](raw, "GitHub pull request states")
-	if err == nil && (len(answer.Errors) > 0 || answer.Data.Repository == nil) {
-		err = (&ProviderError{Message: "GitHub refused the pull request states query"}).Told(fmt.Sprintf("%+v", answer.Errors))
-	}
+	answer, err := queried[struct {
+		PullRequests struct {
+			Nodes []githubPullState `json:"nodes"`
+		} `json:"pullRequests"`
+	}](ctx, g, githubPullStatesRead, githubPullStatesQuery, map[string]any{"pulls": githubPullsPage}, "pull request states")
 	if err != nil {
 		return nil, err
 	}
 	found := map[int]githubPullState{}
-	for _, node := range answer.Data.Repository.PullRequests.Nodes {
+	for _, node := range answer.PullRequests.Nodes {
 		found[node.Number] = node
 	}
 	return found, nil

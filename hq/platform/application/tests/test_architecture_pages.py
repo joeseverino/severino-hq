@@ -4,7 +4,11 @@ from importlib import import_module
 
 from django.test import SimpleTestCase, TestCase
 
+from hq.platform.application.pages import authorizes_itself, page_capabilities
+from hq.platform.application.plugins import installed_plugins
 from hq.platform.application.routes import routed
+
+from .addresses import address
 
 
 class CountedTests(SimpleTestCase):
@@ -100,3 +104,19 @@ class PageReadCapabilityTests(TestCase):
                 " through hq_sdk.writes (CommandPress, CommandFormPage, CapabilityCommandMixin, CapabilityFormMixin)"
             ),
         )
+
+    def test_an_extensions_page_reads_under_a_capability_of_its_own(self):
+        """A view that names none reads under the host's READ alone, so it
+        would show the extension's records to whoever holds no capability of
+        the extension's. One that declares no capability has none to name."""
+
+        for plugin in installed_plugins():
+            own = {*plugin.operator_capabilities}
+            pages = routed(import_module(plugin.urlconf).urlpatterns) if own and plugin.urlconf else ()
+            for each in pages:
+                view = each.pattern.callback
+                if authorizes_itself(view):
+                    continue
+                named = each.pattern.pattern.match(address(each.path).removeprefix("/"))[2]
+                with self.subTest(page=each.path, plugin=plugin.id):
+                    self.assertTrue(own.intersection(page_capabilities(view, named)), "names none of its own")

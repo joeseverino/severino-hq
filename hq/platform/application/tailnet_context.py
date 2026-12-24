@@ -15,6 +15,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
 
+from .answers.page import ResourceCollection
 from .connections.answers import PolicyGrantPart
 from .connections.credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
@@ -91,6 +92,7 @@ class TailnetContext:
     # Tailnet readings the credential could not read, and why.
     unread: tuple[Sight, ...]
     credential_refusal: str
+    credential_refusal_detail: str
 
     @property
     def known(self) -> bool:
@@ -184,6 +186,7 @@ class TailnetContext:
             "findings": told(self.findings, reader, FINDING),
             "unread": [_unread(sight) for sight in self.unread],
             "credential_refusal": self.credential_refusal or None,
+            "credential_refusal_detail": self.credential_refusal_detail or None,
         }
 
 
@@ -270,16 +273,17 @@ def _setting_problems(findings: tuple[Finding, ...]) -> dict[str, str]:
     return found
 
 
-def _sight() -> tuple[tuple[Sight, ...], str]:
-    """Tailnet readings not read, and the provider's refusal of the credential."""
+def _sight() -> tuple[tuple[Sight, ...], tuple[str, str]]:
+    """Tailnet readings not read, and the refusal of the credential with the provider's words behind it."""
 
     providers = tailnet_providers()
     unread: list[Sight] = []
-    refusal = ""
+    refusal = ("", "")
     for found in credential_sight():
         if found.provider not in providers:
             continue
-        refusal = refusal or found.credential_refusal
+        if found.credential_refusal and not refusal[0]:
+            refusal = found.credential_refusal, found.credential_refusal_detail
         unread.extend(item for item in found.sights if item.state != READABLE)
     return tuple(unread), refusal
 
@@ -293,7 +297,7 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
         known = devices()
         carried = tagged(known, names)
         worn = {tag for device in known.values() for tag in device.tags or ()}
-        unread, refusal = _sight()
+        unread, (refusal, refusal_detail) = _sight()
         findings = _findings(principal)
         # A key nobody is seen to hold is an unknown signer only once every device's key was read.
         keys_read = all(device.lock_key is not None for device in known.values())
@@ -320,10 +324,11 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
             findings=findings,
             unread=unread,
             credential_refusal=refusal,
+            credential_refusal_detail=refusal_detail,
         )
 
 
-def get_tailnet(*, principal: Principal) -> dict[str, Any]:
+def get_tailnet(*, principal: Principal) -> ResourceCollection:
     """The tailnet as one item, for the registered read."""
 
     found = tailnet_context(principal=principal).as_dict(principal)

@@ -78,7 +78,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 toggles=(NO_RECEIPT,),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(expenses.get_expense, ExpenseRecord, example=1),
+            detail=DetailRead(expenses.get_expense, example=1),
             identifier="id",
             identifier_type=RecordId,
             pass_principal=True,

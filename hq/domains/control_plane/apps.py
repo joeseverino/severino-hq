@@ -27,6 +27,7 @@ class ControlPlaneConfig(AppConfig):
         )
         from hq.platform.application.doors import is_hq
         from hq.platform.application.entity_links import record_name
+        from hq.platform.application.reading_due import TOLD
         from hq.platform.application.references import Kind, Reference
         from hq.platform.application.run_readings import declare
         from hq.platform.core.audit import OPERATION_AUDIT_TYPE, register_audit
@@ -51,6 +52,7 @@ class ControlPlaneConfig(AppConfig):
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
         declare(_swept_kinds)
         declare(_stated_kinds)
+        TOLD.connect(_rows_compared, dispatch_uid="sweep_compare")
         register_audit(
             ManagedResource,
             "Managed resource",
@@ -151,3 +153,11 @@ def _stated_kinds() -> dict[str, StatedKind]:
         app_update_approval.RECEIPT: app_update_approval.RECEIPT_KIND,
         host_recap.RECAP: host_recap.RECAP_KIND,
     }
+
+
+def _rows_compared(**told):
+    """Say where the rows of a pass and the verdict it was told part."""
+
+    from hq.platform.application.sweep_compare import compared
+
+    compared(**told)

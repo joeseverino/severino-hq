@@ -19,6 +19,7 @@ from pydantic import Field, WithJsonSchema
 
 from hq.domains.calendars.models import INTERVAL_MAXIMUM, INTERVAL_MINIMUM, Entry, Preference
 from hq.platform.application.answer_fields import CallMessage, UpdatedAt
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, gather
 from hq.platform.application.command_fields import Checked, Choices, Describe, Reason, Refers, stored_in
 from hq.platform.application.command_target import Target, stored
@@ -30,7 +31,7 @@ from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes
 from hq.platform.application.records.saves import Created, as_sent, held, row, written
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import Principal, person
+from hq.platform.application.security import Principal, internal_principal, person
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 lazy from hq.platform.application import calendar
@@ -344,9 +345,16 @@ AGENDA_DAYS = 62
 AGENDA_PAGE = 500
 
 
+class AgendaPage(ResourceCollection):
+    """The span's events, in order, and the span."""
+
+    start: Annotated[str, Describe("The span's first day, an ISO 8601 date.")]
+    end: Annotated[str, Describe("The span's last day, an ISO 8601 date.")]
+
+
 def list_agenda(
     *, start: date | None = None, days: int = 14, source: str | None = None, limit: int = 200
-) -> dict[str, Any]:
+) -> AgendaPage:
     """Everything every source holds from ``start`` for ``days`` days, in
     order, or what the one ``source`` holds.
 
@@ -356,14 +364,17 @@ def list_agenda(
 
     first = start or timezone.localdate()
     last = first + timedelta(days=min(max(days, 1), AGENDA_DAYS) - 1)
-    _groups, placed = gather(first, last)
+    # Its resource asks the calendar's own capability before it reads.
+    _groups, placed = gather(first, last, reader=internal_principal("calendar"))
     items = sorted(
         (item for item in placed if source in (None, item.source.id)),
         key=lambda item: (item.event.first_day, item.event.timed, str(item.event.starts), item.event.title),
     )
-    paged = page_of(items, limit, maximum=AGENDA_PAGE)
-    shown = [
-        {
+    paged = page_of(
+        items,
+        limit,
+        maximum=AGENDA_PAGE,
+        each=lambda item: {
             "id": item.event.id,
             "source": item.source.id,
             "calendar": item.source.label,
@@ -374,10 +385,9 @@ def list_agenda(
             "state": item.event.state or None,
             "detail": item.event.detail,
             "url": item.event.url,
-        }
-        for item in paged["items"]
-    ]
-    return {**paged, "start": iso(first), "end": iso(last), "items": shown}
+        },
+    )
+    return {**paged, "start": iso(first), "end": iso(last)}
 
 
 def get_entry(uid: str) -> EntryRecord:

@@ -16,6 +16,9 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/connecttest"
 )
 
+// anyPort admits the port of a test's in-process server.
+func anyPort(int) error { return nil }
+
 func token(t *testing.T) Token {
 	t.Helper()
 	found, err := NewToken([]byte(connecttest.Token + "\n"))
@@ -27,7 +30,7 @@ func token(t *testing.T) Token {
 
 func client(t *testing.T, fake *connecttest.Fake) *Client {
 	t.Helper()
-	found, err := New(fake.Server.URL, token(t), AnyPort)
+	found, err := New(fake.Server.URL, token(t), anyPort)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +49,7 @@ func TestOnlyRootsConnectOnLoopbackIsEverDialed(t *testing.T) {
 		"http://127.0.0.1:999999", "http://192.0.2.10:80", "http://127.0.0.2:80", "http://user@127.0.0.1:80",
 		"https://example.com", "http://127.0.0.1:80@example.com", " http://127.0.0.1:80", "http://127.0.0.1:80\n",
 	} {
-		if _, err := New(endpoint, token(t), AnyPort); !errors.Is(err, ErrEndpoint) {
+		if _, err := New(endpoint, token(t), anyPort); !errors.Is(err, ErrEndpoint) {
 			t.Errorf("endpoint %q was accepted: %v", endpoint, err)
 		}
 	}
@@ -63,7 +66,7 @@ func TestOnlyRootsConnectOnLoopbackIsEverDialed(t *testing.T) {
 		"0.0.0.0:80": ErrNotLoopback, "10.0.0.1:80": ErrNotLoopback, "[::ffff:127.0.0.1]:80": ErrNotLoopback, "127.0.0.1": ErrNotLoopback,
 		"127.0.0.1:x": ErrNotLoopback, "": ErrNotLoopback, "127.0.0.1:8080": nil, "127.0.0.53:1": nil,
 	} {
-		if err := requireLoopback(address, AnyPort); !errors.Is(err, want) {
+		if err := requireLoopback(address, anyPort); !errors.Is(err, want) {
 			t.Errorf("the dialer at %q: %v", address, err)
 		}
 	}
@@ -76,8 +79,8 @@ func TestOnlyRootsConnectOnLoopbackIsEverDialed(t *testing.T) {
 		ports    Ports
 		want     error
 	}{
-		{fake.Server.URL, Privileged, ErrPort}, {"http://192.0.2.1:80", AnyPort, ErrNotLoopback},
-		{"http://[::1]:80", AnyPort, ErrNotLoopback}, {"http://localhost:80", AnyPort, ErrNotLoopback},
+		{fake.Server.URL, Privileged, ErrPort}, {"http://192.0.2.1:80", anyPort, ErrNotLoopback},
+		{"http://[::1]:80", anyPort, ErrNotLoopback}, {"http://localhost:80", anyPort, ErrNotLoopback},
 	} {
 		rigged := &Client{endpoint: c.endpoint, authorize: bearer(token(t)), http: newHTTPClient(c.ports), Sleep: once}
 		if _, attempts, err := rigged.WaitReady(t.Context()); !errors.Is(err, c.want) || attempts != 1 {
@@ -133,7 +136,7 @@ func TestProxyEnvironmentIsIgnored(t *testing.T) {
 	if proxied {
 		t.Fatal("the request went through the environment's proxy")
 	}
-	if transport := newHTTPClient(AnyPort).Transport.(*http.Transport); transport.Proxy != nil {
+	if transport := newHTTPClient(anyPort).Transport.(*http.Transport); transport.Proxy != nil {
 		t.Fatal("the transport has a proxy function")
 	}
 }
@@ -280,7 +283,7 @@ func TestDenialIsFinalAndUnavailabilityIsRetriedUnderTheDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, _ := New(fake.Server.URL, denied, AnyPort)
+	c, _ := New(fake.Server.URL, denied, anyPort)
 	c.Sleep = func(context.Context, time.Duration) error { return nil }
 	if _, attempts, err := c.WaitReady(context.Background()); !errors.Is(err, ErrDenied) || attempts != 1 {
 		t.Fatalf("a refused token was retried or accepted: %d %v", attempts, err)

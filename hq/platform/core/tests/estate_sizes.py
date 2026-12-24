@@ -9,12 +9,13 @@ passes on it.
 import re
 from collections.abc import Callable, Sequence
 
-from django.db import connection, transaction
+from django.db import connection
 from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.core.bench import Seeded, seed
+from hq.platform.core.testing import thrown_away
 
 # Two sizes of the same estate: a cost that grows with rows differs between them.
 SMALL, LARGE = 0.05, 0.25
@@ -23,9 +24,8 @@ SMALL, LARGE = 0.05, 0.25
 def at_both_sizes[T](measure: Callable[[Seeded], T]) -> tuple[T, T]:
     """``measure`` over the small estate, then over the large one in its place."""
 
-    with transaction.atomic():
+    with thrown_away():
         small = measure(seed(SMALL))
-        transaction.set_rollback(True)
     return small, measure(seed(LARGE))
 
 

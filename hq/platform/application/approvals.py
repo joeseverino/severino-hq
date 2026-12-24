@@ -42,7 +42,6 @@ from .held_answer import (
     ended_under,
     serialize_approval,
 )
-from .linked import Linked
 from .projection import read_once
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, worded
 from .references import Kind, Reference
@@ -63,7 +62,6 @@ lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import Press, offer, with_lead
 lazy from .approval_review import asked, ends, work
 lazy from .automation_runs import CHECK
-lazy from .automation_verdict import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
@@ -473,7 +471,7 @@ class Refusal:
     button would be, and what the decision raises: ``error``, or, for a reader
     short of what it takes, ``Principal.require``'s own refusal of ``needs``."""
 
-    words: str  # ``Linked`` where they name a page, such as the run in the way.
+    words: str
     error: Exception | None = None
     needs: tuple[Capability | str, ...] = ()
 
@@ -556,8 +554,7 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
     """Why ``principal`` approving ``held`` now could not apply it, or "":
     its subject moved since it was asked, so its press would settle it stale,
     as a call that no longer validates or measures (a machine gone) does; or
-    something its command would refuse its asker now (``needs``),
-    saying why: a run in its way named and linked until it ends."""
+    something its command would refuse its asker now (``needs``), saying why."""
 
     spec = capabilities.capability_spec(held.capability)
     if spec is None:
@@ -572,10 +569,7 @@ def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
         refused = refused or unoffered(spec.name, named, acting)
     except HostRefusal, PydanticValidationError:
         return MOVED
-    if refused is None:
-        return ""
-    holding = held_words(refused.details)
-    return Linked(holding.waits, holding.href) if holding is not None else refused.said
+    return refused.said if refused is not None else ""
 
 
 # Whoever ``_refusal`` lets decide: it asks more of a reader than the

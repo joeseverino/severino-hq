@@ -9,7 +9,7 @@ Cloudflare's own dashboard.
 
 from collections.abc import Collection
 from datetime import UTC, date, timedelta
-from typing import Any
+from typing import Annotated, Any, TypedDict
 from urllib.parse import urlparse
 
 from django.db import transaction
@@ -26,7 +26,9 @@ from hq.domains.analytics.contracts import (
 from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDaily, VitalsDaily
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.card_items import Answer
+from hq.platform.application.describe import Describe
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import stamp_day, today
 from hq.platform.application.projection import page_of
@@ -269,7 +271,19 @@ def analytics_plan(sites: list[dict[str, Any]]) -> dict[str, Any]:
     return {"ok": True, "windows": windows}
 
 
-def coverage_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
+class Coverage(TypedDict):
+    """How much of a window HQ has read, a day of one site at a time."""
+
+    start: Annotated[str, Describe("The first day it judges, an ISO 8601 date.")]
+    end: Annotated[str, Describe("The last day it judges, an ISO 8601 date.")]
+    sites: Annotated[int, Describe("How many sites are measured.")]
+    covered_days: Annotated[int, Describe("How many of the expected days have been read.")]
+    expected_days: Annotated[int, Describe("One day for each site on each day of the window.")]
+    missing_days: Annotated[int, Describe("How many of the expected days have not been read.")]
+    complete: Annotated[bool, Describe("Whether every expected day has been read; false with no site.")]
+
+
+def coverage_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> Coverage:
     """How much of a requested window HQ can honestly answer."""
 
     start, end = _window(days)
@@ -278,8 +292,8 @@ def coverage_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
     covered = AnalyticsCoverage.objects.filter(date__gte=start, date__lte=end).count()
     missing = max(expected - covered, 0)
     return {
-        "start": start,
-        "end": end,
+        "start": iso(start),
+        "end": iso(end),
         "sites": site_count,
         "covered_days": covered,
         "expected_days": expected,
@@ -627,9 +641,24 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     }
 
 
+class AnalyticsPage(ResourceCollection):
+    """One breakdown, and how far its figures can be trusted."""
+
+    days: Annotated[int, Describe("How many days it covers, ending yesterday.")]
+    start: Annotated[str, Describe("The first day it covers, an ISO 8601 date.")]
+    end: Annotated[str, Describe("The last day it covers, an ISO 8601 date.")]
+    sample_interval: Annotated[
+        int,
+        Describe(
+            "How many events each sampled one stands for, at the least precise figure: 1 is a count, more an estimate."
+        ),
+    ]
+    coverage: Coverage
+
+
 def list_analytics(
     *, dimension: RumDaily.Dimension | None = None, days: int = DEFAULT_WINDOW_DAYS, limit: int = 50
-) -> dict[str, Any]:
+) -> AnalyticsPage:
     """One breakdown as a machine-readable collection.
 
     The same numbers the page shows, in the shape every registered resource
@@ -640,7 +669,6 @@ def list_analytics(
 
     dimension = dimension or RumDaily.Dimension.PATH
     window = site_totals(days=days)
-    coverage = coverage_summary(days=days)
     return {
         **page_of(
             breakdowns((dimension,), days=days, limit=None)[dimension],
@@ -655,11 +683,8 @@ def list_analytics(
         "days": days,
         "start": iso(window["start"]),
         "end": iso(window["end"]),
-        # Carried into the machine surface for the same reason it is on the
-        # page: a consumer that treats an extrapolation as a count will
-        # eventually publish it as one.
         "sample_interval": window["sample_interval"],
-        "coverage": {key: iso(value) if isinstance(value, date) else value for key, value in coverage.items()},
+        "coverage": coverage_summary(days=days),
     }
 
 

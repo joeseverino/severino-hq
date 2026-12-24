@@ -48,7 +48,6 @@ class Project(TimestampedModel):
     description = models.TextField(blank=True)
     technologies_used = models.CharField(max_length=300, blank=True)
     repository_url = models.URLField("repository URL", blank=True)
-    last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
     # Whether HQ's dependency update run covers the repository. Set only by the
     # `project.dependency_updates.set` capability, which holds its precondition.
     dependency_updates = models.BooleanField(default=False)

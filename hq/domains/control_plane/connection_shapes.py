@@ -124,7 +124,6 @@ BlankOrConnectionRef = Annotated[str, Field(max_length=160, pattern=rf"^(?:{_REF
 # The role of an SSH transport HQ's automation worker reaches a machine
 # through. Its account takes a shell, so the controller never dials it.
 RunnerRole = Literal["runner"]
-RUNNER_ROLE: str = get_args(RunnerRole)[0]
 # The profile of a runner transport whose login escalates to nothing: a
 # procedure that names no privilege runs through it.
 ReadProfile = Literal["read"]

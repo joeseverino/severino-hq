@@ -33,7 +33,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED, AutomationLoginRecord
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
-from .findings.model import FindingRule, Level
+from .findings.model import Finding, FindingEstate, FindingRule, Level, matter_key
 from .findings.steps import Do, Yours
 from .labels import dotted
 from .projection import projected
@@ -264,6 +264,18 @@ _refused = OnEachMachine(
     evidence=_evidence,
     fixes=_fixes,
 )
+
+
+def refused_there(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of each machine the connection ``finding`` is about reaches
+    that refuses a playbook's login, by its key, which is why the connection
+    stands refused (``connections.lifecycle``)."""
+
+    return tuple(
+        matter_key(RULE, edge.target)
+        for edge in estate.topology.edges
+        if edge.kind == "reaches" and edge.source == finding.subject
+    )
 
 
 # The rules this module raises, beside the detectors that decide them.

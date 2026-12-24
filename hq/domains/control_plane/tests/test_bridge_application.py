@@ -54,7 +54,7 @@ class RefusalTests(TestCase):
             (400, "lease-seconds must be", "/claim", {"query": {**X, "lease-seconds": "29"}}),
             (400, "lease-seconds must be", "/claim", {"query": {**X, "lease-seconds": "3601"}}),
             (400, "lease-seconds must be", "/claim", {"query": {**X, "lease-seconds": "soon"}}),
-            (400, "kind:action", "/peek", {"query": {"capability": "no-colon"}}),
+            (400, "kind:action", "/claim", {"query": {**X, "capability": "no-colon"}}),
             (400, "registry takes no payload", "/registry", {"body": b"{}"}),
             (400, "not JSON", "/steps", {"query": X}),
             (400, "not JSON", "/steps", {"query": X, "body": b'{"open": '}),

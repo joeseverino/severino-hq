@@ -14,7 +14,9 @@ lazy from django.http import HttpRequest
 from .refusal_codes import Code
 from .titled import Titled
 lazy from . import roles
+lazy from .agent_registry import identity_of
 lazy from .domains import host_records
+lazy from .doors import is_hq
 lazy from .linked_accounts import signed_in_as
 lazy from .plugins import plugin_capabilities
 lazy from .record_errors import RecordNotFound
@@ -295,6 +297,15 @@ class Principal:
     # principals no person's token made.
     resolution: Resolution | None = None
 
+    @property
+    def held(self) -> frozenset[Capability | str]:
+        """Each capability it holds at its door, as ``require`` answers for one:
+        its grant, less what only another door or a person holds."""
+
+        elsewhere = frozenset(name for name in HELD_ONLY_AT if not could_hold(self.interface, (name,)))
+        nobodys = frozenset() if has_a_person(self) else NEEDS_A_PERSON
+        return self.capabilities - self.grantable - elsewhere - nobodys
+
     def permits(self, *capabilities: Capability | str) -> bool:
         """Whether this principal holds every capability named.
 
@@ -433,6 +444,25 @@ def held_now(principal: Principal) -> Principal:
         found = users._default_manager.filter(**{users.USERNAME_FIELD: principal.approved_by}).first()
     role = roles.role_of(found) if found is not None else ""
     return replace(principal, capabilities=roles.grants(role) if role else frozenset())
+
+
+def asker_now(principal: Principal) -> Principal:
+    """``principal`` holding what it could ask with now, for work it asked for
+    itself: HQ and the host's shell what they always do, an agent nobody
+    approved its newest token's grant within its person's role, and anyone
+    else what ``held_now`` says, which is nothing for one that is nobody's."""
+
+    if principal.approved_by:
+        return held_now(principal)
+    if is_agent(principal.interface):
+        granted = identity_of(agent_subject(principal)).values_list("granted", flat=True).first() or ()
+        held = roles.grants(roles.held_by(principal.person_key)) if principal.person_key else None
+        return replace(principal, capabilities=agent_grant(granted, held))
+    # A person is that person whatever they are named, and the shell is its door, never its name.
+    own = principal.interface == CLI_INTERFACE or is_hq(principal.actor, principal.interface)
+    if own and not principal.person_key:
+        return replace(principal, capabilities=operator_capabilities())
+    return held_now(principal)
 
 
 def person(principal: Principal) -> User:

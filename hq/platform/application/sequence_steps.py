@@ -126,7 +126,7 @@ class Step:
 
     @property
     def words_link(self) -> EntityLink | None:
-        """Its words as a link to what holds it back (a run in its way), while
+        """Its words as a link to what holds it back (its checks' run), while
         it waits and says so; a request it waits on is its own page, its title's link."""
 
         held = self.standing.url if self.standing.state == IDLE and not self.held else ""

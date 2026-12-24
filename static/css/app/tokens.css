@@ -314,7 +314,7 @@
   --content-max: 1600px;
   --font-h1: clamp(19px, 0.55vw + 17.2px, 22px);
   /* Two spacing steps, and only two. `--layout-gap` separates siblings inside a
-     grid; `--stack-gap` separates stacked page sections. */
+     grid; `--stack-gap` separates the blocks of a stack (surfaces.css). */
   --layout-gap: var(--space-8);
   /* The narrowest line a row's words wrap to beside its buttons, in the
      words' own font (left unresolved here): a row with less waits its buttons

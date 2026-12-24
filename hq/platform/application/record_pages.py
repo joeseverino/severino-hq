@@ -14,6 +14,7 @@ from hq.platform.core.audit import audited_labels
 
 from .pages import DrawnPage
 lazy from .integration_validation import required_capability_names
+lazy from .pages import offered_now
 lazy from .problems import problems_about
 lazy from .record_errors import RecordNotFound
 lazy from .references import referenced_by_row
@@ -92,7 +93,7 @@ class RecordPageMixin(DrawnPage):
             )
 
     @classmethod
-    def read_capabilities(cls) -> tuple[str, ...]:
+    def read_capabilities(cls, **_named: Any) -> tuple[str, ...]:
         """What its resource's read asks."""
 
         return required_capability_names(resource_registry()[cls.resource])
@@ -131,7 +132,8 @@ class RecordPageMixin(DrawnPage):
         # on its calendar: the page lives at the record's own address, never
         # at one off this site.
         url = str(self.record["url"])
-        if unquote(urlsplit(url).path) == request.path:
+        if unquote(urlsplit(url).path) == request.path or not offered_now(url):
+            # One whose own page refuses its reader (a playbook's, where it is run) is read here.
             return None
         if not url_has_allowed_host_and_scheme(url, allowed_hosts={request.get_host()}):
             raise ImproperlyConfigured(f"{self.resource!r} answered a page HQ does not serve: {url!r}.")
@@ -150,7 +152,7 @@ class RecordPageMixin(DrawnPage):
 
         principal = web_principal(self.request.user)
         named = referenced_by_row(self.stored, principal=principal)
-        changes = record_changes(self.stored, principal) if self.model in audited_labels() else None
+        changes = record_changes(self.stored) if self.model in audited_labels() else None
         return (*related(*groups, *named), changes)
 
     @override

@@ -34,7 +34,7 @@ from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
-from hq.platform.application.cadence import note_automation, note_controller, pass_due
+from hq.platform.application.cadence import WORKER_WORK, note_automation, note_controller, pass_due
 from hq.platform.application.certificates import Material, material_for
 from hq.platform.application.connections.rows import (
     ConnectionRecord,
@@ -47,7 +47,6 @@ from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
     controller_registry,
-    peek_next_operation,
     renew_operation,
     report_operation,
     schedule_automatic_operations,
@@ -243,15 +242,6 @@ def _renew(lane: Lane) -> Run:
     return run
 
 
-# What HQ's playbook worker claims: a playbook's runs and the tries of the
-# logins they play as, and the source's scans.
-WORKER_WORK = (
-    (OPERATION_KIND, OperationRequest.Action.RUN),
-    (OPERATION_KIND, OperationRequest.Action.TRY_LOGINS),
-    (SOURCE_KIND, OperationRequest.Action.SCAN),
-)
-
-
 def _waiting(parameters: Parameters, payload: Any) -> Any:
     # The host asks before it starts any profile's worker, an idle pass
     # included, so the ask is each of its workers arriving.
@@ -260,11 +250,6 @@ def _waiting(parameters: Parameters, payload: Any) -> Any:
     for profile in profiles:
         note_automation(profile)
     return {"ok": True, "profiles": waiting_profiles(profiles, capabilities=WORKER_WORK)}
-
-
-def _peek(parameters: Parameters, payload: Any) -> Any:
-    del payload
-    return peek_next_operation(capabilities=_capabilities(parameters))
 
 
 def _export(parameters: Parameters, payload: Any) -> Any:
@@ -434,20 +419,18 @@ type Verification = ControllerVerification
 
 @MESSAGE
 class Pending(TypedDict, total=False):
-    """The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved;
-    unresolvable explains one that did not (peek only); verification is the action's declared verification policy,
-    when it has one; input is what claimed work binds to.
+    """The operation a claim leased, with the contract version and resource it is of. verification is the action's
+    declared verification policy, when it has one; input is what claimed work binds to.
     """
 
     ok: Required[bool]
     operation: Required[Operation | None]
     schema_version: int
     resource: Resource
-    unresolvable: str
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
     input: Annotated[RunInput | LoginsInput, POINTER]
-    """What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none."""
+    """What a claimed run or try of the logins binds to; a claim of any other work carries none."""
 
 
 class Renewal(BaseModel):
@@ -516,35 +499,23 @@ class ControllerRegistry(TypedDict):
 # messages so its Go types are generated with theirs.
 
 type PassMode = Annotated[
-    Literal["plan", "apply"],
+    Literal["probe", "apply"],
     Field(
-        description="Whether a pass only looked (plan) or claimed and executed work (apply).",
-        json_schema_extra={"x-enum-varnames": ["PassModePlan", "PassModeApply"]},
+        description="Whether a pass only read its connections (probe) or claimed and executed work (apply).",
+        json_schema_extra={"x-enum-varnames": ["PassModeProbe", "PassModeApply"]},
     ),
 ]
 
 
 @MESSAGE
-class PlannedOperation(TypedDict):
-    """The operation a plan pass would run next and what it would change."""
-
-    operation: str
-    resource: str
-    action: str
-    would_change: bool
-    message: str
-
-
-@MESSAGE
-class PlanPassOutput(TypedDict):
-    """The line a plan pass prints on stdout."""
+class ProbePassOutput(TypedDict):
+    """The line a probe pass prints on stdout."""
 
     ok: bool
     mode: PassMode
     claimed: bool
     connections: list[ConnectionRecord]
     warnings: list[str]
-    plan: Annotated[PlannedOperation | None, Field(json_schema_extra={"x-go-type": "PlannedOperation"})]
 
 
 @MESSAGE
@@ -593,7 +564,7 @@ class RefusedOperationOutput(TypedDict):
 
 
 # The lines a pass prints, each a root of the contract no path names.
-LINES = (PlanPassOutput, IdlePassOutput, AppliedOperationOutput, RefusedOperationOutput)
+LINES = (ProbePassOutput, IdlePassOutput, AppliedOperationOutput, RefusedOperationOutput)
 
 
 type BridgeBody = Annotated[
@@ -732,14 +703,6 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
 # The controller's socket: the whole contract.
 ACTIONS: tuple[Action, ...] = (
     *_queue(CONTROLLER_LANE),
-    Action(
-        "peek",
-        "The controller looked for queued work",
-        _peek,
-        "Read the next compatible operation without leasing it.",
-        Pending,
-        Capable,
-    ),
     Action(
         "export",
         "The controller read what a record declares",

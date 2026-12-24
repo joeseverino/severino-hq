@@ -9,7 +9,7 @@ from typing import Self
 class Linked(str):
     """Words that name a page, with its address: plain words wherever words
     alone are read (an answer's JSON, a title), and linked where a page draws
-    them, as a refused press's panel links the run in its way."""
+    them, as a fact links the page that says more."""
 
     href: str
 

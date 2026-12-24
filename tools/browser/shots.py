@@ -1,8 +1,8 @@
 """A screenshot of a page, which every browser tool takes through ``shoot_page``.
 
 A browser refuses an image past 32767 px on a side, and takes minutes to shoot
-and cut a page anywhere near it (the API reference with a tag opened runs far
-past it), so a whole-page shot stops at ``TALLEST`` and says what it left out.
+and cut a page anywhere near it, so a whole-page shot stops at ``TALLEST`` and
+says what it left out.
 A band is one window tall wherever it starts, so the bands cut beside a shot
 reach the page's end, and the rule the shot illustrates reads the whole page.
 """
@@ -23,6 +23,23 @@ def extent_of(page: Page) -> tuple[int, int]:
 
     wide, tall = page.evaluate(_EXTENT)
     return wide, tall
+
+
+def add_css(page: Page, css: str) -> None:
+    """``css`` added to ``page`` after its own sheets, with script on or off.
+
+    A constructed sheet, which the page's policy does not govern, where a
+    ``<style>`` (Playwright's ``add_style_tag`` too) is one it refuses.
+    """
+
+    page.evaluate(
+        """(css) => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }""",
+        css,
+    )
 
 
 def shoot_page(

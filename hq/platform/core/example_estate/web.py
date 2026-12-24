@@ -77,7 +77,7 @@ def _draws(day_age):
     a writeup only once it is published, read most in its first weeks."""
 
     draws = dict(DRAW)
-    for slug, _title, _project, published in WRITEUPS:
+    for slug, _title, _project, published, *_said in WRITEUPS:
         if day_age > published:
             continue
         fresh = max(0.0, 1 - (published - day_age) / 30)

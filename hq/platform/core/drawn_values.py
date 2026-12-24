@@ -13,7 +13,7 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.absence import Absent
 from hq.platform.application.labels import DOT_MARKUP, Listed, capfirst
 from hq.platform.application.moments import WHEN_FORMS, Age
-from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.page_parts import href, html_attributes
 from hq.platform.application.printable import format_html, name_html, printed
 from hq.platform.application.table_layout import GIST
 from hq.platform.application.tables import Cell, Piece
@@ -217,12 +217,12 @@ def _named(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, own: bool, 
 
     names = ' data-cell="name"' if own and cell is not None and cell.named else ""
     if value.name and value.url and not (value.link or value.external or value.cut):
-        opened = safe(format_html('<a href="{}"', value.url), data_attributes(value.data), ">")
+        opened = safe("<a", href(value.url), data_attributes(value.data), ">")
         return safe(opened, "<strong", names, ">", _text(value), "</strong></a>")
     if value.name:
         return safe("<strong", names, ">", _words(value, cell, drawing, later=later), "</strong>")
     if value.role and linked(value):
-        opened = format_html('<a data-cell="{}" href="{}"', value.role, value.url)
+        opened = format_html('<a data-cell="{}"{}', value.role, href(value.url))
         return safe(opened, data_attributes(value.data), ">", _text(value), "</a>")
     if value.role and not own:
         return safe(
@@ -253,7 +253,7 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, later: bool
         return cell_line(value.text, value.url)
     if value.url:
         hooks = data_attributes(value.data) if cell is None else ""
-        return safe(format_html('<a href="{}"', value.url), hooks, ">", _text(value), "</a>")
+        return safe("<a", href(value.url), hooks, ">", _text(value), "</a>")
     if value.moment is not None and value.form == "mark":
         return time_html(value.moment, dated_mark(value.moment))
     if value.moment is not None:

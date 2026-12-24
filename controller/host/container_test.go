@@ -20,7 +20,7 @@ import (
 func containers(t *testing.T) map[string]ran {
 	t.Helper()
 	found := map[string]ran{}
-	for _, pass := range []Pass{Plan, Apply, Glance, Listen} {
+	for _, pass := range []Pass{Probe, Apply, Glance, Listen} {
 		l := newLaunch(t)
 		l.controller.ClientKey = ClientKeyOf(Config{}, SignControllerDir)
 		l.run(t, pass)
@@ -73,8 +73,8 @@ func deployed(t *testing.T, args []string) string {
 		return "rehearsal web"
 	case name == rehearsalName+ReleaseSuffix:
 		return "rehearsal release phase"
-	case name == rehearsalPlan:
-		return "rehearsal plan"
+	case name == rehearsalProbe:
+		return "rehearsal probe"
 	case name == rehearsalCopy && slices.Contains(args, "ionice"):
 		return "rehearsal copy"
 	case name == rehearsalCopy:
@@ -131,7 +131,7 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 	}
 	const playbook = "runs ansible-playbook --inventory host, --extra-vars setup_vars=/run/severino-hq-setup/setup.json --connection "
 	want := map[string][]string{
-		"controller plan": with(pass, "runs /usr/local/bin/hq-controller"),
+		"controller probe": with(pass, "runs /usr/local/bin/hq-controller"),
 		// A ring is heard from the doorbell's directory, and never rung.
 		"controller apply": with(pass, "runs /usr/local/bin/hq-controller --apply", "reads /run/hq-doorbell of /run/severino-hq"),
 		"controller glance": with(lent, "is found as severino-hq.role=glance", "256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller --glance",
@@ -139,9 +139,9 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// It faces the internet, and reaches HQ only by the events' bridge.
 		"controller listen": with(lent, "is found as severino-hq.role=listener", "128m, 64 processes", "joins severino-hq-listener", "runs /usr/local/bin/hq-controller listen",
 			"reads /run/hq-events-bridge of severino-hq_severino_events_bridge", "reads /run/secrets/local-events-token of /secrets/run/local-events-token", "writes /local"),
-		"rehearsal plan": {"signs with a key in file", "256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller", "reads /run/hq-bridge of severino-hq-rehearsal-bridge",
-			"reads /run/secrets/controller-connections.json of /run/severino-hq-rehearsal/plan/connections.json",
-			"reads /run/secrets/controller-ssh of /run/severino-hq-rehearsal/plan/ssh", "writes /var/lib/severino-hq/acme of /run/severino-hq-rehearsal/plan/acme"},
+		"rehearsal probe": {"256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller", "reads /run/hq-bridge of severino-hq-rehearsal-bridge",
+			"reads /run/secrets/controller-connections.json of /run/severino-hq-rehearsal/probe/connections.json",
+			"reads /run/secrets/controller-ssh of /run/severino-hq-rehearsal/probe/ssh", "writes /var/lib/severino-hq/acme of /run/severino-hq-rehearsal/probe/acme"},
 		"automation worker of " + connections.ReadProfile: worker(connections.ReadProfile),
 		"automation worker of " + change:                  worker(change),
 		"renovate": {"4g, 512 processes", "joins severino-hq-renovate", "runs what it writes to /tmp", "runs as 12021", "env-file /spool/run/0.env",
@@ -275,7 +275,7 @@ func TestEachContainerHoldsItsOwnConnectionsAlone(t *testing.T) {
 	// profile's scan reports them all.
 	logins := []string{"example-edge", "example-server", "example-server-change"}
 	want := map[string]held{
-		"controller plan":   controller,
+		"controller probe":  controller,
 		"controller apply":  controller,
 		"controller glance": {[]string{"example-portainer", "example-ssh"}, []string{"example-ssh", "example-ssh.pub", "known_hosts"}},
 		"controller listen": {[]string{"example-events"}, []string{"known_hosts"}},
@@ -312,7 +312,7 @@ func TestEachContainerHoldsItsOwnConnectionsAlone(t *testing.T) {
 		}
 	}
 	for _, lent := range []struct{ name, path, body string }{
-		{"controller plan", controllerCA, "ROOT\n"},
+		{"controller probe", controllerCA, "ROOT\n"},
 		{"controller listen", controllerLocalToken, "example-token-local"},
 		{"automation worker of " + change, filepath.Join(automationToken, automationTokenName), "example-token-one"},
 	} {

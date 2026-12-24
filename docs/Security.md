@@ -126,16 +126,31 @@ is refused the audit log (`read_audit_log`) and the calendar
   `Bound` (the sign-in throttle, the refused-credential coalescing, the
   handshake's session expiry, the arrivals reading, the policy-report cap).
   `test_security.py` fails on one that declares nothing.
-- A link to a page is offered only to a person who may open it: the nav, a
-  page's head actions and trail, and a remedy each ask `pages.offered`, which
-  asks the same rule. `test_offered_links.py` holds every nav item and every
-  routed page to it.
+- A link leads only where its reader may go. `pages.offered` asks the rule the
+  gate serves by, and every link asks it where its address is written: the
+  `href` filter in a template (`<a{{ url|href }}>`), `page_parts.href` in
+  Python. A link in a page's body, its trail or a table keeps its words and
+  has no address, and a control or a nav item is not drawn. A template that
+  writes an address by hand fails as it loads (`hand_drawn.SHAPES`).
+- A reader is told only what the page a thing comes from would show them. A
+  section or a figure that opens a list is left out when that list refuses its
+  reader. The contact inbox, held requests, the calendar, runs, the audit log's
+  latest entries and the records kept on a page of their own ask it as they are
+  read (`pages.reads_page`, `Offering.tells`), so the dashboard, the bell,
+  search, the API and MCP leave out the same things, and an agent is told no
+  more than the person it acts for. A record that may not be told of answers 404.
+- What a record says of itself stays: whoever opens its page reads its state and
+  its latest changes, without who made them unless they may read the audit log.
 - What a page offers to change is refused again by the capability its command
   requires, so a viewer who opens a page can do nothing on it a viewer may
   not.
 - `PageReadCapabilityTests` walks the URL configuration, every installed
   extension's included, and holds that a person with no role opens no page and
   that every capability each page reads under is one an operator holds.
+- `RenderedPageTests` opens, as a viewer, every address an operator's crawl
+  finds and every page a viewer's own pages link to. An address that fails, or
+  a link that does not open, fails it, and the extension check runs it over an
+  extension's pages.
 
 ## What HQ enforces
 
@@ -233,7 +248,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   resolve.
 - Django's `LoginRequiredMiddleware` (`hq.platform.core.middleware` adds extensions'
   token routes) redirects anonymous users to login for every view not marked
-  `@login_not_required`. `AnonymousSweepTests` asks for every route without a
+  `@login_not_required`. `RouteExposureTests` asks for every route without a
   session and holds the public ones to a reviewed list.
 - Receipt files:
   - Stored at `SEVERINO_MEDIA_ROOT`, **outside the app code directory**.
@@ -532,13 +547,11 @@ is refused the audit log (`read_audit_log`) and the calendar
       with those attributes, from a file its account alone may read,
       changing nothing. It leaves one line, which `hq-host check` prints
       beside each signer's account and groups and the owner and mode of its
-      key and socket directories, and whether each directory above its key
-      directory lets the account in, read from their owners and modes. The
-      check fails where a signer is named and the host has no TPM, its
-      account may not open the device or enter its key directory, or the
-      key is not yet provisioned, each with the command that fixes it, and
-      tells a host with a TPM that keeps its keys in files so, without
-      failing. An operator's `hq-host install` waits on each probe and
+      key and socket directories. The check fails where a signer is named
+      and the host has no TPM, its account may not open the device or enter
+      its key directory, or the key is not yet provisioned, each with the
+      command that fixes it, and tells a host with a TPM that keeps its
+      keys in files so, without failing. An operator's `hq-host install` waits on each probe and
       fails with what a failed one said, but for a key not yet
       provisioned, which it prints as the next step with its command.
     - To renew: `sudo hq-host sign --renew web` makes a new key in the old
@@ -1510,7 +1523,7 @@ nothing leaked.
 - Talk to the public internet from the app server *with a credential*. Every
   outside read the web process makes goes through one reader
   (`fetch` in `hq/platform/application/http_read.py`) and carries none: the
-  content index, the public-registry lookups behind `lookup.name.read` and
+  public-registry lookups behind `lookup.name.read` and
   `lookup.address.read`, GitHub's public API, an image registry's anonymous
   pull token, OSV, and a person's picture from their identity provider.
 - Give a lookup a credential. The reads above carry none, which is why they

@@ -318,16 +318,19 @@ class ResourceTests(TestCase):
 
         older = "e" * 40
         # The newest deploy, of the head, failed and put back the image that ran before it.
-        estate(deployments=[deployment(HEAD, PREVIOUS, outcome="not-deployed", state="failure"), deployment(older)])
+        failed = deployment(HEAD, PREVIOUS, outcome="not-deployed", state="failure")
+        ran = {**deployment(older), "created_at": stamp(timedelta(hours=1))}
+        estate(deployments=[{**failed, "created_at": stamp()}, ran])
         first, second = own("192.0.2.44")
         with first, second:
             release = list_resource("hq", {}, principal=cli_principal())["release"]
             container = get_resource("containers", "example-box:app", principal=cli_principal())
+            listed = list_resource("releases", {}, principal=cli_principal())["items"]
 
-        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (older,) * 3)
+        (live,) = (each["commit"] for each in listed if each["live_from"] and not each["live_until"])
+        self.assertEqual((release["revision"], live, container["repository"]["deployed"]), (older,) * 3)
         # It runs the release production runs, so only the branch ahead of it is said.
         self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
-        self.assertIn("main", release["standing"])
 
     def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
         """A release's run started, its deploy approved and ended live with a
@@ -400,7 +403,8 @@ class ResourceTests(TestCase):
                 self.assertIsNot(told["hq"]["runs_deployed"], False, "a deploy of what runs is never undeployed")
 
         *_, went, over = found
-        self.assertEqual((went["hq"]["deployed"], went["page"]["check_failed"]), (HEAD, True))
+        self.assertTrue(went["page"]["live_from"] and not went["page"]["live_until"])
+        self.assertTrue(went["page"]["check_failed"])
         self.assertIn("release-check-failed", {rule for rule, *_ in went["findings"]})
         self.assertEqual(
             [(each["run"].id, each["run"].status) for each in (went, over)], [(8, "in_progress"), (8, "completed")]

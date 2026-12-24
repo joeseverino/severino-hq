@@ -51,7 +51,7 @@ import (
 //     capabilities and no new privileges.
 //     It reads the live application environment, and the copy is written as
 //     HQ's account, so nothing it makes beside the live database is root's.
-//   - The controller runs in plan mode, which reads providers and writes to
+//   - The controller runs a probe pass, which reads providers and writes to
 //     none, and reaches only the rehearsal's own bridge, never live HQ's.
 //   - It never renders secrets: the renderer restarts the live web unit. A
 //     dry run reads the host and writes nothing, under the unit's own
@@ -79,13 +79,13 @@ const (
 	// killed rehearsal left is removed by the next.
 	rehearsalName   = "severino-hq-rehearsal"
 	rehearsalCopy   = rehearsalName + "-copy"
-	rehearsalPlan   = rehearsalName + "-plan"
+	rehearsalProbe  = rehearsalName + "-probe"
 	rehearsalData   = rehearsalName + "-data"
 	rehearsalBridge = rehearsalName + "-bridge"
 	// RehearsalReady bounds the wait for the web process to answer ready:
 	// twice what the live start is given, since the copy boots beside it.
 	RehearsalReady = 2 * HealthStartPeriod
-	// rehearsalBound bounds the whole rehearsal, the controller's plan in it;
+	// rehearsalBound bounds the whole rehearsal, the controller's probe in it;
 	// the Deploy job's timeout allows for it.
 	rehearsalBound    = 10 * time.Minute
 	rehearsalReadyURL = "http://127.0.0.1:8000/health/ready/"
@@ -147,8 +147,7 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 // rehearse refuses image, whose tree is staged at tree, unless it passes its
 // rehearsal.
 func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
-	data := volumeAt("/data")
-	mountpoint, err := d.mountpoint(ctx, data)
+	mountpoint, err := d.dataDir(ctx)
 	if err != nil {
 		return err
 	}
@@ -159,16 +158,13 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
-	if err := os.MkdirAll(d.LogDir, 0o700); err != nil {
-		return err
-	}
-	log, err := atomicfile.Create(filepath.Join(d.LogDir, "rehearsal.log"), 0o600)
+	log, err := d.privateLog("rehearsal")
 	if err != nil {
 		return err
 	}
 	defer log.Discard()
 	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
-	r := &rehearsing{Deployer: d, image: image, tree: tree, data: data.Name, log: log,
+	r := &rehearsing{Deployer: d, image: image, tree: tree, data: volumeAt("/data").Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
 	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
 	r.keep()
@@ -283,9 +279,10 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		memory = "ok"
 	}
 	said.ok(runtime.Memory, memory)
-	said.ok(runtime.Plan, r.plan(ctx))
+	// The verdict and every stored record name the probe `plan`.
+	said.ok(runtime.Plan, r.probe(ctx))
 	// Last, so a second process in the web container's memory cannot trip
-	// the memory check or starve the bridge the plan asks. A walk that could
+	// the memory check or starve the bridge the probe asks. A walk that could
 	// not run says nothing of the release.
 	r.warmed(ctx)
 	pages := r.pages(ctx)
@@ -561,25 +558,24 @@ func sandboxed(units string) ([]sandboxedService, error) {
 		if strings.Contains(unit, "/") || !strings.HasSuffix(unit, ".service") {
 			continue
 		}
-		assignments, err := sectionAssignments(filepath.Join(units, unit), "[Service]")
-		if err != nil {
-			return nil, err
-		}
-		program := ""
-		for _, assignment := range assignments {
-			if line, ok := strings.CutPrefix(assignment, "ExecStart="); ok && unitProgram(line) != "" {
-				program = unitProgram(line)
-			}
-		}
-		if program == "" {
-			continue
-		}
 		for _, name := range instancesOf(unit, wanted) {
-			properties, err := sandboxProperties(units, unit, shipped, instanceOf(name))
+			settings, err := unitSettings(units, name, shipped)
 			if err != nil {
 				return nil, err
 			}
-			services = append(services, sandboxedService{name, program, properties})
+			program := ""
+			for _, set := range settings {
+				if set.section != "[Service]" || set.key != "ExecStart" {
+					continue
+				}
+				// An empty one drops every command before it (systemd.service(5)).
+				if runs := unitProgram(set.value); runs != "" || set.value == "" {
+					program = runs
+				}
+			}
+			if program != "" {
+				services = append(services, sandboxedService{name, program, sandboxProperties(settings)})
+			}
 		}
 	}
 	return services, nil
@@ -603,9 +599,9 @@ func instancesOf(unit string, wanted []string) []string {
 // instanceOf is the instance name starts ("web" of a@web.service), "" for a
 // unit that is no instance.
 func instanceOf(name string) string {
+	name, _, _ = strings.CutLast(name, ".")
 	_, argument, _ := strings.Cut(name, "@")
-	instance, _, _ := strings.Cut(argument, ".")
-	return instance
+	return argument
 }
 
 // environment is "ok" when the live application environment sets every
@@ -678,7 +674,7 @@ func dryRunUnit(unit string) string {
 // the live database is one HQ owns.
 func (r *rehearsing) copyDatabase(ctx context.Context) string {
 	user := fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID)
-	for _, dir := range []string{r.scratch, filepath.Join(r.scratch, "bell"), filepath.Join(r.scratch, "plan", "ssh"), filepath.Join(r.scratch, "plan", "acme")} {
+	for _, dir := range []string{r.scratch, filepath.Join(r.scratch, "bell"), filepath.Join(r.scratch, "probe", "ssh"), filepath.Join(r.scratch, "probe", "acme")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			fmt.Fprintln(r.log, err)
 			return "failed"
@@ -785,33 +781,30 @@ func (r *rehearsing) sinceStart(ctx context.Context, at time.Time) time.Duration
 	return at.Sub(started)
 }
 
-// plan runs the image's controller in plan mode on copies of what the host
+// probe runs a probe pass of the image's controller on copies of what the host
 // rendered for a pass. The host's launcher is not used: it runs the live
 // image.
-func (r *rehearsing) plan(ctx context.Context) string {
-	plan := filepath.Join(r.scratch, "plan")
-	defer os.RemoveAll(plan)
-	copies := [][]string{{"cp", filepath.Join(r.Rehearsal.SecretDir, "controller-connections.json"), filepath.Join(plan, "connections.json")}}
+func (r *rehearsing) probe(ctx context.Context) string {
+	lent := filepath.Join(r.scratch, "probe")
+	defer os.RemoveAll(lent)
+	copies := [][]string{{"cp", filepath.Join(r.Rehearsal.SecretDir, "controller-connections.json"), filepath.Join(lent, "connections.json")}}
 	for _, dir := range [][2]string{{filepath.Join(r.Rehearsal.SecretDir, "ssh"), "ssh"}, {r.Rehearsal.ACME, "acme"}} {
 		if info, err := os.Stat(dir[0]); err == nil && info.IsDir() {
-			copies = append(copies, []string{"cp", "-R", dir[0] + "/.", filepath.Join(plan, dir[1]) + "/"})
+			copies = append(copies, []string{"cp", "-R", dir[0] + "/.", filepath.Join(lent, dir[1]) + "/"})
 		}
 	}
-	copies = append(copies, []string{"chown", "-R", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), plan})
+	copies = append(copies, []string{"chown", "-R", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), lent})
 	for _, step := range copies {
 		if _, err := r.exec(ctx, step[0], step[1:]...); err != nil {
 			return "uncopied"
 		}
 	}
 	// The pass's own container, on copies, yielding to the live app and with
-	// no --apply: a plan reads providers and writes to none.
-	box := passContainer(r.image, plan)
-	box.name, box.label, box.background = rehearsalPlan, r.own.label(), true
-	box.lendState(filepath.Join(plan, "acme"), r.Rehearsal.LookPath)
+	// no --apply: a probe reads providers and writes to none.
+	box := passContainer(r.image, lent)
+	box.name, box.label, box.background = rehearsalProbe, r.own.label(), true
+	box.lendState(filepath.Join(lent, "acme"), r.Rehearsal.LookPath)
 	box.lendSocket("SEVERINO_BRIDGE_SOCKET", rehearsalBridge, BridgeSocket)
-	// A queued operation is planned, and Pocket ID's signs with the key its
-	// holder names, refusing a value that names none.
-	copyKey.lend(&box)
 	_, err := r.exec(ctx, "docker", box.arguments()...)
 	var exit *exec.ExitError
 	switch {
@@ -839,7 +832,7 @@ func (r *rehearsing) liveMarks(ctx context.Context) string {
 // clear removes everything the rehearsal makes, whether or not it is there.
 func (r *rehearsing) clear() {
 	ctx := context.Background()
-	_, _ = r.exec(ctx, "docker", "rm", "--force", "--volumes", rehearsalName, rehearsalName+ReleaseSuffix, rehearsalCopy, rehearsalPlan)
+	_, _ = r.exec(ctx, "docker", removal(rehearsalName, rehearsalName+ReleaseSuffix, rehearsalCopy, rehearsalProbe)...)
 	_, _ = r.exec(ctx, "docker", "volume", "rm", "--force", rehearsalData, rehearsalBridge)
 	if err := os.RemoveAll(r.scratch); err != nil {
 		fmt.Fprintln(r.log, err)

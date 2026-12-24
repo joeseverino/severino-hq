@@ -30,7 +30,7 @@ import (
 const (
 	RunLabel = "severino-hq.run"
 	// RunsDir is the registry on a host. The tmpfiles rule makes it at boot,
-	// as beginRun does on a host whose rule predates it.
+	// and beginRun before a first install has applied that rule.
 	RunsDir = "/run/severino-hq-runs"
 )
 

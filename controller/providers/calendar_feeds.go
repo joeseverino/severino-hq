@@ -67,7 +67,6 @@ var (
 	calendarLocation   = api.MustLimit("CalendarFeedRecord", "properties", "location", "maxLength")
 	calendarURL        = api.MustLimit("CalendarFeedRecord", "properties", "url", "maxLength")
 	calendarUID        = api.MustLimit("CalendarFeedRecord", "properties", "uid", "maxLength")
-	calendarTailnet    = api.MustPrefixes("TailnetRange", "enum")
 )
 
 func (r *Registry) admitCalendarFeeds() {
@@ -158,7 +157,7 @@ func fetchFeed(ctx context.Context, address string, limit int64) ([]byte, error)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, runtime.HTTPRefusal(response.StatusCode)
+		return nil, runtime.RefusedAnswer(response)
 	}
 	data, err := bounded.Read(response.Body, limit, &ProviderError{Message: fmt.Sprintf("the feed is over %d MB", limit>>20)})
 	if larger, ok := errors.AsType[*ProviderError](err); ok {
@@ -180,11 +179,7 @@ var (
 // name pointing inward nor a redirect reaches this host, the LAN or the tailnet.
 func calendarPublic(_, address string, _ syscall.RawConn) error {
 	found, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return errCalendarPrivate
-	}
-	ip := found.Addr().Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(calendarTailnet, func(p netip.Prefix) bool { return p.Contains(ip) }) {
+	if err != nil || !api.PublicAddress(found.Addr()) {
 		return errCalendarPrivate
 	}
 	return nil

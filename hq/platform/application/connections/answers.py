@@ -9,7 +9,8 @@ from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
 from hq.domains.control_plane.reading_parts import RefusedPart
 
 from ..answer_fields import AsRead, DateTime, ObservedAt
-from ..answers.parts import WrittenLink
+from ..answers.page import ResourceCollection
+from ..answers.parts import CheckPart, MeasurementPart, WrittenLink
 from ..answers.reading import Aged
 from ..describe import Describe, listed
 from ..findings import steps as finding_steps
@@ -36,6 +37,9 @@ class CredentialRow(TypedDict):
     label: Annotated[str, Describe("The service's name, as a page heads it.")]
     credential_refusal: Annotated[
         str, Describe("Why the service refused the credential itself; empty when it did not.")
+    ]
+    credential_refusal_detail: Annotated[
+        str, Describe("The service's own words for refusing it; empty when it gave none.")
     ]
     tally: Annotated[list[TallyPart], Describe("The readings and records it reads, counted by access state.")]
 
@@ -172,6 +176,9 @@ class Tailnet(TypedDict):
     unread: Annotated[list[UnreadPart], Describe("Each tailnet reading that could not be read.")]
     credential_refusal: Annotated[
         str | None, Describe("Why the service refused the tailnet's credential; null when it did not.")
+    ]
+    credential_refusal_detail: Annotated[
+        str | None, Describe("The service's own words for refusing it; null when it gave none.")
     ]
 
 
@@ -335,9 +342,63 @@ class ConnectionStandingRecord(ConnectionStandingRow):
     ]
 
 
+class OldestReading(TypedDict):
+    label: Annotated[str, Describe("The connection's name.")]
+    connection_ref: Annotated[str | None, Describe("Its ref; null for one no controller reports.")]
+    observed_at: ObservedAt
+
+
+class ConnectionCounts(TypedDict):
+    """How many connections stand well, and the one read longest ago."""
+
+    attention: Annotated[int, Describe("How many need an operator to act.")]
+    healthy: Annotated[int, Describe("How many work.")]
+    unverified: Annotated[int, Describe("How many HQ cannot say either of.")]
+    oldest: Annotated[OldestReading | None, Describe("The one read longest ago; null when none has been read.")]
+
+
+class PostureStandard(MeasurementPart):
+    """HQ measured against its own security standard."""
+
+    advanced: Annotated[
+        bool, Describe("Whether advanced posture is on, which counts a check that is not met as a problem.")
+    ]
+
+
+class ConnectionChecks(TypedDict):
+    """What every connection is held to beside `standard`."""
+
+    checks: Annotated[
+        list[CheckPart],
+        Describe("Whether each credential is kept in a vault, and whether every connection has a current reading."),
+    ]
+
+
+class UnconnectedPart(TypedDict):
+    family: Annotated[str, Describe("The type of connection, by its name in `describe_connections`.")]
+    detail: Annotated[str, Describe("Why it has none, in a sentence.")]
+
+
+class ConnectionsPage(ResourceCollection):
+    """Every connection, beside how they stand together."""
+
+    summary: ConnectionCounts
+    standard: PostureStandard
+    posture: ConnectionChecks
+    not_connected: Annotated[
+        list[UnconnectedPart],
+        Describe("Each type of connection the reader may see that has none; `credentials` says it of each service."),
+    ]
+    reading_everything_since: Annotated[
+        str | None,
+        Describe("When a refresh of every connection was asked for, an ISO 8601 date-time. Null when none is pending."),
+    ]
+
+
 __all__ = [
     "ConnectionStandingRecord",
     "ConnectionStandingRow",
+    "ConnectionsPage",
     "CredentialRecord",
     "CredentialRow",
     "Tailnet",

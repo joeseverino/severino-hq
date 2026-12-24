@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -59,10 +58,6 @@ func (b *fakeBridge) call(action string, payload, into any) error {
 		return err
 	}
 	return json.Unmarshal(data, into)
-}
-func (b *fakeBridge) Peek(context.Context, []string) (pending Pending, err error) {
-	err = b.call("peek", nil, &pending)
-	return pending, err
 }
 func (b *fakeBridge) Claim(context.Context, string, []string) (pending Pending, err error) {
 	err = b.call("claim", nil, &pending)
@@ -118,9 +113,8 @@ func (b *fakeBridge) actions() []string {
 }
 
 type fakeProviders struct {
-	Rounds     [][]ConnectionRecord
+	Found      []ConnectionRecord
 	ProbeCalls int
-	Apply      []bool
 	ExecErr    error
 	Carried    []string
 	// Read is what the sweep was told to read, nil before it reads.
@@ -141,20 +135,15 @@ type sweepKey struct{}
 
 func (*fakeProviders) Capabilities() []Capability        { return []Capability{{"example.kind", "reconcile"}} }
 func (p *fakeProviders) NeedsMaterial(ResourceKind) bool { return p.Material }
-func (p *fakeProviders) Execute(ctx context.Context, resource Resource, _ string, apply bool) (Result, error) {
+func (p *fakeProviders) Execute(ctx context.Context, resource Resource, _ string) (Result, error) {
 	p.InSweep = append(p.InSweep, ctx.Value(sweepKey{}) != nil)
-	p.Apply = append(p.Apply, apply)
 	p.Executed = append(p.Executed, resource)
 	return Result{Changed: true, Status: Object{"ready": true}, Message: "Current."}, p.ExecErr
 }
 func (p *fakeProviders) Connections(_ context.Context, carry []string) ([]ConnectionRecord, error) {
 	p.Carried = carry
 	p.ProbeCalls++
-	if len(p.Rounds) == 0 {
-		return []ConnectionRecord{}, nil
-	}
-	i := min(p.ProbeCalls-1, len(p.Rounds)-1)
-	return append([]ConnectionRecord{}, p.Rounds[i]...), nil
+	return append([]ConnectionRecord{}, p.Found...), nil
 }
 func (p *fakeProviders) Inventory(_ context.Context, told SweepRead) (Inventory, error) {
 	p.Read = &told
@@ -188,19 +177,6 @@ func newWorker() (*Worker, *fakeBridge, *fakeProviders) {
 }
 func pending(id string) Pending {
 	return Pending{Operation: &Operation{ID: id, Action: "reconcile"}, Resource: Resource{Key: "example", Kind: "example.kind", Generation: 7, Spec: Object{}}}
-}
-
-func TestPlanDoesNotClaimReportScheduleOrLoadMaterial(t *testing.T) {
-	w, b, p := newWorker()
-	b.Responses["peek"] = pending("operation")
-	p.Material = true
-	code, err := w.Run(t.Context(), false)
-	if err != nil || code != 0 {
-		t.Fatalf("%d %v", code, err)
-	}
-	if !reflect.DeepEqual(b.actions(), []string{"peek"}) || !reflect.DeepEqual(p.Apply, []bool{false}) {
-		t.Fatalf("actions %v apply %v", b.actions(), p.Apply)
-	}
 }
 
 // observing reads two panels for any plan.
@@ -271,7 +247,7 @@ func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w, b, p := newWorker()
 			b.Pending, p.ExecErr, b.Fail["report"] = tc.pending, tc.refused, tc.unheard
-			code, err := w.Run(t.Context(), true)
+			code, err := w.Run(t.Context())
 			if want := slices.Concat(tc.before, sweep, tc.afterward); code != tc.code || !errors.Is(err, tc.unheard) || !slices.Equal(b.actions(), want) {
 				t.Fatalf("%d %v %v", code, err, b.actions())
 			}
@@ -294,7 +270,7 @@ func TestAPassWithNoVerdictSkipsItsSweep(t *testing.T) {
 	w, b, _ := newWorker()
 	b.Fail["sweep-due"] = errors.New("HQ did not answer")
 
-	code, err := w.Run(t.Context(), true)
+	code, err := w.Run(t.Context())
 
 	if want := []string{"claim", "sweep-due", "schedule", "claim", "steps"}; code != 0 || err != nil || !slices.Equal(b.actions(), want) {
 		t.Fatalf("%d %v %v", code, err, b.actions())
@@ -320,10 +296,10 @@ func TestAStopForAnAllowanceSpentDoesNotFailThePass(t *testing.T) {
 			b.Pending = []Pending{pending("first"), pending("second")}
 			p.ExecErr = tc.err
 
-			code, err := w.Run(t.Context(), true)
+			code, err := w.Run(t.Context())
 
-			if err != nil || code != tc.code || len(p.Apply) != 1 {
-				t.Fatalf("exit %d (want %d), %v, applied %d", code, tc.code, err, len(p.Apply))
+			if err != nil || code != tc.code || len(p.Executed) != 1 {
+				t.Fatalf("exit %d (want %d), %v, applied %d", code, tc.code, err, len(p.Executed))
 			}
 			reports := 0
 			for _, call := range b.Calls {
@@ -362,7 +338,7 @@ func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
 		t.Logf("rung mid-sweep, reported %s later", time.Since(rang))
 	}
 
-	code, err := w.Run(t.Context(), true)
+	code, err := w.Run(t.Context())
 
 	if code != 0 || err != nil {
 		t.Fatalf("%d %v", code, err)
@@ -393,31 +369,30 @@ func TestQueueIsBoundedBeforeAndAfterSweep(t *testing.T) {
 	for range 15 {
 		b.Pending = append(b.Pending, pending("operation"))
 	}
-	code, err := w.Run(t.Context(), true)
-	if code != 0 || err != nil || len(p.Apply) != 2*ApplyLimit {
-		t.Fatalf("%d %v calls=%d", code, err, len(p.Apply))
+	code, err := w.Run(t.Context())
+	if code != 0 || err != nil || len(p.Executed) != 2*ApplyLimit {
+		t.Fatalf("%d %v calls=%d", code, err, len(p.Executed))
 	}
 }
-func TestNetworkFailureIsRetriedAndOnlyPartialOutageForgiven(t *testing.T) {
+func TestOnlyAPartialNetworkOutageIsForgiven(t *testing.T) {
 	bad := ConnectionRecord{ConnectionRef: "a", OK: false, Failure: "network", Detail: "no answer", Probed: true}
-	good, recovered := ConnectionRecord{ConnectionRef: "b", OK: true, Probed: true}, ConnectionRecord{ConnectionRef: "a", OK: true, Probed: true}
+	good := ConnectionRecord{ConnectionRef: "b", OK: true, Probed: true}
 	refused := ConnectionRecord{ConnectionRef: "c", OK: false, Failure: "credential", Probed: true}
 	for _, tc := range []struct {
-		name        string
-		rounds      [][]ConnectionRecord
-		code, calls int
+		name  string
+		found []ConnectionRecord
+		code  int
 	}{
-		{"recovered", [][]ConnectionRecord{{bad}, {recovered}}, 0, 2},
-		{"partial", [][]ConnectionRecord{{bad, good}, {bad, good}}, 0, 2},
-		{"total", [][]ConnectionRecord{{bad}, {bad}}, 1, 2},
-		{"credential", [][]ConnectionRecord{{refused, good}}, 1, 1},
+		{"partial", []ConnectionRecord{bad, good}, 0},
+		{"total", []ConnectionRecord{bad}, 1},
+		{"credential", []ConnectionRecord{refused, good}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, p := newWorker()
-			p.Rounds = tc.rounds
-			code, err := w.Run(t.Context(), false)
-			if err != nil || code != tc.code || p.ProbeCalls != tc.calls {
-				t.Fatalf("%d %v probes=%d", code, err, p.ProbeCalls)
+			p.Found = tc.found
+			code, err := w.Probe(t.Context())
+			if err != nil || code != tc.code {
+				t.Fatalf("%d %v", code, err)
 			}
 		})
 	}
@@ -473,7 +448,7 @@ func TestASealedValueThatDoesNotOpenFailsOnlyItsAction(t *testing.T) {
 			w, b, p, v := sealedPending(t)
 			w.Opener = opener
 
-			code, err := w.Run(t.Context(), true)
+			code, err := w.Run(t.Context())
 
 			if err != nil || code != 1 || len(p.Executed) != 0 {
 				t.Fatalf("%d %v executed %d", code, err, len(p.Executed))

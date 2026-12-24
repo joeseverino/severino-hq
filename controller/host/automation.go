@@ -19,7 +19,6 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
@@ -91,10 +90,10 @@ type Automation struct {
 	// SecretDir is the renderer's tmpfs (SecretDir on a host).
 	SecretDir string
 	// Journal is the worker's journal directory (AutomationState), and
-	// Mounts reads the mount table (hostcore.MountTable), which must hold it
-	// as a noexec mount of its own.
+	// NoExec whether the mount that holds a path runs no program
+	// (hostcore.NoExec), as the journal's must not.
 	Journal string
-	Mounts  func() ([]byte, error)
+	NoExec  func(path string) (bool, error)
 	// Project is the host configuration's automation entry, nil when the
 	// host runs no worker, and Grants the host's own grants it names one of.
 	Project *AutomationConfig
@@ -129,15 +128,15 @@ func (a *Automation) Run(ctx context.Context) error {
 	// The deploy that installed this tree verified the image's signature and
 	// pulled it, and the container runs it with --pull never, so nothing a
 	// registry answers now can take its place.
-	if a.Command(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Run() != nil {
-		return fmt.Errorf("the automation worker's image %s is not on this host: `hq-host deploy` verifies and pulls it", image)
+	if _, err := a.inspect(ctx, "image", "{{.Id}}", image); err != nil {
+		return fmt.Errorf("the automation worker does not start: %w; `hq-host deploy` verifies and pulls it", err)
 	}
 	if info, err := os.Lstat(a.Journal); err != nil || !info.IsDir() {
 		return fmt.Errorf("the worker's journal directory %s is not there: systemd-tmpfiles --create makes it", a.Journal)
 	}
 	// The one host path the worker writes, so nothing it writes there runs.
-	if table, err := a.Mounts(); err != nil || !noexec(table, a.Journal) {
-		return fmt.Errorf("the worker's journal directory %s is not a noexec mount: the automation unit requires the mount unit that makes it one", a.Journal)
+	if held, err := a.NoExec(a.Journal); err != nil || !held {
+		return errors.Join(err, fmt.Errorf("the worker's journal directory %s is not a noexec mount: the automation unit requires the mount unit that makes it one", a.Journal))
 	}
 	a.pruneRuns()
 	run, err := os.MkdirTemp(a.SecretDir, "automation.")
@@ -263,18 +262,6 @@ func lendByProfile(run string, lent []connections.Connection) ([]string, error) 
 
 // profileSSH is the ssh directory of one profile's worker in run.
 func profileSSH(run, profile string) string { return filepath.Join(run, "profiles", profile, "ssh") }
-
-// noexec is whether the mount on top at dir, in a mount table's fstab(5)
-// format, runs no program.
-func noexec(table []byte, dir string) bool {
-	found := false
-	for line := range strings.Lines(string(table)) {
-		if fields := strings.Fields(line); len(fields) >= 4 && hostcore.Unescape(fields[1]) == dir {
-			found = slices.Contains(strings.Split(fields[3], ","), "noexec")
-		}
-	}
-	return found
-}
 
 // reaches is whether the worker is lent a connection: a runner-role SSH
 // transport whose host the egress table can name, an IPv4 address. One

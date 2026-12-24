@@ -1,7 +1,7 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
 its end with a part that failed, one whose merge GitHub refused, one whose
-person's step is held by a run in its way, one whose person's step stopped,
+person's step is held by its checks, one whose person's step stopped,
 saying why, and one whose person's step folds its parts."""
 
 from dataclasses import replace
@@ -121,10 +121,10 @@ def _failed() -> dict[str, Sequence]:
 
 
 def _held() -> dict[str, Sequence]:
-    """The person's step held by another run on its machine, named in short and linked."""
+    """The person's step held, in a few words linked to the page that settles it."""
 
     return _at_approve(
-        *_waiting(*_AFTER, *_LATER), standing=Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/")
+        *_waiting(*_AFTER, *_LATER), standing=Standing(IDLE, word="Needs a playbook", url="/example/playbooks/")
     )
 
 

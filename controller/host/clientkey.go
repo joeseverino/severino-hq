@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,6 +33,20 @@ func SignerOf(caller string) string    { return "severino-hq-signer-" + caller }
 func SignGroupOf(caller string) string { return "severino-hq-sign-" + caller }
 
 const TPMGroup = "tss"
+
+// SignAnswer is the one line `hq-host sign --serve` answers a request with: an
+// assertion, or what an operator registers at Pocket ID and what holds the
+// key; else why not, and the command on the host that fixes it when one does.
+type SignAnswer struct {
+	Assertion string          `json:"assertion,omitempty"`
+	Issuer    string          `json:"issuer,omitempty"`
+	Subject   string          `json:"subject,omitempty"`
+	Audience  string          `json:"audience,omitempty"`
+	Key       json.RawMessage `json:"key,omitempty"`
+	HeldBy    string          `json:"held_by,omitempty"`
+	Refused   string          `json:"refused,omitempty"`
+	Command   string          `json:"command,omitempty"`
+}
 
 // ClientKey is what holds one container's client key, as the host's
 // configuration chose it: a file in the container's own state, or this

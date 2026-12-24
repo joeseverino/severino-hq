@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -142,9 +141,13 @@ func missing(want, have []string) []string {
 // keepPrivate writes text to LogDir/name.log, root's alone. A failure to
 // write it is said publicly and does not change the outcome it explains.
 func (d *Deployer) keepPrivate(name, text string) {
-	err := os.MkdirAll(d.LogDir, 0o700)
+	file, err := d.privateLog(name)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(d.LogDir, name+".log"), []byte(text), 0o600)
+		defer file.Discard()
+		_, err = file.WriteString(text)
+	}
+	if err == nil {
+		err = file.Replace()
 	}
 	if err != nil {
 		fmt.Fprintf(d.Out, "Could not keep the %s log: %v\n", name, err)

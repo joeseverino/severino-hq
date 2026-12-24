@@ -162,4 +162,4 @@ class Command(BaseCommand):
             answer = outbound_work.waited(answer)
         self.stdout.write(json.dumps(answer, separators=(",", ":")))
         if isinstance(answer, dict) and answer.get("ok") is False:
-            raise CommandError(refusal_of(answer).said)
+            raise CommandError(refusal_of(answer).message)

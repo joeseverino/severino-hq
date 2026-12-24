@@ -1,32 +1,31 @@
-"""Whether a run of a playbook can be asked now, and what a page says of the
-run in its way: the one verdict every stage of a run asks, from the press a
-page draws to the queueing of the run (``automation_runs``). With it, the
-inputs a playbook's form opens on: a finding's current, authorized ones, or
-a run's own for Run again."""
+"""Whether a run of a playbook can be asked now: the one verdict every stage
+of a run asks, from the press a page draws to the queueing of the run
+(``automation_runs``). Beside it, the turn a queued run waits for, held as it
+is claimed (``controller.claimable``), and whether it may still start once
+that comes. With them, the inputs a playbook's form opens on: a finding's
+current, authorized ones, or a run's own for Run again."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import (
-    OPERATION_LAPSE,
-    UNENDED,
     ManagedResource,
+    OperationHost,
     OperationRequest,
     OperationState,
 )
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
 from .checks import Need, asks
-from .integration_specs import Refused
 from .projection import projected
 from .record_errors import PolicyError, worded
-from .security import Principal
-lazy from . import automation_adoption, automation_runs
+from .security import asker_now
+lazy from . import automation_runs
 lazy from .automation_manifest import OperationManifest
 lazy from .automation_runs import (
     AGAIN,
@@ -37,48 +36,35 @@ lazy from .automation_runs import (
     operation_registry,
     pinned,
     resource_key,
-    run_title,
 )
 lazy from .cadence import automation_standing
-lazy from .controller import put_back
-lazy from .derivations import as_of
+lazy from .capabilities import command_spec
+lazy from .capability_policy import standing
 lazy from .display_words import Code
-lazy from .labels import lower_first, say, short_run
-lazy from .moments import moment, since_when
+lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
-lazy from .resource_operations import serialize_operation
-lazy from .tone import Phrase
-lazy from .ui import agreed
-lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url
-
-if TYPE_CHECKING:
-    from .pages import PageAction
-
+lazy from .quoted import Quoted
+lazy from .resource_operations import acting_for
 
 # Said where a playbook's record no longer pins the playbook adopted now.
 CHANGED = worded("The playbook changed since this was asked for. Ask again.")
-IN_WAY = worded(
-    "Another run is using this playbook or one of these machines; details.holding is that run. Ask again once it ends."
-)
 # Said of a preview whose playbook was adopted at another revision since it ran.
 OUTDATED = worded("The playbook changed after this preview, so it is not applied.")
 
 
-def run_verdict(
-    manifest: OperationManifest,
-    hosts: Iterable[str],
-    *,
-    own: Collection[OperationRequest] = (),
-) -> Refused | None:
-    """Why a run of ``manifest`` on ``hosts`` would be refused now, None
-    where it would run: the one verdict its press, its held request, its
-    Approve and its queueing each ask (docs/Architecture.md, "Running a
-    playbook"). Raises every refusal but the run in its way, the one that
-    settles by itself, where a run of the work it carries on (``own``) is
-    never in its own way, since that work's standing says it."""
+def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
+    """Refuse a run of ``manifest`` on ``hosts`` that could not run now: the
+    one verdict its press, its held request, its Approve and its queueing
+    each ask (docs/Architecture.md, "Running a playbook"). One whose playbook
+    or machine is busy is queued for its turn (``waits_its_turn``)."""
 
-    asked = resolved_hosts(manifest, tuple(hosts))
-    reached(manifest, asked)
+    reached(manifest, resolved_hosts(manifest, tuple(hosts)))
+    startable(manifest)
+
+
+def startable(manifest: OperationManifest) -> None:
+    """Refuse a run of ``manifest`` that could start on no machine now."""
+
     record = _records().get(resource_key(manifest.id))
     if record is None or not _pins(record, manifest):
         raise PolicyError(CHANGED)
@@ -86,16 +72,6 @@ def run_verdict(
         raise PolicyError(untaken)
     if not record.enabled:
         raise PolicyError("This playbook is switched off in HQ.")
-    if (holder := _holding(record.key, list(asked), own)) is not None:
-        return Refused(IN_WAY, settles=True, details=_held_by(holder, record.key, list(asked)))
-    return None
-
-
-def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
-    """``run_verdict`` raised whole, as a handler asks it again under its transaction."""
-
-    if (in_way := run_verdict(manifest, hosts)) is not None:
-        raise PolicyError(IN_WAY, details=in_way.details, settles=True)
 
 
 def adopted_record(manifest: OperationManifest) -> ManagedResource:
@@ -120,66 +96,6 @@ def _pins(resource: ManagedResource, manifest: OperationManifest) -> bool:
     return resource.kind == OPERATION_KIND and resource.spec == pinned(manifest)
 
 
-def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = ()) -> OperationRequest | None:
-    """A run waiting or working on the procedure ``key`` names, else the oldest
-    on any of these hosts, ``apart`` from those given.
-
-    One run per procedure is also the database's rule
-    (``one_active_operation_per_resource_action``); one writer per host is
-    this, read where no other writer commits before the run it queues, its
-    lapsed claims ended first (``controller.release_lapsed``).
-    """
-
-    active = [run for run in _active() if run not in apart]
-    same = next((run for run in active if run.resource is not None and run.resource.key == key), None)
-    return same or next((run for run in active if _machines(run) & set(hosts)), None)
-
-
-@projected
-def _active() -> tuple[OperationRequest, ...]:
-    """Every run waiting or working, oldest first, read once for every press a
-    page weighs; one whose lease ran out holds nothing, since the next ask ends
-    it first (``controller.release_lapsed``), unless that puts it back to wait."""
-
-    unended = tuple(
-        OperationRequest.objects.select_related("resource")
-        .prefetch_related("hosts")
-        .filter(
-            action=OperationRequest.Action.RUN,
-            state__in=UNENDED,
-        )
-        .order_by("created_at", "pk")
-    )
-    now = as_of(OPERATION_LAPSE, unended)
-    return tuple(run for run in unended if not OPERATION_LAPSE.holds(run, now) or put_back(run))
-
-
-@projected
-def _active_rows() -> dict[str, WorkRun]:
-    return {row.id: row for row in run_rows(_active())}
-
-
-def _machines(run: OperationRequest) -> set[str]:
-    return {each.host for each in run.hosts.all()}
-
-
-def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, Any]:
-    """What a refusal says of the run in the way: the run, the machines it is
-    on, and the asked machines it holds, none when it is this playbook's own
-    run, so a page can say which of the two is held (``held_words``)."""
-
-    machines = sorted(_machines(holder))
-    own = holder.resource is not None and holder.resource.key == key
-    shared = [] if own else sorted(set(machines) & set(hosts))
-    return {
-        # Every run in the way is read as a row of work at once, however many presses a page weighs.
-        "holding": serialize_operation(holder, _active_rows().get(str(holder.pk))),
-        "playbook": str((holder.input or {}).get("operation", "")),
-        "machines": machines,
-        "shared": shared,
-    }
-
-
 def asked_on(manifest: OperationManifest, named: Mapping[str, Any]) -> tuple[str, ...]:
     """The machines a run of ``manifest`` names, or those of the run it asks
     again (``AGAIN``'s press); none for a press whose form chooses them."""
@@ -190,59 +106,59 @@ def asked_on(manifest: OperationManifest, named: Mapping[str, Any]) -> tuple[str
     return hosts if isinstance(hosts, tuple) else (hosts,)
 
 
-def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> HeldWords | None:
-    """Why a run of ``manifest`` on ``hosts`` asked now would be refused for
-    another run waiting or working (``_holding``), as a page says it; None when
-    none is in its way, so a page offers no press it refuses."""
-
-    asked, key = list(hosts), resource_key(manifest.id)
-    holder = _holding(key, asked)
-    return held_words(_held_by(holder, key, asked)) if holder is not None else None
+# What holds a run whose turn has not come, until ``behind`` names the run ahead.
+BEHIND: Final = "Runs after another run."
 
 
-@dataclass(frozen=True, slots=True)
-class HeldWords:
-    """A refused run's reason in a page's words, where the run in its way is
-    shown, and the few words a control line links to it by (``waits``)."""
+def waits_its_turn(stopped: Q) -> Q:
+    """The queued runs whose turn has not come, so two that share a playbook
+    or a machine are never under way at once, where the brakes hold what
+    ``stopped`` finds (``held_askers``)."""
 
-    sentence: str
-    href: str
-    waits: str = ""
-    link: str = "See that run"
-    # The button that cancels that run, for a reader who may cancel it now.
-    cancel: PageAction | None = None
+    return Q(action=OperationRequest.Action.RUN) & Q(Exists(_ahead(stopped)))
 
 
-def held_words(details: object, principal: Principal | None = None) -> HeldWords | None:
-    """What a page says of the run a refusal names in ``details`` (``_held_by``):
-    which playbook it runs, on which machines, in what state and since when,
-    and whether this playbook or a machine is what it holds, with the button
-    that cancels it where ``principal`` may. None for a refusal that names no
-    run in the way."""
+def next_ahead(stopped: Q) -> Subquery:
+    """The run each waiting one is behind: the one under way, else the oldest."""
 
-    if not isinstance(details, dict) or not isinstance(details.get("holding"), dict):
-        return None
-    holding = details["holding"]
-    playbook = str(details.get("playbook") or "")
-    title = Phrase(run_title(playbook, automation_adoption.playbook_titles()))
-    stands = Phrase(lower_first(str(holding["state_label"])))
-    asked_at = moment(holding.get("created_at"))
-    # Its age is worded afresh each time it is read (``labels.say``).
-    since = since_when(asked_at) if asked_at else Phrase("since it was asked")
-    machines = Code(get_text_list([str(host) for host in details.get("machines") or ()], "and"))
-    shared = [str(host) for host in details.get("shared") or ()]
-    if shared:
-        busy = Phrase(agreed(len(shared), "is", "are"))
-        named = Code(get_text_list(shared, "and"))
-        sentence = say(t"{named} {busy} busy with a run of “{title}”, {stands} {since}. Ask again once that run ends.")
-    else:
-        sentence = say(t"“{title}” already has a run on {machines}, {stands} {since}. Ask again once that run ends.")
-    return HeldWords(
-        sentence,
-        run_url(str(holding["id"])),
-        f"Waiting on {short_run(holding['id'])}",
-        cancel=holder_cancel(holding, principal),
-    )
+    return Subquery(_ahead(stopped).order_by(F("claimed_at").asc(nulls_last=True), "created_at", "pk").values("pk")[:1])
+
+
+def behind(run: OperationRequest) -> str:
+    """What a page says of a run waiting for ``run``, beside a mark that says it waits."""
+
+    machines = Code(get_text_list([str(host) for host in run.input.get("hosts") or ()], "and"))
+    return say(t"Runs after “{Quoted(run.title)}” on {machines}.")
+
+
+def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
+    """The runs the outer queued run waits for: each that shares its playbook
+    or a machine, claimed or asked before it. An older one that waits counts,
+    or later runs would pass a run of several machines for ever; one whose
+    asker is ``stopped`` does not, since nothing says when it runs."""
+
+    # Two levels out is the run that waits. One is the run ahead, which shares its own machines with itself.
+    mine = OperationHost.objects.filter(operation=OuterRef(OuterRef("pk"))).values("host")
+    shares = Q(resource=OuterRef("resource")) | Q(hosts__host__in=mine)
+    older = Q(created_at__lt=OuterRef("created_at")) | Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
+    ahead = Q(state=OperationState.CLAIMED) | (Q(state=OperationState.QUEUED) & older & ~stopped)
+    return OperationRequest.objects.filter(shares, ahead, action=OperationRequest.Action.RUN).exclude(pk=OuterRef("pk"))
+
+
+def run_overtaken(operation: OperationRequest) -> str:
+    """Why the queued run ``operation`` may no longer start now that its turn
+    came: its playbook was adopted at another revision than it is bound to, or
+    whoever asked may not run it now. "" when it may, and for any other work."""
+
+    if operation.action != OperationRequest.Action.RUN:
+        return ""
+    manifest = manifest_of(operation.input)
+    if manifest is None or outdated(operation.input):
+        return CHANGED
+    asker = asker_now(acting_for(operation))
+    if standing(command_spec(capability_name(manifest.id)), asker, None) is None:
+        return "Whoever asked for this may no longer run this playbook."
+    return ""
 
 
 def preview_of(named: Mapping[str, Any]) -> OperationRequest | None:
@@ -279,7 +195,7 @@ APPLICABLE: Final = (
         "Only a preview that passed is applied",
     ),
     Need("preview-current", lambda preview: not outdated(preview.input or {}), OUTDATED),
-    Need("run-free", asks(_applies), "Its playbook cannot run now"),
+    Need("playbook-runs", asks(_applies), "Its playbook cannot run now"),
 )
 
 

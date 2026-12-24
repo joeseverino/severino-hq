@@ -346,18 +346,6 @@ class WorkerStandingTests(TestCase):
             with frozen(standing.seen_at + unseen):
                 self.assertIs(cadence.controller_standing().silent, silent)
 
-    def test_a_reported_read_that_failed_is_an_arrival(self):
-        """A failed first read stores no moment it was read, and only a
-        controller reports one, so it says a controller has run."""
-
-        bridged(
-            "inventory",
-            {"tailscale.policy": {"ok": False, "records": [], "error": "Tailscale refused the token."}},
-            controller_id="example-controller",
-        )
-
-        self.assertTrue(cadence.controller_standing().known)
-
     def test_the_arrival_is_noted_on_the_claim_every_applying_run_makes(self):
         """An idle pass claims too, so a healthy controller with nothing to do
         arrives. A glance pass runs when someone asks for one, and counted, it

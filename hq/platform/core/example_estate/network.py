@@ -5,6 +5,7 @@ import json
 from datetime import timedelta
 from typing import Any
 
+from hq.domains.control_plane import inbound_worker
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
@@ -17,7 +18,6 @@ from hq.domains.control_plane.observations.cloudflare import (
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.tailscale import OAUTH_CLIENT_KIND
-from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFUSAL
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
@@ -29,11 +29,10 @@ lazy from hq.platform.application.sweep import ADOPT
 lazy from hq.platform.application.zones import adopt_discovered_records
 
 from . import doors
-from .docker import BY_TAG
+from .docker import FRONT_DOOR
 from .names import (
     ADGUARD,
     CLOUDFLARE,
-    DESKTOP_NAME,
     GITHUB_LOGIN,
     HQ,
     LAN,
@@ -47,13 +46,13 @@ from .names import (
     PROXY_REF,
     PUBLIC,
     SERVICES,
-    TABLET_NAME,
     TAILNET,
     TAILNET_V4,
     TAILNET_V6,
     TAILSCALE,
     TV_NAME,
-    WORKSTATION_NAME,
+    VIEWER,
+    VIEWER_PHONE_NAME,
     ZONE,
     hexed,
     iso,
@@ -65,12 +64,23 @@ from .names import (
 )
 from .sweep import amend, store
 
-# The tailnet: the owner reaches the server on 443, and nothing else is granted.
+# The tailnet: each person reaches what the server serves, its DNS answers every
+# device, the edge machine watches it, and only the owner reaches that machine;
+# anything out to the internet may leave through it.
 POLICY: dict[str, Any] = {
-    "groups": {"group:admins": [OWNER]},
-    "tagOwners": {"tag:server": ["group:admins"]},
-    "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["tcp:443"]}],
-    "tests": [{"src": OWNER, "accept": ["tag:server:443"]}],
+    "groups": {"group:admins": [OWNER], "group:family": [OWNER, VIEWER]},
+    "tagOwners": {"tag:server": ["group:admins"], "tag:edge": ["group:admins"]},
+    "grants": [
+        {"src": ["group:family", "tag:edge"], "dst": ["tag:server"], "ip": ["tcp:443"]},
+        {"src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["tcp:53", "udp:53"]},
+        {"src": ["group:admins"], "dst": ["tag:edge"], "ip": ["tcp:443"]},
+        {"src": ["group:family"], "dst": ["autogroup:internet"], "ip": ["*"]},
+    ],
+    "tests": [
+        {"src": OWNER, "accept": ["tag:server:443", "tag:edge:443"]},
+        {"src": VIEWER, "accept": ["tag:server:443"], "deny": ["tag:edge:443"]},
+        {"src": "tag:edge", "accept": ["tag:server:443"]},
+    ],
 }
 # The policy as HQ keeps it, in the seeds that declare it.
 POLICY_KEY = "tailnet-policy"
@@ -81,24 +91,13 @@ SETTINGS = {
     "devicesKeyDurationDays": 180,
     "aclsExternallyManagedOn": True,
 }
-# The laptop's node key, signed in to months ago, runs out inside the window
-# HQ warns in: the one tailnet finding the estate raises.
-LAPTOP_KEY_LEFT = timedelta(days=30)
 # A domain that sends and takes no mail, and says so: a null MX, an SPF that
 # allows nobody, a DKIM key revoked for every selector and a DMARC policy that
-# rejects the rest. Beside that, what a zone gathers over a few years: a
-# website behind the proxy, a status page and docs hosted elsewhere, and the
-# verifications services asked for. Only an A, AAAA or CNAME record names a
-# service, so each of those has something behind it (a proxied site, a host
-# elsewhere); the apex is dual stack, and two records of one type on a name are
-# a contradiction HQ reports. The rest are policy.
+# rejects the rest. Beside that, the verifications services asked for over a
+# few years. The site's Worker answers at the apex on its custom domain, so no
+# address record is declared for it.
 # Key, name, type, content, priority, proxied.
 PUBLIC_RECORDS = (
-    ("apex", ZONE, "A", "203.0.113.24", None, True),
-    ("apex-v6", ZONE, "AAAA", "2001:db8::24", None, True),
-    ("www", f"www.{ZONE}", "CNAME", ZONE, None, True),
-    ("status", f"status.{ZONE}", "CNAME", "homelab-status.statuspage.example.net", None, False),
-    ("docs", f"docs.{ZONE}", "CNAME", "homelab-docs.pages.example.net", None, False),
     ("mx", ZONE, "MX", ".", 0, False),
     ("spf", ZONE, "TXT", "v=spf1 -all", None, False),
     ("dkim", f"*._domainkey.{ZONE}", "TXT", "v=DKIM1; p=", None, False),
@@ -134,9 +133,6 @@ PUBLIC_RECORDS = (
         False,
     ),
 )
-# A rewrite made in AdGuard's own screen for the printer, which no declaration
-# claims: the one name HQ offers to take under its management.
-HAND_MADE = {"domain": "printer.example.com", "answer": "10.100.200.47", "connection_ref": ADGUARD}
 RENEWS_IN = timedelta(days=200)
 # The zone's declaration, keyed by its name the way a key is written.
 ZONE_KEY = ZONE.replace(".", "-")
@@ -212,22 +208,8 @@ def zone():
             "certificate_authority": "google",
             "expires_on": (now() + timedelta(days=71)).isoformat(),
         },
-        # An advanced certificate for a name the universal one does not
-        # serve, which its issuer did not renew inside its window and which
-        # ran out three days ago, so the estate says it expired unrenewed.
-        {
-            "connection_ref": CLOUDFLARE,
-            "zone": ZONE,
-            "id": hexed("edge-certificate", f"shop.{ZONE}", length=32),
-            "type": "advanced",
-            "hosts": [f"shop.{ZONE}"],
-            "status": "active",
-            "certificate_authority": "lets_encrypt",
-            "expires_on": (now() - timedelta(days=3)).isoformat(),
-        },
     )
-    # The events Worker, deployed before HQ's routes last changed, answering
-    # on workers.dev alone.
+    # The events Worker, deployed with production's release, answering on workers.dev alone.
     store(
         "cloudflare.worker",
         {
@@ -237,10 +219,12 @@ def zone():
             "deployments": [
                 {
                     "id": "example-deployment",
-                    "created_on": iso(timedelta(days=6)),
+                    "created_on": iso(timedelta(days=1)),
                     "source": "wrangler",
                     "author_email": "operator@example.com",
-                    "versions": [{"id": "example-version", "number": 14, "percentage": 100, "tag": ""}],
+                    "versions": [
+                        {"id": "example-version", "number": 14, "percentage": 100, "tag": inbound_worker.deploy_tag()}
+                    ],
                 },
                 {
                     "id": "example-deployment-before",
@@ -258,22 +242,18 @@ def zone():
             ],
             "logs": True,
             "requests": 41_284,
-            "errors": 3,
+            "errors": 0,
             "cpu_time_us": 33_521_000,
             "cpu_time_p50_us": 812.0,
             "cpu_time_p99_us": 4_210.0,
-            # Tailscale signs with a secret the Worker no longer holds, so
-            # every one of its deliveries is refused.
             "answers": [
                 {"route": "/github", "status": 202, "requests": 1_240, "last_hour": 41},
-                {"route": "/github", "status": 401, "requests": 3, "last_hour": 0},
-                {"route": "/github", "status": 413, "requests": 1, "last_hour": 0},
-                {"route": "/tailscale", "status": 401, "requests": 34, "last_hour": 12},
+                {"route": "/tailscale", "status": 202, "requests": 34, "last_hour": 1},
                 {"route": "/cloudflare", "status": 202, "requests": 2, "last_hour": 1},
                 {"route": "/socket", "status": 101, "requests": 6, "last_hour": 0},
             ],
         },
-        # The zone's site, on its custom domain and still on workers.dev.
+        # The zone's site, on the apex and still on workers.dev.
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
@@ -289,7 +269,7 @@ def zone():
                     ],
                 },
             ],
-            "domains": [f"site.{ZONE}"],
+            "domains": [ZONE],
             "on_workers_dev": True,
             "previews": True,
             "subdomain": "example",
@@ -302,50 +282,22 @@ def zone():
             "cpu_time_p50_us": 5_430.0,
             "cpu_time_p99_us": 10_149.0,
         },
-        # The zone's blog, on its custom domain alone: its Preview URLs
-        # stand behind Access.
+    )
+    # The sign-in in front of every Preview URL of the site, which still
+    # answers at its workers.dev address.
+    store(
+        ACCESS_APP_KIND,
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
-            "name": "blog",
-            "deployments": [
-                {
-                    "id": "example-blog-deployment",
-                    "created_on": iso(timedelta(days=9)),
-                    "source": "wrangler",
-                    "author_email": "operator@example.com",
-                    "versions": [{"id": "example-blog-version", "number": 7, "percentage": 100, "tag": ""}],
-                },
-            ],
-            "domains": [f"blog.{ZONE}"],
-            "previews": True,
-            "subdomain": "example",
-            "bindings": [{"type": "assets", "name": "ASSETS"}],
-            "requests": 2_118,
-            "errors": 0,
-            "cpu_time_us": 6_904_000,
-            "cpu_time_p50_us": 2_870.0,
-            "cpu_time_p99_us": 6_312.0,
+            "id": hexed("access-app", "site", length=32),
+            "name": "Site previews",
+            "type": "self_hosted",
+            "domain": workers_dev_address("*-site", "example", on=True),
+            "destinations": [workers_dev_address("*-site", "example", on=True)],
+            "session_duration": "24h",
+            "policies": [{"id": hexed("access-policy", "site", length=32), "name": "Service tokens"}],
         },
-    )
-    # The sign-in in front of every Preview URL of the blog and the site: the
-    # site still answers at its workers.dev address.
-    store(
-        ACCESS_APP_KIND,
-        *(
-            {
-                "connection_ref": CLOUDFLARE,
-                "account_id": "0123abcd",
-                "id": hexed("access-app", worker, length=32),
-                "name": f"{worker} previews",
-                "type": "self_hosted",
-                "domain": workers_dev_address(f"*-{worker}", "example", on=True),
-                "destinations": [workers_dev_address(f"*-{worker}", "example", on=True)],
-                "session_duration": "24h",
-                "policies": [{"id": hexed("access-policy", worker, length=32), "name": "Service tokens"}],
-            }
-            for worker in ("blog", "site")
-        ),
     )
     # The edge certificate's renewal, as the alert history keeps it.
     store(
@@ -515,7 +467,7 @@ def subdomain_mail():
 def adguard():
     """The rewrites as AdGuard holds them, its settings, clients and lookups."""
 
-    store("adguard.rewrite", *(_rewrite(hostname) for hostname, *_rest in SERVICES), HAND_MADE)
+    store("adguard.rewrite", *(_rewrite(hostname) for hostname, *_rest in SERVICES))
     store(
         "adguard.dns",
         {
@@ -589,27 +541,6 @@ def short_named():
     amend("adguard.query_summary", looked_up)
 
 
-def token_short(*, unread: bool = False):
-    """The Cloudflare token short of a permission, kept in an item with a
-    bootstrap and far from expiry, so it is extended rather than minted anew:
-    without DNS Write, or, ``unread``, without API Tokens Read, so its reading
-    holds only its verification."""
-
-    lacking = Cloudflare.DNS_WRITE.api
-    change = (
-        {"granted": None} if unread else (lambda token: {**token, "granted": sorted(set(token["granted"]) - {lacking})})
-    )
-    amend(API_TOKEN_KIND, change=change, connection_ref=CLOUDFLARE)
-    store = {"vault": "Example Vault", "item": hexed("item", CLOUDFLARE, length=26), "bootstrap": BOOTSTRAP_ITEM}
-    ProviderConnection.objects.filter(connection_ref=CLOUDFLARE).update(
-        store=store, expires_at=now() + timedelta(days=90)
-    )
-
-
-# The 1Password item holding the token that may edit the others, as docs/Secrets.md names it.
-BOOTSTRAP_ITEM = "op://Example Bootstrap/cloudflare"
-
-
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds
 # only to loopback.
 ADMIN_PORT = 81
@@ -623,17 +554,18 @@ def loopback_granted():
     offering the amendment of the policy HQ keeps."""
 
     opened = f"{tailnet_v4(MACHINE)}:{ADMIN_PORT}"
+    owners, *tests = POLICY["tests"]
     policy = {
         **POLICY,
         "grants": [
             *POLICY["grants"],
             {"src": ["group:admins"], "dst": [tailnet_v4(MACHINE)], "ip": [f"tcp:{ADMIN_PORT}"]},
         ],
-        "tests": [{**test, "accept": [*test["accept"], opened]} for test in POLICY["tests"]],
+        "tests": [{**owners, "accept": [*owners["accept"], opened]}, *tests],
     }
 
     granted = {"grants": policy["grants"], "tests": policy["tests"], "document": json.dumps(policy, indent=2)}
-    rule = {"who": [OWNER], "to": [opened], "line": 2}
+    rule = {"who": [OWNER], "to": [opened], "line": len(policy["grants"])}
     reached = {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}
 
     def bound(record):
@@ -644,7 +576,7 @@ def loopback_granted():
         key=POLICY_KEY, kind="tailscale.policy", spec={"document": json.dumps(policy, indent=2)}
     )
     amend("tailscale.device", change=lambda record: {**record, "reach": [*record["reach"], reached]}, name=MACHINE)
-    amend(RUNTIME_KIND, change=bound, container=BY_TAG)
+    amend(RUNTIME_KIND, change=bound, container=FRONT_DOOR)
     # Its admin read the way a proxy bound to loopback is, from the machine itself.
     ProviderConnection.objects.filter(connection_ref=PROXY_REF).update(endpoint=f"http://127.0.0.1:{ADMIN_PORT}")
 
@@ -669,28 +601,13 @@ def device(name, os, /, **extra):
         "online": True,
         "public_key": hexed("node", name),
         "lock_key": lock_key(name),
-        "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
-        # A Tailscale release out for every device, which the queue says once.
-        "update_available": True,
+        "client_version": "1.78.0-t4c2b7f3d5-g6f8a0b2c4",
+        "update_available": False,
         "authorized": True,
         "tags": [],
         "last_handshake": (now() - timedelta(minutes=1)).isoformat(),
         **extra,
     }
-
-
-def clients_updating():
-    """Beside the machine, its client set not to update itself, a Linux
-    workstation whose client updates itself and a Windows desktop whose does
-    not: the machine's update is a playbook's, the workstation's nobody's, and
-    the desktop's its owner's."""
-
-    amend("tailscale.device", change={"auto_update": False}, name=MACHINE)
-    amend(
-        "tailscale.device",
-        device(WORKSTATION_NAME, "linux", user=OWNER, auto_update=True),
-        device(DESKTOP_NAME, "windows", user=OWNER, auto_update=False),
-    )
 
 
 # What the local daemon says of a device, which stands when the API does not answer.
@@ -702,21 +619,28 @@ def tailnet_api_refused():
     refused HQ's credential what only it says."""
 
     amend("tailscale.device", change=lambda record: {key: record[key] for key in (*_DAEMON, "tags") if key in record})
-    refused = refused_part("settings", refusal=PERMISSION_REFUSAL, reason="the service answered 403")
+    refused = refused_part(
+        "settings",
+        refusal=PERMISSION_REFUSAL,
+        reason="Tailscale refused the tailnet device list: the credential needs the devices:core:read scope",
+        detail="HTTP 403",
+    )
     ProviderInventory.objects.filter(kind="tailscale.device").update(
         refused_parts=clean_refused_parts("tailscale.device", [refused])
     )
 
 
 def tailnet():
-    """The host, the laptop the demo is read from, and a phone that is away;
+    """The host, the laptop the demo is read from, a TV, and each person's phone;
     the policy and lock, which the phone and the laptop sign for."""
 
     at = now()
 
-    reach = [{"port": 443, "who": [OWNER], "rules": [{"who": [OWNER], "to": ["tag:server:443"], "line": 1}]}]
-    # iOS gives an app no name but this one for its device, so the two share it.
-    handheld = {"name": "localhost", "user": OWNER, "online": False}
+    served, asks = [OWNER, VIEWER, "tag:edge"], [OWNER, VIEWER]
+    reach = [
+        {"port": 53, "who": asks, "rules": [{"who": asks, "to": ["tag:server:53"], "line": 2}]},
+        {"port": 443, "who": served, "rules": [{"who": served, "to": ["tag:server:443"], "line": 1}]},
+    ]
     store(
         "tailscale.device",
         device(
@@ -730,23 +654,18 @@ def tailnet():
             enabled_routes=[LAN_SUBNET],
             endpoints=[f"{LAN}:41641", f"{PUBLIC}:41641", "[2001:db8:4f1a:2e00:5054:ff:fe12:3456]:41641"],
         ),
-        # Offered an update on the release the edge runs with none offered,
-        # so it is not said to need one.
         device(
             LAPTOP_NAME,
             "macOS",
-            client_version="1.78.0-t4c2b7f3d5-g6f8a0b2c4",
             user=OWNER,
             active=True,
             direct_endpoint=f"{PUBLIC}:41641",
             rx_bytes=48_213_904,
             tx_bytes=6_120_448,
-            key_expires=(at + LAPTOP_KEY_LEFT).isoformat(),
+            key_expires=(at + timedelta(days=164)).isoformat(),
         ),
-        # Off the tailnet since yesterday, so the machines list says it is away.
-        device(PHONE_NAME, "iOS", **handheld, last_seen=(at - timedelta(days=1)).isoformat()),
-        # A tablet off the tailnet for a week, and a TV on it, so the machines are a run of six.
-        device(TABLET_NAME, "iOS", **handheld, last_seen=(at - timedelta(days=7)).isoformat()),
+        device(PHONE_NAME, "iOS", user=OWNER),
+        device(VIEWER_PHONE_NAME, "iOS", user=VIEWER),
         device(TV_NAME, "tvOS", user=OWNER),
     )
     store(
@@ -754,8 +673,8 @@ def tailnet():
         {
             "record": "policy",
             "document": json.dumps(POLICY, indent=2),
-            "groups": [{"name": "group:admins", "members": [OWNER]}],
-            "tags": [{"name": "tag:server", "owners": ["group:admins"]}],
+            "groups": [{"name": name, "members": members} for name, members in POLICY["groups"].items()],
+            "tags": [{"name": name, "owners": owners} for name, owners in POLICY["tagOwners"].items()],
             "grants": POLICY["grants"],
             "tests": POLICY["tests"],
             "settings": SETTINGS,
@@ -799,6 +718,15 @@ def tailnet():
             "status": "active",
             "created": "2024-01-08T10:00:00Z",
             "last_seen": iso(timedelta(minutes=1)),
+        },
+        {
+            "id": "example-viewer",
+            "display_name": "Riley",
+            "login_name": VIEWER,
+            "role": "member",
+            "status": "active",
+            "created": "2024-03-19T17:30:00Z",
+            "last_seen": iso(timedelta(minutes=6)),
         },
     )
     # The tailnet credential's own client, granted exactly what HQ asks of it.

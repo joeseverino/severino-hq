@@ -7,15 +7,6 @@
 /* Its top is the gap between stacked sections, never wider than its sides: the head's first line holds the page's note, so the band above it holds nothing. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the page clips what bleeds past its edge, which the layout gate holds to nothing */
 .content { max-width: var(--content-max); margin: 0 auto; padding: min(var(--stack-gap), var(--content-pad)) var(--content-pad) var(--content-pad); overflow-x: clip; }
-/* One rhythm for every stacked page section, set in one place. Adjacent sibling
-   margins collapse, so a section that already declares its own bottom margin
-   keeps whichever is larger rather than adding to this. `dialog` is excluded:
-   an open modal centers itself with `margin: auto`, which a margin-top here would quietly override.
-   A div with no class of its own is a region (a list's results a script
-   swaps, a record a refresh redraws), never a layout, so what it holds
-   stacks as the page does. The page's messages stand over the page
-   (routes.css), so what follows them stacks as the page's first part. */
-.content > :where(:not(.messages)) + *:not(dialog), .content > div:not([class]) > * + *:not(dialog) { margin-top: var(--stack-gap); }
 /* A page that is one document (document_page.html) is the column: edge to
    edge, the view under the header tall at least, scrolled with the page, the
    document bringing its own gutters. */
@@ -40,7 +31,7 @@ h1 { font-size: var(--font-h1); margin: 0 0 var(--space-2); letter-spacing: -.01
 h2 { font-size: var(--text-xl); margin: 0 0 var(--space-6); color: var(--ink); font-weight: 650; letter-spacing: -.01em; }
 h3 { font-size: var(--text-md); margin: var(--space-8) 0 var(--space-3); font-weight: 600; }
 
-.page-lede { color: var(--muted); font-size: var(--text-sm); margin: 0 0 var(--space-12); }
+.page-lede { color: var(--muted); font-size: var(--text-sm); margin: 0; }
 .muted { color: var(--muted); }
 /* A link's muted words take the link's color when it is pressed, as a muted link would. */
 a:is(:hover, :focus-visible) > .muted { color: inherit; }
@@ -53,7 +44,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    their own from the head's start, never squeezing the name. The copy steps
    aside (`display: contents`) so its parts are the head's items. A container,
    so its controls fold by the head's width (surfaces.css). */
-.page-head { position: relative; container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--stack-gap); }
+.page-head { position: relative; container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
 .page-head-copy { display: contents; }
 .page-head > *, .page-head-copy > * { flex: 1 1 100%; min-width: 0; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
@@ -69,7 +60,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* The name and what it is: a long name wraps in its own column beside the
    controls. */
 .page-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
-.page-head .page-lede { margin-bottom: 0; margin-top: calc(-1 * var(--space-1)); }
+.page-head .page-lede { margin-top: calc(-1 * var(--space-1)); }
 /* A line of facts is short things side by side, which read best on as few
    lines as fit, so it takes the head's width. */
 .page-head .page-facts { color: var(--muted); font-size: var(--text-sm); margin-top: calc(-1 * var(--space-1)); }

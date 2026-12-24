@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -33,7 +34,10 @@ type HTTPClient struct {
 	Timeout   time.Duration
 }
 
-func NewHTTPClient(caFile string) (*HTTPClient, error) {
+// Roots is what a run trusts a server's certificate by, read once and handed
+// to all that dials one: the system's roots, and those this host added in
+// caFile (Environment.CAFile).
+func Roots(caFile string) (*x509.CertPool, error) {
 	roots, err := x509.SystemCertPool()
 	if err != nil {
 		return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
@@ -44,9 +48,13 @@ func NewHTTPClient(caFile string) (*HTTPClient, error) {
 			return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
 		}
 	}
+	return roots, nil
+}
+
+func NewHTTPClient(roots *x509.CertPool) *HTTPClient {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
-	return &HTTPClient{Transport: transport, Timeout: DefaultRequestTimeout}, nil
+	return &HTTPClient{Transport: repeating{transport}, Timeout: DefaultRequestTimeout}
 }
 
 // MultipartFile is one part of a multipart/form-data upload.
@@ -104,11 +112,15 @@ func learnCredential(name, value string) {
 	}
 }
 
+func timedOut(err error) bool {
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
+}
+
 // requestFailure classifies a request that got no answer. The address is
 // left out: it can carry a token in its query.
 func requestFailure(err error) *ProviderError {
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
+	if timedOut(err) {
 		return &ProviderError{Message: "the request timed out", Failure: FailureClassNetwork}
 	}
 	return &ProviderError{Message: "the service is unreachable", Failure: FailureClassNetwork}
@@ -147,6 +159,24 @@ func (h *HTTPClient) Request(ctx context.Context, address, method string, header
 	return answer.Body, nil
 }
 
+// directRequest is a request to an address that names its host itself and
+// carries no credential, whose headers' credentials are learned.
+func directRequest(ctx context.Context, method, address string, headers map[string]string, body []byte) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
+	if err != nil || request.URL.User != nil || request.URL.Hostname() == "" || (request.URL.Scheme != "http" && request.URL.Scheme != "https") {
+		return nil, &ProviderError{Message: "not a direct API address", Failure: FailureClassAddress}
+	}
+	for name, value := range headers {
+		if name == OnlyReads {
+			request.Header[OnlyReads] = nil
+			continue
+		}
+		request.Header.Set(name, value)
+		learnCredential(name, value)
+	}
+	return request, nil
+}
+
 func (h *HTTPClient) Exchange(ctx context.Context, address, method string, headers map[string]string, payload any) (Answer, error) {
 	var body []byte
 	contentType := "application/json"
@@ -173,22 +203,17 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 			}
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
-	if err != nil || request.URL.User != nil || request.URL.Hostname() == "" || (request.URL.Scheme != "http" && request.URL.Scheme != "https") {
-		return Answer{}, &ProviderError{Message: "not a direct API address", Failure: FailureClassAddress}
+	request, err := directRequest(ctx, method, address, headers, body)
+	if err != nil {
+		return Answer{}, err
 	}
-	request.Header.Set("Accept", "application/json")
-	for name, value := range headers {
-		request.Header.Set(name, value)
-		learnCredential(name, value)
+	if request.Header.Get("Accept") == "" {
+		request.Header.Set("Accept", "application/json")
 	}
 	if payload != nil && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-	timeout := h.Timeout
-	if timeout == 0 {
-		timeout = DefaultRequestTimeout
-	}
+	timeout := cmp.Or(h.Timeout, DefaultRequestTimeout)
 	if strings.HasPrefix(request.Header.Get("Content-Type"), "multipart/form-data") {
 		timeout = MultipartTimeout
 	}
@@ -219,7 +244,7 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 	defer response.Body.Close()
 	answer := Answer{Status: response.StatusCode, Header: response.Header}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		refusal := HTTPRefusal(response.StatusCode)
+		refusal := RefusedAnswer(response)
 		refusal.Body, _ = io.ReadAll(io.LimitReader(response.Body, maxRefusalBytes))
 		return answer, refusal
 	}
@@ -253,11 +278,7 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 // every other header on any. The Answer is address's own, its headers what a
 // rate limit has left.
 func (h *HTTPClient) Download(ctx context.Context, address string, headers map[string]string, limit int64, read func(io.Reader) error) (Answer, error) {
-	timeout := h.Timeout
-	if timeout == 0 {
-		timeout = DefaultRequestTimeout
-	}
-	client := &http.Client{Transport: h.Transport, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: h.Transport, Timeout: cmp.Or(h.Timeout, DefaultRequestTimeout), CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		if len(via) > 1 || next.URL.Scheme != "https" {
 			return &ProviderError{Message: "the service's download link is not one https address", Failure: FailureClassAddress}
 		}
@@ -268,13 +289,9 @@ func (h *HTTPClient) Download(ctx context.Context, address string, headers map[s
 		}
 		return nil
 	}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
-	if err != nil || request.URL.User != nil || request.URL.Hostname() == "" || (request.URL.Scheme != "http" && request.URL.Scheme != "https") {
-		return Answer{}, &ProviderError{Message: "not a direct API address", Failure: FailureClassAddress}
-	}
-	for name, value := range headers {
-		request.Header.Set(name, value)
-		learnCredential(name, value)
+	request, err := directRequest(ctx, http.MethodGet, address, headers, nil)
+	if err != nil {
+		return Answer{}, err
 	}
 	served, err := client.Do(request)
 	// The answer to address: the redirect that handed out the link, or
@@ -296,11 +313,11 @@ func (h *HTTPClient) Download(ctx context.Context, address string, headers map[s
 	defer served.Body.Close()
 	switch {
 	case asked == served && served.StatusCode >= 400:
-		return answer, HTTPRefusal(served.StatusCode)
+		return answer, RefusedAnswer(served)
 	case asked == served:
 		return answer, &ProviderError{Message: "the service returned no download link"}
 	case served.StatusCode != http.StatusOK:
-		return answer, HTTPRefusal(served.StatusCode)
+		return answer, RefusedAnswer(served)
 	}
 	if err := read(io.LimitReader(served.Body, limit)); err != nil {
 		return answer, &ProviderError{Message: "the download could not be read", Failure: FailureClassNetwork, Err: err}

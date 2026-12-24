@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -33,30 +32,28 @@ func TestExecuteRefusesWritesThatNoManagingConnectionApproves(t *testing.T) {
 		held     runtime.Connections
 		declared runtime.ControllerRegistry
 		spec     Object
-		apply    bool
 		want     error // nil means the handler ran
 	}{
-		{"observe-only connection", supplied(adguard), declared, nil, true, ErrObserveOnly},
-		{"managing connection", supplied(managing(adguard)), declared, nil, true, nil},
-		{"undeclared kind fails closed", supplied(managing(adguard)), runtime.ControllerRegistry{}, nil, true, ErrUndeclared},
-		{"undeclared kind still plans", supplied(adguard), runtime.ControllerRegistry{}, nil, false, nil},
-		{"locked action", supplied(managing(adguard)), runtime.ControllerRegistry{Locked: []runtime.LockedAction{{Kind: dispatchKind, Action: "reconcile", Reason: "nothing to observe"}}}, nil, false, errors.New("nothing to observe")},
-		{"kind acting on the controller's machine needs no connection", supplied(), runtime.ControllerRegistry{ControllerMachine: []runtime.ResourceKind{dispatchKind}}, nil, true, nil},
+		{"observe-only connection", supplied(adguard), declared, nil, ErrObserveOnly},
+		{"managing connection", supplied(managing(adguard)), declared, nil, nil},
+		{"undeclared kind fails closed", supplied(managing(adguard)), runtime.ControllerRegistry{}, nil, ErrUndeclared},
+		{"locked action", supplied(managing(adguard)), runtime.ControllerRegistry{Locked: []runtime.LockedAction{{Kind: dispatchKind, Action: "reconcile", Reason: "nothing to observe"}}}, nil, errors.New("nothing to observe")},
+		{"kind acting on the controller's machine needs no connection", supplied(), runtime.ControllerRegistry{ControllerMachine: []runtime.ResourceKind{dispatchKind}}, nil, nil},
 		// A named connection of another provider is refused, whatever it manages.
-		{"named connection of another provider", supplied(managing(adguard), edge), declared, Object{"connection_ref": "edge"}, true, ErrForeignConnection},
-		{"named connection nobody supplied", supplied(managing(adguard)), declared, Object{"connection_ref": "nowhere"}, true, ErrForeignConnection},
-		{"two items sharing a ref name neither", supplied(managing(adguard), managing(connections.Connection{Ref: "dns", Provider: string(runtime.ConnectionProviderAdGuard)})), declared, nil, true, ErrNoManager},
-		{"named own connection that manages", supplied(managing(adguard)), declared, Object{"connection_ref": "dns"}, true, nil},
+		{"named connection of another provider", supplied(managing(adguard), edge), declared, Object{"connection_ref": "edge"}, ErrForeignConnection},
+		{"named connection nobody supplied", supplied(managing(adguard)), declared, Object{"connection_ref": "nowhere"}, ErrForeignConnection},
+		{"two items sharing a ref name neither", supplied(managing(adguard), managing(connections.Connection{Ref: "dns", Provider: string(runtime.ConnectionProviderAdGuard)})), declared, nil, ErrNoManager},
+		{"named own connection that manages", supplied(managing(adguard)), declared, Object{"connection_ref": "dns"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			controller := dispatchController(c.held, c.declared)
 			ran := false
-			controller.action(dispatchKind, "reconcile", func(context.Context, Object, Object, bool) (Result, error) {
+			controller.action(dispatchKind, "reconcile", func(context.Context, Object, Object) (Result, error) {
 				ran = true
 				return Result{Changed: true}, nil
 			})
-			_, err := controller.Execute(t.Context(), runtime.Resource{Kind: dispatchKind, Spec: c.spec}, "reconcile", c.apply)
+			_, err := controller.Execute(t.Context(), runtime.Resource{Kind: dispatchKind, Spec: c.spec}, "reconcile")
 			if ran != (c.want == nil) || ran != (err == nil) || err != nil && !strings.Contains(err.Error(), c.want.Error()) {
 				t.Fatalf("got %v (ran %v), want %v", err, ran, c.want)
 			}
@@ -69,33 +66,23 @@ func TestCapabilitiesAreTheDeclaredActionsWithAHandler(t *testing.T) {
 		{Kind: dispatchKind, Action: "reconcile"}, {Kind: runtime.ResourceKindPKIAuthority, Action: "reconcile"},
 	}}
 	controller := dispatchController(supplied(), declared)
-	controller.action(dispatchKind, "reconcile", func(context.Context, Object, Object, bool) (Result, error) { return Result{}, nil })
+	controller.action(dispatchKind, "reconcile", func(context.Context, Object, Object) (Result, error) { return Result{}, nil })
 	if got := controller.Capabilities(); len(got) != 1 || got[0].Kind != dispatchKind {
 		t.Fatalf("capabilities %+v", got)
 	}
 	if got := controller.Uncovered(); len(got) != 1 || got[0] != "pki.authority:reconcile" {
 		t.Fatalf("uncovered %v", got)
 	}
-	if _, err := controller.Execute(t.Context(), runtime.Resource{Kind: runtime.ResourceKindPKIAuthority}, "reconcile", false); !errors.Is(err, ErrUnsupported) {
+	if _, err := controller.Execute(t.Context(), runtime.Resource{Kind: runtime.ResourceKindPKIAuthority}, "reconcile"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unsupported: %v", err)
 	}
 }
 
-func TestReadFailuresBecomeReportFields(t *testing.T) {
+func TestAReportsErrorIsCutToItsLimit(t *testing.T) {
 	long := strings.Repeat("é", 300) + strings.Repeat("x", 300)
-	for _, c := range []struct {
-		err     error
-		refusal runtime.Refusal
-		text    string
-	}{
-		{fmt.Errorf("list zones: %w", &ProviderError{Message: "token refused", Failure: runtime.FailureClassCredential, Reason: "Invalid API Token"}), runtime.RefusalCredential, "Invalid API Token"},
-		{fmt.Errorf("list zones: %w", runtime.HTTPRefusal(403)), runtime.RefusalPermission, "list zones: the service answered 403"},
-		{errors.New(long), runtime.RefusalUnclassified, string([]rune(long)[:runtime.ReportTextLimit])},
-	} {
-		report := dispatchController(supplied(), runtime.ControllerRegistry{}).readKind(t.Context(), func(context.Context) ([]any, error) { return nil, c.err })
-		if report.OK || report.Refusal != c.refusal || report.Error != c.text {
-			t.Errorf("%+v", report)
-		}
+	report := dispatchController(supplied(), runtime.ControllerRegistry{}).readKind(t.Context(), func(context.Context) ([]any, error) { return nil, errors.New(long) })
+	if report.OK || report.Error != string([]rune(long)[:runtime.ReportTextLimit]) {
+		t.Errorf("%+v", report)
 	}
 }
 

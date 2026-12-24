@@ -12,7 +12,7 @@ from typing import Any
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
-from django.db import models, transaction
+from django.db import models
 from django.db.models.functions import Concat
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import CheckContext, not_a_server_error
@@ -43,6 +43,7 @@ from hq.platform.application.run_reads import RUNS
 from hq.platform.application.sequence_reads import SEQUENCES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.testing import thrown_away
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase, as_agent
 
@@ -230,11 +231,10 @@ class APILinkTests(InProcessAPITestCase):
             # (specs/openapi/stateful/link_values.py, plan_link_values).
             class Walk(schema.as_state_machine()):  # type: ignore[misc]  # a class Schemathesis builds
                 def setup(self) -> None:
-                    self.scenario = transaction.atomic()
+                    self.scenario = thrown_away()
                     self.scenario.__enter__()
 
                 def teardown(self) -> None:
-                    transaction.set_rollback(True)
                     self.scenario.__exit__(None, None, None)
 
                 def _repr_step(self, rule: Any, data: dict[str, Any], result: Any) -> str:

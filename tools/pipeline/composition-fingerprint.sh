@@ -7,8 +7,8 @@
 # there is nothing to build and nothing to deploy. Asked before anything is
 # verified.
 #
-# Writes fingerprint, tag (ghcr.io/$GITHUB_REPOSITORY/composition:fp-…),
-# changed and build to $GITHUB_OUTPUT. FORCE=false, which only an admission's
+# Writes fingerprint, tag (ghcr.io/$GITHUB_REPOSITORY/composition:fp-…)
+# and build to $GITHUB_OUTPUT. FORCE=false, which only an admission's
 # dispatch passes, is the one case that does not rebuild what is published.
 set -euo pipefail
 
@@ -38,6 +38,5 @@ if [ "$changed" = false ] && [ "${FORCE:-true}" = false ]; then build=false; els
 {
   echo "fingerprint=$fingerprint"
   echo "tag=$tag"
-  echo "changed=$changed"
   echo "build=$build"
 } >>"$GITHUB_OUTPUT"

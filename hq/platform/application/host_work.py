@@ -18,7 +18,6 @@ lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
 from hq.platform.core.duties import Duty, earliest
-lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
@@ -37,12 +36,12 @@ from .labels import lower_first
 from .moments import Span
 from .outbound_work import OutboundWork, start_due_at_start
 from .ui import counted, ended
-lazy from . import approvals, automation_logins, automation_runs, cadence, outbound_work, public_registry
+lazy from . import approvals, automation_logins, automation_runs, cadence, outbound_work, public_registry, sweep_verdict
 lazy from .automation_adoption import prune_proposals
 lazy from .inbound import prune_events
 lazy from .playbook_reach import reachable
 lazy from .public_registry import refresh
-lazy from .reading_due import declare, next_due
+lazy from .reading_due import Clock, declare, next_due
 
 
 def prune_audit(_progress: Any = None) -> dict[str, Any]:
@@ -72,23 +71,6 @@ def _clear_sessions(_progress: Any) -> dict[str, Any]:
     before = Session.objects.count()
     call_command("clearsessions")
     return {"deleted": before - Session.objects.count()}
-
-
-# What a content sync says on a host that names no index.
-NO_CONTENT_INDEX = "No content index set."
-
-
-def _content_index(progress: Any) -> dict[str, Any]:
-    """The site's content index, synced: a host that names none has no
-    content source, which is no failure (settings.CONTENT_INDEX_URL)."""
-
-    if not settings.CONTENT_INDEX_URL:
-        progress(NO_CONTENT_INDEX)
-        return {}
-    try:
-        return sync_content_index()
-    except ContentSyncError as exc:
-        raise Failed(str(exc)) from exc
 
 
 def _public_registry(_progress: Any, *, principal: Any) -> dict[str, Any]:
@@ -156,8 +138,16 @@ def _reproject_due() -> bool:
     )
 
 
+def declare_readings() -> None:
+    """One row for each kind this release reads, by HQ itself or on a
+    controller's pass, saying when it is next read (``reading_due``)."""
+
+    here = {kind: Clock(every) for kind, every in read_here().items()}
+    declare(here | sweep_verdict.clocks(), sweep_verdict.subject_clocks())
+
+
 def _boot_reads(_progress: Any) -> dict[str, Any]:
-    declare(read_here())
+    declare_readings()
     return {"asked": cadence.request_boot_reads()}
 
 
@@ -231,7 +221,6 @@ def outbound() -> tuple[OutboundWork, ...]:
     here = tuple(read_here())
     return (
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
-        _own("content.sync", "Content sync", _content_index, every=DAILY),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         # The act it asks of each profile's worker, by that act's name.
         _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),

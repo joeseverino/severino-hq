@@ -27,8 +27,9 @@ class TraceAnswer(TypedDict):
     direction: Annotated[
         str,
         Describe(
-            f"Which way it followed the edges, {listed(TRACE_DIRECTIONS)}: `outbound` goes from source to "
-            "target, toward what the focus depends on, and `inbound` goes back, toward what depends on it."
+            f"Which way it followed the edges, {listed(TRACE_DIRECTIONS)}: `inbound` goes to what stops when "
+            "the focus does, `outbound` to what the focus stops without, and `both` along every edge. An edge "
+            "whose ends run without each other, such as a shared network, is on `both` alone."
         ),
     ]
     depth: Annotated[int, Describe("The most edges it followed from the focus.")]

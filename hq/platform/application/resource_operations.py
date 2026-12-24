@@ -47,17 +47,18 @@ from .ui import counted, ended
 lazy from . import uploads
 lazy from .approvals import baseline_of
 lazy from .capabilities import Consent, Consented, capability_words, consent
+lazy from .doors import is_hq
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import close_ended
-lazy from .instances import file_in
+lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import acting, forgotten
 lazy from .sequence_steps import Flow
-lazy from .sequences import after
+lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
 
@@ -280,8 +281,9 @@ def enqueue(
     filed: bool = True,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits that answers it (``answering``), and once for ``once``, a step of
-    ``flow`` unless not ``filed``: work the step that queued it says. Returns it and whether this call queued it.
+    while one waits that answers it (``answering``), a playbook's run beside its
+    others (``_run_waiting``), and once for ``once``, a step of ``flow`` unless
+    not ``filed``: work the step that queued it says. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -292,9 +294,12 @@ def enqueue(
     if found := answering([(None, action, key)]).get(key):
         return found, False
     resource, fields = prepare()
-    if active := answering([(resource, action, key)]).get(key):
-        return active, False
-    _supersede(resource, action)
+    if action == OperationRequest.Action.RUN:
+        waiting = _run_waiting(resource, fields, once, flow)
+    elif (waiting := answering([(resource, action, key)]).get(key)) is None:
+        _supersede(resource.operations.filter(action=action), SUPERSEDED)
+    if waiting is not None:
+        return waiting, False
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
@@ -333,6 +338,18 @@ def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: 
     operation.result = dict(result)
     _save_unclaimed(operation)
     close_ended(operation)
+    ring_next_run(operation)
+
+
+def ring_next_run(ended: OperationRequest) -> None:
+    """Ring the playbook worker as the run ``ended`` leaves its playbook and
+    machines free, where another waits: the host asks which profiles have work
+    once a pass, so the pass under way starts no worker for one that another
+    profile's run held."""
+
+    waiting = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, state=OperationRequest.State.QUEUED)
+    if ended.action == OperationRequest.Action.RUN and waiting.exists():
+        ask(doorbell="automation")
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
@@ -350,14 +367,66 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
 SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
 
 
-def _supersede(resource: ManagedResource, action: str) -> None:
-    """End the work of ``action`` queued on ``resource`` that answers no ask
-    for it as it stands (``answering``), so the ask is queued in its place,
-    row by row so each end is audited as the ask's."""
+RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="HQ asked for this again and runs the newer one.")}
+
+
+def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> None:
+    """End the work of ``asked`` still queued, whose place the ask being
+    queued takes, row by row so each end is audited as the ask's."""
 
     now = timezone.now()
-    for operation in resource.operations.select_for_update().filter(action=action, state=OperationRequest.State.QUEUED):
-        cancel_waiting(operation, SUPERSEDED, now=now)
+    for operation in asked.select_for_update().filter(state=OperationRequest.State.QUEUED):
+        cancel_waiting(operation, ending, now=now)
+
+
+def _run_waiting(
+    playbook: ManagedResource, fields: dict[str, Any], once: str, flow: Flow | None
+) -> OperationRequest | None:
+    """The queued run that answers its own asker asking for the same again as
+    the same step (``flow``); None where the ask queues one. HQ's ask takes
+    the place of the run HQ left waiting on the same machines in the same
+    mode for the same workflow, or for none, since only the newest is of use
+    to it. Nobody's ask ends a run somebody else asked for."""
+
+    alike = [
+        run
+        for run in playbook.operations.select_related("instance").filter(
+            action=OperationRequest.Action.RUN, state=OperationRequest.State.QUEUED
+        )
+        if _same(run.input, fields["input"], "hosts", "check")
+    ]
+    if is_hq(fields["requested_actor"], fields["requested_interface"]):
+        workflow = flow.sequence if flow else ""
+        own = [
+            run.pk
+            for run in alike
+            if is_hq(run.requested_actor, run.requested_interface)
+            and (run.instance.workflow if run.instance else "") == workflow
+        ]
+        _supersede(playbook.operations.filter(pk__in=own), RUN_SUPERSEDED)
+        return None
+    if once:
+        return None
+    asker = [fields[name] for name in ASKER]
+    return next(
+        (
+            run
+            for run in alike
+            if [getattr(run, name) for name in ASKER] == asker
+            and _same(run.input, fields["input"], "revision", "parameters")
+            # One asked in no workflow is filed in an instance of its own.
+            and flow_of(run) == (Flow(flow.sequence, flow.key) if flow else own_flow(run))
+        ),
+        None,
+    )
+
+
+def _same(one: dict[str, Any], other: dict[str, Any], *names: str) -> bool:
+    return all(one.get(name) == other.get(name) for name in names)
+
+
+# The fields that say whose an operation is.
+ASKER: Final = ("requested_actor", "requested_interface", "requested_person_key")
 
 
 def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str, Any]:

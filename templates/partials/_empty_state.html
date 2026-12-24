@@ -13,5 +13,5 @@ cell, a row): quiet words in the line that holds it, never a frame.
 {% endcomment %}
 {% if inline %}{% muted %}{% if absent %}{{ absent|or_empty }}{% else %}{{ message }}{% endif %}{% if why %} {{ why }}{% endif %}{% endmuted %}{% else %}
 {% card element="div" css="empty" data_empty_state=True %}
-  <p>{% if absent %}{{ absent|or_empty }}{% else %}{{ message }}{% endif %}{% if why %} {{ why }}{% endif %}{% if remedy %} {% if remedy.url %}<a class="empty-cta" href="{{ remedy.url }}">{{ remedy.label }}{% arrow %}</a>{% else %}<span class="empty-cta">{{ remedy.label }}</span>{% endif %}{% elif action_url and action_label %} <a class="empty-cta" href="{{ action_url }}">{{ action_label }}{% arrow %}</a>{% endif %}</p>
+  <p>{% if absent %}{{ absent|or_empty }}{% else %}{{ message }}{% endif %}{% if why %} {{ why }}{% endif %}{% if remedy %} {% if remedy.url %}<a class="empty-cta"{{ remedy.url|href }}>{{ remedy.label }}{% arrow %}</a>{% else %}<span class="empty-cta">{{ remedy.label }}</span>{% endif %}{% elif action_url and action_label %} <a class="empty-cta"{{ action_url|href }}>{{ action_label }}{% arrow %}</a>{% endif %}</p>
 {% endcard %}{% endif %}

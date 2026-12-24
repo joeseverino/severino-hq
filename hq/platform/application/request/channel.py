@@ -57,6 +57,7 @@ OPAQUE_CHANNEL = Channel(
 ELSEWHERE_CHANNEL = Channel(
     "elsewhere", "Unrecognized", "This address is in none of the ranges HQ accepts.", Tone.SERIOUS
 )
+CHANNELS = (TAILNET_CHANNEL, NETWORK_CHANNEL, LOOPBACK_CHANNEL, ELSEWHERE_CHANNEL, OPAQUE_CHANNEL)
 # What HQ does with the chain a peer outside its trusted proxies forwarded.
 UNTRUSTED_FORWARDER: Final = "Not a trusted proxy, so HQ ignores the address it forwarded."
 

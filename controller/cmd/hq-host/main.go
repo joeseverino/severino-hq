@@ -62,7 +62,7 @@ var commands = []command{
 	{usage.Form{Words: "run-web", Does: "run the web container, until it stops (severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(runWeb(ctx, c))
 	}},
-	{usage.Form{Words: "controller", Does: "run one controller pass that plans and changes nothing"}, false, pass(host.Plan)},
+	{usage.Form{Words: "controller", Does: "ask every connection whether it answers, and change nothing"}, false, pass(host.Probe)},
 	{usage.Form{Words: "controller --apply", Does: "run one controller pass that applies what is queued and sweeps"}, false, pass(host.Apply)},
 	{usage.Form{Words: "controller --glance", Does: "read only the dashboard panels HQ waits on"}, false, pass(host.Glance)},
 	{usage.Form{Words: "controller --events", Does: "hold the inbound-events socket until stopped"}, false, pass(host.Listen)},
@@ -267,8 +267,7 @@ func signer(verb string) func(context.Context, call, []string) int {
 			fmt.Fprintf(c.stderr, "hq-host sign: %v\n", err)
 			return 1
 		}
-		carrier, _ := c.stdin.(*os.File)
-		return sign.Main(verb, sign.Client(values[0]), carrier, c.stdout, c.stderr, &sign.Signer{
+		return sign.Main(verb, sign.Client(values[0]), c.stdin, c.stdout, c.stderr, &sign.Signer{
 			Config: config.Signer,
 			Keys:   host.SignKeyDir,
 			Device: host.TPMDevice,
@@ -381,6 +380,13 @@ func machine(stdout io.Writer) *host.Machine {
 const cosign = "/usr/local/lib/severino-hq-verifier/cosign"
 
 func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
+	config, err := hostConfiguration(stderr)
+	// One that cannot be read chooses no holder for the pass's key, which the
+	// container refuses rather than keep a key file.
+	key := host.ClientKey{}
+	if err == nil {
+		key = host.ClientKeyOf(config, host.SignControllerDir)
+	}
 	return &host.Controller{
 		Machine:        machine(stdout),
 		SecretDir:      hostcore.SecretDir,
@@ -392,8 +398,8 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		UnitSocket:     host.UnitSocket,
 		LocalEvents:    host.LocalEventsSocket,
 		LocalKeys:      host.LocalEventsKeys,
-		ClientKey:      clientKey(host.SignControllerDir, stderr),
-		Grants:         hostGrants(stderr),
+		ClientKey:      key,
+		Grants:         host.Grants(config),
 		DependencyRun:  host.DependencyRunFile,
 		MountTable:     hostcore.MountTable,
 		Statfs:         hostcore.Statfs,
@@ -407,42 +413,25 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 	}
 }
 
-// hostGrants is HQ's own grants and those the host's configuration adds.
-func hostGrants(stderr io.Writer) []host.Grant {
-	return host.Grants(hostConfiguration(stderr))
-}
-
 // hostConfiguration is the host's own configuration, for what a pass adds
 // from it. One that cannot be read adds nothing, and says why.
-func hostConfiguration(stderr io.Writer) host.Config {
+func hostConfiguration(stderr io.Writer) (host.Config, error) {
 	config, err := host.LoadConfig(host.ConfigFile)
 	if err != nil {
 		fmt.Fprintf(stderr, "The host's own configuration was not read: %v\n", err)
 	}
-	return config
-}
-
-// clientKey is what the host's configuration chooses to hold the key whose
-// signer socket is in dir. One that cannot be read chooses nothing, which
-// the container refuses rather than keep a key file.
-func clientKey(dir string, stderr io.Writer) host.ClientKey {
-	config, err := host.LoadConfig(host.ConfigFile)
-	if err != nil {
-		fmt.Fprintf(stderr, "The host's own configuration was not read: %v\n", err)
-		return host.ClientKey{}
-	}
-	return host.ClientKeyOf(config, dir)
+	return config, err
 }
 
 func automation(stdout, stderr io.Writer) *host.Automation {
-	config := hostConfiguration(stderr)
+	config, _ := hostConfiguration(stderr)
 	id, _ := os.Hostname()
 	return &host.Automation{
 		Machine:     machine(stdout),
 		Source:      host.Source(host.BuildSource),
 		SecretDir:   hostcore.SecretDir,
 		Journal:     host.AutomationState,
-		Mounts:      func() ([]byte, error) { return os.ReadFile(hostcore.MountTable) },
+		NoExec:      hostcore.NoExec,
 		Project:     config.Automation,
 		Grants:      config.Grants,
 		ID:          id,

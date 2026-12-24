@@ -19,9 +19,9 @@
 # it declares and the rest of what HQ stores, and IMAGE's release phase
 # migrates it and loads every stored value through its shapes (`manage.py
 # stored_json`), so a shape that tightens refuses here what it would refuse on
-# a host. A release that seeds a scaled estate also seeds the database the web
-# serves (`manage.py seed scale`, hq/platform/core/bench.py), which IMAGE's
-# release phase migrates and its web loads the same way. Restored from
+# a host. That release also seeds the database the web serves (`manage.py seed
+# scale`, hq/platform/core/bench.py), which IMAGE's release phase migrates and
+# its web loads the same way. Restored from
 # UPGRADE_ESTATE (a registry repository), where a copy at UPGRADE_SCALE times
 # the bench's counts is kept for UPGRADE_FROM's image, it says how long the
 # release phase and the start took, failing on neither. Where none is kept, the
@@ -92,48 +92,39 @@ if [ -n "${UPGRADE_FROM:-}" ]; then
   volume=$data
 
   scale="${UPGRADE_SCALE:?UPGRADE_SCALE says how many times the bench counts to seed}"
-  host_run release "$UPGRADE_FROM" python manage.py seed --help
-  case "$(docker "${run[@]}" 2>/dev/null)" in
-    *--scale*)
-      # The kept copy, by the release's image ID, which names the same image
-      # by any tag or digest it was pulled by.
-      release_id=$(docker image inspect --format '{{.Id}}' "$UPGRADE_FROM")
-      estate="${UPGRADE_ESTATE:?UPGRADE_ESTATE names the registry repository the seeded databases are kept in}:${release_id/:/-}-x$scale"
-      # The volume's files as tar writes and reads them, by the release's own
-      # tar, as root so each keeps its owner.
-      mkdir "$scratch/estate"
-      volume_tar() {
-        docker run --rm --network none --user 0 --entrypoint tar \
-          --mount "type=volume,source=$data,target=/data" --mount "type=bind,source=$scratch/estate,target=/estate" \
-          "$UPGRADE_FROM" "$@"
-      }
-      if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
-        started=$SECONDS
-        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
-        docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-        volume_tar -cpf /estate/estate.tar -C /data .
-        printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
-        docker push --quiet "$estate" >/dev/null
-        echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, kept for each release after it to drill on: $estate"
-        exit 0
-      elif docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
-        docker create --name "$name-estate" "$estate" none >/dev/null
-        docker cp "$name-estate:/estate.tar" "$scratch/estate/estate.tar"
-        docker rm "$name-estate" >/dev/null
-        volume_tar -xpf /estate/estate.tar -C /data
-        echo "$UPGRADE_FROM's database at ${scale}x the bench's counts, as it seeded it once: $estate"
-      else
-        # The scale the bench's own tests seed at, which takes seconds.
-        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale 0.05
-        docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-        untimed="no timing was taken, since no database at ${scale}x the bench's counts is kept for $UPGRADE_FROM at $estate"
-      fi
-      ;;
-    *)
-      echo "$UPGRADE_FROM seeds no scaled estate, so its example estate alone is drilled."
-      scale=""
-      ;;
-  esac
+  # The kept copy, by the release's image ID, which names the same image
+  # by any tag or digest it was pulled by.
+  release_id=$(docker image inspect --format '{{.Id}}' "$UPGRADE_FROM")
+  estate="${UPGRADE_ESTATE:?UPGRADE_ESTATE names the registry repository the seeded databases are kept in}:${release_id/:/-}-x$scale"
+  # The volume's files as tar writes and reads them, by the release's own
+  # tar, as root so each keeps its owner.
+  mkdir "$scratch/estate"
+  volume_tar() {
+    docker run --rm --network none --user 0 --entrypoint tar \
+      --mount "type=volume,source=$data,target=/data" --mount "type=bind,source=$scratch/estate,target=/estate" \
+      "$UPGRADE_FROM" "$@"
+  }
+  if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
+    started=$SECONDS
+    host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+    docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+    volume_tar -cpf /estate/estate.tar -C /data .
+    printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
+    docker push --quiet "$estate" >/dev/null
+    echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, kept for each release after it to drill on: $estate"
+    exit 0
+  elif docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
+    docker create --name "$name-estate" "$estate" none >/dev/null
+    docker cp "$name-estate:/estate.tar" "$scratch/estate/estate.tar"
+    docker rm "$name-estate" >/dev/null
+    volume_tar -xpf /estate/estate.tar -C /data
+    echo "$UPGRADE_FROM's database at ${scale}x the bench's counts, as it seeded it once: $estate"
+  else
+    # The scale the bench's own tests seed at, which takes seconds.
+    host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale 0.05
+    docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+    untimed="no timing was taken, since no database at ${scale}x the bench's counts is kept for $UPGRADE_FROM at $estate"
+  fi
 fi
 
 # As a host starts it: the release phase migrates in a container of its own,
@@ -164,10 +155,6 @@ docker logs "$name" >"$log" 2>&1
 
 if [ -z "${UPGRADE_FROM:-}" ]; then
   echo "the image came up healthy in ${healthy}s"
-  exit 0
-fi
-if [ -z "$scale" ]; then
-  echo "The upgrade from $UPGRADE_FROM loaded every value its example estate stored, and came up healthy in ${healthy}s."
   exit 0
 fi
 docker exec "$name" python manage.py stored_json ||

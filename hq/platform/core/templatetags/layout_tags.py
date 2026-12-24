@@ -67,7 +67,7 @@ LAYOUT = Part(
 
     A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
 
-    Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
+    A layout's gap separates its members, and a
     member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
     the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
     the parts that lay out something else inside themselves. A layout with nothing in it draws nothing.

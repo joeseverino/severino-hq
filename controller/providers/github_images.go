@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -73,8 +72,7 @@ var errPrivateImage = &ProviderError{
 // asRegistryRefusal is the registry's denial said as errPrivateImage, which
 // a permission refusal would otherwise send a person to grant.
 func asRegistryRefusal(err error) error {
-	answered, _ := errors.AsType[*ProviderError](err)
-	if answered != nil && (answered.HTTPStatus == http.StatusUnauthorized || answered.HTTPStatus == http.StatusForbidden) {
+	if code := httpStatus(err); code == http.StatusUnauthorized || code == http.StatusForbidden {
 		return errPrivateImage
 	}
 	return err

@@ -22,7 +22,6 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
-lazy from django.db import transaction
 
 from hq.platform.core.tests.browser.answers import answered, sent
 from hq.platform.core.tests.browser.estate_pages import (
@@ -40,6 +39,7 @@ from tools.browser.widths import PALETTE_AT, PHONE_SCREEN, SCRIPTED, WIDE, viewp
 lazy from hq.platform.core import seeds
 lazy from hq.platform.core.example_estate import REQUEST
 lazy from hq.platform.core.example_estate.testing import as_production, sign_in
+lazy from hq.platform.core.testing import thrown_away
 
 # WebKit reads a page as the sweeps read one once its script has run
 # (`SCRIPTED`), as HQ is read in Safari; another engine is a second opinion
@@ -246,7 +246,7 @@ class ExampleEstateControlTests(BrowserGate):
     def render(cls):
         cls.default_sort, cls.word = {}, {}
         answers = {}
-        with transaction.atomic(), as_production(), seeds.built("showcase") as owner:
+        with thrown_away(), as_production(), seeds.built("showcase") as owner:
             client = Client()
             sign_in(client, owner)
 
@@ -270,7 +270,6 @@ class ExampleEstateControlTests(BrowserGate):
                     ask(f"{queue}?{name}={value}")
             for address in _RAISED_BY.findall(ask(queue)):
                 ask(unescape(address))
-            transaction.set_rollback(True)
         return answers
 
     @classmethod

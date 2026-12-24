@@ -13,7 +13,7 @@ internet, a lookup of the address it crosses from.
     <div class="conn-peer">
       <span class="eyebrow">You</span>
       {% if connection.peer_label and connection.machine_url %}
-        <a class="conn-peer-name" href="{{ connection.machine_url }}">{{ connection.peer_label }}</a>
+        <a class="conn-peer-name"{{ connection.machine_url|href }}>{{ connection.peer_label }}</a>
       {% elif connection.peer_label %}
         <strong>{{ connection.peer_label }}</strong>
       {% endif %}
@@ -28,13 +28,13 @@ internet, a lookup of the address it crosses from.
       <p class="conn-headline">{% status connection.channel.label tone=connection.tone dot=True ink="context" %}</p>
       <span class="conn-link-line" aria-hidden="true"></span>
       <p class="conn-sub">This request: {{ connection.request_line }}</p>
-      {% if posture %}<p class="conn-sub"><a href="{% url 'connection' %}#posture-heading">{% if posture.enforced %}{% include "partials/_icon.html" with name="lock" %} Advanced HQ posture{% else %}HQ's standard{% endif %}</a>{% dot %}{{ posture.count_line }}</p>
+      {% if posture %}{% url 'connection' as connection_url %}<p class="conn-sub"><a{{ connection_url|add:"#posture-heading"|href }}>{% if posture.enforced %}{% include "partials/_icon.html" with name="lock" %} Advanced HQ posture{% else %}HQ's standard{% endif %}</a>{% dot %}{{ posture.count_line }}</p>
       {% endif %}
     </div>
     <div class="conn-peer">
       <span class="eyebrow">HQ</span>
       {% if connection.serves_url %}
-        <a class="conn-peer-name" href="{{ connection.serves_url }}">{{ connection.serves_name|default:connection.host }}</a>
+        <a class="conn-peer-name"{{ connection.serves_url|href }}>{{ connection.serves_name|default:connection.host }}</a>
       {% else %}
         <strong>{{ connection.serves_name|default:connection.host }}</strong>
       {% endif %}

@@ -75,8 +75,7 @@ switches and theme they set, and the places and verbs of their session.
     shape depending on where you are sitting.
     {% endcomment %}
     <div class="menu-places">
-      <a class="menu-item menu-item-split"
-         href="{% url 'connection' %}"
+      {% url 'connection' as connection_url %}<a class="menu-item menu-item-split"{{ connection_url|href }}
          data-modal-open="connection">
         <span>Connection</span>
         <span class="menu-item-status">{% status CONNECTION_CHANNEL.label tone=CONNECTION_CHANNEL.tone dot=True ink="context" css="menu-item-note" %}</span>

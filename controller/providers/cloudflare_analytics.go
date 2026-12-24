@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -73,6 +72,9 @@ const analyticsVitalsAlias = "vitals"
 // Cloudflare publishes no description of this API to take it from.
 const maxQueryDays = 93
 
+// analyticsQueried is what an analytics refusal says was asked.
+const analyticsQueried = "the analytics query"
+
 // analyticsGroup is one row of an adaptive-groups answer.
 type analyticsGroup struct {
 	Count int            `json:"count"`
@@ -96,7 +98,7 @@ type analyticsAnswer struct {
 // cloudflareGraphQL answers 200 with an errors array rather than a status, so a
 // failed query must not read as a site nobody visited.
 func (r *Registry) cloudflareGraphQL(ctx context.Context, query string, variables any, ref string) (json.RawMessage, error) {
-	held, raw, err := r.cloudflareAnalyticsPost(ctx, ref, "graphql", nil, struct {
+	raw, err := r.cloudflareAnalyticsPost(ctx, ref, "graphql", nil, struct {
 		Query     string `json:"query"`
 		Variables any    `json:"variables"`
 	}{query, variables}, cloudflareErrors)
@@ -111,8 +113,7 @@ func (r *Registry) cloudflareGraphQL(ctx context.Context, query string, variable
 		return nil, err
 	}
 	if len(payload.Errors) > 0 {
-		message := payload.Errors[0].Message
-		return nil, r.cloudflareRefused(held, "cloudflare analytics rejected the query", message, 0, nil)
+		return nil, r.cloudflareRefused(ctx, runtime.ConnectionProviderCloudflareAPI, ref, analyticsQueried, cloudflareErrors(raw), &ProviderError{})
 	}
 	return payload.Data, nil
 }
@@ -137,9 +138,7 @@ func (c *engineCount) UnmarshalJSON(data []byte) error {
 // in Cloudflare's spec): the query is the plain-text body, its FORMAT JSON
 // answer an object whose data holds the rows, and a refusal plain text.
 func (r *Registry) cloudflareSQL(ctx context.Context, account, query, ref string) (json.RawMessage, error) {
-	_, raw, err := r.cloudflareAnalyticsPost(ctx, ref, "accounts/"+url.PathEscape(account)+"/analytics_engine/sql", map[string]string{"Content-Type": "text/plain"}, query, func(body []byte) string {
-		return cmp.Or(strings.TrimSpace(string(body)), "no reason given")
-	})
+	raw, err := r.cloudflareAnalyticsPost(ctx, ref, "accounts/"+url.PathEscape(account)+"/analytics_engine/sql", map[string]string{"Content-Type": "text/plain"}, query, textSaid)
 	if err != nil {
 		return nil, err
 	}
@@ -151,31 +150,17 @@ func (r *Registry) cloudflareSQL(ctx context.Context, account, query, ref string
 
 // cloudflareAnalyticsPost is one POST to an analytics API of the account
 // credential, a refusal classified by its status and the words `reason`
-// reads from its body. It answers the credential's ref and the body.
-func (r *Registry) cloudflareAnalyticsPost(ctx context.Context, ref, path string, headers map[string]string, payload any, reason func([]byte) string) (string, json.RawMessage, error) {
-	held, base, doer := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, ref)
+// reads from its body. Each only asks, so it is marked as a read.
+func (r *Registry) cloudflareAnalyticsPost(ctx context.Context, ref, path string, headers map[string]string, payload any, reason func([]byte) string) (json.RawMessage, error) {
+	_, base, doer := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, ref)
 	if doer.err != nil {
-		return held, nil, doer.err
-	}
-	if err := r.cloudflareBreaker(held); err != nil {
-		return held, nil, err
+		return nil, doer.err
 	}
 	delete(doer.headers, "Accept")
 	maps.Copy(doer.headers, headers)
-	raw, err := r.HTTP.Request(ctx, base+path, "POST", doer.headers, payload)
-	if err != nil {
-		var answered *ProviderError
-		if errors.As(err, &answered) && answered.HTTPStatus != 0 {
-			return held, nil, r.cloudflareRefused(held, fmt.Sprintf("cloudflare analytics refused the query (HTTP %d)", answered.HTTPStatus), reason(answered.Body), answered.HTTPStatus, func() bool {
-				return r.cloudflareVerified(ctx, runtime.ConnectionProviderCloudflareAPI, ref)
-			})
-		}
-		return held, nil, fmt.Errorf("cloudflare analytics: %w", err)
-	}
-	if !present(raw) {
-		return held, nil, &ProviderError{Message: "cloudflare analytics answered with no body"}
-	}
-	return held, raw, nil
+	doer.headers[runtime.OnlyReads] = ""
+	answer, err := r.cloudflareExchange(ctx, runtime.ConnectionProviderCloudflareAPI, ref, analyticsQueried, reason, base+path, "POST", doer.headers, payload)
+	return answer.Body, err
 }
 
 // cloudflareAnalyticsAccount is the one account this credential reads,
@@ -189,7 +174,7 @@ func (r *Registry) cloudflareAnalyticsAccount(ctx context.Context, ref string) (
 		return "", err
 	}
 	if len(accounts) != 1 || accounts[0].ID == "" {
-		return "", &ProviderError{Message: fmt.Sprintf("the cloudflare credential sees %d accounts; it has to see one", len(accounts))}
+		return "", &ProviderError{Message: fmt.Sprintf("the Cloudflare credential sees %d accounts; it has to see one", len(accounts))}
 	}
 	return accounts[0].ID, nil
 }
@@ -330,7 +315,7 @@ func (r *Registry) analyticsSiteReading(ctx context.Context, site CloudflareAnal
 		}
 	}
 	if len(answer.Viewer.Accounts) != 1 {
-		return runtime.AnalyticsSiteReading{}, &ProviderError{Message: "cloudflare analytics returned no matching account"}
+		return runtime.AnalyticsSiteReading{}, &ProviderError{Message: "Cloudflare analytics returned no matching account"}
 	}
 	account := answer.Viewer.Accounts[0]
 	return runtime.AnalyticsSiteReading{

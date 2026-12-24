@@ -313,9 +313,8 @@ reference, not a client:
 and the policy to the bundle (every option and variable is one the bundle
 reads, every sample target it ships is hidden but curl, every style it writes
 admitted). The viewer is the vendor's, so the browser gate opens none of it:
-`mise run dev:look api/docs` shows it drawn, `--open` with each tag opened. The
-document it draws is held by `lint:drift-api-document`, `lint:openapi` and the
-API's own tests. After replacing the bundle, `test_reference.py` says what moved.
+`mise run dev:look api/docs` shows it drawn. The document it draws is
+held by `lint:drift-api-document`, `lint:openapi` and the API's own tests. After replacing the bundle, `test_reference.py` says what moved.
 
 ### Descriptions
 
@@ -444,9 +443,13 @@ an image it has not read, and no caller triggers it.
 `connections` returns the estate half of the connections page. How the
 request being answered reached HQ (network admission, transport, proxy
 identity and the caller's first hop) is Your connection's, which
-`request.path` reads. A read has no such request, so its `request` is null.
-Everything else is the same object the page renders, and a parity test holds
-the two equal.
+`request.path` reads.
+
+What another read holds, `hq`, `connections` and `request.path` leave to it:
+`hq` names its container and its commit, which `containers` and `releases`
+read whole, and counts its readings, which `readings` lists. HQ's own path is
+the `service.paths` read of its hostname. What a service with no connection
+would read is its `credentials` record.
 
 Every list and detail read takes `fields`, a field mask in the AIP-161
 convention: `?fields=observed_at,items.waiting` over HTTP, a list of paths to
@@ -575,12 +578,12 @@ those changes through `POST /api/v2/capabilities/<name>/`, with the normal
 schema, authorization, audit and idempotency requirements.
 
 The same endpoint is also HQ's impact engine, "what depends on this" and "what
-this reaches" for any client, from the one graph:
+this depends on" for any client, from the one graph:
 
 | Parameter | Does |
 |---|---|
 | `focus=<node-id>` | selects a bounded neighborhood; a node the projection does not hold is a 400 `invalid_input` |
-| `direction=inbound\|outbound\|both` | chooses which way to follow declared edges |
+| `direction=inbound\|outbound\|both` | `inbound` to what stops when the focus does, `outbound` to what the focus stops without, `both` along every edge |
 | `depth=1..5` | limits traversal; another direction or depth is a 400 `invalid_input` naming the choices |
 
 An integer parameter here (`depth`, and the findings' `limit`) is ASCII digits,

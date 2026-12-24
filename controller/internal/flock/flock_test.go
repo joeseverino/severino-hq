@@ -1,4 +1,4 @@
-package host
+package flock
 
 import (
 	"context"
@@ -16,8 +16,8 @@ func TestALockAnotherAccountCouldReachIsRefused(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
-	elsewhere := filepath.Join(t.TempDir(), "created")
-	if err := os.Symlink(elsewhere, filepath.Join(dir, "planted.lock")); err != nil {
+	elsewhere := filepath.Join(dir, "created")
+	if err := os.Symlink("created", filepath.Join(dir, "planted.lock")); err != nil {
 		t.Fatal(err)
 	}
 	for name, take := range map[string]func(context.Context) (func(), error){
@@ -38,7 +38,9 @@ func TestALockAnotherAccountCouldReachIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	swapped := filepath.Join(open, "swapped.lock")
-	put(t, swapped, "")
+	if err := os.WriteFile(swapped, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if release, err := (Lock{Path: swapped}).Exclusive(ctx); err == nil {
 		release()
 		t.Error("a lock in a directory others can write was taken")
@@ -56,7 +58,7 @@ func TestATakeThatRunsOutNamesTheLock(t *testing.T) {
 	}
 	defer release()
 	_, err = Lock{Path: path}.Exclusive(ctx)
-	if held := (LockHeld{}); !errors.As(err, &held) || !strings.Contains(err.Error(), path) {
+	if held := (Held{}); !errors.As(err, &held) || !strings.Contains(err.Error(), path) {
 		t.Fatalf("an exclusive take under a shared holder answered %v", err)
 	}
 	if again, err := (Lock{Path: path}).Shared(ctx); err != nil {

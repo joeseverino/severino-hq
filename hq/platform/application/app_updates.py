@@ -487,7 +487,7 @@ class Approval:
     # Held because a machine it runs on refuses the login its run plays as:
     # that machine's finding's step.
     login: bool = False
-    # The run in its way, where one holds it back.
+    # The run that shows why, where one holds it back (its checks).
     run: ActionLink | None = None
     # Held by what waits on someone outside (a fixed image), so nothing is
     # anyone's here until its pull request's head moves: no finding raises it.
@@ -732,7 +732,7 @@ def _standing(item: Container, stands: Placed) -> UpdateState:
                 {"repository": update.repository, "number": str(update.number), "head_sha": update.head},
                 way,
             ),
-            approval_of(update, row),
+            approval_of(update),
             update=update,
             plan=plan,
             target=pin.after.tag if pin else "",
@@ -764,7 +764,7 @@ def _standing(item: Container, stands: Placed) -> UpdateState:
             ended(f"Merged in {managed.repository}, not applied"),
             way,
             UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}, way),
-            apply_of(managed.repository, head, merged_of(managed.repository, managed.app), row),
+            apply_of(managed.repository, head, merged_of(managed.repository, managed.app)),
             managed=managed,
             plan=plan,
             target=pinned.tag if pinned else "",
@@ -914,7 +914,19 @@ def of_app(repository: str, app: str) -> tuple[Container, ...]:
 def merged_of(repository: str, app: str) -> tuple[Container, ...]:
     """The containers of ``app`` that run a pin before the one its repository's default branch holds."""
 
-    return tuple(item for item in of_app(repository, app) if _behind(item, repositories()[repository], app))
+    return merged_apps(repository).get(app, ())
+
+
+@projected
+def merged_apps(repository: str) -> dict[str, tuple[Container, ...]]:
+    """The containers that run a pin before the one ``repository``'s default branch holds, by their app."""
+
+    found: dict[str, tuple[Container, ...]] = {}
+    for item in running_containers():
+        managed = managed_by(item)
+        if managed and managed.repository == repository and _behind(item, repositories()[repository], managed.app):
+            found[managed.app] = (*found.get(managed.app, ()), item)
+    return found
 
 
 def _behind(item: Container, repository: Repository, app: str) -> bool:

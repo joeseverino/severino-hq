@@ -114,7 +114,24 @@ def on_host(claim: str = "") -> tuple[str, str]:
 
 
 FAILED = on_host(f"{SERVICE} failed")
-READ_RUN = Do("Read the run's log on the machine, then reset its failure.", label="Read run log")
+READ_RUN = Do("Read the run's log on the machine, then clear its failure.", label="Read run log")
+CLEAR = "infrastructure.resource.reset_failed"
+START = "infrastructure.resource.start"
+READ_JOB = Do("Read the job's log on the machine, then fix what stops it.", label="Read job log")
+
+
+def cleared(machine: str) -> tuple[ByHand, ...]:
+    """The failure of ``PULL``'s run cleared by hand, as no declaration of it lets HQ."""
+
+    return ByHand.on(machine, "Clear failure", f"systemctl reset-failed {PULL}", Why.NOT_GRANTED)
+
+
+def declared(unit: str, *records: dict, raises: tuple[Says, ...]) -> Example:
+    """``records`` read while HQ declares ``unit``, so it runs its verbs."""
+
+    return Example(readings={KIND: records}, given=lambda: declare("example-unit", KIND, {"unit": unit}), raises=raises)
+
+
 STALLED = on_host(f"{TIMER} is not starting its job")
 LOOPING = on_host("“Example upload” keeps restarting")
 UNREAD = on_host()
@@ -147,6 +164,14 @@ NONE = units()
 # Due an hour after it was read, and read a day ago: on time when systemd was asked.
 READ_A_DAY_AGO = units(service(read_at=ago(days=1)), timer(read_at=ago(days=1), next_elapse_at=ago(hours=23)))
 QUIET = (RUNNING, ACTIVE, NONE, READ_A_DAY_AGO)
+
+
+def off(activates: str) -> dict:
+    """The timer that starts ``activates``, switched off on the machine."""
+
+    return timer(activates=activates, file_state="disabled", active="inactive", sub="dead")
+
+
 # A mount a deploy never started, and a job of HQ's that requires it failed.
 SHORT_DEPLOY = raising(
     failed(requires=["run-example.mount"]),
@@ -223,10 +248,10 @@ EXAMPLES = (
             ),
             # A record the schema refused leaves the units that were read judged.
             raising(failed(), error="1 record did not match the reading's schema", raises=(FAILED,)),
-            # A renderer that says why it failed is its own finding, so its unit is left out.
+            # A renderer that says why it failed is what its unit's failure follows from.
             Example(
                 readings={KIND: (failed(SECRETS), failed()), RENDERED: (read(outcome="failed", failure="host"),)},
-                raises=(FAILED,),
+                raises=(FAILED, on_host(f"{SECRETS} failed")),
             ),
             # Where a deploy left a unit it requires not set up, it is that unit's item.
             Example(readings=SHORT_DEPLOY.readings, raises=(FAILED,)),
@@ -261,12 +286,22 @@ EXAMPLES = (
                     Raised(
                         on_host(f"{PULL_SAID} failed"),
                         severity=Tone.ATTENTION,
-                        steps=(READ_RUN,),
+                        steps=(READ_RUN, *cleared("example-controller")),
                         evidence=(
                             ("Job", PULL),
                             ("How it ended", "exit-code, status 3"),
                             ("Failed", "30\N{NO-BREAK SPACE}minutes ago"),
                         ),
+                    ),
+                ),
+            ),
+            # One HQ declares has its failure cleared by a press.
+            declared(
+                PULL,
+                failed(PULL, foreign=True),
+                raises=(
+                    Raised(
+                        on_host(f"{PULL_SAID} failed"), severity=Tone.ATTENTION, presses=(CLEAR,), steps=(READ_RUN,)
                     ),
                 ),
             ),
@@ -288,7 +323,14 @@ EXAMPLES = (
             # One run of a template there offers no restart, and is not urgent.
             on_edge(
                 health(units_failed=[PULL]),
-                raises=(Raised(on(EDGE, f"{PULL_SAID} failed"), severity=Tone.ATTENTION, gist="", steps=(READ_RUN,)),),
+                raises=(
+                    Raised(
+                        on(EDGE, f"{PULL_SAID} failed"),
+                        severity=Tone.ATTENTION,
+                        gist="",
+                        steps=(READ_RUN, *cleared(EDGE)),
+                    ),
+                ),
             ),
             on_edge(
                 health(units_failed=["example-agent-update.service", "logrotate.service"]),
@@ -311,7 +353,7 @@ EXAMPLES = (
         # systemd's own word, which the renderer's status says in its place when
         # read, and the health playbook's, which stands until the controller
         # reads the machine's units itself.
-        unread=frozenset({"host.render_status", KIND}),
+        unread=frozenset({KIND}),
     ),
     Examples(
         "unit-not-installed",
@@ -416,15 +458,26 @@ EXAMPLES = (
     Examples(
         "timer-stalled",
         fires=(
-            raising(service(), timer(sub="elapsed", next_elapse_at=""), raises=(STALLED,)),
+            declared(
+                SERVICE,
+                service(),
+                timer(sub="elapsed", next_elapse_at=""),
+                raises=(Raised(STALLED, presses=(START,), steps=(READ_JOB,)),),
+            ),
             # Behind its own next elapse when it was read.
             raising(service(), timer(next_elapse_at=ago(hours=2, minutes=1)), raises=(STALLED,)),
-            raising(service(condition="no", started_at="", ended_at=""), timer(), raises=(STALLED,)),
-            # A run that never ends.
-            raising(
+            # Neither a condition that was not met nor a run that never ends is answered by a start.
+            declared(
+                SERVICE,
+                service(condition="no", started_at="", ended_at=""),
+                timer(),
+                raises=(Raised(STALLED, steps=(READ_JOB,)),),
+            ),
+            declared(
+                SERVICE,
                 service(active="activating", sub="start", started_at=ago(hours=3)),
                 timer(sub="running", next_elapse_at=""),
-                raises=(STALLED,),
+                raises=(Raised(STALLED, steps=(READ_JOB,)),),
             ),
         ),
         quiet=(
@@ -455,10 +508,10 @@ EXAMPLES = (
         fires=(
             raising(service(), looping(), raises=(LOOPING,)),
             # One HQ ships and declares has its restart count cleared, pressed.
-            Example(
-                readings={KIND: (looping(SERVICE, foreign=False, file_state="enabled"),)},
-                given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
-                raises=(Raised(LOOPING, presses=("infrastructure.resource.reset_failed",)),),
+            declared(
+                SERVICE,
+                looping(SERVICE, foreign=False, file_state="enabled"),
+                raises=(Raised(LOOPING, presses=(CLEAR,)),),
             ),
             # Up only minutes since its last restart, it is still looping.
             raising(looping(active="active", sub="running", active_at=ago(minutes=2)), raises=(LOOPING,)),

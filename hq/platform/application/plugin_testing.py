@@ -13,7 +13,7 @@ import types
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import replace
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from functools import partial
 from typing import Any
 from unittest import TestCase, mock
@@ -43,6 +43,8 @@ lazy from .web_writes import RETRY_KEY_FIELD, new_key
 # Deliberately not a name any real extension would take. A synthetic sibling
 # that collided with a real id would silently displace it.
 SIBLING_PREFIX = "example."
+# How far either side of today a walk asks a calendar source for.
+HALF_A_YEAR = timedelta(days=183)
 
 
 def sibling(
@@ -102,7 +104,7 @@ def raising(name: str, *found: Finding) -> FindingRule:
     )
 
 
-def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None = None) -> list[str]:
+def providers_derived_again(plugin_id: str) -> list[str]:
     """Each provider of ``plugin_id`` that is not answered from what is stored,
     or whose answer is not what its kind must be.
 
@@ -111,15 +113,12 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
     a minute because it words an age as text (docs/Plugins.md#derived-reads),
     and when a page would show it as
     unreadable: a finding, card or overview the host refuses. Call it
-    with the extension's records in
-    place; ``window`` is the days calendar sources are asked for, the year
-    around today when left out.
+    with the extension's records in place. Calendar sources are asked for the
+    year around today.
     """
 
-    first, last = window or (
-        timezone.localdate() - timedelta(days=183),
-        timezone.localdate() + timedelta(days=183),
-    )
+    today = timezone.localdate()
+    first, last = today - HALF_A_YEAR, today + HALF_A_YEAR
 
     def questions() -> dict[str, Any]:
         integration = next(

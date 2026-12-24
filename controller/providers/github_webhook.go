@@ -24,7 +24,7 @@ func (r *Registry) githubWebhook(ctx context.Context) ([]runtime.GitHubWebhookRe
 	if err != nil {
 		return nil, err
 	}
-	deliveries, err := json200(r.githubAsApp(ctx, c).AppsListWebhookDeliveriesWithResponse(ctx, &githubapi.AppsListWebhookDeliveriesParams{PerPage: new(githubListPage)}))
+	deliveries, err := json200(r.githubAsApp(c).AppsListWebhookDeliveriesWithResponse(ctx, &githubapi.AppsListWebhookDeliveriesParams{PerPage: new(githubListPage)}))
 	if err != nil {
 		return nil, err
 	}

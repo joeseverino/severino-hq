@@ -42,6 +42,7 @@ def own() -> tuple[str, ...]:
 """,
     "example_rule/tests/support.py": """
 from example_rule.registry import entries
+from .host_only import host_only
 
 class WalksThem:
     def walk(self):
@@ -49,13 +50,16 @@ class WalksThem:
 
 def every():
     return [entry for entry in entries()]
+
+def as_the_examples_are():
+    return host_only()
 """,
     "example_rule/tests/host_only.py": "def host_only(): ...\n",
     "example_rule/tests/test_each.py": """
 from example_rule import registry
 from example_rule.registry import counted, entries, one, own, report
 from .host_only import host_only
-from .support import WalksThem, every
+from .support import WalksThem, as_the_examples_are, every
 
 CASES = tuple(entries())
 
@@ -82,6 +86,10 @@ class AsTheHostAlone:
     def setUp(self): self.enterContext(host_only())
     def test(self): entries()
 
+class AsTheHostAloneBySupport:
+    def setUp(self): self.enterContext(as_the_examples_are())
+    def test(self): entries()
+
 class OfOtherThings:
     def test(self): own(), one("a"), report(), counted()
 """,
@@ -103,7 +111,7 @@ class ComposedChoiceTests(SimpleTestCase):
                 self.assertTrue(composed.goes_over_a_registry(f"example_rule.tests.test_each.{name}"))
 
     def test_the_host_alone_and_what_no_extension_adds_to_are_left_to_the_test_job(self):
-        for name in ("AsTheHostAlone", "OfOtherThings"):
+        for name in ("AsTheHostAlone", "AsTheHostAloneBySupport", "OfOtherThings"):
             with self.subTest(name):
                 self.assertFalse(composed.goes_over_a_registry(f"example_rule.tests.test_each.{name}"))
 

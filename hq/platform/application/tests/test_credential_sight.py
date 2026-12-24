@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.attribution import unattributed_kinds
-from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_KINDS, LOGS_IN
+from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
 from hq.domains.control_plane.credential_reads import observer_permissions
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
@@ -38,6 +38,7 @@ from ..connections.credential_sight import (
     Sight,
     credential_sight,
     sight,
+    sight as kind_sight,
     sight_by_connection,
 )
 from ..inventory import record_inventory
@@ -98,15 +99,15 @@ class CredentialSightTests(TestCase):
                 self.assertEqual(bool(sight.remedy), stored is refused)
 
     def test_a_refused_credential_is_said_once_until_a_read_succeeds_and_names_no_permission(self):
-        said = "Cannot use the access token from location: 192.0.2.1"
+        said = ("Cloudflare refused HQ's credential", "Cannot use the access token from location: 192.0.2.1")
         kinds = [
             kind for kind, spec in OBSERVATIONS.items() if (spec.provider, spec.read_by) == (CLOUDFLARE, "controller")
         ]
-        refused = {"ok": False, "records": [], "error": said, "refusal": CREDENTIAL_REFUSAL}
+        refused = {"ok": False, "records": [], "error": said[0], "detail": said[1], "refusal": CREDENTIAL_REFUSAL}
         record_inventory({kind: dict(refused) for kind in kinds})
 
         (provider,) = [each for each in credential_sight() if each.provider == CLOUDFLARE]
-        self.assertEqual(provider.credential_refusal, said)
+        self.assertEqual((provider.credential_refusal, provider.credential_refusal_detail), said)
         readings = [sight for sight in provider.sights if sight.kind in kinds]
         self.assertEqual({(each.state, each.remedy, each.error) for each in readings}, {(REFUSED, "", "")})
 
@@ -114,15 +115,14 @@ class CredentialSightTests(TestCase):
         self.assertEqual(ProviderInventory.objects.get(kind=kinds[0]).refusal, "")
 
     def test_each_connection_counts_only_what_was_read_through_it(self):
-        self.assertEqual(sight_by_connection(), ({}, ()))
+        self.assertEqual(sight_by_connection(), {})
         connection("ssh", "edge")
         connection("ssh", "shared-host")
         store("host.perimeter", {"record": "perimeter", "connection_ref": "edge"})
         store("caddy.route", *[{"connection_ref": "edge", "domain": f"{n}.example.com"} for n in "abc"])
 
-        connected, unconnected = sight_by_connection()
+        connected = sight_by_connection()
 
-        self.assertEqual({provider.provider for provider in unconnected}, set(CONNECTION_CREDENTIALS) - {"ssh"})
         counted = {
             ref: {sight.kind: sight.records for sight in found.sights if sight.records}
             for ref, found in connected.items()
@@ -131,7 +131,7 @@ class CredentialSightTests(TestCase):
 
         # A failed read is said on every connection it could be.
         ProviderInventory.objects.filter(kind="host.perimeter").update(reachable=False, error="exit 255")
-        connected, _ = sight_by_connection()
+        connected = sight_by_connection()
         states = {ref: {each.kind: each.state for each in found.sights} for ref, found in connected.items()}
         self.assertEqual([states[ref]["host.perimeter"] for ref in ("edge", "shared-host")], [UNREADABLE] * 2)
 
@@ -148,7 +148,7 @@ class CredentialSightTests(TestCase):
             sizes=(1, 3),
             arrange=arrange,
             draw=lambda _count: sight_by_connection(),
-            rows=lambda found: len(found[0]),
+            rows=len,
         )
 
     def test_a_reading_no_adopted_playbook_takes_points_at_the_waiting_scan_that_would(self):
@@ -170,6 +170,8 @@ class CredentialSightTests(TestCase):
             (line,) = row.cells[0].lines
             self.assertIn(short_commit(waiting.revision), line.text)
             self.assertEqual(line.url, entry_url(waiting))
+            # Never stated, it is owed no reading until that scan is adopted, so it counts as none missed.
+            self.assertEqual(kind_sight(HEALTH_KIND, "", "", None).state, NOT_CONNECTED)
 
     def test_the_connections_page_offers_the_command_that_mints_a_refused_credential_and_no_secret(self):
         secret = "sekret-value-that-must-not-appear"
@@ -256,7 +258,6 @@ class PartReasonTests(SimpleTestCase):
         refusals = (
             *((part, upgrade, repository) for repository in ("app", "site") for part in (scanning, rules)),
             (rules, "GitHub timed out", "app"),
-            (scanning, "the service answered 404", "web"),
         )
         parts = tuple(
             RefusedPart(kind="example", part=part, refusal="", reason=reason, scope=f"example/{repository}")
@@ -270,7 +271,6 @@ class PartReasonTests(SimpleTestCase):
             (
                 f"Code scanning alerts, Branch rules not read on app, site: {upgrade.rstrip('.')}",
                 "Branch rules not read on app: GitHub timed out",
-                "Code scanning alerts not read on web: hidden from HQ's connection",
             ),
         )
 

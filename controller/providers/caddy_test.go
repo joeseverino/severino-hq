@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
-	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -56,31 +55,27 @@ func TestCaddyRouteCertificates(t *testing.T) {
 		return string(leaf)
 	}
 	exact, wildcard, wildcardSooner := leaf(soon, "app.example.com"), leaf(later, "*.example.com"), leaf(soon, "*.example.com")
-	exits := func(code int) string { return fmt.Sprintf(`{"$status":%d,"$body":"refused"}`, code) }
 	for _, test := range []struct {
 		name string
-		// config is what the edge serves; all and one are what its certificates
-		// and certificate operations answer, "-" where the case must not ask.
-		config, all, one string
+		// config is what the edge serves, and leaves what it answers for its
+		// certificates, "-" where the case must not ask.
+		config, leaves string
 		// expires is when the last route's certificate ends, unread why it has none.
 		expires, unread string
 	}{
-		{"an edge loading no file is not asked", caddyLoading(0, "app.example.com"), "-", "-", "", caddyManagesCertificate},
-		{"the host's own name over a wildcard valid longer", caddyLoading(2, "app.example.com"), wildcard + exact, "-", stamp(soon), ""},
-		{"of two covering alike, the one valid longest", caddyLoading(2, "api.example.com"), wildcard + wildcardSooner, "-", stamp(later), ""},
-		{"a wildcard covers one label only", caddyLoading(1, "a.b.example.com"), wildcard, "-", "", caddyManagesCertificate},
-		{"an older target answers certificate", caddyLoading(1, "app.example.com"), exits(127), exact, stamp(soon), ""},
-		{"a target that answers with none must be redeployed", caddyLoading(1, "app.example.com"), "", "-", "", caddyNoCertificateOperation},
-		{"a target that could not be asked says why", caddyLoading(1, "app.example.com"), exits(255), exits(255), "", "its certificates were not read: SSH certificates for edge: exit 255: refused"},
-		{"one of two reported names the other unread", caddyLoading(2, "app.example.com", "other.example.org"), exits(127), exact, "", "the edge loads 2 certificates from files and its target reports 1; " + edge.Redeploy},
-		{"a certificate that does not parse", caddyLoading(1, "app.example.com"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "-", "", "its certificate did not parse"},
+		{"an edge loading no file is not asked", caddyLoading(0, "app.example.com"), "-", "", caddyManagesCertificate},
+		{"the host's own name over a wildcard valid longer", caddyLoading(2, "app.example.com"), wildcard + exact, stamp(soon), ""},
+		{"of two covering alike, the one valid longest", caddyLoading(2, "api.example.com"), wildcard + wildcardSooner, stamp(later), ""},
+		{"a wildcard covers one label only", caddyLoading(1, "a.b.example.com"), wildcard, "", caddyManagesCertificate},
+		{"a target that answers with none", caddyLoading(1, "app.example.com"), "", "", "the edge loads 1 certificates from files and its target reports 0"},
+		{"a target that could not be asked says why", caddyLoading(1, "app.example.com"), `{"$status":255,"$body":"refused"}`, "", "its certificates were not read: SSH certificates for edge: exit 255: refused"},
+		{"one of two reported names the other unread", caddyLoading(2, "app.example.com", "other.example.org"), exact, "", "the edge loads 2 certificates from files and its target reports 1"},
+		{"a certificate that does not parse", caddyLoading(1, "app.example.com"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "", "its certificate did not parse"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			e := newEstate(t, replies{"ssh edge routes": []byte(test.config)})
-			for operation, said := range map[string]string{"ssh edge certificates": test.all, "ssh edge certificate": test.one} {
-				if e.answers[operation] = []byte(said); said == "-" {
-					delete(e.answers, operation)
-				}
+			e := newEstate(t, replies{"ssh edge routes": []byte(test.config), "ssh edge certificates": []byte(test.leaves)})
+			if test.leaves == "-" {
+				delete(e.answers, "ssh edge certificates")
 			}
 			routes, err := e.controller().caddyRoutes(t.Context())
 			if err != nil || len(routes) == 0 {

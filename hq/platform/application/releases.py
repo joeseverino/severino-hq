@@ -21,12 +21,14 @@ from hq.platform.core.models import ReleaseSnapshot, ServerError
 
 from . import deploy_outcomes, release_pages, release_timeline
 from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
+from .answers.page import ResourceCollection
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .labels import short_commit
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
+from .records.saves import row
 from .release_measures import MEASURES, Testbed, totals
 from .release_snapshots import KeptRelease, loaded
 from .release_verdicts import Verdict, VerdictRecord, verdict
@@ -272,14 +274,14 @@ def link(deployment: Deployment) -> ReleaseLink:
     return ReleaseLink(commit=commit, short=short_commit(commit), url=reverse("releases:detail", args=[commit]))
 
 
-def _pull(deployment: Deployment) -> dict[str, Any] | None:
+def _pull(deployment: Deployment) -> PullRecord | None:
     pull = deployment.pull_request
     if pull is None or not pull.number:
         return None
     return {"number": pull.number, "title": pull.title, "url": web_url(pull.url)}
 
 
-def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collection[str]) -> dict[str, Any]:
+def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collection[str]) -> ReleaseItem:
     commit = _sha(deployment)
     source = line.source
     began, until = line.window(deployment) or (None, None)
@@ -339,7 +341,7 @@ def _verdict(
     )
 
 
-def list_releases() -> dict[str, Any]:
+def list_releases() -> ResourceCollection:
     """HQ's releases, newest first."""
 
     line = timeline()
@@ -353,23 +355,24 @@ def list_releases() -> dict[str, Any]:
     )
 
 
-def history() -> list[dict[str, Any]]:
+def history() -> list[HistoryRecord]:
     """Each release production ran whose readings HQ kept, newest first."""
 
     line = timeline()
     return _history(line, _snapshots([_sha(item) for item in line.deployments]))
 
 
-def _history(line: Timeline, snapshots: Mapping[str, KeptRelease]) -> list[dict[str, Any]]:
+def _history(line: Timeline, snapshots: Mapping[str, KeptRelease]) -> list[HistoryRecord]:
     # A commit deployed again is one release: its newest deployment.
-    return [
-        {**link(item), "went_live_at": iso(_deployed(item).at), "measurements": _whole(snapshots[sha])}
+    newest: list[HistoryRecord] = [
+        {**link(item), "went_live_at": iso(_deployed(item).at) or "", "measurements": _whole(snapshots[sha])}
         for sha, item in {_sha(item): item for item in reversed(line.deployments)}.items()
         if deploy_outcomes.went_live(item) and sha in snapshots
-    ][::-1]
+    ]
+    return newest[::-1]
 
 
-def get_release(commit: str) -> dict[str, Any]:
+def get_release(commit: str) -> ReleaseRecord:
     """One release by its commit, or the prefix of one, beside the release
     production ran before it, and the history of every release HQ read."""
 
@@ -386,7 +389,7 @@ def get_release(commit: str) -> dict[str, Any]:
         **found,
         "figures": _figures(taken, earlier),
         "failed": list(taken.failed) if taken is not None else [],
-        "extensions": [each.model_dump() for each in taken.extensions] if taken is not None else [],
+        "extensions": [row(each, ExtensionRecord) for each in taken.extensions] if taken is not None else [],
         "pages": release_pages.rows(taken, earlier),
         "pages_unread": taken.pages_unread if taken is not None else "",
         "previous": link(before) if before is not None else None,
@@ -394,7 +397,7 @@ def get_release(commit: str) -> dict[str, Any]:
     }
 
 
-def _whole(taken: KeptRelease) -> list[dict[str, Any]]:
+def _whole(taken: KeptRelease) -> list[MeasurementRecord]:
     """A release's figures whole, every page summed, as measurements."""
 
     return [
@@ -409,7 +412,7 @@ def _whole(taken: KeptRelease) -> list[dict[str, Any]]:
     ]
 
 
-def _figures(taken: KeptRelease | None, before: KeptRelease | None) -> list[dict[str, Any]]:
+def _figures(taken: KeptRelease | None, before: KeptRelease | None) -> list[FigureRecord]:
     """Each figure of ``taken`` whole, beside ``before``'s taken alike."""
 
     if taken is None:
@@ -441,7 +444,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             " it, and HQ's readings of itself after it went live beside the release before.",
             Capability.READ,
             listing=ListRead(list_releases, EmptyQuery, ReleaseItem),
-            detail=DetailRead(get_release, ReleaseRecord, example="95ff09e85485d91b7604d6a7286151f907d01ede"),
+            detail=DetailRead(get_release, example="95ff09e85485d91b7604d6a7286151f907d01ede"),
             identifier="commit",
             web_route="releases:list",
         ),

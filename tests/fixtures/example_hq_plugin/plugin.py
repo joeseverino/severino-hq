@@ -5,9 +5,9 @@ from hq_sdk.plugin import PLUGIN_API_VERSION, NavigationItem, PluginIntegration,
 
 def integration() -> PluginIntegration:
     from .outbound import work
-    from .projections import dashboard_cards, ready
+    from .projections import dashboard_cards
 
-    return PluginIntegration(dashboard=dashboard_cards, health=ready, outbound=work)
+    return PluginIntegration(dashboard=dashboard_cards, outbound=work)
 
 
 plugin = PluginManifest(
@@ -22,6 +22,6 @@ plugin = PluginManifest(
     django_apps=("tests.fixtures.example_hq_plugin",),
     url_prefix="examples/notes/",
     urlconf="tests.fixtures.example_hq_plugin.urls",
-    navigation=(NavigationItem("Example", "example_plugin:index", "example_plugin"),),
+    navigation=(NavigationItem("example_plugin:index"),),
     operator_capabilities=("notes.read", "notes.write"),
 )

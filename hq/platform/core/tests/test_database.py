@@ -2,17 +2,20 @@
 
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from unittest.mock import patch
 
 from django.db import OperationalError, connection, transaction
-from django.test import RequestFactory, TestCase, TransactionTestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
-from hq.platform.application import problems, sweep
+from hq.platform.application import http_read, problems, sweep
+from hq.platform.application.tests.network import Response, answering
 from hq.platform.core import bindings, database, outbound
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
+from hq.platform.core.outbound_allowed import allowed
 from hq.platform.core.sqlite import write_queue
 
 
@@ -189,3 +192,37 @@ class WriteLockTests(TransactionTestCase):
         for answer in refused:
             self.assertIn("database is locked", answer)
             self.assertIn("example.slow", answer)
+
+
+def read_outside() -> bytes:
+    return http_read.fetch("GET", "https://example.com/", timeout=1, limit=100)[1]
+
+
+class NothingWaitsUnderTheWriteLockTests(TransactionTestCase):
+    def test_a_wait_is_refused_from_the_first_write_whatever_makes_it(self):
+        def waits_then_writes():
+            time.sleep(0)
+            AuditLog.objects.create(action="updated", object_type="example", message="first")
+            with self.assertRaises(outbound.OutboundInWrite):
+                time.sleep(0)
+
+        database.serialized(waits_then_writes)
+        asked = []
+        with answering(lambda request: asked.append(request) or Response({})):
+            # An exception lets a request wait, never the lock.
+            with transaction.atomic(), allowed("lookup"), self.assertRaises(outbound.OutboundInWrite):
+                read_outside()
+            self.assertEqual(asked, [])
+            self.assertEqual(read_outside(), b"{}")
+
+    @override_settings(SEVERINO_STRICT_REQUESTS=False)
+    def test_in_production_the_call_goes_and_is_logged_once_for_its_operation(self):
+        with answering(lambda _request: Response({})), self.assertLogs("severino.request", "ERROR") as logged:
+            for operation in ("example.first", "example.second"):
+                with (
+                    bindings.operation_context(interface="web", actor="example", operation=operation),
+                    transaction.atomic(),
+                ):
+                    self.assertEqual([read_outside(), read_outside()], [b"{}", b"{}"])
+        self.assertEqual(len(logged.records), 2)
+        self.assertIn("read_outside", logged.output[0])

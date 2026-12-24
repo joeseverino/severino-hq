@@ -8,6 +8,7 @@ from ..describe import Describe, listed
 from ..json_schemas import Written
 from ..ui import ended
 from ..upgrades import HIGH, LOW, MAJOR, MEDIUM, MINOR, PATCH, UNKNOWN_CHANGE, Blocker
+from .running import BEHIND, CURRENT, UNKNOWN, VULNERABLE
 
 # What stands in the way of an upgrade, as ``Blocker`` says it.
 WrittenBlocker = Annotated[dict[str, Any], Written(Blocker)]
@@ -74,23 +75,107 @@ class UsagePart(TypedDict):
     read_at: Annotated[str | None, Describe("When its use was read, an ISO 8601 date-time; null when not said.")]
 
 
+class ImagePart(TypedDict):
+    """The image a container runs, as its machine and its registry say it."""
+
+    reference: Annotated[str, Describe("The image as the container names it.")]
+    registry: Annotated[str, Describe("The registry it is pulled from, by its host.")]
+    repository: Annotated[str, Describe("Its repository in that registry.")]
+    tag: Annotated[str, Describe("The tag it runs.")]
+    digest: Annotated[str, Describe("The digest it runs, `sha256:` and its hash; empty when not known.")]
+    image_id: Annotated[str, Describe("Docker's id for it on that machine; empty when not read.")]
+    pinned: Annotated[bool, Describe("Whether the container names it by its digest.")]
+    built: Annotated[str | None, Describe("When it was built, an ISO 8601 date-time; null when not known.")]
+    source: Annotated[str, Describe("The repository it is built from; empty when not known.")]
+
+
+class ReleasePart(TypedDict):
+    tag: Annotated[str, Describe("The release's tag.")]
+    url: Annotated[str, Describe("The release's page.")]
+    published: Annotated[str | None, Describe("When it was published, an ISO 8601 date-time; null when not said.")]
+
+
+class AdvisoryPart(TypedDict):
+    id: Annotated[str, Describe("The advisory's or vulnerability's id, such as a GHSA or CVE id.")]
+    severity: Annotated[str, Describe("How serious it is, as its source rates it.")]
+    summary: Annotated[str, Describe("What the advisory warns of, in a line.")]
+    url: Annotated[str, Describe("Its page.")]
+
+
+class PublishedAdvisoryPart(AdvisoryPart):
+    """An advisory the image's project published against the version that runs."""
+
+    vulnerabilities: Annotated[
+        list[list[str]], Describe("Each range of versions it covers, with the version that patches that range.")
+    ]
+
+
+class ImageStandingPart(TypedDict):
+    """Whether an image is current and safe."""
+
+    state: Annotated[str, Describe(ended(f"How it stands: {listed((VULNERABLE, BEHIND, CURRENT, UNKNOWN))}"))]
+    summary: Annotated[str, Describe("How it stands, in a few words.")]
+    newer: Annotated[list[str], Describe("The newer tags its registry publishes.")]
+    latest: Annotated[str, Describe("The tag its update would move it to; empty for none.")]
+    release: Annotated[ReleasePart | None, Describe("The release of that version; null when none was read.")]
+    advisories: Annotated[
+        list[PublishedAdvisoryPart], Describe("Each advisory its project published against this version.")
+    ]
+    unmatched_advisories: Annotated[
+        int, Describe("How many of its project's advisories HQ could not match to a version.")
+    ]
+    unread: Annotated[str, Describe("Why its registry could not be read; empty when it was.")]
+    registry_read_at: Annotated[
+        str | None, Describe("When its registry was last read, an ISO 8601 date-time; null before.")
+    ]
+    upstream_read_at: Annotated[
+        str | None, Describe("When its project's releases were last read, an ISO 8601 date-time; null before.")
+    ]
+
+
+class ProvenancePart(TypedDict):
+    """How its publisher says it was built: a statement, not a proof."""
+
+    format: Annotated[str, Describe("The kind of statement, as its publisher names it.")]
+    revision: Annotated[str, Describe("The commit it was built from.")]
+    builder: Annotated[str, Describe("What built it.")]
+    built_at: Annotated[str | None, Describe("When its build ended, an ISO 8601 date-time; null when not said.")]
+    built_on: Annotated[list[str], Describe("The images it was built on.")]
+    commit_url: Annotated[str, Describe("That commit's page; empty when there is none to link.")]
+
+
+class PackageFindingPart(AdvisoryPart):
+    """A known vulnerability in one of the image's packages."""
+
+    package: Annotated[str, Describe("The package it is in.")]
+    installed: Annotated[str, Describe("The version of the package the image holds.")]
+    fixed: Annotated[list[str], Describe("The versions of the package that fix it; empty when none is named.")]
+
+
+class SupplyChainPart(TypedDict):
+    """Where an image comes from, and what is known against its packages."""
+
+    source: Annotated[str, Describe("Its source repository, `owner/name` on GitHub; empty when not known.")]
+    source_known_by: Annotated[str, Describe("What names that source; empty when nothing does.")]
+    provenance: Annotated[ProvenancePart | None, Describe("How it was built; null when its publisher says nothing.")]
+    packages: Annotated[int, Describe("How many packages the list its publisher attached names.")]
+    sbom: Annotated[str, Describe("The format of that list; empty when none is attached.")]
+    attestations_unread: Annotated[
+        str, Describe("Why what its publisher attached could not be read; empty when it was.")
+    ]
+    vulnerabilities_read_at: Annotated[
+        str | None, Describe("When its packages were last checked, an ISO 8601 date-time; null before.")
+    ]
+    vulnerabilities: Annotated[list[PackageFindingPart], Describe("Each vulnerability known in its packages.")]
+    urgent: Annotated[list[str], Describe("The ids of the serious ones an update fixes.")]
+    standard: MeasurementPart
+
+
 class ContainerRecord(ContainerRow):
     """One running container whole: its image and standing, how it runs and what it uses."""
 
-    image: Annotated[
-        dict[str, Any],
-        Describe(
-            "What it runs: reference, registry, repository, tag, digest, image id, whether pinned by digest, "
-            "build time and source."
-        ),
-    ]
-    standing: Annotated[
-        dict[str, Any],
-        Describe(
-            "Whether its image is current and safe: its state and summary, newer tags, the latest release, "
-            "advisories, and when the registry and upstream were last read."
-        ),
-    ]
+    image: ImagePart
+    standing: ImageStandingPart
     project: Annotated[ProjectPart | None, Describe("The project it belongs to; null for none.")]
     repository: Annotated[
         RepositoryPart | None,
@@ -113,13 +198,7 @@ class ContainerRecord(ContainerRow):
         UsagePart | None, Describe("The memory and CPU it uses beside its limits; null when that was not read.")
     ]
     posture: MeasurementPart
-    supply_chain: Annotated[
-        dict[str, Any],
-        Describe(
-            "Where its image comes from: source, provenance, packages, SBOM, attestations, and known "
-            "vulnerabilities with when they were read. It also says how it meets the supply chain standard."
-        ),
-    ]
+    supply_chain: SupplyChainPart
 
 
 class ImageAt(TypedDict):
@@ -162,19 +241,6 @@ UpgradeRow = TypedDict(
         "blockers": Annotated[list[WrittenBlocker], Describe("Each reason it cannot go ahead yet; empty when none.")],
     },
 )
-
-
-class ReleasePart(TypedDict):
-    tag: Annotated[str, Describe("The release's tag.")]
-    url: Annotated[str, Describe("The release's page.")]
-    published: Annotated[str | None, Describe("When it was published, an ISO 8601 date-time; null when not said.")]
-
-
-class AdvisoryPart(TypedDict):
-    id: Annotated[str, Describe("The advisory's or vulnerability's id, such as a GHSA or CVE id.")]
-    severity: Annotated[str, Describe("How serious it is, as its source rates it.")]
-    summary: Annotated[str, Describe("What the advisory warns of, in a line.")]
-    url: Annotated[str, Describe("Its page.")]
 
 
 class MountPart(TypedDict):

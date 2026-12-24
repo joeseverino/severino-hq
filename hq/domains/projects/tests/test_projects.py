@@ -2,6 +2,7 @@
 where it runs, and the repositories that become one."""
 
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
 from django.urls import reverse
@@ -12,15 +13,16 @@ from hq.domains.projects import services as projects
 from hq.domains.projects.models import Project
 from hq.platform.application.entity_links import EntityLink
 from hq.platform.application.github_estate import Repository
-from hq.platform.application.markup_testing import hrefs, links
+from hq.platform.application.markup_testing import hrefs, links, select
 from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibling
 from hq.platform.application.plugins import NavigationItem
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.security import cli_principal
+from hq.platform.application.tests.test_github_estate import store
 from hq.platform.application.tests.test_relationships import estate
 from hq.platform.application.where_it_runs import named_links, where_it_runs
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import connection, declare, operator
 from hq_sdk.pages import built_from
 
 
@@ -31,7 +33,7 @@ class ProjectSectionTests(ComposedPluginTestCase, TestCase):
         sibling(
             identifier="example.alpha",
             name="Alpha",
-            navigation=(NavigationItem("Projects", "projects:list", "projects"),),
+            navigation=(NavigationItem("projects:list"),),
         ),
     )
 
@@ -87,6 +89,20 @@ class WhereItRunsTests(TestCase):
             [(part.label, part.kind) if isinstance(part, EntityLink) else part for part in parts],
             ["Runs on ", ("example-box", "machine"), ". See ", ("deploy the example", "document"), ", then restart."],
         )
+
+
+class RepositoryReadTests(TestCase):
+    def test_only_a_repository_the_app_reads_has_a_last_push_and_a_refresh_of_its_connection(self):
+        operator(self.client)
+        connection("github_app", "github")
+        store(pushed_at="2030-01-04T00:00:00+00:00")
+        for name, pushed, reads in (("alpha", "2030-01-04T00:00:00+00:00", {"github"}), ("other", None, set())):
+            Project.objects.create(name=name, slug=name, repository_url=f"https://github.com/example/{name}")
+            with self.subTest(name):
+                self.assertEqual(projects.get_project(name)["last_push_at"], pushed)
+                page = self.client.get(reverse("projects:detail", args=[name]))
+                asked = [parse_qs(urlsplit(each.attrs["formaction"]).query) for each in select(page, "formaction")]
+                self.assertEqual({ref for sent in asked for ref in sent.get("connection_ref", ())}, reads)
 
 
 class RefusedRepositoryTests(TestCase):

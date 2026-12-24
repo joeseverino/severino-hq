@@ -102,11 +102,9 @@ def _section() -> Part:
         subheading as tall as its words, close over what it heads. A part that draws its own title
         (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
         inside heads itself a level under that title. A dialog is the frame of everything its body
-        holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
-        apart. A `<pre>` in a
-        section's body wraps and scrolls only
-        in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
-        region refreshed in place).
+        holds: a section, a form or a card there draws no frame of its own. A `<pre>` in a section's body
+        wraps and scrolls only in height. Two of one heading name their own ids, and `id` is the section's
+        own (a link to it, a region refreshed in place).
 
         `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
         errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
@@ -116,12 +114,8 @@ def _section() -> Part:
         folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
         landmark that never pads itself, whatever `css` names: the frame holds the padding.
 
-        A section draws its head inside its frame, over a rule, unless its body is one table region and
-        nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
-        surfaces.css decides; a page picks nothing). Frames that share a row start together, so in a
-        flow (`{% layout %}`) a table section takes its head inside its frame; elsewhere it keeps its head above. A section's heading that follows a form,
-        a table or a list in the same box starts a section of its own: `.section-head` clears what is
-        above it by the stack gap, so it is never closer to what came before than to what it heads.
+        A section draws its head inside its frame, over a rule, and a table in its body reaches the
+        frame's sides.
 
         `edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
         out from those beside it while it is in a state, such as a request waiting for a decision. The

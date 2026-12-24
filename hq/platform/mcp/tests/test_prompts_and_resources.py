@@ -50,13 +50,16 @@ def _session(principal, steps, server=mcp):
 def _kind():
     """A kind the host does not name, read under a capability a plain reader does not hold."""
 
+    def read(name) -> ExampleRecord:
+        return {"name": name, "state": "ok"}
+
     return ResourceSpec(
         KIND,
         "Example records",
         "Records an extension declares.",
         "example_read",
         listing=ListRead(lambda: page_of([{"name": name} for name in NAMES]), EmptyQuery, ExampleRecord),
-        detail=DetailRead(lambda name: {"name": name, "state": "ok"}),
+        detail=DetailRead(read),
         identifier="name",
     )
 

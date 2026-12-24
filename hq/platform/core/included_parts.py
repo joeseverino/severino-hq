@@ -3,7 +3,7 @@ declared once as a ``Part``. A tag's part is declared where its tag is
 registered; the template contract reads both (``template_contract.parts``)."""
 
 from hq.platform.application.pieces import Partial
-from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE, WRITE_GAP
+from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL, WORK_QUEUE
 from hq.platform.core.part_examples import charts, connection, forms, graph, pages, records, tags
 from hq.platform.core.template_parts import Part, Purpose, included as _part
@@ -87,7 +87,7 @@ PAGE_HEAD = _part(
     by side they wrap to a line of their own under it, so neither squeezes the other. Every line
     after the title has the head's whole width: what the page says about its thing and the lede
     never share a line with the controls. Two controls stand there at every
-    width, the lead and the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
+    width, the lead and the head's Refresh, else the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
     the head) folds the second in too. The lead is chosen by what each control is for, never by where
     it stands: not a copy of the record (`PageAction.keeps`) while anything acts on it, nor a
     destructive one while another is offered, then one that can be pressed, then the page's primary
@@ -336,7 +336,6 @@ PARTS = (
     WEEK_PLAN,
     ASK,
     PAGE_ACTION,
-    WRITE_GAP,
     RUN_EVIDENCE,
     APPROVAL_CARD,
     PAGE_HEAD,
@@ -532,11 +531,10 @@ PARTS = (
         screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
         A field's help is its command's meaning (`records.described`), so the form and the command page
         say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        the way back, never a template (`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
-        connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
-        needs beside it. One whose reader may run none of the commands its page `runs` draws its verb refused, as any
-        press they may not make is, with nothing for the view to say. A form a script or test finds names its `data-` attributes as `hooks`. *Catalog:*
-        `form/write-gap`.
+        the way back, never a template (`form_fields`, `form_note` from the view). A form whose command would be refused
+        whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
+        refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
+        a script or test finds names its `data-` attributes as `hooks`.
 
         A form that asks one question is one visible field of a line (words, a number, a date, one
         choice) closed by its verb alone. It draws its button on the field's line where the field keeps

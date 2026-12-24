@@ -22,7 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	code := edge.Defaults(os.Getenv).Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := edge.Defaults().Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

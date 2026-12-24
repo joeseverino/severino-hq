@@ -101,7 +101,7 @@ func trustedSocket(path string, uid int, owned bool) error {
 }
 
 // PeerUID is the uid of the process at the other end of a Unix connection
-// (PeerUIDOf).
+// (peerUIDOf).
 func PeerUID(conn net.Conn) (int, error) {
 	unix, ok := conn.(*net.UnixConn)
 	if !ok {
@@ -111,5 +111,5 @@ func PeerUID(conn net.Conn) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return PeerUIDOf(raw)
+	return peerUIDOf(raw)
 }

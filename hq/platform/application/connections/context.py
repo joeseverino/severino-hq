@@ -3,8 +3,7 @@
 The connections page, the HTTP API, MCP, the CLI and the SDK read this one
 projection: each connection with what its credential can see and how fresh,
 what the provider refused and the credential fix, its last activity and any
-read asked for; the summary counts; the security posture; and HQ's own request
-path. None of them derives a fact the others cannot return.
+read asked for; the summary counts; and the security posture.
 """
 
 from collections.abc import Callable, Mapping
@@ -23,13 +22,11 @@ lazy from hq.platform.application.url_query import with_query
 
 from ..action_links import offer, read_now
 from ..cadence import ControllerSweepCommand
-from ..derived_reads import serialize_check, serialize_measurement, serialize_path, tally
+from ..derived_reads import serialize_check, serialize_measurement, tally
 from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
 from ..freshness import Freshness, freshness
 from ..json_schemas import as_written
-from ..path_model import ServicePath
-from ..paths import hq_path
 from ..posture import estate_inputs, posture
 from ..problems import problem_counts
 from ..projection import iso, page_of, projected, projection_scope
@@ -37,7 +34,6 @@ from ..read_requests import forced_reads
 from ..record_errors import RecordNotFound
 from ..records import saves as record_saves
 from ..records.saves import Later
-from ..request.path import request_path
 from ..security import Principal
 from ..standards import Measurement
 from ..tone import Tally, Tone
@@ -68,9 +64,11 @@ from .setup import ProviderSetup, setups
 lazy from .. import domains
 lazy from .answers import (
     AbilityPart,
+    ConnectionsPage,
     ConnectionStandingRecord,
     CredentialRow,
     LastActivityPart,
+    OldestReading,
     ReadPart,
     SeenPart,
 )
@@ -292,7 +290,6 @@ class ConnectionsContext:
     groups: tuple[ConnectionGroup, ...]
     rows: tuple[ConnectionRow, ...]
     unconfigured: tuple[ConnectionGroup, ...]
-    unconnected_providers: tuple[ProviderSight, ...]
     # How to connect each provider that has no connection yet: every one, on a
     # fresh install.
     setups: tuple[ProviderSetup, ...]
@@ -300,18 +297,11 @@ class ConnectionsContext:
     # still a connection to add, so the page always offers a way to add one.
     again: tuple[ProviderSetup, ...]
     oldest: ConnectionInstance | None
-    # The estate alone, the same for every caller.
     estate_posture: ConnectionSecurityPosture
     # HQ's standard, read from the estate checks above.
     standard: Measurement
-    # With the request's admission joined in, where there is a request.
-    posture: ConnectionSecurityPosture
-    hq_path: ServicePath | None
-    # ``hq_path`` from the caller's device, where there is a request.
-    caller_path: ServicePath | None
     read_all: ActionLink | None
     reading_everything_since: datetime | None
-    answers_request: bool
 
     @property
     def to_connect(self) -> tuple[ProviderSetup | ConnectionGroup, ...]:
@@ -355,76 +345,33 @@ class ConnectionsContext:
         posture = self.estate_posture
         return bool(self.connection_count) and (posture.external_custody_count == self.connection_count)
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> ConnectionsPage:
         """The derived facts, for the API, MCP, CLI and SDK."""
 
-        estate = self.estate_posture
+        lifecycles, oldest = self.estate_posture.lifecycles, self.oldest
+        held = {result.check.id for result in self.standard.results}
         return {
             **page_of(self.rows, each=ConnectionRow.as_dict),
             "summary": {
-                "connections": self.connection_count,
-                Tone.ATTENTION: estate.lifecycles.toned(Tone.SERIOUS, Tone.ATTENTION),
-                "healthy": estate.lifecycles.toned(Tone.GOOD),
-                "unverified": estate.lifecycles.toned(Tone.NEUTRAL),
-                "externally_custodied": estate.external_custody_count,
-                "all_custodied": self.all_custodied,
-                "oldest": (
-                    {
-                        "label": self.oldest.label,
-                        "connection_ref": self.oldest.connection_ref or None,
-                        "observed_at": iso(self.oldest.observed_at),
-                    }
-                    if self.oldest is not None
-                    else None
-                ),
+                "attention": lifecycles.toned(Tone.SERIOUS, Tone.ATTENTION),
+                "healthy": lifecycles.toned(Tone.GOOD),
+                "unverified": lifecycles.toned(Tone.NEUTRAL),
+                "oldest": record_saves.row(oldest, OldestReading) if oldest is not None else None,
             },
             "standard": {"advanced": self.standard.enforced, **serialize_measurement(self.standard)},
-            "not_connected": [
-                {
-                    "family": group.spec.name,
-                    "label": group.spec.label,
-                    "detail": group.spec.empty_message,
-                }
-                for group in self.unconfigured
-            ]
-            + [
-                {
-                    "provider": provider.provider,
-                    "label": provider.label,
-                    "sees": list(provider.sees),
-                    "manages": list(provider.manages),
-                    "requires": sorted({name for sight in provider.sights for name in sight.permissions}),
-                }
-                for provider in self.unconnected_providers
-            ],
             "posture": {
-                "state": estate.state,
-                "summary": estate.summary,
-                "checks": [serialize_check(result) for result in estate.results],
-                "network_gate_enforced": estate.network_gate_enforced,
-                "abilities": estate.ability_count,
-                "dependencies": estate.dependency_count,
+                "checks": [
+                    serialize_check(result)
+                    for result in self.estate_posture.checks.results
+                    if result.check.id not in held
+                ]
             },
-            "hq_path": serialize_path(self.hq_path) if self.hq_path else None,
-            "read_all": as_written(self.read_all) if self.read_all else None,
+            "not_connected": [
+                {"family": group.spec.name, "detail": group.spec.empty_message}
+                for group in self.groups
+                if not group.connections
+            ],
             "reading_everything_since": iso(self.reading_everything_since),
-            # The posture's request half (how the request being answered
-            # reached HQ) exists only where there is a request; the estate
-            # half above is the same for every caller.
-            "request": self._request() if self.answers_request else None,
-        }
-
-    def _request(self) -> dict[str, Any]:
-        posture = self.posture
-        caller = self.caller_path.primary if self.caller_path else None
-        return {
-            "headline": posture.headline,
-            "state": posture.state,
-            "channel": posture.connection.channel.label,
-            "secure_transport": posture.connection.facts.secure,
-            "trusted_proxies": posture.trusted_proxy_count,
-            "checks": [serialize_check(result) for result in posture.admission],
-            "caller": caller.hops[0].name if caller and caller.hops else None,
         }
 
 
@@ -446,8 +393,8 @@ def _rows(
     controller_refs: dict[str, str],
     principal: Principal,
     pending: dict[str, datetime],
-) -> tuple[tuple[ConnectionRow, ...], tuple[ProviderSight, ...]]:
-    sights, unconnected = sight_by_connection()
+) -> tuple[ConnectionRow, ...]:
+    sights = sight_by_connection()
     fixes = credential_fixes()
     events = last_activity(connection.instance.connection_ref for group in groups for connection in group.connections)
     reach = connection_reach(
@@ -485,7 +432,7 @@ def _rows(
     # Under what each is used for, in the order the first of each appears: the
     # sort is stable, so the controller's connections still lead.
     order = {name: place for place, name in enumerate(dict.fromkeys(row.used_for for row in rows))}
-    return tuple(sorted(rows, key=lambda row: order[row.used_for])), unconnected
+    return tuple(sorted(rows, key=lambda row: order[row.used_for]))
 
 
 @projected
@@ -507,11 +454,10 @@ def _used_for() -> dict[str, str]:
     return found
 
 
-def connections_context(*, principal: Principal, request: Any = None) -> ConnectionsContext:
+def connections_context(*, principal: Principal) -> ConnectionsContext:
     """Every fact HQ derives about its connections, derived once.
 
-    ``request``, where there is one, adds how it reached HQ. Each family is
-    shown only to a principal its spec permits.
+    Each family is shown only to a principal its spec permits.
     """
 
     with projection_scope():
@@ -522,17 +468,13 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             view.instance.connection_ref: view.instance.kind for view in controller if view.instance.connection_ref
         }
         pending, everything = _pending_reads()
-        rows, unconnected = _rows(groups, controller_refs, principal, pending)
+        rows = _rows(groups, controller_refs, principal, pending)
         every = setups()
         connected = frozenset(controller_refs.values())
         available = tuple(setup for setup in every if setup.provider not in connected)
         inputs = estate_inputs(groups)
         standard = posture(inputs)
-        estate = connection_security_posture(inputs, standard)
-        # The request as its own page reads it, so both pages show one path.
-        asked = request_path(request) if request is not None else None
-        found = asked.connection if asked is not None else None
-        walked = hq_path()
+        estate = connection_security_posture(inputs)
         return ConnectionsContext(
             groups=groups,
             rows=rows,
@@ -542,7 +484,6 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
                 for group in groups
                 if not group.connections and not (group.spec.name == CONTROLLER_CONNECTIONS and available)
             ),
-            unconnected_providers=unconnected,
             setups=available,
             again=tuple(setup for setup in every if setup.provider in connected),
             # The oldest, named, because the page's honesty depends on the
@@ -554,16 +495,12 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             ),
             estate_posture=estate,
             standard=standard,
-            posture=(connection_security_posture(inputs, standard, connection=found) if found is not None else estate),
-            hq_path=walked,
-            caller_path=asked.path if asked is not None and walked is not None else None,
             read_all=offer(read_now(ControllerSweepCommand(every_connection=True)), principal),
             reading_everything_since=everything,
-            answers_request=request is not None,
         )
 
 
-def list_connection_standing(*, principal: Principal) -> dict[str, Any]:
+def list_connection_standing(*, principal: Principal) -> ConnectionsPage:
     """The connections page as one collection, for the registered read."""
 
     return connections_context(principal=principal).as_dict()

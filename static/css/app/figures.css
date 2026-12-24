@@ -147,7 +147,6 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* The Design page (views.DesignView): its groups, and the entries in each, stand a stack gap apart,
    each part drawn in a tree of its own (catalog._specimen) in the column
    the page's content takes, which already holds its gutters. */
-.design-gallery > * + *, .design-gallery > div:not([role]) > * + * { margin-block-start: var(--stack-gap); }
 :host(.specimen) > .content { max-inline-size: none; padding: 0; }
 /* Block margins only: in a head's aside the legend sits at the row's end, by the aside's own inline margin, where the drawing under it ends. */
 .chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-block: 0; color: var(--muted); font-size: var(--text-xs); }
@@ -316,7 +315,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
   display: grid;
   /* A band given more height than its facts (a section body stretched to its row) keeps its rows at its top, each value under its label. */
   align-content: start;
-  margin: 0 0 var(--stack-gap);
+  margin: 0;
   /* With no edges there is no rim to clip, and a hovered fact's tint reaches into the gap. */
   overflow: visible;
   /* A container's width is its frame's, never its facts', so in a flex row (a card that lays out its parts in one) it would size to nothing; it takes a line of its own there instead. */
@@ -356,7 +355,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band:is(.is-regular, .is-glance):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
 /* A band of facts beside a page's title (`is-glance`, the dashboard's) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
 .page-head :has(> .is-glance) { flex: 1 1 32rem; min-width: 0; }
-.facts-band.is-glance { margin-block: 0; }
 /* There each reading stands at the middle of its column, so the readings spread through the room beside the greeting rather than crowding it; in a head under 30rem they stand from the page's edge, as many to a row as a label beside its value fits, each its label beside its value over its note, whose run wraps whole parts to the lines it needs. The fact keeps its column's width and centers its own content, since a grid item shrunk to fit and centered is sized short of the lines its content then lays out (Chromium), which run past the column. */
 @container band (width >= 24rem) { .facts-band.is-glance > .fact { justify-content: center; } }
 /* Fewer than four readings take a column each as wide as four would, from
@@ -468,7 +466,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* The panel: what the figure stands for, read in place, its head over it and its foot under it. */
 .fact-panel { display: grid; gap: var(--space-6); width: min(340px, calc(100vw - 32px)); padding: var(--space-6) var(--space-7); font-size: var(--text-sm); font-weight: 400; letter-spacing: normal; line-height: 1.4; text-align: start; }
 .fact-panel > p { margin: 0; color: var(--muted); font-size: var(--text-xs); }
-.fact-panel > .facts-band { margin: 0; }
 .fact-panel-head { display: grid; gap: 1px; font-size: var(--text-xs); color: var(--muted); }
 .fact-panel-head strong { color: var(--ink); font-size: var(--text-sm); }
 .fact-panel-head time { color: var(--muted-2); font-size: var(--text-3xs); }

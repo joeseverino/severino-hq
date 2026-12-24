@@ -27,7 +27,7 @@ def contributor(number, *, cards=3, overview=None, **placed):
         id=f"example.section{number}",
         label=f"Example {number}",
         origin="extension",
-        navigation=(NavigationItem(f"Example {number}", "dashboard", "", number),),
+        navigation=(NavigationItem("dashboard", number),),
         integration=PluginIntegration(
             dashboard=Mock(
                 return_value=tuple(

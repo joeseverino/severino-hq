@@ -1,7 +1,6 @@
 """Lease and report protocol for the privileged homelab controller."""
 
 import hashlib
-import json
 from dataclasses import field
 from datetime import datetime, timedelta
 from functools import partial
@@ -58,24 +57,26 @@ from .resource_operations import (
     enqueue,
     follow,
     requeue,
+    ring_next_run,
     serialize_operation,
 )
 from .run_outcome import (
     LEFT_OUT,
     OUTCOME,
-    PREVIEW_BYTES,
-    STATED_BYTES,
     Ending,
     RunOutcome,
     RunPreview,
     RunStated,
     ended_as,
+    hold_preview,
+    hold_stated,
 )
 lazy from . import host_sections
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
-lazy from .cadence import ask, swept
+lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, waits_its_turn
+lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
 lazy from .dependency_updates import plan as dependency_updates
@@ -85,6 +86,7 @@ lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .inbound_events import told_since
+lazy from .moments import today
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
 
@@ -185,6 +187,8 @@ def _fail_lapsed_runs(now) -> None:
     )
     for operation in lapsed:
         if _repeats(operation):
+            # Put back or called off by the caller, either of which leaves a run for the worker to take.
+            ask(doorbell="automation")
             continue
         with own_operation(operation):
             _stopped(operation, {}, operation.lease_expires_at)
@@ -219,8 +223,9 @@ def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
     work only another worker has a handler for."""
 
     predicate = Q(pk__isnull=True)
-    for kind, action in capabilities:
-        predicate |= Q(resource__kind=kind, action=action)
+    # A few actions over many kinds, so the database is asked one question for each action.
+    for action in dict.fromkeys(action for _kind, action in capabilities):
+        predicate |= Q(action=action, resource__kind__in=[kind for kind, each in capabilities if each == action])
     return predicate
 
 
@@ -245,7 +250,7 @@ def _verification(operation: OperationRequest) -> dict[str, int] | None:
     }
 
 
-def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str, Any]:
+def _pending(operation: OperationRequest) -> dict[str, Any]:
     pending: dict[str, Any] = {"ok": True, "operation": serialize_operation(operation)}
     verification = _verification(operation)
     if verification is not None:
@@ -253,29 +258,12 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
-    # logins the machines it was asked to try. A peek leases nothing, so it
-    # is told none of it.
+    # logins the machines it was asked to try.
     inputs: dict[str, Any] = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
-    if claimed and (shape := inputs.get(operation.action)) is not None:
+    if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
     return pending
-
-
-def peek_next_operation(*, capabilities: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
-    """Read the next operation a claim naming ``capabilities`` would take, without leasing it."""
-    operation = claimable(capabilities).first()
-    if operation is None:
-        return {"ok": True, "operation": None}
-    result = _pending(operation)
-    try:
-        result.update(controller_contract(operation.resource))
-    except (KeyError, TypeError, ValueError) as exc:
-        # Said rather than raised. This is the read-only look at what is next,
-        # and a caller asking what the controller would do next is owed the
-        # answer "it cannot build this one, because ..." rather than a traceback.
-        result["unresolvable"] = str(exc)
-    return result
 
 
 def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
@@ -335,7 +323,7 @@ def _automatic(resource: ManagedResource, controller_id: str, reason: str) -> Pr
     }
 
 
-def _finding_repairs(controller_id: str, now) -> list[str]:
+def _finding_repairs(controller_id: str) -> list[str]:
     """Queue repairs for findings the controller contract already runs itself.
 
     A second source of due work beside `_automatic_action`, which cannot see
@@ -347,10 +335,10 @@ def _finding_repairs(controller_id: str, now) -> list[str]:
 
     if not settings.SEVERINO_FINDINGS_AUTO_REMEDY:
         return []
-    return serialized_reads(partial(_repairs, controller_id, now))
+    return serialized_reads(partial(_repairs, controller_id))
 
 
-def _repairs(controller_id: str, now) -> list[str]:
+def _repairs(controller_id: str) -> list[str]:
     queued: list[str] = []
     manages = manages_through()
     for repair in auto_remediable(principal=cli_principal()):
@@ -358,7 +346,7 @@ def _repairs(controller_id: str, now) -> list[str]:
         if resource is None or observes_only(resource.kind, resource.spec, manages):
             continue
         # Keyed on the evidence, not the attempt.
-        idempotency_key = (f"finding:{repair.rule}:{resource.pk}:g{resource.generation}:{now.date().isoformat()}")[:200]
+        idempotency_key = f"finding:{repair.rule}:{resource.pk}:g{resource.generation}:{today()}"[:200]
         _, created = enqueue(
             OperationRequest.Action.RECONCILE,
             partial(_automatic, resource, controller_id, repair.reason),
@@ -390,7 +378,7 @@ def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[
         for action in by_kind[resource.kind]:
             asked, reason, identity = _automatic_action(resource, action, now)
             if asked:
-                key = f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{now.date().isoformat()}"
+                key = f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{today()}"
                 due.append((resource, action, reason, key[:200]))
                 break
     return due
@@ -431,7 +419,7 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
             scheduled.append(str(operation.id))
     # The second source, after the contract-driven pass so anything already
     # queued is deduped by the guards above rather than queued twice.
-    repaired = _finding_repairs(controller_id, now)
+    repaired = _finding_repairs(controller_id)
     return {"ok": True, "scheduled": scheduled, "repaired": repaired}
 
 
@@ -453,9 +441,9 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
     operations = (
         OperationRequest.objects.select_related("resource")
         .filter(state=OperationRequest.State.QUEUED)
-        .order_by("created_at")
+        .order_by("created_at", "pk")
     )
-    for hold, _said in _holds(capabilities):
+    for hold, _said in _holds(capabilities, agent_access.held_askers()):
         operations = operations.exclude(hold)
     if profile is not None:
         operations = operations.exclude(other_profiles(profile))
@@ -463,24 +451,29 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
 
 
 def held(operations: QuerySet[OperationRequest]) -> dict[str, str]:
-    """Why each of ``operations`` that is queued is offered to no
-    controller's claim, by id; one a claim takes is absent."""
+    """Why each of ``operations`` that is queued is offered to no claim, the
+    controller's or the playbook worker's, by id; one a claim takes is
+    absent. A run waiting its turn names the run it is behind."""
 
-    said = Case(
-        *(When(hold, then=Value(words)) for hold, words in _holds(enabled_controller_actions())), default=Value("")
-    )
-    queued = operations.filter(state=OperationRequest.State.QUEUED).annotate(held=said).exclude(held="")
-    return {str(pk): words for pk, words in queued.values_list("pk", "held")}
+    stopped = agent_access.held_askers(drawn=True)
+    holds = _holds((*enabled_controller_actions(), *WORKER_WORK), stopped)
+    said = Case(*(When(hold, then=Value(words)) for hold, words in holds), default=Value(""))
+    queued = operations.filter(state=OperationRequest.State.QUEUED).annotate(held=said, behind=next_ahead(stopped))
+    # One a claim takes is dropped here: filtered out in SQL, every rule would be asked of each row twice.
+    found = [row for row in queued.values_list("pk", "held", "behind") if row[1]]
+    ahead = OperationRequest.objects.in_bulk({run for _pk, words, run in found if words == BEHIND})
+    return {str(pk): behind(ahead[run]) if words == BEHIND else words for pk, words, run in found}
 
 
-def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ...]:
+def _holds(capabilities: tuple[tuple[str, str], ...], stopped: Q) -> tuple[tuple[Q, str], ...]:
     """What keeps queued work from a claim naming ``capabilities``, each
     with what a page says of the work it holds."""
 
     return (
         # The pause and a block stop what an agent already asked for, not only
         # what it asks next. Left queued, so lifting the brake resumes it.
-        (agent_access.held_askers(), "Waiting: the agent that asked is paused or blocked."),
+        (stopped, "Waiting: the agent that asked is paused or blocked."),
+        (waits_its_turn(stopped), BEHIND),
         (_awaiting_read(), "Waiting for a fresh read of its record."),
         (_awaiting_round(), "Rate limited. Waiting to retry."),
         (~_performs(capabilities), "No controller does this work."),
@@ -551,7 +544,7 @@ def claim_next_operation(
             .first()
         )
         if held is not None:
-            result = _pending(held, claimed=True)
+            result = _pending(held)
             result.update(controller_contract(held.resource))
             return result
     operation, contract = _next_resolvable(claimable(capabilities, profile).select_for_update(skip_locked=True))
@@ -582,7 +575,7 @@ def claim_next_operation(
     # What its workflow asks for as it starts is a side effect of the claim,
     # run once the claim commits, so nothing it raises takes the claim back.
     transaction.on_commit(partial(_started, operation), robust=True)
-    result = _pending(operation, claimed=True)
+    result = _pending(operation)
     result.update(contract)
     return result
 
@@ -593,7 +586,8 @@ def _started(operation: OperationRequest) -> None:
 
 
 def _next_resolvable(operations):
-    """The first queued operation HQ can actually describe, failing the rest.
+    """The first queued operation HQ can actually describe and that may still
+    be done as it was asked, failing the rest.
 
     A resource whose spec cannot be resolved is not work waiting to happen; it
     is work that cannot be done, and saying so is the only useful thing left.
@@ -603,7 +597,7 @@ def _next_resolvable(operations):
     """
 
     for operation in operations:
-        if standing := over_live(operation):
+        if standing := run_overtaken(operation) or over_live(operation):
             with own_operation(operation):
                 _end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
             continue
@@ -748,9 +742,9 @@ def report_operation(
     if report.outcome is not MISSING and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
     if report.stated is not MISSING:
-        _hold_stated(operation, report.stated)
+        hold_stated(operation.input.get("hosts") or (), report.stated)
     if report.preview is not MISSING:
-        _hold_preview(operation, report.preview)
+        hold_preview(operation.input.get("hosts") or (), report.preview)
     scan = operation.action == OperationRequest.Action.SCAN
     tries = operation.action == OperationRequest.Action.TRY_LOGINS
     if report.catalog is not MISSING and not scan:
@@ -813,39 +807,7 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any], at: da
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     follow(operation)
     close_ended(operation)
-
-
-def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:
-    """Refuse what a run's playbook stated unless it names only the run's own
-    machines and fits ``StatedBytes``.
-
-    So a run states nothing about a machine it was not asked on: a worker,
-    even a compromised one, misstates only the machines of the runs it
-    claims.
-    """
-
-    hosts = set((operation.input or {}).get("hosts") or ())
-    if set(stated.get("readings", {})) - hosts:
-        raise ValueError("A run states only what it found on the machines it was run on.")
-    if _stated_bytes(stated) > STATED_BYTES:
-        raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
-
-
-def _hold_preview(operation: OperationRequest, preview: RunPreview) -> None:
-    """Refuse what a run's playbook wrote of what it changes unless it names
-    only the run's own machines and fits ``PreviewText``, for the reason
-    ``_hold_stated`` gives."""
-
-    if set(preview) - set((operation.input or {}).get("hosts") or ()):
-        raise ValueError("A run hands over only what it changes on the machines it was run on.")
-    if sum(len(text.encode()) for text in preview.values()) > PREVIEW_BYTES:
-        raise ValueError("What the run's playbook wrote is larger than the bridge accepts.")
-
-
-def _stated_bytes(stated: RunStated) -> int:
-    """How many bytes ``stated`` is as ``StatedBytes`` measures it: compact JSON in UTF-8."""
-
-    return len(json.dumps(stated, separators=(",", ":"), ensure_ascii=False).encode())
+    ring_next_run(operation)
 
 
 def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: RunOutcome) -> dict[str, Any]:

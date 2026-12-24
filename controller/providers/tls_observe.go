@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"slices"
 	"strconv"
 	"syscall"
@@ -27,21 +26,7 @@ type TLSDialer interface {
 
 // NetTLSDialer reads a peer certificate over TCP.
 type NetTLSDialer struct {
-	CAFile string
-}
-
-func (d NetTLSDialer) roots() (*x509.CertPool, error) {
-	roots, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
-	}
-	if d.CAFile != "" {
-		data, err := os.ReadFile(d.CAFile)
-		if err != nil || !roots.AppendCertsFromPEM(data) {
-			return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
-		}
-	}
-	return roots, nil
+	Roots *x509.CertPool
 }
 
 func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string) ([]byte, error) {
@@ -50,10 +35,6 @@ func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string) ([]b
 
 // peerAt reads the leaf address serves for domain, verified chain and name.
 func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) ([]byte, error) {
-	roots, err := d.roots()
-	if err != nil {
-		return nil, err
-	}
 	dialer := &net.Dialer{Timeout: tlsDialTimeout}
 	ctx, cancel := context.WithTimeout(ctx, tlsDialTimeout)
 	defer cancel()
@@ -62,7 +43,7 @@ func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) ([]byt
 		return nil, dialFailure(err)
 	}
 	defer conn.Close()
-	client := tls.Client(conn, &tls.Config{ServerName: domain, RootCAs: roots, MinVersion: tls.VersionTLS12})
+	client := tls.Client(conn, &tls.Config{ServerName: domain, RootCAs: d.Roots, MinVersion: tls.VersionTLS12})
 	if err := client.HandshakeContext(ctx); err != nil {
 		return nil, handshakeFailure(err)
 	}

@@ -236,7 +236,7 @@ func TestAPassReadsOnlyADocumentCheckedUnderTheLock(t *testing.T) {
 			return func() { order = append(order, "unlock") }, nil
 		}
 
-		err := l.controller.Run(context.Background(), Plan)
+		err := l.controller.Run(context.Background(), Probe)
 
 		if (err == nil) != (refused == 0) || (l.box().args != nil) != (refused == 0) {
 			t.Errorf("a document refused at check %d: %v, and %d containers ran", refused, err, len(l.f.ran))
@@ -300,7 +300,7 @@ func TestEachFilesystemsSpaceIsMountedAsAReading(t *testing.T) {
 	l := newLaunch(t)
 	put(t, l.controller.MountTable, "/dev/sda2 / ext4 rw,relatime,errors=remount-ro 0 0\n/dev/sdb1 /srv/example|data ext4 rw 0 0\noverlay /var/lib/docker/overlay2/example/merged overlay rw 0 0\n")
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem)
 	if err != nil || len(found) != 1 || found[0].ReadAt == "" || found[0].Mount != "/" || found[0].FreeBytes != 59<<20 || found[0].TotalBytes != 29<<30 {
@@ -321,7 +321,7 @@ func TestAWaitingRestartIsMountedAsAReading(t *testing.T) {
 		return true, c.Says(`{"type":"(st)","data":["reboot",1893466800000000]}`)
 	})
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	found, err := lentHeld[runtime.HostRebootRecord](t, l, runtime.ResourceKindHostReboot)
 	if err != nil || len(found) != 1 {
@@ -412,7 +412,7 @@ func TestWhatAPassIsGivenIsTheControllers(t *testing.T) {
 		}
 	}
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	if !exists(web) || exists(killed) {
 		t.Errorf("the web's secrets are kept: %v; a killed run's: %v", exists(web), exists(killed))

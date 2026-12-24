@@ -10,6 +10,7 @@ are ``read`` capabilities, so every interface reaches this one implementation.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from django.utils.timezone import now
@@ -221,7 +222,7 @@ class NameLookedUp(TypedDict):
     resolves: Annotated[bool, Describe("Whether the name has any record at all.")]
 
 
-def look_up_name(
+def ask_name(
     command: NameCommand,
     *,
     resolver: Callable[..., dict] | None = None,
@@ -255,6 +256,10 @@ def look_up_name(
         "answers": answers,
         "resolves": bool(answers),
     }
+
+
+def look_up_name(command: NameCommand, *, asked: NameLookedUp) -> NameLookedUp:
+    return asked
 
 
 # What an address nobody on the internet can describe is, said as precisely
@@ -364,12 +369,21 @@ class AddressLookedUp(TypedDict):
     observed_at: NotRequired[ObservedAt]
 
 
-def look_up_address(
+@dataclass(frozen=True, slots=True)
+class AddressAsked:
+    """What the two registries answered about one address; ``held`` is None where who holds it could not be read."""
+
+    observed_at: datetime
+    named: dict[str, Any]
+    held: dict[str, Any] | None
+
+
+def ask_address(
     command: AddressCommand,
     *,
     resolver: Callable[..., dict] | None = None,
     allocations: Callable[..., dict] | None = None,
-) -> AddressLookedUp:
+) -> AddressAsked | AddressLookedUp:
     """What the public internet says about one address.
 
     Two registries, because they answer differently: reverse DNS is published
@@ -381,7 +395,7 @@ def look_up_address(
     # resolver would find nothing and return a body that looks like an answer,
     # having been told an address from inside the estate to get there.
     parsed, known = _address_answer(command)
-    # Resolved at execution time, as look_up_name's is.
+    # Resolved at execution time, as ask_name's is.
     resolver = resolver or resolve
     allocations = allocations or registry
     if known is not None and (not command.refresh or not is_public(str(parsed))):
@@ -409,22 +423,32 @@ def look_up_address(
         # record is a fact about the address, not a failed lookup.
         if not found:
             named["note"] = str(answer.get("error") or "No PTR record exists.")
+    try:
+        with outbound_allowed.allowed("lookup"):
+            held = read_address(address, allocations)
+    except LookupUnavailable:
+        held = None
+    return AddressAsked(observed_at, named, held)
+
+
+def look_up_address(command: AddressCommand, *, asked: AddressAsked | AddressLookedUp) -> AddressLookedUp:
+    """Keep what the registries answered, and answer with it."""
+
+    if not isinstance(asked, AddressAsked):
+        return asked
+    at, named = asked.observed_at, asked.named
     # Written even when a registry failed. A partial answer is still worth not
     # asking for again a second later, and `refresh` is how an operator says
     # the stored one is not good enough.
-    keep(REVERSE_DNS_KIND, "address", named, read_at=observed_at, failed=str(named.get("unread", "")))
-    held: AddressHolderRecord | None
-    try:
-        with outbound_allowed.allowed("lookup"):
-            read = read_address(address, allocations)
-    except LookupUnavailable:
+    keep(REVERSE_DNS_KIND, "address", named, read_at=at, failed=str(named.get("unread", "")))
+    if asked.held is None:
         # A failed read never replaces who the registry said holds it.
-        held = kept_by(AddressHolderRecord, "address").get(address)
+        held = kept_by(AddressHolderRecord, "address").get(named["address"])
     else:
-        keep(ADDRESS_KIND, "address", read, read_at=observed_at)
-        held = stored_record(ADDRESS_KIND, {**read, "read_at": iso(observed_at)}, AddressHolderRecord)
-    named_read = stored_record(REVERSE_DNS_KIND, {**named, "read_at": iso(observed_at)}, ReverseDnsRecord)
-    return _answer(parsed, named_read, held)
+        keep(ADDRESS_KIND, "address", asked.held, read_at=at)
+        held = stored_record(ADDRESS_KIND, {**asked.held, "read_at": iso(at)}, AddressHolderRecord)
+    named_read = stored_record(REVERSE_DNS_KIND, {**named, "read_at": iso(at)}, ReverseDnsRecord)
+    return _answer(command.address, named_read, held)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -439,6 +463,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.LOOK_UP_PUBLIC_RECORDS,
             NameCommand,
             look_up_name,
+            asks=ask_name,
             execution_notes=(
                 "Validate the hostname before anything leaves this machine.",
                 (
@@ -456,6 +481,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.LOOK_UP_PUBLIC_RECORDS,
             AddressCommand,
             look_up_address,
+            asks=ask_address,
             execution_notes=(
                 (
                     "Refuse a private address locally; nothing outside can describe it, "

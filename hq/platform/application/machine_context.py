@@ -152,7 +152,7 @@ def _names(machine, *, principal: Principal) -> Section | None:
     return Section(label, listed(columns, rows), id="names")
 
 
-def _activity(machine, *, principal: Principal | None) -> Section | None:
+def _activity(machine) -> Section | None:
     """What has recently happened to the things this machine holds.
 
     Audit entries name the object they changed, and the objects on a machine are
@@ -162,9 +162,7 @@ def _activity(machine, *, principal: Principal | None) -> Section | None:
     its runs are a section of their own, so the heading says what it covers.
     """
 
-    return recent_changes(
-        record_timeline(*machine.resources), limit=8, principal=principal, label="Changes to its declarations"
-    )
+    return recent_changes(record_timeline(*machine.resources), limit=8, label="Changes to its declarations")
 
 
 def latest_runs(name: str, *, principal: Principal | None) -> Section | None:
@@ -279,4 +277,4 @@ SECTIONS: tuple[Callable[..., Section | None], ...] = (
     _activity,
 )
 # The sections whose rows depend on who reads them, each handed the reader.
-_READ_BY = frozenset({_names, _activity})
+_READ_BY = frozenset({_names})

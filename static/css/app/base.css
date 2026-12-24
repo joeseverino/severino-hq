@@ -41,7 +41,7 @@ body {
   .week-plan, .week-plan-notes, .address-list, .code-list) {
   list-style: none; margin: 0; padding: 0;
 }
-a { color: var(--accent-2); text-decoration: none; }
+a:where([href]) { color: var(--accent-2); text-decoration: none; }
 /* A button starts from none of the browser's paint: one with a class of its
    own draws itself, and the push button's look is `.btn`'s (page.css). */
 button { margin: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -52,15 +52,15 @@ button { margin: 0; padding: 0; background: none; color: inherit; font: inherit;
 /* A link among words (below) is as tall as its letters, where a ring inside
    would cross them: it is marked by a fill behind its words and a full
    underline instead, inside it all the same. */
-:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):focus-visible,
-:where(.prose) a:where(.toned:not(.toned-alone)):focus-visible {
+:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where([href]):where(:not([class]), .external-link):focus-visible,
+:where(.prose) a:where([href]):where(.toned:not(.toned-alone)):focus-visible {
   outline: none;
   border-radius: var(--radius-sm);
   background: var(--accent-tint);
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
   text-decoration: underline 2px currentColor;
 }
-a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+a:where([href]):is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
 /* A link among words differs from them by more than its color (WCAG 1.4.1),
    which beside muted text no link color can be while it holds its contrast
    with the page: a quiet underline, full on hover. Words are a paragraph, a
@@ -76,14 +76,14 @@ a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline;
    frame. A state's words in their tone (`.toned`) are words as well where
    they stand among others (`.prose`); its pill and a mark
    standing alone keep their own form. */
-:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip), :where(li:not(.prose)) > a),
-:where(.prose) a:where(.toned:not(.toned-alone)) {
+:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where([href]):where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip), :where(li:not(.prose)) > a),
+:where(.prose) a:where([href]):where(.toned:not(.toned-alone)) {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: .18em;
 }
-:is(:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip), :where(li:not(.prose)) > a), :where(.prose) a:where(.toned:not(.toned-alone))):is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+:is(:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where([href]):where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip), :where(li:not(.prose)) > a), :where(.prose) a:where([href]):where(.toned:not(.toned-alone))):is(:hover, :focus-visible) { text-decoration-color: currentColor; }
 /* A line a link draws never reaches a box of its own inside it, so whatever
    is inside a link draws the line its link draws. */
 a * { text-decoration: inherit; }
@@ -100,8 +100,8 @@ pre code { margin: 0; padding: 0; background: transparent; color: inherit; }
 /* A moment (`when`, one `<time>`) is one phrase, read whole: what stands beside it on its line moves rather than split it. The narrowest table box alone lets one wrap (tables.css). */
 time { white-space: nowrap; }
 /* A chip that is a link reads as one: the link color, underlined on hover. */
-a code { color: var(--accent-2); }
-a:hover code { color: var(--accent); text-decoration: underline; }
+a:where([href]) code { color: var(--accent-2); }
+a:where([href]):hover code { color: var(--accent); text-decoration: underline; }
 /* A command or a file: its lines as written, scrolled inside its block, which
    is never wider than the box it sits in. */
 pre { max-width: 100%; background: var(--code-bg); color: var(--code-ink); padding: var(--space-7) var(--space-8); border-radius: var(--radius); overflow: auto; font-size: var(--text-sm); line-height: 1.55; }

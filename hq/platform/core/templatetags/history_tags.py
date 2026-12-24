@@ -10,6 +10,7 @@ from django import template
 from hq.platform.application.describe import Describe
 from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 lazy from hq.platform.application import history
+lazy from hq.platform.application.pages import offered_now
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.models import AuditLog
 lazy from hq.platform.core.part_examples.moment import DRAWN_AT
@@ -90,13 +91,16 @@ def history_table(
     label: Annotated[str, Describe("What the history is of, the name its table is a stop by.")],
     groups: Annotated[Any, Describe("Its lines under their headings, each a `history.HistoryGroup`.")],
     *,
-    hide_who: Annotated[bool, Describe("Who did each left out, for a reader who may not read the audit log.")] = False,
+    hide_who: Annotated[
+        bool, Describe("Who did each left out for every reader; one who may not read the audit log is never told.")
+    ] = False,
 ) -> dict[str, Any]:
     """A table of audit events (``HISTORY_TABLE``'s rules)."""
 
     request = context.get("request")
     here = request.path if request is not None else ""
-    return {"table": history.table(label, groups, history.columns(hide_who=hide_who), here=here)}
+    hidden = hide_who or not offered_now(reverse("core:audit_list"))
+    return {"table": history.table(label, groups, history.columns(hide_who=hidden), here=here)}
 
 
 HISTORY_TABLE = Part(
@@ -118,7 +122,8 @@ HISTORY_TABLE = Part(
     steps run oldest first, each later one's time how long after the first it came; each step and
     the rows beneath it open the one page that holds the whole step (a run's, an approval's entry,
     else its record's), and a title opening the page the table is drawn on is no link. Its headings
-    are `history.COLUMNS`, without who did each where `hide_who` is set.
+    are `history.COLUMNS`, without who did each where `hide_who` is set or its reader may not read
+    the audit log.
     """,
     partial="partials/_history_table.html",
     function=history_table,

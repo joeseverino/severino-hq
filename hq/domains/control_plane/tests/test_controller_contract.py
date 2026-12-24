@@ -116,12 +116,10 @@ class AnswerTests(TestCase):
         )
         OperationRequest.objects.all().delete()
         renewal = {"capability": ["tls.certificate:renew"]}
-        self.assertIsNone(bridge_client.call("peek", **renewal)["operation"])
         self.assertIsNone(bridge_client.call("claim", controller_id="example", **renewal)["operation"])
         request_certificate_renewal(OperationCommand(), consented=consented(cli_principal()), current=certificate)
 
         asked: dict[str, dict[str, Any]] = {
-            "peek": renewal,
             "claim": {"controller_id": "example", **renewal},
             "export": {"resource": certificate.key},
             "material": {"resource": "example-uploaded"},
@@ -133,7 +131,7 @@ class AnswerTests(TestCase):
         payloads = {**EXAMPLES, "renew": {}, "report": {**EXAMPLES["report"], "status": certificate_served()}}
         answers: dict[str, Any] = {}
         # Work is claimed before it is renewed or reported.
-        first = ("peek", "claim", "renew")
+        first = ("claim", "renew")
         for action in (*first, *sorted(set(DECLARED) - set(first))):
             takes = DECLARED[action].query.parameters()
             query = asked.get(action, {"controller_id": "example"} if "controller-id" in takes else {})
@@ -141,8 +139,7 @@ class AnswerTests(TestCase):
                 query = {**query, "operation": answers["claim"]["operation"]["id"]}
             with self.subTest(action=action):
                 answers[action] = bridge_client.call(action, payloads.get(action), **query)
-        for held in ("peek", "claim"):
-            self.assertIn("verification", answers[held], "a certificate's work carries how it is verified")
+        self.assertIn("verification", answers["claim"], "a certificate's work carries how it is verified")
         self.assertIn("age_seconds", answers["sweep-due"], "the sweep above it is the last")
 
     def test_the_contract_names_every_glance_panel(self):

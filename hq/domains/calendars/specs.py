@@ -13,7 +13,6 @@ from hq.domains.calendars.models import Entry
 from hq.domains.calendars.services import (
     ENTRY,
     EntryCommand,
-    EntryRecord,
     SourceChoiceCommand,
     choose_source,
     entry_as_sent,
@@ -169,7 +168,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Everything on the calendar over a span of days, and your own events.",
             Capability.READ_CALENDAR,
             listing=ListRead(calendar_entries.list_agenda, AgendaQuery, AgendaItem),
-            detail=DetailRead(calendar_entries.get_entry, EntryRecord, example="56dc5110-ad23-5065-99b5-333a5badeb5b"),
+            detail=DetailRead(calendar_entries.get_entry, example="56dc5110-ad23-5065-99b5-333a5badeb5b"),
             identifier="uid",
             search=SearchDefinition.of(
                 Entry,

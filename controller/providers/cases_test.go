@@ -28,8 +28,6 @@ type actionCase struct {
 	// Sends is each write in order: its request, its body, and what holds it,
 	// if anything: the version it names, or what its GitHub token grants.
 	Sends [][]json.RawMessage `json:"sends"`
-	// Planned is what a plan alone is refused with.
-	Planned string `json:"planned"`
 	// Unchanged is a write that found nothing to change.
 	Unchanged bool `json:"unchanged"`
 	// Undone is what puts it back when a later request is refused.
@@ -47,7 +45,7 @@ type actionCase struct {
 }
 
 // asks matches each request that is no GET and changes nothing.
-var asks = regexp.MustCompile(`/(oauth|oidc)/token$|/api/tokens$|/access_tokens$|/graphql\?|/acl/(validate|preview)|\?SELECT|^op read|^op item get|^TLS |^ssh \S+ (routes|sites|snapshot)$`)
+var asks = regexp.MustCompile(`/(oauth|oidc)/token$|/api/tokens$|/access_tokens$|/graphql\?|/acl/preview|\?SELECT|^op read|^op item get|^TLS |^ssh \S+ (routes|sites|snapshot)$`)
 
 func (a asked) writes() bool {
 	return !strings.HasPrefix(a.request, "GET ") && !asks.MatchString(a.request)
@@ -74,9 +72,8 @@ func casesOf[T any](t *testing.T, name string) map[string][]T {
 	return cases
 }
 
-// Every action the registry holds, for each case of it: a plan writes nothing
-// and says whether applying would, applying sends exactly what differs, and
-// applying again sends nothing. A request it makes that is refused is its
+// Every action the registry holds, for each case of it: applying sends
+// exactly what differs, and applying again sends nothing. A request it makes that is refused is its
 // error, said as its class, with nothing sent after it.
 func TestEveryActionWritesOnlyWhatDiffers(t *testing.T) {
 	cases := casesOf[actionCase](t, "actions.json")
@@ -98,10 +95,10 @@ func TestEveryActionWritesOnlyWhatDiffers(t *testing.T) {
 
 func (c actionCase) holds(t *testing.T, key actionKey) {
 	// The bubble's clock passes whatever an action waits for.
-	run := func(controller *Controller, seen Object, apply bool) (result Result, err error) {
+	run := func(controller *Controller, seen Object) (result Result, err error) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
-			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen, apply)
+			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen)
 		})
 		return result, err
 	}
@@ -115,19 +112,6 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 		e.declare(c.Plan)
 		return e
 	}
-	planned := installed()
-	plan, err := run(planned.controller(), c.Seen, false)
-	if wrote := planned.wrote(0); len(wrote) != 0 {
-		t.Errorf("a plan wrote %+v", wrote)
-	}
-	if c.Planned != "" {
-		if err == nil || !strings.Contains(err.Error(), c.Planned) {
-			t.Errorf("planned %+v, %v", plan, err)
-		}
-	} else if c.Error == "" && (err != nil || plan.Changed != (len(c.Sends) > 0) && len(planned.requests()) > 0) {
-		t.Errorf("planned %+v, %v", plan, err)
-	}
-
 	// What it changes was read before by the same controller, as it stood then.
 	e := installed()
 	controller, now := e.controller(), e.answers
@@ -140,7 +124,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 		done()
 	}
 	e.answers, e.asked = now, nil
-	applied, err := run(controller, c.Seen, true)
+	applied, err := run(controller, c.Seen)
 	if (err == nil) != (c.Error == "") || err != nil && !strings.Contains(err.Error(), c.Error) {
 		t.Fatalf("applied: %v, want %q", err, c.Error)
 	}
@@ -168,7 +152,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	made := e.requests()
 	if c.Again == "" {
 		seen, _ := asJSON(applied.Status).(map[string]any)
-		if again, err := run(controller, seen, true); err != nil || again.Changed || len(e.wrote(len(made))) > 0 {
+		if again, err := run(controller, seen); err != nil || again.Changed || len(e.wrote(len(made))) > 0 {
 			t.Errorf("applied again: %+v, %v, sent %v", again, err, e.wrote(len(made)))
 		}
 	}
@@ -177,12 +161,12 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 			bad.fault.request = request
 			own := installed()
 			own.fault = &bad.fault
-			_, err := run(own.controller(), c.Seen, true)
+			_, err := run(own.controller(), c.Seen)
 			if wrote := own.wrote(0); err == nil && without[request] && (len(wrote) == 0 || len(wrote) == len(c.Sends)) {
 				continue
 			}
 			after := own.requests()[slices.Index(own.requests(), request)+1:]
-			if class, _, _ := runtime.Classify(err); err == nil || bad.classes != nil && !slices.Contains(bad.classes, class) {
+			if class, _ := runtime.Classify(err); err == nil || bad.classes != nil && !slices.Contains(bad.classes, class) {
 				t.Errorf("%s of %s is %q: %v", bad.how, request, class, err)
 			}
 			for i, wrote := range own.wrote(len(own.asked) - len(after)) {

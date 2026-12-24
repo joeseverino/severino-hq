@@ -12,11 +12,14 @@ from datetime import datetime
 from itertools import combinations
 from typing import Any
 
+from django.conf import settings
+
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
 lazy from hq.domains.control_plane.observations.join_keys import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+lazy from hq.platform.core.network import host_of
 
 from .action_links import open_link
 from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
@@ -24,7 +27,7 @@ from .entity_links import entity_link
 from .facts import Joined, Subject, readings, snapshots_of
 from .inventory import record_identity
 from .locate import Machines, index_of
-from .machines import machine_catalog
+from .machines import connections_inside, machine_catalog, served_by
 from .paths import path_to
 from .projection import iso, projected
 from .references import Kind
@@ -132,7 +135,8 @@ def add_estate(
     _installs(nodes, edges, resources)
     _hosted(nodes, edges, resources, estate)
     _reading_edges(nodes, edges, estate)
-    _connects_edges(nodes, edges, estate)
+    _connects_edges(edges, estate)
+    _serving_edges(nodes, edges, estate)
     _derived_from_readings(nodes, estate)
     _observed(nodes, edges, estate)
     return dict(estate.subjects)
@@ -261,6 +265,19 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             relation = edge_between(Kind.ZONE.of(zone), node_id, "contains")
             edges[relation.id] = relation
     _redirect_edges(nodes, edges)
+    _sign_in_edges(nodes, edges)
+
+
+def _sign_in_edges(nodes, edges) -> None:
+    """HQ's own service to the one it signs people in through, which serves
+    the name of its issuer."""
+
+    issuer = Kind.SERVICE.of(normalized_hostname(host_of(settings.OIDC_ISSUER)))
+    for service in listed_services():
+        own = Kind.SERVICE.of(service.hostname)
+        if service.is_hq and issuer in nodes and issuer != own:
+            relation = edge_between(own, issuer, "signs_in")
+            edges[relation.id] = relation
 
 
 def _redirect_edges(nodes, edges) -> None:
@@ -482,18 +499,20 @@ def _holders(provider, record: ObservationRecord, by_ref, by_provider) -> list[s
     return [node_id for name in provider.connection_providers for node_id in by_provider.get(name, [])]
 
 
-def _connects_edges(nodes, edges, estate: _Estate) -> None:
+def _declared_containers(estate: _Estate) -> dict[str, str]:
+    """Each declared container's node, by every join key it has."""
+
+    return {key: node_id for node_id, subject in estate.subjects.items() for key in subject.containers}
+
+
+def _connects_edges(edges, estate: _Estate) -> None:
     """Declared containers a connecting record names together talk to each other.
 
     Any reading whose spec says it ``connects`` draws them, a Docker network or
     anything else that groups containers.
     """
 
-    declared = {
-        key: node_id for node_id, subject in estate.subjects.items() if node_id in nodes for key in subject.containers
-    }
-    if not declared:
-        return
+    declared = _declared_containers(estate)
     for spec in OBSERVATIONS.values():
         for joined in readings().of(spec.record) if spec.connects else ():
             members = sorted({declared[key] for key in joined.keys.containers if key in declared})
@@ -501,6 +520,33 @@ def _connects_edges(nodes, edges, estate: _Estate) -> None:
             for one, other in combinations(members, 2):
                 relation = replace(edge_between(one, other, "talks_to"), detail=detail)
                 edges[relation.id] = relation
+
+
+def _serving_edges(nodes, edges, estate: _Estate) -> None:
+    """Each connection to the declared container its endpoint is, and each name
+    to those a request for it passes through, as ``machines`` places them. A
+    connection the reader may not see has no node here, and so no edge."""
+
+    declared = _declared_containers(estate)
+    by_ref, _by_provider = _reader_index(nodes)
+    found = [
+        (node_id, "answered_by", key)
+        for key, rows in connections_inside().items()
+        for row in rows
+        for node_id in by_ref.get(row.connection_ref, ())
+        if nodes[node_id].controller_id == row.controller_id
+    ]
+    found += [
+        (Kind.SERVICE.of(name), does, key)
+        for key, serving in served_by().items()
+        for does, names in serving.through
+        for name in names
+    ]
+    for source, kind, key in found:
+        container = declared.get(container_key(*key))
+        if container and source in nodes:
+            relation = edge_between(source, container, kind)
+            edges[relation.id] = relation
 
 
 def _reader_index(nodes) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -555,11 +601,11 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
     by_ref, by_provider = _reader_index(nodes)
     index = readings()
     # A record that is a declared container joins that container's node alone.
-    declared = {key for subject in estate.subjects.values() for key in subject.containers}
+    declared = _declared_containers(estate).keys()
     grouped: dict[tuple[str, str, str], list[Joined]] = {}
     for node_id, subject in estate.subjects.items():
         for joined in index.about(subject):
-            if joined.spec.is_container and not joined.on.containers and declared.intersection(joined.keys.containers):
+            if joined.spec.is_container and not joined.on.containers and declared & set(joined.keys.containers):
                 continue
             # A lookup that was refused found nothing to relate.
             if joined.unread and not joined.title:

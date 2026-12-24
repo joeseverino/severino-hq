@@ -80,7 +80,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
 
     def test_a_credential_lists_only_what_it_asked_for_and_a_persons_device_every_hold(self):
         other = Principal("other-agent", "mcp", GRANT)
-        device = Principal("example-phone", DEVICE_INTERFACE, frozenset({Capability.READ}))
+        device = Principal("example-phone", DEVICE_INTERFACE, frozenset({Capability.READ, Capability.READ_AUDIT_LOG}))
         for asker in (FIRST, other):
             ask_reconcile(asker)
         for reader, askers in ((other, {other.actor}), (device, {FIRST.actor, other.actor})):

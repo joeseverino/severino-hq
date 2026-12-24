@@ -22,7 +22,7 @@ from django.urls.resolvers import RoutePattern
 from django.utils import timezone
 
 from hq.platform.application.routes import routed
-from hq.platform.core import health_views, speculation
+from hq.platform.core import speculation
 from hq.platform.core.audit import stamped
 from hq.platform.core.hashers import Argon2PasswordHasher
 from hq.platform.core.models import AuditLog
@@ -260,18 +260,6 @@ class RouteExposureTests(TestCase):
                 wrong.append(f"{path}: {response.status_code} {response.get('Location', '')}")
         self.assertEqual(wrong, [])
         self.assertGreater(asked, 100)
-
-    def test_readiness_names_a_plugin_to_an_operator_and_never_to_a_stranger(self):
-        """Which extensions a host composes is its operator's to know."""
-
-        with patch.object(health_views, "plugin_health", return_value={"example.extension": False}):
-            for signed_in in (False, True):
-                if signed_in:
-                    operator(self.client)
-                checks = self.client.get("/health/ready/").json()["checks"]
-                with self.subTest(signed_in=signed_in):
-                    self.assertFalse(checks["plugins"])
-                    self.assertEqual("example.extension" in str(checks), signed_in)
 
 
 class StaticFilesTests(SimpleTestCase):

@@ -3,15 +3,17 @@
 
 httpx2 follows a redirect only when asked, and on one it follows it drops
 ``Authorization`` once the origin changes. A reader whose rule for a redirect
-is stricter (a public address only, one origin only), or whose credential is
-another header, holds it in an event hook (``redirect_target``).
+is stricter (a public address only) holds it in an event hook
+(``redirect_target``).
 """
 
+import sys
 from collections.abc import Callable, Iterator, Mapping
 
 import httpx2
 
 from hq.platform.core import source
+from hq.platform.core.outbound_events import FETCH
 
 # What a read that never got an answer raises. httpx2 maps a socket's own
 # errors to its own; OSError stays for a system error raised beneath it.
@@ -61,6 +63,7 @@ def fetch(
     so a caller can tell an answer that ran past ``limit``. Raises one of
     ``UNREACHABLE`` when nothing answered, and whatever a hook raises."""
 
+    sys.audit(FETCH, url)
     sent = {**(headers or {}), "User-Agent": USER_AGENT}
     hooks = {"request": list(on_request), "response": list(on_response)}
     with (

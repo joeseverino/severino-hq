@@ -56,7 +56,7 @@ class ControllerView(PageMixin, TemplateView):
         return (
             # How current the readings are, counted as HQ's own page counts them.
             Section("Controller status", Band(_facts(self.controller, seen.said))),
-            None if known else _starting(),
+            None if known else _starting(seen.anchor),
             self._pending(),
             # Each reading's row is where a link to that reading leads (``sight_part.readings_url``).
             Section("Readings", Empty(seen.absent) if seen.absent else seen.table, id=seen.anchor) if known else None,
@@ -70,9 +70,10 @@ class ControllerView(PageMixin, TemplateView):
     regions = frozendict({"pending": _pending})
 
 
-def _starting() -> Section:
+def _starting(anchor: str) -> Section:
     """How to start the controller and see why it has not arrived, from the
-    unit HQ ships (deploy/systemd/severino-hq-controller.*)."""
+    unit HQ ships (deploy/systemd/severino-hq-controller.*). A link to the
+    readings opens it, since they wait on it."""
 
     guide = docs_url("Install.md", "11-the-controllers-first-reading")
     steps = (
@@ -83,6 +84,7 @@ def _starting() -> Section:
     return Section(
         "Start the controller",
         Piece(Partial.OPERATOR_STEPS, {"steps": steps}, "Start the controller"),
+        id=anchor,
         lede="It holds your connections' credentials; HQ never does.",
         aside=Linked("Install guide", guide) if guide else None,
     )

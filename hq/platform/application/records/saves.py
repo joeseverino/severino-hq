@@ -24,6 +24,7 @@ from typing import (
     Required,
     TypeAliasType,
     TypedDict,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -154,7 +155,7 @@ class Later:
     derive: Callable[[], Any]
 
 
-def row(record: Any, shape: Any, **given: Any) -> Any:
+def row[Shape](record: object, shape: type[Shape], **given: Any) -> Shape:
     """``record``, a model or any object, read as ``shape``, the TypedDict that
     declares the answer, each field as its type says.
 
@@ -166,22 +167,24 @@ def row(record: Any, shape: Any, **given: Any) -> Any:
 
     kept = answered(shape)
     values: dict[str, Any] = {}
-    for name, names, read in _row_fields(shape):
+    # A TypedDict, which a type variable cannot be bound to.
+    declared: Any = shape
+    for name, names, read in _row_fields(declared):
         if kept is not None and name not in kept:
             continue
         if name in given:
             value = given[name]
             values[name] = read(value.derive() if isinstance(value, Later) else value)
-        elif name not in shape.__required_keys__:
+        elif name not in declared.__required_keys__:
             continue
         elif names is None:
             values[name] = read(getattr(record, name))
         else:
             values[name] = _linked(record, name, names)
-    return values
+    return cast("Shape", values)
 
 
-def _linked(record: Model, name: str, names: Names) -> Any:
+def _linked(record: Any, name: str, names: Names) -> Any:
     field = column(record, name)
     key = _key(names)
     if isinstance(field, ForeignKey) and key == field.target_field.name:

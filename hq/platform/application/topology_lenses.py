@@ -179,8 +179,8 @@ def apply_trace(
 ) -> tuple[Topology, TopologyTrace | None]:
     """Select a bounded dependency neighborhood without deriving new state.
 
-    ``outbound`` follows the graph's declared source-to-target direction;
-    ``inbound`` answers what points at the focus. Unknown inputs leave the
+    ``inbound`` answers what stops when the focus does, ``outbound`` what the
+    focus stops without. Unknown inputs leave the
     projection unchanged and report no applied trace, so a page opened from a
     stale link still draws; the machine adapters refuse them first, in
     ``topology.topology``.
@@ -206,19 +206,27 @@ def apply_trace(
     return narrowed, trace
 
 
+def _steps(edge: TopologyEdge, direction: str) -> tuple[tuple[str, str], ...]:
+    """Each way a trace crosses ``edge``, as the card it leaves and the one it
+    reaches: ``inbound`` to the end that depends on the other, ``outbound``
+    from it, ``both`` either way."""
+
+    ways = ((edge.source, edge.target), (edge.target, edge.source))
+    if direction == "both":
+        return ways
+    end = 1 if direction == "inbound" else 0
+    return tuple(way for way in ways if way[end] == edge.dependent)
+
+
 def _walked(edge: TopologyEdge, hops: dict[str, int], direction: str) -> bool:
     """Whether a trace took ``edge`` from one step to the next, so the links
     it shows are the ones that reached each card, never a link between two
     neighbors of the focus."""
 
-    source, target = hops.get(edge.source), hops.get(edge.target)
-    if source is None or target is None:
-        return False
-    if direction == "outbound":
-        return target == source + 1
-    if direction == "inbound":
-        return source == target + 1
-    return abs(source - target) == 1
+    return any(
+        left in hops and reached in hops and hops[reached] == hops[left] + 1
+        for left, reached in _steps(edge, direction)
+    )
 
 
 def _trace_depth(depth: int | str) -> int:
@@ -237,10 +245,8 @@ def _neighbors(topology: Topology, direction: str) -> dict[str, set[str]]:
 
     adjacent: dict[str, set[str]] = {node.id: set() for node in topology.nodes}
     for edge in topology.edges:
-        if direction in ("outbound", "both"):
-            adjacent[edge.source].add(edge.target)
-        if direction in ("inbound", "both"):
-            adjacent[edge.target].add(edge.source)
+        for left, reached in _steps(edge, direction):
+            adjacent[left].add(reached)
     return adjacent
 
 

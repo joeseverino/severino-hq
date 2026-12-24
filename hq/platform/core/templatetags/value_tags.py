@@ -20,11 +20,9 @@ from hq.platform.application.absence import Absent, DoesNotApply
 from hq.platform.application.describe import Describe
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import (
-    Addressed,
     EntityLink,
     declared_link as declared,
     entity_link,
-    record_link,
 )
 from hq.platform.application.labels import (
     ARROW,
@@ -32,26 +30,22 @@ from hq.platform.application.labels import (
     Listed,
     capfirst as _capfirst,
     dotted_html,
-    human_bytes,
-    short_commit as _short_commit,
-    short_run as _short_run,
 )
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
     moment,
-    span as said,
     stamp_day,
     when_exact as _when_exact,
 )
 from hq.platform.application.money import money as _money
+from hq.platform.application.page_parts import href
 from hq.platform.application.printable import SEAM, admitted, format_html, name_html, printed
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, Fact
 from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import (
-    agreed as _agreed,
     counted as _counted,
     counted_forms,
     ended as _ended,
@@ -63,13 +57,13 @@ from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
-lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.request import identity as request_identity
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
 register = template.Library()
+register.filter("href", href)
 
 # The one form a link to a page outside HQ takes, whichever tag writes it.
 OUTSIDE_LINK = "partials/_outside_link.html"
@@ -92,14 +86,6 @@ def ended(text: str | Listed[str]) -> str:
     it has one (``application.ui.ended``); markup stays markup."""
     said = _ended(text)
     return mark_safe(said) if isinstance(text, SafeData) else said  # noqa: S308 - markup it was handed, a stop added
-
-
-@register.filter
-@reading
-def agreed(count: Any, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]) -> str:
-    """``{{ names|length|agreed:"it,them" }}``: ``counted``'s words without the
-    figure, for words that agree with a count said elsewhere."""
-    return _agreed(int(count or 0), *phrases)
 
 
 @register.filter
@@ -167,15 +153,6 @@ def arrow() -> SafeString:
     return mark_safe(ARROW)  # noqa: S308 - HQ's own literal markup
 
 
-@register.filter(name="bytes")
-def bytes_(value: int | float) -> str:
-    """``{{ n|bytes }}``: a byte count as ``human_bytes`` says it, the format the
-    controller's readings already use. Never ``filesizeformat``, which says the
-    same count differently."""
-
-    return human_bytes(value)
-
-
 @register.filter(is_safe=True)
 def capfirst(value: object) -> str:
     """``{{ line|capfirst }}``: ``labels.capfirst`` in place of Django's filter
@@ -194,21 +171,6 @@ def data_attributes(data: Any) -> SafeString:
 
 
 @register.filter
-def short_commit(sha: object) -> Code:
-    """``{{ release.commit|short_commit }}``: a commit as every page names it
-    (``labels.short_commit``)."""
-
-    return _short_commit(sha)
-
-
-@register.filter
-def short_run(run_id: object) -> str:
-    """``{{ run.id|short_run }}``: a run as every page names it in short (``labels.short_run``)."""
-
-    return _short_run(run_id)
-
-
-@register.filter
 def money(value: Any) -> str:
     """``{{ amount|money }}``: "$1,234.50", the one way a page writes an amount.
 
@@ -218,14 +180,6 @@ def money(value: Any) -> str:
     """
 
     return empty_value() if no_value(value) else _money(value)
-
-
-@register.filter
-def money_whole(value: Any) -> str:
-    """``{{ amount|money_whole }}``: ``money`` without the cents, for a figure
-    that is scanned, never reconciled."""
-
-    return empty_value() if no_value(value) else _money(value, cents=False)
 
 
 @register.filter
@@ -349,26 +303,6 @@ def signed_in(request: HttpRequest) -> str:
     return f"Signed in {Span(age)} ago"
 
 
-@register.filter
-@reading
-def span(count: Any, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = "days") -> str:
-    """``{{ days_left|span }}``, ``{{ run.seconds|span:"seconds" }}``: a count
-    of a unit as a length of time, the one way a page says one (``moments.Span``);
-    days below nothing are that long overdue."""
-
-    try:
-        return said(int(count)) if unit == "days" else Span(timedelta(**{unit: float(count)}))
-    except TypeError, ValueError:
-        return empty_value()
-
-
-@register.filter
-def expiry(value: object) -> str:
-    """``{{ not_after|expiry }}``: "Expires in 87 days · Dec 22", the one phrasing HQ uses for an end date."""
-
-    return expiry_phrase(str(value or ""))
-
-
 def _request(context: Context) -> HttpRequest | None:
     """The request being drawn: the one a context carries, which an ``{% include ...
     only %}`` keeps, or else the variable a plain ``Context`` was given."""
@@ -464,8 +398,8 @@ def _named(context: Context, given: EntityLink | Mapping[str, Any] | None, *, co
         )
     if link.url:
         return format_html(
-            '<a href="{}"{} data-entity="{}"{}>{}</a>',
-            link.url,
+            '<a{}{} data-entity="{}"{}>{}</a>',
+            href(link.url),
             toned,
             link.kind_label,
             format_html(' title="{}"', link.title) if link.title else "",
@@ -483,7 +417,7 @@ def cell_line(text: object, url: str = "", *, lines: Literal[1, 2] = 2) -> SafeS
 
     one = format_html(' data-lines="{}"', lines) if lines == 1 else ""
     if url:
-        return format_html('<a class="cell-line"{} href="{}">{}</a>', one, url, text)
+        return format_html('<a class="cell-line"{}{}>{}</a>', one, href(url), text)
     return format_html('<span class="cell-line"{}>{}</span>', one, text)
 
 
@@ -565,16 +499,6 @@ def outside(url: object) -> EntityLink:
     no href from data HQ did not write (``web_url``)."""
 
     return declared("", _web_url(url), kind="dependency")
-
-
-@register.filter
-def record(row: Addressed | None, section: object = "") -> EntityLink | None:
-    """``{% entity row|record label=row.name %}``: a record named by its own
-    page, which its model declares (``get_absolute_url``), never a route and
-    key a template spells; ``row|record:"updates"`` opens it at ``#updates``.
-    No record names nothing, drawn as the missing mark."""
-
-    return None if row is None else record_link(row, str(section or ""))
 
 
 # An identifier: a key, a hostname, an address, a path, a port spec. Anything

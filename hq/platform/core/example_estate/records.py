@@ -1,8 +1,6 @@
 """What the operator keeps by hand: projects, runbooks, the calendar, and what
 running the homelab costs."""
 
-import struct
-import zlib
 from datetime import time, timedelta
 from decimal import Decimal
 
@@ -37,25 +35,6 @@ _RECEIPT = (
     b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 )
 
-
-def _png(width, height):
-    """A slip of paper photographed, a line of print every eighth row, as a
-    grayscale PNG written here so the repository holds no binary for it."""
-
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    paper, ink = b"\xff", b"\x60"
-    rows = b"".join(
-        b"\0" + ((ink * (width // 2)).center(width, paper) if row % 8 == 4 and 4 < row < height - 8 else paper * width)
-        for row in range(height)
-    )
-    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
-
-
-# A receipt photographed rather than scanned, so a receipt's page draws its picture.
-_PICTURE = _png(60, 80)
 # Name, slug, repository, public address, what it is.
 PROJECTS = (
     (
@@ -94,7 +73,7 @@ PROJECTS = (
         "Every service reachable over the tailnet only, behind lock, with one grant per thing that needs it.",
     ),
     (
-        "Offsite backups of `srv` & <tape>",
+        "Offsite backups",
         "offsite-backups",
         "backups",
         "",
@@ -107,14 +86,57 @@ STACKS = {
     "photo-library": "Immich, PostgreSQL",
     "tailnet-hardening": "Debian, systemd, Caddy, Tailscale",
 }
-# Slug, title, the project it writes up, how long ago it was published.
+# Slug, title, the project it writes up, how many days ago it was published,
+# its description and its tags.
 WRITEUPS = (
-    ("why-a-control-panel", "Why the homelab has a control panel", "hq", 40),
-    ("photos-off-the-cloud", "Moving forty thousand photos off the cloud", "photo-library", 150),
-    ("media-server-on-the-tv", "A media server the TV finds by itself", "media-server", 210),
-    ("mirroring-private-git", "Mirroring a private git server to GitHub", "self-hosted-git", 95),
-    ("tailnet-only", "Closing every port but the tailnet", "tailnet-hardening", 60),
-    ("restored-backups", "Backups you have actually restored", "offsite-backups", 25),
+    (
+        "why-a-control-panel",
+        "Why the homelab has a control panel",
+        "hq",
+        40,
+        "One place that knows every host, route and certificate.",
+        "Django, Go",
+    ),
+    (
+        "photos-off-the-cloud",
+        "Moving forty thousand photos off the cloud",
+        "photo-library",
+        150,
+        "Forty thousand photos moved home, and how they stay backed up.",
+        "Immich",
+    ),
+    (
+        "media-server-on-the-tv",
+        "A media server the TV finds by itself",
+        "media-server",
+        210,
+        "A media server the living room finds without a setup screen.",
+        "Jellyfin",
+    ),
+    (
+        "mirroring-private-git",
+        "Mirroring a private git server to GitHub",
+        "self-hosted-git",
+        95,
+        "A self-hosted git server that mirrors to GitHub on every push.",
+        "Forgejo",
+    ),
+    (
+        "tailnet-only",
+        "Closing every port but the tailnet",
+        "tailnet-hardening",
+        60,
+        "Every service reachable only over the tailnet.",
+        "Tailscale",
+    ),
+    (
+        "restored-backups",
+        "Backups you have actually restored",
+        "offsite-backups",
+        25,
+        "A backup counts once it has been restored.",
+        "restic, Backblaze B2",
+    ),
 )
 # doc_id, title, environment, the projects it is about, and how many days ago
 # it was first written and last changed.
@@ -178,7 +200,7 @@ def _runbooks():
 
 def _writeups():
     today = timezone.localdate()
-    for slug, title, project, days in WRITEUPS:
+    for slug, title, project, days, topic, tags in WRITEUPS:
         item = _about(
             ContentItem,
             (project,),
@@ -188,6 +210,8 @@ def _writeups():
             status="published",
             published_url=f"https://example.com/writeups/{slug}/",
             published_at=today - timedelta(days=days),
+            topic=topic,
+            tags=tags,
         )
         # Each writeup cites the runbooks of the project it is about.
         item.related_documentation.set(DocumentationRecord.objects.filter(related_projects__slug=project))
@@ -222,7 +246,7 @@ def _subscribed(today):
     """The calendars the operator subscribes to, as the controller's last read
     of their feeds left them: stored through the path a sweep takes."""
 
-    for key, name in ((SCHOOL_FEED, "Example school"), (TEAM_FEED, "Example team")):
+    for key, name in ((SCHOOL_FEED, "School"), (TEAM_FEED, "Rec league")):
         ManagedResource.objects.create(key=key, kind=SUBSCRIPTION_KIND, spec={"name": name})
 
     def day(offset: int) -> str:
@@ -298,32 +322,19 @@ SPENDING = (
         (days, "Backblaze", "Offsite backup storage", "hosting", "6.00", 50, False, "offsite-backups")
         for days in STORAGE
     ),
+    (3, "APC", "Replacement UPS battery", "hardware", "54.99", 80, False, None),
     # A refund is a negative cost.
     (100, "Newegg", "2 TB backup drive return", "hardware", "-79.99", 50, False, "offsite-backups"),
 )
-# A bill paid this week whose receipt was photographed, dropped in and not yet
-# filed against it, so the receipt's match page offers the expense of its
-# amount and its own page draws the picture. The receipt follows every filed
-# one, numbered as an empty database numbers them.
-UNFILED = (3, "APC <outlet>", "Replacement UPS battery", "hardware", "54.99", 80)
-UNFILED_RECEIPT = len(SPENDING) + 1
-# A switch handed down by a friend: no cost, no expense, nothing written about
-# it and no record beside it, so its page is its facts alone.
+# A switch handed down by a friend: it cost nothing, with no expense, nothing
+# written about it and no record beside it, so its page is its facts alone.
 SWITCH_ASSET = "hallway-switch"
-SWITCH = (300, "8-port gigabit switch <attic>", "networking")
-# More gear handed down with no cost written, so the queue's item for assets
-# without a cost names three, each a button, and its row holds more buttons
-# than its line shows.
-HANDED_DOWN = (
-    (240, "SSD enclosure", "server_hardware"),
-    (180, "USB microphone", "camera_audio"),
-)
+SWITCH = (300, "8-port gigabit switch", "networking")
 
 
 def money():
     """The host as an asset, and what running it has cost, every expense with
-    its receipt but this week's, a switch nothing else is about, and more gear
-    handed down."""
+    its receipt, and a switch nothing else is about."""
 
     machine = Kind.MACHINE.of(MACHINE)
     today = timezone.localdate()
@@ -341,19 +352,19 @@ def money():
     )
     asset.related_projects.set(Project.objects.exclude(slug="offsite-backups"))
     for *fields, bought, project in SPENDING:
-        expense = _expense(*fields, project=project, asset=asset if bought else None)
-        _receipt(expense.vendor, expense.date, expense.total_cost, related_expense=expense)
-    expense = _expense(*UNFILED)
-    _receipt(expense.vendor, expense.date, expense.total_cost, picture=True)
+        spent = expense(*fields, project=project, asset=asset if bought else None)
+        receipt(spent, related_expense=spent)
     days, name, category = SWITCH
     Asset.objects.create(
-        item_name=name, slug=SWITCH_ASSET, category=category, purchase_date=today - timedelta(days=days)
+        item_name=name,
+        slug=SWITCH_ASSET,
+        category=category,
+        purchase_date=today - timedelta(days=days),
+        total_cost=Decimal(0),
     )
-    for days, name, category in HANDED_DOWN:
-        Asset.objects.create(item_name=name, category=category, purchase_date=today - timedelta(days=days))
 
 
-def _expense(days, vendor, item, category, cost, business_use, *, project=None, asset=None):
+def expense(days, vendor, item, category, cost, business_use, *, project=None, asset=None):
     machine = Kind.MACHINE.of(MACHINE)
     return Expense.objects.create(
         date=timezone.localdate() - timedelta(days=days),
@@ -370,15 +381,16 @@ def _expense(days, vendor, item, category, cost, business_use, *, project=None, 
     )
 
 
-def _receipt(vendor, date, amount, *, picture=False, **filed):
-    content, extension, kind = (_PICTURE, "png", "image/png") if picture else (_RECEIPT, "pdf", "application/pdf")
+def receipt(spent, content=_RECEIPT, extension="pdf", kind="application/pdf", **filed):
+    """``spent``'s receipt, a file of ``kind`` holding ``content``."""
+
     return Receipt.objects.create(
-        file=ContentFile(content, name=f"receipt-{vendor.lower()}-{date.isoformat()}.{extension}"),
-        original_filename=f"{vendor} receipt.{extension}",
+        file=ContentFile(content, name=f"receipt-{spent.vendor.lower()}-{spent.date.isoformat()}.{extension}"),
+        original_filename=f"{spent.vendor} receipt.{extension}",
         content_type=kind,
         size_bytes=len(content),
-        vendor=vendor,
-        date=date,
-        amount=amount,
+        vendor=spent.vendor,
+        date=spent.date,
+        amount=spent.total_cost,
         **filed,
     )

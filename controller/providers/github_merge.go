@@ -19,15 +19,10 @@ import (
 // commit, Pull requests write to merge.
 var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsWrite, PullRequests: githubapi.AppPermissionsPullRequestsWrite}
 
-// GitHubPullRequestSpec is a github.pull_request declaration.
-
 // githubMerge merges the pull request at its approved head, once its head's
 // checks are read and every one has passed.
-func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
-	if !apply {
-		return Result{Changed: true, Message: "Would merge " + which + "."}, nil
-	}
 	c, err := r.githubConnection("")
 	if err != nil {
 		return Result{}, err

@@ -25,6 +25,7 @@ from .command_fields import Describe
 from .describe import listed
 from .domains import records_of
 from .host_sections import load
+from .input_errors import problem
 from .integration_specs import command_adapter
 from .record_errors import RecordConflict, RecordNotFound
 from .records.declaration import Records
@@ -178,9 +179,9 @@ def _command(kind: Records, values: dict[str, Any]) -> tuple[Any, list[_Error]]:
         return None, [
             (
                 Code.PRECONDITION,
-                f"{'.'.join(str(part) for part in error['loc']) or 'record'}: {error['msg']}; {lacking}",
+                f"{path or 'record'} {reason}; {lacking}",
             )
-            for error in exc.errors()
+            for path, reason in map(problem, exc.errors())
         ]
 
 

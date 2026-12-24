@@ -549,48 +549,6 @@
         }
       }
     },
-    "/peek": {
-      "post": {
-        "operationId": "peek",
-        "summary": "Read the next compatible operation without leasing it.",
-        "parameters": [
-          {
-            "name": "capability",
-            "in": "query",
-            "required": false,
-            "description": "A kind:action the controller can perform.",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Pending"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/registry": {
       "post": {
         "operationId": "registry",
@@ -7190,6 +7148,20 @@
           "carried": {
             "description": "True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and HQ keeps the last records and when they were read.",
             "type": "boolean"
+          },
+          "retry_at": {
+            "description": "The moment the provider that refused the whole read named for asking again; absent where it named none.",
+            "format": "date-time",
+            "type": "string",
+            "x-omitzero": true
+          },
+          "left_unread": {
+            "description": "The kind's subjects, as its provider names each (a repository), that the pass left unread because its request allowance ran low. The next pass reads them.",
+            "items": {
+              "maxLength": 255,
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -8111,14 +8083,14 @@
         "type": "object"
       },
       "PassMode": {
-        "description": "Whether a pass only looked (plan) or claimed and executed work (apply).",
+        "description": "Whether a pass only read its connections (probe) or claimed and executed work (apply).",
         "enum": [
-          "plan",
+          "probe",
           "apply"
         ],
         "type": "string",
         "x-enum-varnames": [
-          "PassModePlan",
+          "PassModeProbe",
           "PassModeApply"
         ]
       },
@@ -8158,7 +8130,7 @@
       },
       "Pending": {
         "additionalProperties": false,
-        "description": "The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what claimed work binds to.",
+        "description": "The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.",
         "properties": {
           "ok": {
             "type": "boolean"
@@ -8180,9 +8152,6 @@
           "resource": {
             "$ref": "#/components/schemas/Resource"
           },
-          "unresolvable": {
-            "type": "string"
-          },
           "verification": {
             "$ref": "#/components/schemas/Verification",
             "description": "The operation's action's verification policy, when it declares one.",
@@ -8197,90 +8166,13 @@
                 "$ref": "#/components/schemas/LoginsInput"
               }
             ],
-            "description": "What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.",
+            "description": "What a claimed run or try of the logins binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
           "ok",
           "operation"
-        ],
-        "type": "object"
-      },
-      "PlanPassOutput": {
-        "additionalProperties": false,
-        "description": "The line a plan pass prints on stdout.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/PassMode"
-          },
-          "claimed": {
-            "type": "boolean"
-          },
-          "connections": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionRecord"
-            },
-            "type": "array"
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "plan": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlannedOperation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "x-go-type": "PlannedOperation"
-          }
-        },
-        "required": [
-          "ok",
-          "mode",
-          "claimed",
-          "connections",
-          "warnings",
-          "plan"
-        ],
-        "type": "object"
-      },
-      "PlannedOperation": {
-        "additionalProperties": false,
-        "description": "The operation a plan pass would run next and what it would change.",
-        "properties": {
-          "operation": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          },
-          "would_change": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation",
-          "resource",
-          "action",
-          "would_change",
-          "message"
         ],
         "type": "object"
       },
@@ -10027,6 +9919,41 @@
         "type": "string",
         "description": "A runner transport's privilege profile, as a procedure names its privilege."
       },
+      "ProbePassOutput": {
+        "additionalProperties": false,
+        "description": "The line a probe pass prints on stdout.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PassMode"
+          },
+          "claimed": {
+            "type": "boolean"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionRecord"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "claimed",
+          "connections",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "description": "An RFC 9457 problem: why HQ refused or failed a bridge call.",
@@ -10377,6 +10304,12 @@
           },
           "address": {
             "type": "string"
+          },
+          "retry_at": {
+            "description": "The moment the provider named for asking again; absent where it named none.",
+            "format": "date-time",
+            "type": "string",
+            "x-omitzero": true
           }
         },
         "required": [

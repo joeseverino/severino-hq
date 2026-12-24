@@ -38,7 +38,7 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 		{runtime.ResourceKindHostFirewall, runtime.Environment{Held: heldDocument(t, runtime.ResourceKindHostFirewall, `{"records":[],"refused":""}`)}, nil, true},
 	}
 	for _, c := range cases {
-		controller := NewController(New(c.env, supplied(), nil), declared)
+		controller := NewController(New(c.env, supplied(), nil, nil), declared)
 		if got := controller.hasSource(string(c.kind), c.connected); got != c.want {
 			t.Errorf("%s with %v and %v: source %v, want %v", c.kind, c.env, c.connected, got, c.want)
 		}
@@ -62,7 +62,7 @@ func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
 	for _, reading := range host.Readings {
 		kind := string(reading.Kind)
 		report := func(dir string) runtime.KindReport {
-			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), nil),
+			controller := NewController(New(runtime.Environment{Held: dir}, supplied(), nil, nil),
 				runtime.ControllerRegistry{Observations: map[string]string{kind: "host"}})
 			inventory, err := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{reading.Kind}})
 			if err != nil {
@@ -87,7 +87,7 @@ func TestEveryReadingOfRootsIsItsKindsReport(t *testing.T) {
 // What a kind or a provider declares is declared once, as the type the contract
 // names for it: a second is refused, never taken over the first.
 func TestEachDeclarationIsMadeOnce(t *testing.T) {
-	r := New(runtime.Environment{}, supplied(), nil)
+	r := New(runtime.Environment{}, supplied(), nil, nil)
 	for name, again := range map[string]func(){
 		"type for a record": func() { runtime.MustRecord[runtime.HostFirewallRecord](runtime.ResourceKindHostReboot) },
 		"held source":       func() { r.readsHeld(runtime.ResourceKindHostFirewall) },

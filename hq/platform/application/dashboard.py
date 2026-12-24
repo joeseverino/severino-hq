@@ -7,7 +7,7 @@ model and decides no number.
 
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict, cast
 
 from django.utils import timezone
 
@@ -19,6 +19,7 @@ from hq.domains.projects import dashboard as project_figures
 from .attention import APPROVALS, devices_awaiting, raising_section, readable_by, standings, standings_of
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, MARK_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
+from .describe import Describe
 from .domains import (
     all_domains,
     domain_attention_items,
@@ -30,11 +31,12 @@ from .domains import (
 from .findings.derived import finding_key, raised_findings
 from .findings.model import Finding, written_fact
 from .findings.told import Kept, Told, kept, raised_rows, told_to
-from .plugins import DashboardPlace, card_figures, source_overview
+from .plugins import DashboardCard, DashboardPlace, card_figures, source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal
 lazy from .action_items import AUDIT_LABEL, count_waiting, item_key, with_aside_state
 lazy from .instances import Stands, instances, stands
+lazy from .pages import reads_page
 lazy from .resources import list_resource
 lazy from .tables import Fact
 lazy from .ui import DomainOverview
@@ -155,9 +157,12 @@ def finding_rows(
 
 def estate_rows(findings: Iterable[Finding], reader: Principal) -> list[Told]:
     """The estate's ``findings`` as ``reader``'s rows of the queue, so a row
-    drawn anywhere is the queue's own item, by the same key."""
+    drawn anywhere is the queue's own item, by the same key; one they set
+    aside keeps what follows from it, which only the queue lets go."""
 
-    return offered_rows(_estate_rows(findings), reader)
+    rows = _estate_rows(findings)
+    asked = {row["key"] for row in rows}
+    return [row for row in offered_rows(rows, reader) if row["key"] in asked]
 
 
 def _estate_rows(findings: Iterable[Finding]) -> list[Kept]:
@@ -203,19 +208,29 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stand
 
 
 class Upstreams(TypedDict):
-    # Whether the last read of the contact form's store reached it.
-    contacts: str
+    """How the sources outside HQ that the figures come from last answered."""
+
+    contacts: Annotated[
+        str,
+        Describe(
+            "The contact form's store: `ok` where the last read reached it, `unavailable` where it did not, "
+            "`unknown` before the first."
+        ),
+    ]
 
 
 class Kpis(TypedDict):
-    active_projects: int
-    draft_content: int
-    published_content: int
-    unread_contacts: int
-    # Money as its decimal text.
-    expenses_total: str
-    expenses_count: int
-    deductible_total: str
+    """HQ's headline figures."""
+
+    active_projects: Annotated[int, Describe("How many projects are active.")]
+    draft_content: Annotated[int, Describe("How many pieces of content are drafts.")]
+    published_content: Annotated[int, Describe("How many pieces of content are published.")]
+    unread_contacts: Annotated[int, Describe("How many contact messages are unread, as last read.")]
+    expenses_total: Annotated[str, Describe("What the fiscal year's expenses to date cost, as decimal text.")]
+    expenses_count: Annotated[int, Describe("How many expenses the fiscal year holds to date.")]
+    deductible_total: Annotated[
+        str, Describe("What of the fiscal year's expenses to date is estimated deductible, as decimal text.")
+    ]
 
 
 class _Activity(TypedDict):
@@ -230,7 +245,7 @@ class Glance(_Activity):
     upstreams: Upstreams
     year: int
     kpis: Kpis
-    cards: list[dict[str, Any]]
+    cards: list[DashboardCard]
     active_projects: list[dict[str, Any]]
     draft_content: list[dict[str, Any]]
     recent_published: list[dict[str, Any]]
@@ -294,7 +309,7 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
 def _operating_snapshot(principal) -> Glance:
-    unread_contacts_count, contacts_status = inbox.unread()
+    unread_contacts_count, contacts_status = inbox.unread(principal)
     projects = project_figures.projects_reading()
     content = content_figures.content_reading()
     expenses = expense_figures.expenses_reading()
@@ -326,10 +341,12 @@ def _operating_snapshot(principal) -> Glance:
 
 # A part an answer leaves out is said in its ``unread``, as the path reads say it.
 WITHHELD_ACTIVITY = "not read: recent_activity, because this caller may not read the audit log"
+WITHHELD_CONTACTS = "not read: unread_contacts, because this caller may not read the contact inbox"
 
 
 def _activity(principal) -> _Activity:
+    contacts = [] if reads_page(principal, inbox.PAGE) else [WITHHELD_CONTACTS]
     if principal.permits(Capability.READ_AUDIT_LOG):
         events = list_resource("audit", {"events": True, "limit": 8}, principal=principal)["items"]
-        return {"recent_activity": cast("list[AuditItem]", events), "unread": []}
-    return {"recent_activity": [], "unread": [WITHHELD_ACTIVITY]}
+        return {"recent_activity": cast("list[AuditItem]", events), "unread": contacts}
+    return {"recent_activity": [], "unread": [WITHHELD_ACTIVITY, *contacts]}

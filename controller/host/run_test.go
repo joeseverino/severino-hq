@@ -108,7 +108,7 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 			return "", nil, c.Fails("")
 		}
 		return health + "\n", nil, nil
-	case c.Is("docker rm --force "+hostcore.Container+ReleaseSuffix) && h.called(stacksCall) == 1:
+	case c.Is("docker rm --force --volumes "+hostcore.Container+ReleaseSuffix) && h.called(stacksCall) == 1:
 		close(h.gone)
 	case c.Line == stopCall && h.running:
 		h.running = false

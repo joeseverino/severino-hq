@@ -6,8 +6,6 @@ from typing import Any
 
 from django.utils import timezone
 
-from hq.domains.content.content_sync import sync_content_index
-from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
@@ -52,11 +50,10 @@ from hq.platform.application import (
 )
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
-from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
-from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
-from hq.platform.application.host_work import read_here
+from hq.platform.application.github_findings import TAKEN
+from hq.platform.application.host_work import declare_readings, read_here
 from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
@@ -69,7 +66,7 @@ from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import ReleaseSnapshot
 
-from . import doors, rehearsals
+from . import doors, events, rehearsals
 from .names import (
     BUILT,
     CONTAINERS,
@@ -78,6 +75,7 @@ from .names import (
     HQ_DIGEST,
     MACHINE,
     NEWER,
+    OPENED,
     OWNER_NAME,
     SOURCES,
     UPDATER,
@@ -89,25 +87,22 @@ from .names import (
     share,
     stamp,
 )
-from .open_work import open_work
+from .open_work import everyday
 from .sweep import amend, store
 from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
-# The repository whose dependency update and alerts are open.
+# The repository the owner is working in.
 UPDATED = "photo-library"
-# The repository whose default branch fails a check, so the queue holds GitHub's item.
-FAILING = "homelab"
 # The repository each app's Compose files live in, under ``compose/<app>/``,
-# and the app its open update moves to the newer release.
+# and the app whose update is open once one is (``update_opened``).
 APPS = "homelab"
 UPDATED_APP = "home-automation"
-_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation lacks a repository below
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
-# The repositories HQ opens dependency updates for: each with an update open.
+# The repositories HQ opens dependency updates for.
 OPTED_IN = (UPDATED, APPS)
 # The apps whose Compose files the apps repository holds: every container but
 # HQ, which its own pipeline releases.
@@ -116,18 +111,6 @@ HELD_APPS = tuple(name for name, _port, _image in CONTAINERS if name != "hq")
 RUNS = 3
 # How long until the next of each.
 NEXT_IN = timedelta(minutes=7)
-# The states the latest run of the first scheduled kinds is left in, one each.
-LIVE = (Job.State.RUNNING, Job.State.QUEUED)
-CONTENT_SYNC = "content.sync"
-# What the site's index says of each writeup: its description and what it uses.
-DESCRIBED = {
-    "why-a-control-panel": ("One place that knows every host, route and certificate.", ["Django", "Go"]),
-    "photos-off-the-cloud": ("Forty thousand photos moved home, and how they stay backed up.", ["Immich"]),
-    "media-server-on-the-tv": ("A media server the living room finds without a setup screen.", ["Jellyfin"]),
-    "mirroring-private-git": ("A self-hosted git server that mirrors to GitHub on every push.", ["Forgejo"]),
-    "tailnet-only": ("Every service reachable only over the tailnet.", ["Tailscale"]),
-    "restored-backups": ("A backup counts once it has been restored.", ["restic", "Backblaze B2"]),
-}
 # How long a starter that waits on a file rather than a clock goes between
 # starts, for spreading its last start.
 _PATH_EVERY = timedelta(hours=1)
@@ -233,9 +216,8 @@ def repositories():
     }
 
     def repository(name):
-        # HQ's main has moved past what production runs, to the commit its
-        # deploy waits to take there.
-        head = rehearsals.APPROVED.sha if name == "hq" else hexed("head", name, length=40)
+        # Production runs the head of HQ's main.
+        head = rehearsals.RUNNING.sha if name == "hq" else hexed("head", name, length=40)
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
@@ -263,22 +245,10 @@ def repositories():
             "called_workflows": [],
         }
         if name == "hq":
-            # Production's releases, as many as the reading keeps (``rehearsals``),
-            # and the next, recorded by its run as it waits on production's reviewer.
-            record["deployments"] = [_queued(), *(_deployment(release) for release in rehearsals.RELEASES)]
+            # Production's releases, as many as the reading keeps (``rehearsals``).
+            record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
             record["environments"] = [
                 {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": "protected"}
-            ]
-            # A deploy waiting on production's reviewer, approved on GitHub.
-            record["waiting"] = [
-                {
-                    "id": 4100,
-                    "name": "Deploy",
-                    "environments": ["production"],
-                    "sha": rehearsals.APPROVED.sha,
-                    "created_at": iso(timedelta(minutes=20)),
-                    "url": "https://github.com/example/hq/actions/runs/4100",
-                }
             ]
             record["images"] = [{"name": "example/hq", "signed": [HQ_DIGEST.removeprefix("sha256:")]}]
             # Its default branch's rules, with checks its pull requests run
@@ -324,90 +294,8 @@ def repositories():
                 }
             ]
         if name == UPDATED:
-            record.update(open_work(name))
-        if name == FAILING:
-            # Its weekly scan failed on an older commit, and no run of it has
-            # passed since.
-            scan = {
-                "name": "Scan",
-                "url": f"https://github.com/example/{name}/actions/runs/201",
-                "status": "completed",
-                "conclusion": "failure",
-                "event": "schedule",
-                "branch": "main",
-                "sha": hexed("older", name, length=40),
-                "created_at": iso(timedelta(days=2)),
-            }
-            # Its log names the standard library release that fixes what it found.
-            failure = {
-                "step": "govulncheck",
-                "error": "Process completed with exit code 3.",
-                "log": [
-                    "Vulnerability #1: GO-2026-6859",
-                    "  Standard library",
-                    "    Found in: net/http@go1.27.3",
-                    "    Fixed in: net/http@go1.27.4",
-                    "Your code is affected by 1 vulnerability from the Go standard library.",
-                ],
-            }
-            # A check no workflow owns says why in its own output.
-            denied = {
-                "error": "License denied",
-                "log": ["example-lib 1.2.0: GPL-3.0"],
-            }
-            record["checks"] = {
-                "state": "failure",
-                "total": 5,
-                "failing": ["License", "Scan"],
-                "running": 0,
-                "failures": {"License": denied, "Scan": failure},
-            }
-            # A critical alert a released version fixes, so the queue asks for
-            # it, among alerts too slight for the queue.
-            record["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
-            record["dependabot_alerts"] = [
-                {
-                    "number": 3,
-                    "package": "yaml-loader",
-                    "ecosystem": "pip",
-                    "manifest_path": "uv.lock",
-                    "severity": "critical",
-                    "first_patched_version": "6.0.2",
-                    "url": f"https://github.com/example/{name}/security/dependabot/3",
-                }
-            ]
-            # Its composition failed where the public log only points at the
-            # sealed failure logs, which the controller opened.
-            compose = {
-                "name": "Compose",
-                "url": f"https://github.com/example/{name}/actions/runs/202",
-                "status": "completed",
-                "conclusion": "failure",
-                "event": "pull_request",
-                "branch": "renovate/photo-uploader-2.x",
-                "sha": hexed("compose", name, length=40),
-                "created_at": iso(timedelta(hours=3)),
-                "jobs": [{"name": "Build HQ", "status": "completed", "conclusion": "failure"}],
-                "failures": {
-                    "Build HQ": {
-                        "step": "Run the composed suite",
-                        "error": "The admitted set does not compose. The reason is in this run's sealed failure logs.",
-                        "withheld": [
-                            {
-                                "name": "composed-suite.log",
-                                "log": [
-                                    "Ran 812 tests in 41.2s",
-                                    "ERROR: test_routes (example.alpha.tests.RouteTests)",
-                                    "FAILED (errors=1)",
-                                ],
-                            }
-                        ],
-                    }
-                },
-            }
-            record["runs"] = [scan, compose]
+            record.update(everyday(name))
         if name == APPS:
-            record["pull_requests"] = [app_update(name)]
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
             record["updater"] = UPDATER
@@ -429,7 +317,7 @@ def repositories():
             "spent": 37,
         },
     )
-    # The App's installation, left without the apps repository its updates need.
+    # The App's installation.
     store(
         INSTALLATION_KIND,
         {
@@ -438,7 +326,7 @@ def repositories():
             "account": "example",
             "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
-            "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
+            "repositories": [f"example/{name}" for name in REPOSITORIES],
             "permissions": granting(credential_permissions("github_app")),
         },
     )
@@ -475,19 +363,6 @@ def repositories():
         conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
     )
     store(delivery.KIND, {**deploys, "extensions": []})
-    # A run's end the events Worker refused at each attempt, its secret out
-    # of step with the App's.
-    attempts = [
-        {
-            "guid": "6f0c2a10-0000-4000-8000-000000000001",
-            "event": "workflow_run",
-            "action": "completed",
-            "status": "Unauthorized",
-            "status_code": 401,
-            "delivered_at": iso(timedelta(minutes=12 + 5 * index)),
-        }
-        for index in range(2)
-    ]
     store(
         "github.webhook",
         {
@@ -495,7 +370,7 @@ def repositories():
             "app": "severino-hq",
             "owner": "example",
             "events": list(TAKEN),
-            "deliveries": attempts,
+            "deliveries": events.delivered(),
         },
     )
     store(
@@ -561,9 +436,6 @@ def _watched():
             }
         )
     return watched
-
-
-# The login the example estate's update run opens its pull requests as.
 
 
 def posture_short():
@@ -655,7 +527,7 @@ def _store_repositories(records: list[dict]) -> None:
     store(WORKFLOW_RUN_KIND, *runs)
 
 
-def app_update(name, app=UPDATED_APP, number=58, newer=NEWER):
+def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
     """Renovate's update of ``app``'s pin to the release ``newer`` names,
     checks passing, as GitHub lists the pull request and the reading loads
     its Compose file at base and head."""
@@ -703,6 +575,12 @@ def app_update(name, app=UPDATED_APP, number=58, newer=NEWER):
     }
 
 
+def update_opened() -> None:
+    """Renovate's update of ``UPDATED_APP`` open in the apps repository, its checks passing."""
+
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | app_update(APPS))
+
+
 def check_run(name, conclusion, age, *, seconds=0):
     """One check of a pull request's head as GitHub's check run says it: run
     ``seconds`` from ``age`` ago, or still running given no ``conclusion``."""
@@ -716,76 +594,43 @@ def check_run(name, conclusion, age, *, seconds=0):
 
 
 def jobs():
-    """Each piece of scheduled work, done on time and done well, a few times over.
-    The latest content sync found the site's index describing each writeup."""
+    """Each piece of scheduled work, done on time and done well, a few times over."""
 
     clocked = [(work, every) for work in outbound_work.host_work() if (every := work.every) is not None]
     for declared, every in clocked:
         for run in range(RUNS, 0, -1):
-            work = _described if declared.name == CONTENT_SYNC and run == 1 else _nothing
-            _ran(declared, every * run - NEXT_IN, work)
-    _looked_up()
-    # A timer's run under way and one waiting its turn, so a page draws work in both states.
-    now = timezone.now()
-    for (declared, _every_run), state in zip(clocked, LIVE, strict=False):
-        running = state == Job.State.RUNNING
-        Job.objects.create(
-            kind=declared.name,
-            label=declared.label,
-            actor=runner.SCHEDULER,
-            request={outbound_work.SUBJECT_FIELD: ""},
-            state=state,
-            started_at=now if running else None,
-            heartbeat_at=now if running else None,
-        )
+            _ran(declared, every * run - _next_in(declared.name, every))
+    looked_up()
 
 
-def _looked_up():
+def _next_in(name: str, every: timedelta) -> timedelta:
+    """How long until ``name`` runs next: a part of its cadence of its own, and never due already."""
+
+    return NEXT_IN + share(every - 2 * NEXT_IN, name)
+
+
+def looked_up():
     """What the last registry refresh read, each due again when the next is."""
 
     public_registry.list_subjects()
-    reading_due.declare(read_here())
+    declare_readings()
     for kind, every in read_here().items():
-        taken = reading_due.take(kind, every, 1000, timezone.now() - timedelta(days=1) + NEXT_IN)
+        taken = reading_due.take(
+            kind, every, 1000, timezone.now() - timedelta(days=1) + _next_in(kind, timedelta(days=1))
+        )
         reading_due.stored(taken, taken.subjects)
 
 
-def _nothing(_progress):
-    return {}
-
-
-def _described(_progress):
-    """The site's index, each writeup now with its description and what it uses."""
-
-    return sync_content_index(
-        {
-            "items": [
-                {
-                    "slug": item.slug,
-                    "title": item.title,
-                    "url": item.published_url,
-                    "published_at": published.isoformat(),
-                    "description": DESCRIBED[item.slug][0],
-                    "technologies": DESCRIBED[item.slug][1],
-                }
-                for item in ContentItem.objects.filter(slug__in=DESCRIBED).order_by("published_at")
-                if (published := item.published_at) is not None
-            ]
-        }
-    )
-
-
-def _ran(declared, ago, work):
+def _ran(declared, ago):
     """One run the scheduler asked for, ended through the runner so its row in
-    the log is the one a real run writes, and every row its work wrote beneath
-    it, dated to when it finished."""
+    the log is the one a real run writes, dated to when it finished."""
 
     finished = timezone.now() - ago
     with stamped(lambda *_: {"created_at": finished}):
         job = runner.run(
             declared.name,
             declared.label,
-            work,
+            lambda _progress: {},
             actor=runner.SCHEDULER,
             request={outbound_work.SUBJECT_FIELD: ""},
         )
@@ -856,17 +701,6 @@ def unheld(record: dict) -> dict:
     awaiting = deploy_outcomes.standings()[deploy_outcomes.AWAITING]
     deployments = [each for each in record.get("deployments", ()) if each.get("description") != awaiting["description"]]
     return {**record, "waiting": [], "deployments": deployments}
-
-
-def approved() -> dict:
-    """The deploy that waited on production's reviewer (``rehearsals.APPROVED``),
-    approved and live with every check passing, as GitHub records it, and what
-    HQ read of itself once it had run ``SETTLE``."""
-
-    hq = internal_principal(doors.CONTROLLER)
-    with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
-        release_snapshots.keep(rehearsals.APPROVED.sha, _readings(rehearsals.APPROVED, 0))
-    return {**_deployment(rehearsals.APPROVED), "state": "success"}
 
 
 def releases() -> None:
@@ -968,12 +802,38 @@ def deploying_next() -> None:
     )
 
 
+def awaiting_deploy() -> None:
+    """HQ's main moved past what production runs, to the commit its deploy
+    waits on production's reviewer to take there (``rehearsals.APPROVED``)."""
+
+    sha = rehearsals.APPROVED.sha
+    run = {
+        "id": 4100,
+        "name": "Deploy",
+        "environments": ["production"],
+        "sha": sha,
+        "created_at": iso(timedelta(minutes=20)),
+        "url": "https://github.com/example/hq/actions/runs/4100",
+    }
+    amend(
+        REPOSITORY_KIND,
+        change=lambda record: {
+            **record,
+            "head": {"sha": sha},
+            "waiting": [run],
+            "deployments": [_queued(), *record["deployments"]],
+        },
+        repository="example/hq",
+    )
+
+
 def approved_late() -> None:
     """HQ's next release (``rehearsals.APPROVED``) approved after waiting on
     its reviewer longer than a deploy may run: the repository's read still
     holds its run waiting and its release queued, and GitHub's
     deployment_status event since says its deploy began. Its rehearsal passed."""
 
+    awaiting_deploy()
     recorded, read = timedelta(minutes=50), timedelta(minutes=4)
 
     def waited(record):
@@ -996,8 +856,7 @@ def approved_late() -> None:
 
 
 def units(*more: dict):
-    """systemd's word on each unit HQ ships and on a service it keeps
-    restarting, then on ``more``, and the last credentials render."""
+    """systemd's word on each unit HQ ships, then on ``more``, and the last credentials render."""
 
     # ``more`` stands in for the shipped unit of its name, titled as it is.
     shipped = _shipped()
@@ -1008,25 +867,7 @@ def units(*more: dict):
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
     found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
-    # A service HQ does not ship that systemd has kept restarting for days,
-    # read beside HQ's own units because it restarts.
-    looping = {
-        "unit": "example-upload.service",
-        "title": "Example log upload",
-        "load": "loaded",
-        "file_state": "enabled",
-        "active": "activating",
-        "sub": "auto-restart",
-        "result": "exit-code",
-        "main_code": 1,
-        "main_status": 1,
-        "restarts": 8641,
-        "active_at": stamp(timedelta(seconds=40)),
-        "ended_at": stamp(timedelta(seconds=10)),
-        "foreign": True,
-        "read_at": stamp(),
-    }
-    store(UNIT_KIND, *found, looping)
+    store(UNIT_KIND, *found)
     _take_on_units()
     store(
         RENDER_STATUS_KIND,
@@ -1117,13 +958,8 @@ def worker_image_missing() -> None:
 # open one does not: merged and not applied, held by Renovate, and a Compose
 # file HQ can't match; and the app it no longer holds, moved by hand.
 MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
-# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the repository the installation leaves out, and the release
-# Renovate has yet to open.
-LEFT_ON_PURPOSE = (
-    (UNREACHED_RULE, _APP, f"example/{APPS}"),
-    (IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),
-)
+# Left to point out (``LEFT_ON_PURPOSE`` in ``__init__``): the release Renovate has yet to open.
+LEFT_ON_PURPOSE = ((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),)
 
 
 def unlisted() -> None:
@@ -1133,7 +969,7 @@ def unlisted() -> None:
     from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, VULNERABILITY_KIND
 
     image = image_ref(next(image for name, _port, image in CONTAINERS if name == UPDATED_APP))
-    pinned = f"{image.name}@{digest(image.name, NEWER[UPDATED_APP])}"
+    pinned = f"{image.name}@{digest(image.name, OPENED[UPDATED_APP])}"
     amend(DIGEST_KIND, change={"packages": []}, digest=pinned)
     amend(VULNERABILITY_KIND, change=lambda _each: None, digest=pinned)
 

@@ -2,8 +2,8 @@
 
 HQ exposes a versioned extension contract for trusted, installable Django
 packages. An extension declares its integration once; HQ derives app installation,
-routing, navigation, dashboard projections, global search, readiness,
-authorization and every adapter's view of its capabilities from that manifest.
+routing, navigation, dashboard projections, global search, authorization and
+every adapter's view of its capabilities from that manifest.
 
 Extensions are off by default. `SEVERINO_HQ_PLUGINS` allowlists each trusted entry
 point as a comma-separated `package.module:attribute` list; importable code is
@@ -23,7 +23,6 @@ def integration():
         findings=lambda: RULES,
         calendars=calendar_sources,
         outbound=outbound_work,
-        health=ready,
     )
 
 
@@ -39,7 +38,7 @@ plugin = PluginManifest(
     django_apps=("example_notes",),
     url_prefix="notes/",
     urlconf="example_notes.urls",
-    navigation=(NavigationItem("Notes", "notes:list", "notes", 40, "Writing"),),
+    navigation=(NavigationItem("notes:list", 40, "Writing"),),
     operator_capabilities=("notes.read", "notes.write"),
     mcp_read_capabilities=("notes.read",),
     description="Notes, each with its author and the records it mentions.",
@@ -75,7 +74,7 @@ A manifest must pass these checks:
 - `api_version` is the host's `PLUGIN_API_VERSION`.
 - `url_prefix` (`segment/`, never `/segment`) and `urlconf` are both set or
   both empty.
-- Each navigation item has a label, a route and a namespace.
+- Each navigation item has a route.
 - Each navigation group has a name and a description, and is one the
   manifest's own items are in, said once.
 - No capability appears twice in one list, and each MCP read capability is also
@@ -89,8 +88,9 @@ navigation group says what it is for once, in the host or one manifest. Every
 page is reached: one whose address names no record is a navigation item or
 names the page it opens from in its `page_trail` (`hq.E120`).
 
-A navigation entry is named by the static `page_title` of the first route
-matching its name; where that view has none, the declared label stands.
+A navigation item gives a page its place, and the page gives its own name: the
+static `page_title` of the first route the item's name matches. A listed page
+without one fails at startup (`hq.E121`).
 
 Every extension view needs a session wherever it is mounted. A native or machine
 client uses the versioned [API](API.md), derived from the same command and query
@@ -733,8 +733,7 @@ advisory no release fixes) sets `awaiting_fix=True`, read from the source's
 own field, and the queue leaves it out while its own page still shows it. The
 title states what is wrong, with its count where it stands for several; the
 gist says what was read. Needs you groups items by what each asks of its
-reader, never by domain, so `PluginIntegration.attention_url` links nowhere
-and is removed at the next API version. A page of its own draws
+reader, never by domain. A page of its own draws
 the rows of its reader's queue, less what they dismissed on Needs you, that
 `plugin_attention_items(reader=request.user)` answers, its own alone as
 `plugin_attention_items(plugin.id, reader=request.user)`:
@@ -744,7 +743,23 @@ A test reads what its rules raise, as every door reads it, with
 
 A finding's rule, what it is `about` and its `part` are what the queue knows
 it by: its row and its dismissal. Two findings of one rule about one record
-under one part are one item: HQ keeps the more urgent. A rule whose detector raises, or answers anything but findings,
+under one part are one item: HQ keeps the more urgent.
+
+A finding that is the consequence of another says so on its own rule, and
+nowhere else: `follows=(Follows(<the cause's rule>, <how the two are joined>),)`.
+The join is `Joined.SAME_RECORD` (both are about one record and part),
+`Joined.ITS_KIND` (the cause's `scope` is the kind of the record) or a function
+of the finding and the estate that answers the causes' keys, each built with
+`matter_key`. While the cause stands, the finding is beneath it and has no row
+of its own, HQ repairs nothing about it unattended, and the cause stands at the
+worst severity of the two. The cause's panel gives it a line, unless
+`quiet=True` says it only repeats its cause for one record. Where the cause
+leaves the queue (held back, dismissed, or not its reader's to read), it stands
+by itself again, but a quiet one no more severe than the cause goes with a
+dismissal. A cause no rule is, or rules that follow each other, are refused
+where the rules are composed.
+
+A rule whose detector raises, or answers anything but findings,
 costs only its own findings: in their place one finding of
 `check-could-not-run` names the rule and opens Errors, where HQ keeps the
 traceback.
@@ -758,17 +773,8 @@ dashboard who holds `read_audit_log`, and it leaves the overview out. HQ asks
 again on the next read, since nothing that holds a stand-in is stored.
 `plugin_dashboard_sections` and `plugin_overviews` read a failing sibling the
 same way (`read_source` in `hq/platform/application/plugins.py`), and
-`providers_derived_again` names each refused answer, so the extension's own
-suite fails on it.
-
-**Health.** `PluginIntegration.health` answers whether the extension can
-serve: its tables exist, its registry reads. HQ ANDs every extension's answer
-into `/health/ready/`, which gates the deploy, so one false there fails the
-whole host. A configuration gap (a secret or setting this process lacks, rows
-it holds no key to read) is shown instead. A finding and a notice on
-the extension's own pages say which setting is missing and where its guide
-is. It is never a readiness failure, so an install without production's
-secrets, such as a development one, still answers ready.
+the plugin check, which asks each provider over the records the extension's
+`demo_seed` plants, fails on each refused answer.
 
 Supply the help the shared card shows (`partials/_work_queue.html` in
 [Shared UI](Shared-UI.md#each-parts-rules)):
@@ -986,8 +992,8 @@ declarations, each a query field the API document says.
 
 | Field | Set it |
 | --- | --- |
-| `listing` | to its `ListRead` |
-| `detail` | to its `DetailRead`: the handler that reads one record, the TypedDict it answers and, for the API document, an `example` identifier |
+| `listing` | to its `ListRead`, whose handler is annotated with `ResourceCollection`, or with a TypedDict extending it where the list answers keys of its own; a list that answers a key its type does not name fails when it is read |
+| `detail` | to its `DetailRead`: the handler that reads one record, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
 | `web_route` | to the page the resource is read on, which must reverse without arguments; the Command Center finds that page by the resource's words |
 
@@ -1322,7 +1328,9 @@ A request never waits on anything outside the process. While one is served, HQ
 refuses every connection, name lookup, subprocess and sleep, whichever library
 makes it. So a view or capability handler that calls a provider raises
 `OutboundInRequest` before the call leaves
-([Architecture](Architecture.md#what-a-request-waits-on)).
+([Architecture](Architecture.md#what-a-request-waits-on)). Work that holds the
+write lock is refused the same way, a job included: ask first, then open the
+transaction.
 
 An extension does not start threads or poll to get round that. It declares the work, and HQ runs it:
 
@@ -1472,14 +1480,12 @@ is true:
   clock read directly (`timezone.now()`, `localdate()`) or `date.today()`, whose
   answer stands until a write.
 
-`hq_sdk.testing.providers_derived_again(plugin_id)` holds an extension to them:
-with its records in place, it names every provider not answered from what is
-stored, or derived again within a minute because it words an age as text.
-
-```python
-def test_every_provider_is_answered_from_what_is_stored(self):
-    self.assertEqual(providers_derived_again("example.notes"), [])
-```
+The plugin check holds an extension to them, over the records its `demo_seed`
+plants, so the demo holds a record behind each provider: it names every
+provider not answered from what is stored, or derived again within a minute
+because it words an age as text. It asks each calendar source for the year
+around today, whose event ids are its own and whose rows are read together,
+never one statement for each. The package's own suite repeats none of it.
 
 `hq_sdk.reads` is for an extension's own pages. `read_once` shares one read
 among the functions assembling a page. `derivation` keeps a fact of the
@@ -1500,12 +1506,6 @@ older than its rows. Asking `today` or `reached`
 also derives the answer again when one of them would change. An extension keeps
 no process-level cache, `cache.set` or timestamp table beside this; the
 extension check refuses `django.core.cache` in its source.
-
-A write that changes every one of them at once, such as an import, calls
-`derive_after_commit(plugin.id)`. Once its transaction commits, each
-derivation of the extension asked with no arguments, its own and the host's of
-its providers, is derived and stored in the writer's own process, so no request
-after the write derives one.
 
 A test of an answer that turns on the day holds the clock those reads ask with
 `with hq_sdk.testing.frozen(moment) as clock:`, which holds the derived
@@ -1657,9 +1657,8 @@ a served page is logged and drawn at its start. `slot` keeps a
 color the domain's charts already use; otherwise the calendar deals one.
 
 The calendar page is the host's. An extension may place a host page in its own
-navigation group by naming its route, `NavigationItem("Calendar",
-"calendar:month", "calendar", 11, "Notes")`; where none does, the host lists it
-in its own place.
+navigation group by naming its route, `NavigationItem("calendar:month", 11,
+"Notes")`; where none does, the host lists it in its own place.
 
 ### Subscribed calendars
 

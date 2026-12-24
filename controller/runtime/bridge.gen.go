@@ -737,7 +737,7 @@ func (e OnePasswordPublicationKind) Valid() bool {
 // Defines values for PassMode.
 const (
 	PassModeApply PassMode = "apply"
-	PassModePlan  PassMode = "plan"
+	PassModeProbe PassMode = "probe"
 )
 
 // Valid indicates whether the value is a known member of the PassMode enum.
@@ -745,7 +745,7 @@ func (e PassMode) Valid() bool {
 	switch e {
 	case PassModeApply:
 		return true
-	case PassModePlan:
+	case PassModeProbe:
 		return true
 	default:
 		return false
@@ -3722,7 +3722,7 @@ type HostUnitStatus struct {
 type IdlePassOutput struct {
 	Claimed bool `json:"claimed"`
 
-	// Mode Whether a pass only looked (plan) or claimed and executed work (apply).
+	// Mode Whether a pass only read its connections (probe) or claimed and executed work (apply).
 	Mode PassMode `json:"mode"`
 	OK   bool     `json:"ok"`
 
@@ -3821,13 +3821,19 @@ type KindReport struct {
 	Detail string `json:"detail,omitempty"`
 
 	// Error HQ's words for what failed.
-	Error   string `json:"error,omitempty"`
-	OK      bool   `json:"ok"`
-	Records []any  `json:"records"`
+	Error string `json:"error,omitempty"`
+
+	// LeftUnread The kind's subjects, as its provider names each (a repository), that the pass left unread because its request allowance ran low. The next pass reads them.
+	LeftUnread []string `json:"left_unread,omitempty"`
+	OK         bool     `json:"ok"`
+	Records    []any    `json:"records"`
 
 	// Refusal Why a provider refused a read: the credential itself, or one permission it lacks. Empty when the reason is unclassified.
 	Refusal      Refusal       `json:"refusal,omitempty"`
 	RefusedParts []RefusedPart `json:"refused_parts,omitempty"`
+
+	// RetryAt The moment the provider that refused the whole read named for asking again; absent where it named none.
+	RetryAt time.Time `json:"retry_at,omitempty,omitzero"`
 
 	// Unconnected True when nothing this controller holds can read the kind.
 	Unconnected bool `json:"unconnected,omitempty"`
@@ -4095,7 +4101,7 @@ type PassDue struct {
 	Reason string `json:"reason"`
 }
 
-// PassMode Whether a pass only looked (plan) or claimed and executed work (apply).
+// PassMode Whether a pass only read its connections (probe) or claimed and executed work (apply).
 type PassMode string
 
 // PassPhases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
@@ -4107,44 +4113,22 @@ type PassPhases struct {
 	Sweep    int64 `json:"sweep"`
 }
 
-// Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
+// Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+	// Input What a claimed run or try of the logins binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
 	Resource      Resource       `json:"resource,omitempty"`
 	SchemaVersion int            `json:"schema_version,omitempty"`
-	Unresolvable  string         `json:"unresolvable,omitempty"`
 
 	// Verification The operation's action's verification policy, when it declares one.
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+// Pending_Input What a claimed run or try of the logins binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
-}
-
-// PlanPassOutput The line a plan pass prints on stdout.
-type PlanPassOutput struct {
-	Claimed     bool               `json:"claimed"`
-	Connections []ConnectionRecord `json:"connections"`
-
-	// Mode Whether a pass only looked (plan) or claimed and executed work (apply).
-	Mode     PassMode          `json:"mode"`
-	OK       bool              `json:"ok"`
-	Plan     *PlannedOperation `json:"plan"`
-	Warnings []string          `json:"warnings"`
-}
-
-// PlannedOperation The operation a plan pass would run next and what it would change.
-type PlannedOperation struct {
-	Action      string `json:"action"`
-	Message     string `json:"message"`
-	Operation   string `json:"operation"`
-	Resource    string `json:"resource"`
-	WouldChange bool   `json:"would_change"`
 }
 
 // PocketIDAPISpec HQ's API in Pocket ID: where, its permissions, and its agents' grants.
@@ -4627,6 +4611,17 @@ type PreviewText = string
 // PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
 type PrivilegeProfile = string
 
+// ProbePassOutput The line a probe pass prints on stdout.
+type ProbePassOutput struct {
+	Claimed     bool               `json:"claimed"`
+	Connections []ConnectionRecord `json:"connections"`
+
+	// Mode Whether a pass only read its connections (probe) or claimed and executed work (apply).
+	Mode     PassMode `json:"mode"`
+	OK       bool     `json:"ok"`
+	Warnings []string `json:"warnings"`
+}
+
 // Problem An RFC 9457 problem: why HQ refused or failed a bridge call.
 type Problem struct {
 	Detail string `json:"detail"`
@@ -4724,7 +4719,10 @@ type RefusedPart struct {
 
 	// Refusal Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 	Refusal FailureClass `json:"refusal"`
-	Scope   string       `json:"scope"`
+
+	// RetryAt The moment the provider named for asking again; absent where it named none.
+	RetryAt time.Time `json:"retry_at,omitempty,omitzero"`
+	Scope   string    `json:"scope"`
 }
 
 // RehearsedCheck One check a release's rehearsal ran, and what it found.
@@ -5625,12 +5623,6 @@ type MaterialParams struct {
 	Resource string `form:"resource" json:"resource"`
 }
 
-// PeekParams defines parameters for Peek.
-type PeekParams struct {
-	// Capability A kind:action the controller can perform.
-	Capability []string `form:"capability,omitempty" json:"capability,omitempty"`
-}
-
 // RenewParams defines parameters for Renew.
 type RenewParams struct {
 	// ControllerID The reporting controller.
@@ -6101,11 +6093,6 @@ type ClientInterface interface {
 	// Corresponds with POST /pass-due (the `PassDue` operationId).
 	PassDue(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// Peek Read the next compatible operation without leasing it.
-	//
-	// Corresponds with POST /peek (the `Peek` operationId).
-	Peek(ctx context.Context, params *PeekParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// Registry The provider declarations the controller acts on.
 	//
 	// Corresponds with POST /registry (the `Registry` operationId).
@@ -6453,21 +6440,6 @@ func (c *Client) Material(ctx context.Context, params *MaterialParams, reqEditor
 // Corresponds with POST /pass-due (the `PassDue` operationId).
 func (c *Client) PassDue(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPassDueRequest(c.Server)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// Peek Read the next compatible operation without leasing it.
-//
-// Corresponds with POST /peek (the `Peek` operationId).
-func (c *Client) Peek(ctx context.Context, params *PeekParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPeekRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7285,60 +7257,6 @@ func NewPassDueRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
-// NewPeekRequest constructs an http.Request for the Peek method
-func NewPeekRequest(server string, params *PeekParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/peek"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Capability != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "capability", params.Capability, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewRegistryRequest constructs an http.Request for the Registry method
 func NewRegistryRequest(server string) (*http.Request, error) {
 	var err error
@@ -7902,13 +7820,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /pass-due (the `PassDue` operationId).
 	PassDueWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*PassDueResponse, error)
-
-	// PeekWithResponse Read the next compatible operation without leasing it.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /peek (the `Peek` operationId).
-	PeekWithResponse(ctx context.Context, params *PeekParams, reqEditors ...RequestEditorFn) (*PeekResponse, error)
 
 	// RegistryWithResponse The provider declarations the controller acts on.
 	//
@@ -8557,54 +8468,6 @@ func (r PassDueResponse) ContentType() string {
 	return ""
 }
 
-type PeekResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *Pending
-	// ApplicationProblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationProblemJSONDefault *Problem
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r PeekResponse) GetJSON200() *Pending {
-	return r.JSON200
-}
-
-// GetApplicationProblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r PeekResponse) GetApplicationProblemJSONDefault() *Problem {
-	return r.ApplicationProblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r PeekResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r PeekResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PeekResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PeekResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type RegistryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9175,19 +9038,6 @@ func (c *ClientWithResponses) PassDueWithResponse(ctx context.Context, reqEditor
 	return ParsePassDueResponse(rsp)
 }
 
-// PeekWithResponse Read the next compatible operation without leasing it.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /peek (the `Peek` operationId).
-func (c *ClientWithResponses) PeekWithResponse(ctx context.Context, params *PeekParams, reqEditors ...RequestEditorFn) (*PeekResponse, error) {
-	rsp, err := c.Peek(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePeekResponse(rsp)
-}
-
 // RegistryWithResponse The provider declarations the controller acts on.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9697,39 +9547,6 @@ func ParsePassDueResponse(rsp *http.Response) (*PassDueResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest PassDue
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParsePeekResponse parses an HTTP response from a PeekWithResponse call
-func ParsePeekResponse(rsp *http.Response) (*PeekResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PeekResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest Pending
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

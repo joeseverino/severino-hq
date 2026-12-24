@@ -172,7 +172,7 @@ def _compose(deploy: Deploy) -> Read | None:
     if state == _STARTING:
         return Read(Standing(IDLE, since=since, word="Not started"))
     if state == _RUNNING:
-        return Read(Standing(RUNNING, since=since, word="Running", url=url))
+        return Read(Standing(RUNNING, since=since, url=url))
     return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
 
 
@@ -229,7 +229,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
     )
     result = rehearsal.result
     if result == REHEARSAL_RUNNING:
-        return Read(Standing(RUNNING, since=release.began, word="Rehearsing"), parts)
+        return Read(Standing(RUNNING, since=release.began), parts)
     if result == REHEARSAL_FAILED:
         refused = next((part.title for part in parts if part.standing.state == FAILED), "")
         return Read(Standing(FAILED, refused, word="Failed"), parts)
@@ -254,7 +254,7 @@ def _deploy(deploy: Deploy) -> Read | None:
     if not release.deploying:
         # Approved, before its run marks the deploy begun.
         return WAITING
-    return Read(Standing(RUNNING, since=release.began, word="Deploying", url=url))
+    return Read(Standing(RUNNING, since=release.began, url=url))
 
 
 def _production(deploy: Deploy) -> Read:
@@ -298,7 +298,7 @@ APPROVAL = StepSpec(
     finds=WAITING_RULE,
 )
 SIGNATURE = StepSpec("Signature", _signature, HOST, finds=ON_ITS_WAY, asked=APPROVAL)
-REHEARSE = StepSpec("Rehearse", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
+REHEARSAL = StepSpec("Rehearsal", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB, asked=DEPLOY)
 
@@ -307,7 +307,7 @@ _DELIVERY = "delivery"
 
 DEPLOYS = SequenceSpec(
     "deploy",
-    (MERGED, COMPOSE, APPROVAL, SIGNATURE, REHEARSE, DEPLOY, PRODUCTION),
+    (MERGED, COMPOSE, APPROVAL, SIGNATURE, REHEARSAL, DEPLOY, PRODUCTION),
     about=lambda _deploy: "Deploy",
     record=KIND,
     subject=lambda filed: Deploy(
@@ -321,10 +321,10 @@ DEPLOYS = SequenceSpec(
     # Production behind what was approved, as its reconcile and its reading each say it.
     explains=frozenset({"NotDelivered", REPORTED}),
     examples={
-        "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
+        "held": Example("deploy-held", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="waiting"),
         "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="yours"),
-        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSE, FAILED, row="yours"),
+        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="yours"),
         "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="waiting"),
         "live": Example("deploy-live", _DELIVERY),
     },

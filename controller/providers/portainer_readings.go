@@ -235,21 +235,9 @@ func (r *Registry) portainerImages(ctx context.Context, at portainerSite) ([]run
 const securityOptMax = 64
 
 // portainerInspectLimit bounds the inspects in flight against one Portainer
-// site when HQ_PORTAINER_INSPECT_CONCURRENCY does not say; 8 is well under what
-// Docker's API takes, so a large site is not the sweep's critical path.
-const (
-	portainerInspectLimit    = 8
-	portainerInspectMaxLimit = 64
-)
-
-// inspectLimit is the operator's inspect concurrency, clamped to 1..64.
-func (r *Registry) inspectLimit() int {
-	limit, err := strconv.Atoi(r.Env.PortainerInspectConcurrency)
-	if err != nil {
-		return portainerInspectLimit
-	}
-	return min(max(limit, 1), portainerInspectMaxLimit)
-}
+// site, well under what Docker's API takes, so a large site is not the
+// sweep's critical path.
+const portainerInspectLimit = 8
 
 type containerInspect struct {
 	doc dockerInspect
@@ -259,14 +247,14 @@ type containerInspect struct {
 }
 
 // inspectContainers inspects each container, and samples each running one's
-// use, inspectLimit containers at a time. The answers are in the order of the
+// use, portainerInspectLimit containers at a time. The answers are in the order of the
 // containers, and the first failure in that order is the one the caller
 // reports. After a failure no further container is started.
 func (r *Registry) inspectContainers(ctx context.Context, at portainerSite, containers []dockerContainer) []containerInspect {
 	out := make([]containerInspect, len(containers))
 	var failed atomic.Bool
 	var group errgroup.Group
-	group.SetLimit(r.inspectLimit())
+	group.SetLimit(portainerInspectLimit)
 	for i, container := range containers {
 		if failed.Load() {
 			break

@@ -109,6 +109,10 @@ class ChangePreview:
     # GitHub), the section's quiet link; "" for none.
     more_label: str = ""
     more_url: str = ""
+    # What the change does beside the values it moves (an update's run), as
+    # the card's first facts, and as its queue row says it after the move.
+    facts: tuple[Fact, ...] = ()
+    beside: str = ""
 
     @property
     def changes(self) -> tuple[ChangeRow, ...]:
@@ -139,7 +143,7 @@ class ChangePreview:
     def compares(self) -> bool:
         """Whether there is a before to show, or only what would be written."""
 
-        return any(row.change not in ("", "added") for row in self.changes)
+        return any(row.change != "added" for row in self.changes)
 
 
 # What an empty comparison says: every value sent is the one held, or what a
@@ -282,6 +286,13 @@ def preview(held: ApprovalRequest, reader: Principal | None = None) -> ChangePre
         return replace(shown, amends=True, rows=(*shown.rows, *sent.rows), leads=(*shown.leads, *sent.leads))
     if spec is not None and spec.shown is not None:
         return spec.shown(held)
+    return asked_with(held, reader)
+
+
+def asked_with(held: ApprovalRequest, reader: Principal | None = None) -> ChangePreview:
+    """What ``held``'s call sends, against what it changes as it was read (``_record_preview``)."""
+
+    spec = capabilities.capability_spec(held.capability)
     if spec is None:
         # Its command left the catalog, and its fields' words with it.
         return grouped({}, {}, label="Would change")
@@ -417,13 +428,19 @@ def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phras
     in the one phrase its queue row says: its one value from and to, or how
     many and then each one's name, so a line cut short never hides that there
     are more; every input of a run, or value of a record still to be made;
-    that nothing changes; else when it was asked, for an act its title says whole."""
+    that nothing changes; else when it was asked, for an act its title says
+    whole; and then what it does beside that (``ChangePreview.beside``)."""
 
     shown = preview(held, reader)
+    said = _moves_said(held, shown)
+    return Phrase(str(dotted(said, shown.beside))) if shown.beside else said
+
+
+def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
     if shown.leads:
         return Phrase(Quoted(", ".join(row.said for row in shown.leads)))
-    # A record that goes is its title's, and what a change interrupts is no value of it.
-    moves = [row for row in shown.changes if row.change in CHANGE_KINDS and (shown.amends or row.change != "removed")]
+    # A record that goes is its title's.
+    moves = [row for row in shown.changes if shown.amends or row.change != "removed"]
     if moves:
         if len(moves) == 1:
             return Phrase(Quoted(moves[0].said))
@@ -711,7 +728,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
 
 
 def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
-    """Who asked and until when it waits or how it ended, why, and what it acts on."""
+    """What it does beside the values it moves, who asked and until when it
+    waits or how it ended, why, and what it acts on."""
 
     held, ran = entry["held"], entry["run_fact"]
     ended = held.get_state_display()
@@ -722,6 +740,7 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
     else:
         stands = Fact(ended, held.decided_at)
     return (
+        *entry["preview"].facts,
         Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
         stands,
         Fact("Reason", Quoted(held.reason)),

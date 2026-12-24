@@ -66,6 +66,7 @@ lazy from .automation_runs import (
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
+lazy from .input_errors import problem
 lazy from .labels import capfirst, dotted, lower_first, prose, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
@@ -392,7 +393,7 @@ def _procedure(
         )
         manifest(procedure)
     except (ValidationError, ValueError) as exc:
-        said = exc.errors(include_url=False)[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+        said = " ".join(problem(exc.errors()[0])) if isinstance(exc, ValidationError) else str(exc)
         problems.append(ended(capfirst(said)))
         return None
     return procedure

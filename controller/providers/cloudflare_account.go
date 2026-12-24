@@ -73,20 +73,24 @@ func cloudflareD1Size(ctx context.Context, at cloudflareAt, uuid string) (*int, 
 	return detail.FileSize, err
 }
 
+// accessDestinationHost is the hostname one destination names: a public one's
+// is in its uri, any other's its own, and a CIDR has none.
+func accessDestinationHost(kind, uri, name string) string {
+	if kind == "public" {
+		if _, after, found := strings.Cut(uri, "://"); found {
+			uri = after
+		}
+		name, _, _ = strings.Cut(uri, "/")
+	}
+	return hostname(name)
+}
+
 // accessDestinationHosts are hostnames from an application's destinations,
 // without paths or CIDRs.
 func accessDestinationHosts(app cfAccessApp) []string {
 	hosts := []string{}
 	for _, destination := range app.Destinations {
-		host := destination.Hostname
-		if destination.Type == "public" {
-			uri := destination.URI
-			if _, after, found := strings.Cut(uri, "://"); found {
-				uri = after
-			}
-			host, _, _ = strings.Cut(uri, "/")
-		}
-		if host = hostname(host); host != "" && !slices.Contains(hosts, host) {
+		if host := accessDestinationHost(destination.Type, destination.URI, destination.Hostname); host != "" && !slices.Contains(hosts, host) {
 			hosts = append(hosts, host)
 		}
 	}

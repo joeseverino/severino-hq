@@ -7,7 +7,8 @@ vocabulary without importing the pipeline that collects it."""
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict, cast
+from enum import Enum, auto
+from typing import TYPE_CHECKING, Annotated, NamedTuple, TypedDict, cast
 
 from .. import references
 from ..action_links import ActionLink, Press, read_link
@@ -19,11 +20,11 @@ from ..labels import say, short_digests
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..quoted import Quoted
-from ..references import Kind, Reference
+from ..references import Reference
 from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode, TopologyRecord
 from ..web_addresses import link_url
-from .steps import Advice, Do, OfferedPress, Plays, Remedy, Runs, Step
+from .steps import Do, OfferedPress, Plays, Remedy, Runs, Step
 
 if TYPE_CHECKING:
     from ..cadence import ControllerSweepCommand
@@ -53,6 +54,14 @@ def matter_key(rule: str, about: str, part: str = "") -> str:
     key = f"finding:{rule}:{about}"
     # Two containers on one machine are two matters, each keyed by its own.
     return f"{key}:{part}" if part else key
+
+
+def rule_of(item_key: str) -> str:
+    """The rule a finding's key names (``matter_key``), or a queue item's
+    behind its source; empty for any other item."""
+
+    _, found, rest = item_key.partition("finding:")
+    return rest.split(":", 1)[0] if found else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,12 +232,14 @@ class Finding:
     # When it settles on its own with nothing done (a restart already
     # scheduled): until then it waits, as work under way does.
     until: datetime | None = None
-    # The findings it follows from, each by its key (``matter_key``), as the
-    # rule that knows the dependency declares them: while one stands, this
-    # stands beneath it (``findings.fold``).
-    follows: tuple[str, ...] = ()
+    # The findings it follows from, set by derivation alone from what its rule
+    # declares (``FindingRule.follows``): while one stands, this stands beneath
+    # it (``findings.fold``).
+    follows: tuple[Cause, ...] = ()
     # What follows from it, set by derivation alone: each said beneath it, never alone.
     consequences: tuple[Finding, ...] = ()
+    # Whether, beneath its cause, it draws no line there (``Follows.quiet``), set by derivation alone.
+    quiet: bool = False
     # How it is settled, where its rule's remedy does not say it for this one
     # (a standard's check); derivation sets its rule's, and ``Runs`` for one
     # whose steps name a command HQ runs.
@@ -268,17 +279,31 @@ class Finding:
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
 
     @property
-    def severity(self) -> Tone:
+    def own_severity(self) -> Tone:
         """How urgent the level it stands at is; a note until derivation places one its detector named none for."""
 
         return self.crossed.severity if self.crossed is not None else Tone.NEUTRAL
+
+    @property
+    def severity(self) -> Tone:
+        """How urgent it is: the worst of its own level and what follows from
+        it, so nothing is quieter for standing beneath its cause."""
+
+        return Tone.worst((self.own_severity, *(each.severity for each in self.consequences)))
 
     @property
     def tone(self) -> Tone:
         """The tone every page draws it in: its severity while someone can act
         on it now, and a note while its only remedy does not exist yet."""
 
-        return Tone.NEUTRAL if self.awaiting_fix else self.severity
+        own = Tone.NEUTRAL if self.awaiting_fix else self.own_severity
+        return Tone.worst((own, *(each.tone for each in self.consequences)))
+
+    @property
+    def every(self) -> tuple[Finding, ...]:
+        """It and everything said beneath it, itself first."""
+
+        return (self, *(found for each in self.consequences for found in each.every))
 
     @property
     def asks(self) -> bool:
@@ -372,14 +397,45 @@ class Finding:
         return _once(*(link for link in self._links if link not in self.subject_reads and link.name != ITS_KIND))
 
 
+class Cause(NamedTuple):
+    """A finding another follows from, by its key, and whether that other draws no line beneath it."""
+
+    key: str
+    quiet: bool = False
+
+
+class Joined(Enum):
+    """How a problem is matched to its cause, where no function names the cause's key."""
+
+    # The cause is about the same record, or the whole of the thing that holds it.
+    SAME_RECORD = auto()
+    # The cause speaks for the whole kind the problem is about, or its record is of.
+    ITS_KIND = auto()
+
+
+# Names the findings one of a rule follows from, each by its key (``matter_key``).
+type NamesCause = Callable[[Finding, FindingEstate], Iterable[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class Follows:
+    """One problem as the consequence of another, declared on the
+    consequence's rule: while a finding of ``cause`` it is ``joined`` to
+    stands, it stands beneath that one (``findings.fold``). Everything that
+    hides, groups or counts a consequence reads this, and HQ refuses one that
+    names no rule or closes a loop as it composes the rules (``findings.rules``)."""
+
+    cause: str
+    joined: Joined | NamesCause
+    _: KW_ONLY
+    # It only says its cause again of one record, so it draws no line beneath
+    # it: 40 unread records are one kind unread.
+    quiet: bool = False
+
+
 @dataclass(frozen=True, slots=True)
 class FindingRule:
-    """A named claim, and how to decide and explain it.
-
-    ``subsumes`` is what keeps a queue from tripling. A resource nothing governs
-    is uncovered, not skipped, and reporting both puts one problem in front of
-    an operator twice under two names.
-    """
+    """A named claim, and how to decide and explain it."""
 
     name: str
     title: str
@@ -391,7 +447,8 @@ class FindingRule:
     # runs a command or an adopted playbook, it is done outside HQ, or it is
     # its operator's to decide. Only the last two hold a reason.
     remedy: Remedy
-    subsumes: tuple[str, ...] = ()
+    # The rules whose findings its own follow from, the first that stands its cause.
+    follows: tuple[Follows, ...] = ()
     # The card of its subject's page that draws it, where the page has one for
     # the parts it is about ("containers" on a machine's page); empty, the
     # page's own place for problems.
@@ -435,6 +492,8 @@ class FindingRule:
             raise ValueError(
                 f"Finding rule {self.name!r} must say the bar each level of its findings crosses (levels)."
             )
+        if any(each.cause == self.name and isinstance(each.joined, Joined) for each in self.follows):
+            raise ValueError(f"Finding rule {self.name!r} follows itself: name which of its findings is the cause.")
 
     @property
     def severity(self) -> Tone:
@@ -457,6 +516,18 @@ class FindingRule:
             )
             for each in found
         )
+
+    def caused(self, found: Finding, estate: FindingEstate) -> Finding:
+        """``found`` with each cause its rule names by a function (``Follows``)."""
+
+        causes = (
+            Cause(key, each.quiet)
+            for each in self.follows
+            if not isinstance(each.joined, Joined)
+            for key in each.joined(found, estate)
+            if rule_of(key) == each.cause
+        )
+        return replace(found, follows=tuple(causes))
 
     def _stands(self, found: Finding) -> Level:
         levels = self.levels
@@ -525,6 +596,9 @@ class FindingEstate:
     # past its DNS record, and a domain none of whose services answers, each
     # where no visitor was counted.
     unserved: frozenset[str] = field(init=False)
+    # What a finding is about, by its subject and part: a node, a part a node
+    # runs as one of its own, or a record a node holds.
+    things: Mapping[tuple[str, str], TopologyRecord] = field(init=False)
 
     def __post_init__(self) -> None:
         found: dict[str, str] = {}
@@ -532,6 +606,14 @@ class FindingEstate:
             if node.kind == "connection" and node.connection_ref:
                 found.setdefault(node.connection_ref, node.id)
         object.__setattr__(self, "connections", found)
+        nodes = {node.id: node for node in self.topology.nodes}
+        runs = {
+            (edge.source, part.label): part
+            for edge in self.topology.edges
+            if edge.kind == "runs" and (part := nodes.get(edge.target)) is not None
+        }
+        things = {(node_id, ""): node for node_id, node in nodes.items()} | runs | records_by_part(self.topology)
+        object.__setattr__(self, "things", things)
         names = {node.id: node for node in self.topology.nodes if node.kind in NAME_KINDS}
         serving = {node_id for node_id, node in names.items() if node.answers or node.pageviews is not None}
         held = {edge.source for edge in self.topology.edges if edge.kind == "contains" and edge.target in serving}
@@ -554,7 +636,7 @@ class FindingEstate:
     def by_key(self) -> dict[str, Held]:
         """Every record HQ keeps that the reader may see, by its key."""
 
-        return {Kind.RESOURCE.identity_in(held.record.id): held for held in self.records()}
+        return {held.record.key: held for held in self.records()}
 
 
 def open_the_path(node: TopologyRecord) -> tuple[Press, ...]:
@@ -567,7 +649,7 @@ def open_the_path(node: TopologyRecord) -> tuple[Press, ...]:
     """
 
     return (
-        Press("tailnet.reach.allow", node.label),
+        Press("tailnet.reach.allow", node.key),
         *reconcile_remedy(node),
     )
 
@@ -580,58 +662,13 @@ def reconcile_remedy(node: TopologyRecord) -> tuple[Press, ...]:
     """The one capability that makes the live record match HQ's config: it
     creates a record that is missing and corrects one that differs."""
 
-    return (Press(RECONCILE, node.label),)
+    return (Press(RECONCILE, node.key),)
 
 
 def fact_values(node, key: str) -> tuple[str, ...]:
     """The non-empty values a node carries under one fact key."""
 
     return tuple(value for fact, value in node.facts if fact == key and value)
-
-
-def connections_carrying(estate: FindingEstate, key: str) -> Iterator[tuple[TopologyNode, tuple[str, ...]]]:
-    """Each connection that carries values under one fact key, with those values.
-
-    The walk every connection-fact finding starts from: a connection whose
-    reading said nothing under the key raises nothing.
-    """
-
-    for node in estate.nodes():
-        if node.kind == "connection" and (values := fact_values(node, key)):
-            yield node, values
-
-
-class Said(TypedDict):
-    """What a connection-fact finding says of one connection; the rest is its rule's."""
-
-    claim: str
-    gist: NotRequired[str]
-    steps: NotRequired[tuple[Advice, ...]]
-    look_into: NotRequired[LookInto]
-
-
-def per_connection(
-    estate: FindingEstate,
-    key: str,
-    *,
-    shown_as: str,
-    says: Callable[[TopologyNode, tuple[str, ...]], Said],
-) -> tuple[Finding, ...]:
-    """A finding for each connection that carries values under ``key``, in order.
-
-    Each value is a line of evidence, labeled ``shown_as``, and ``says`` words
-    the claim, the gist and anything offered.
-    """
-
-    found = (
-        Finding(
-            subject=node.id,
-            evidence=tuple((shown_as, value) for value in values),
-            **says(node, values),
-        )
-        for node, values in connections_carrying(estate, key)
-    )
-    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _once(*links: ActionLink) -> tuple[ActionLink, ...]:
@@ -677,7 +714,6 @@ PLAYBOOK_INVESTIGATION = "playbook-investigation"
 RUNS_DECLARED_UNITS = "HQ runs a job on a machine only where it declares the job's unit."
 
 
-CANNOT_EDIT_COMPOSE = "HQ cannot edit compose files."
 # A machine page's card of its containers, for a rule about one of them, and
 # its card of its tailnet device, for a rule about that.
 CONTAINERS_CARD = "containers"

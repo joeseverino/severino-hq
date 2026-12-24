@@ -23,7 +23,7 @@ import (
 const (
 	rehearsed       = "severino-hq-rehearsal"
 	rehearsedVolume = "severino-hq-rehearsal-data"
-	planCall        = "docker run --pull never --rm --name severino-hq-rehearsal-plan"
+	probeCall       = "docker run --pull never --rm --name severino-hq-rehearsal-probe"
 	storedCall      = "docker exec " + rehearsed + " timeout 120 python manage.py stored_json"
 	// storedRefusal is one line stored_json prints for a value its column's shape refuses.
 	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
@@ -48,8 +48,8 @@ type rehearsal struct {
 	// stalled is a release phase still migrating at its bound, which ends
 	// when its stacks are asked for, as a container whose first process
 	// takes the signal does.
-	stalled  chan struct{}
-	planExit int
+	stalled   chan struct{}
+	probeExit int
 	// refused is what the stored-values check prints as it fails.
 	refused string
 	marks   int
@@ -105,8 +105,8 @@ func (r *rehearsal) answer(c hosttest.Call) (held bool, err error) {
 		return true, c.Says(strconv.FormatBool(r.killed) + "\n")
 	case c.Line == walkCall:
 		return true, c.Exits(0, "Booting\n"+cmp.Or(r.pages, walked)+"\n", "Booting\n")
-	case c.Is(planCall):
-		return true, c.Exits(r.planExit, `{"mode":"plan"}`+"\n", "")
+	case c.Is(probeCall):
+		return true, c.Exits(r.probeExit, `{"mode":"probe"}`+"\n", "")
 	case c.Line == "docker inspect --format {{.State.StartedAt}} "+hostcore.Container:
 		r.marks++
 		if r.liveRestarts && r.marks > 1 {
@@ -161,7 +161,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "a scheduled job fails", says: "jobs=failed", fail: "docker exec " + rehearsed + " hq-controller job audit.prune"},
 		{name: "an undeclared job runs", says: "jobs=failed", host: rehearsal{runsAnyJob: true}},
 		{name: "killed for memory", says: "memory=killed", host: rehearsal{killed: true}},
-		{name: "the plan fails", says: "plan=exit-3", host: rehearsal{planExit: 3}},
+		{name: "the probe fails", says: "plan=exit-3", host: rehearsal{probeExit: 3}},
 		{name: "the live web restarted meanwhile", says: "live=restarted", host: rehearsal{liveRestarts: true}},
 		{name: "a page breaks on production's data", says: "pages=1-failed", host: rehearsal{
 			pages: `{"revision": "", "pages": {"/": {"status": 200}, "/example-broken/": {"status": 500}}}`}},
@@ -202,7 +202,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			}
 			same(t, before, f.stands())
 			for _, call := range f.Lines() {
-				if strings.HasPrefix(call, "systemctl ") && !strings.HasPrefix(call, "systemctl is-active") || strings.Contains(call, SecretsUnit) {
+				if strings.HasPrefix(call, "systemctl ") || strings.Contains(call, SecretsUnit) {
 					t.Errorf("a refused release touched the host: %s", call)
 				}
 			}
@@ -255,7 +255,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 					t.Errorf("a stalled release phase was waited on after it ended: %s=%s", check.Name, check.Outcome)
 				}
 			}
-			if tc.host.notReady && f.called(planCall) {
+			if tc.host.notReady && f.called(probeCall) {
 				t.Error("the controller planned against a web process that never became ready")
 			}
 			// A web still starting as the wait ends prints every thread's stack
@@ -323,7 +323,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		document.ReadyMs == nil || int64(*document.ReadyMs) > startedBefore.Milliseconds() {
 		t.Errorf("the kept walk does not hold the web container's memory, CPU and time to ready: %+v", document)
 	}
-	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
+	f.before(t, probeCall, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, migrateCall, "docker run --pull never -d")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 

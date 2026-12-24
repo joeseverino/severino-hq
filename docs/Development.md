@@ -402,8 +402,11 @@ and verbosity 0 by default. `mise run test <label> --no-buffer -v 1` prints
 it all.
 `mise run test <label> --profile` is for a slow test, before anything is
 changed to speed it up: each class it runs is profiled by cProfile in
-whichever worker ran it, the profile kept in `var/profile/<class>.prof`, and
-the run ends on each class's costliest frames by cumulative time.
+whichever worker ran it, the profile kept in `var/profile/<class>.prof`
+(the run before's in `var/profile.prev`), and the run ends on each class's
+costliest frames by cumulative time. A random walk draws other steps on each
+run, so set `HYPOTHESIS_PROFILE=ci`, which draws the same ones, to compare two
+runs of it.
 A debugger prompts as usual in a serial run (`--parallel 1`), from
 `breakpoint()` or `--pdb`: the runner points `breakpoint()` at the process's
 own output, past the buffer.
@@ -796,7 +799,6 @@ What the browser gates read from the environment:
 | :--- | :--- | :--- |
 | `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
-| `HQ_BROWSER_FACE` | development | `fallback` draws the browser gates with Inter withheld, in the stack's next face (`--fallback-face`) |
 | `HQ_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole of it |
 
 #### Policy, fonts and stalls
@@ -809,14 +811,6 @@ A policy refusal, a console error or an uncaught script error fails the test,
 naming the page: a refusal its directive and what it refused, an uncaught
 error the width, its message and the frame it was thrown from. The example
 estate fails page by page, every other gate at the end of its test.
-
-The gates wait for Inter, but a reader whose copy is late is drawn in whatever
-face the platform has (`font-display: optional`), and each platform sets text
-at its own widths. `--fallback-face` on `browser:webkit` and
-`dev:look` (`HQ_BROWSER_FACE=fallback` for a `mise run test` label) withholds
-Inter's face. Every page is then drawn in the next face of the stylesheet's
-stack (`--font`), the platform's system face, and a layout that holds only at
-Inter's widths fails.
 
 A test that stalls fails and says where. Each test process (every parallel
 worker) watches for progress: a test, a class fixture or a subtest starting, a
@@ -877,6 +871,14 @@ sources) and the look asks every file of the page from that site served as
 `browser:demo` serves it, so a check judges what a visitor of the published
 demo draws, its policy and scripts included. `mise run dev:look demo/all`
 looks at each page `browser:demo` loads.
+
+A page named `finding/<rule>` is each example that raises the rule
+(`hq/platform/application/tests/finding_examples/`), drawn on that example's
+own estate at the moment the examples are read: the page of the record it is
+about, or the findings of its rule where it is about none, and its row on
+Needs you. `finding/<rule>/<n>` is the nth alone, the number a failing
+`test_finding_examples` names. No data set is written to see a finding, and
+no gate draws these pages.
 
 A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
@@ -957,11 +959,10 @@ again with every fold open, a fold within a fold and one a region brings in
 included (`survey.open_every_fold`), and with script every row a reader
 can open opened by its own toggle, saying only what that adds under "with
 every fold open", and with each anchored popover shown at the widths the
-gate shows one. `--open-folds` opens a page with script the same way. The
-folds close again before a dialog opens. Where the gate reads a page's
-tables at every window width (a catalog entry and a dense page with script),
-the survey does too, from the first width it looks at, under "at every
-width".
+gate shows one. The folds close again before a dialog opens. Where the gate
+reads a page's tables at every window width (a catalog entry and a dense page
+with script), the survey does too, from the first width it looks at, under
+"at every width".
 
 A run that judges takes no screenshots, since a shot and its bands cost more
 than the rule that reads the page: `--shots` takes them too, and `--base`
@@ -995,11 +996,7 @@ holds still is the same file byte for byte: any change is a pixel that moved,
 however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey and the bands a tall shot is cut into,
-so that list is the whole report. It also leaves out each catalog entry the
-change cannot draw differently: its markup is read in each tree by that tree's
-own catalog, on the run's clock, and only an entry whose markup differs, or
-which a changed rule of a sheet can match (`tools/look/reach.py`), is shot on
-either side. A change to a script or a face reaches every entry.
+so that list is the whole report.
 
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
@@ -1100,8 +1097,7 @@ a measured run's peak memory takes, or an image's cgroup `anon`, the same
 reading a release's page shows of production. A container's
 `memory.current`, `docker stats` and a process's RSS add clean pages of the
 files it mapped or read (the shared libraries, the database), charged to
-whichever container read them first. The title names the machine measured,
-and a run kept on another machine never stands in for a base.
+whichever container read them first. The title names the machine measured.
 
 Production holds more than a pass over the pages does: the bridge and the
 signing-key keeper it runs, and the MCP server. The MCP server starts on an
@@ -1118,23 +1114,16 @@ page's server time beside its median round-by-round difference and that
 difference's interquartile range. A page whose difference is past that range
 is marked moved, and the closing line counts those pages.
 
-Unless `--fresh`, the base's browser, memory and cold start come from a
-complete kept report under the same plan, seed included. That report must
-have been measured under a one-minute load average within 2 of the load the
-tip is measured under; a report that kept no load stands in for nothing. The
-closing line names both loads beside the run the base is kept from.
-
 Each side composes the extension set its own commit can load
 ([The extension set](#the-extension-set)): a base at another plugin API
 composes the extensions' newest commit at that API. A base that can load no
-commit of them, or whose start fails where its HQ cannot load its set but
-loads the host alone (`manage.py check` run both ways), such as an import an
-extension needs that the base lacks, makes the run measure the host alone on
-both sides, as `--host-alone` asks, so the extensions' cost is never counted
-as the change's. Its closing line says why.
+commit of them makes the run measure the host alone on both sides, as
+`--host-alone` asks, so the extensions' cost is never counted as the change's.
+Its closing line says why. A server that will not start is a failure that line
+names, its output kept in `<run>.<side>.log`.
 
-With `--base`, one page takes about 40 s (under 30 with the base kept) and
-every page about two and a half minutes (two with the base kept).
+With `--base`, one page takes about 40 s and every page about two and a half
+minutes.
 
 ### Debug toolbar
 

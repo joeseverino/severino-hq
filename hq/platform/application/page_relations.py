@@ -78,12 +78,14 @@ def for_machine(machine: Any, sections: Iterable[Any], *, principal: Principal) 
 
 def for_container(found: Relationships) -> Relationships:
     """Less what its band says (the machine, the image), "Answers for" the
-    names, and Runtime names its compose file, mounts and how it is run."""
+    names, and Runtime names its compose file, mounts and how it is run; and
+    less the container platform, which every container is read through."""
 
     shown = (OBSERVATIONS[kind] for kind in (IMAGE_KIND, RUNTIME_KIND, STACK_KIND, VOLUME_KIND))
     return found.without(
         RELATIONS["runs_on"].phrase,
         RELATIONS["served_through"].inverse,
+        RELATIONS["used_by"].inverse,
         *(spec.relation_to("containers") for spec in shown),
     )
 

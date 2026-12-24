@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from .github_estate import Repository
 
 RUN_NOW = "project.dependency_updates.run"
+# The switch that has a run cover a project.
+DEPENDENCY_UPDATES = "project.dependency_updates.set"
 # Each outcome a run reports, as the job state every page words and tones.
 SEEN = {"ok": JobState.SUCCEEDED, "handed_off": JobState.RUNNING, "timeout": JobState.LOST}
 
@@ -204,9 +206,6 @@ class Run:
     def tone(self) -> Tone:
         return self.seen.tone
 
-    def as_record(self) -> dict[str, Any]:
-        return {"outcome": self.outcome, "started_at": iso(self.started_at), "finished_at": iso(self.finished_at)}
-
 
 def last_run(repository: str) -> Run | None:
     """The latest run that covered ``repository`` (a URL or ``owner/name``).
@@ -293,10 +292,17 @@ def plan() -> dict[str, Any]:
     elif snapshot is not None and not snapshot.reachable and not reached(snapshot.read_at + RETRY_AFTER):
         due = False
     else:
-        runs = _last_runs()
-        started = [runs[name].started_at if name in runs else None for names in covered.values() for name in names]
-        due = freshness(KIND, None if None in started else min(filter(None, started))).due
+        due = freshness(KIND, oldest_started()).due
     return {**found, "due": due}
+
+
+def oldest_started() -> datetime | None:
+    """When the latest run of the opted-in repository run longest ago
+    started, None where one was never run."""
+
+    runs = _last_runs()
+    started = [runs[name].started_at if name in runs else None for names in owners().values() for name in names]
+    return None if None in started else min(filter(None, started), default=None)
 
 
 def _scoped(covered: dict[str, list[RepositoryKey]], asked: list[str]) -> list[dict[str, Any]]:

@@ -23,7 +23,7 @@ func TestReachAsksAboutDeclaredSSHPorts(t *testing.T) {
 	r := New(runtime.Environment{}, supplied(
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "2222", HostKey: "ssh-ed25519 AAAA"}),
 		sshConnection("odd", connections.SSHTransport{Host: "192.0.2.10", User: "hq", Port: "ssh", HostKey: "ssh-ed25519 AAAA"}),
-	), nil)
+	), nil, nil)
 	if got := r.portsWorthAsking(t.Context()); !slices.Equal(got, []int{22, 53, 80, 443, 2222}) {
 		t.Fatalf("tailnet reach ports = %v", got)
 	}

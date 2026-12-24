@@ -120,7 +120,7 @@ readiness is the authenticated vault listing, never `/health`.
 
 | Answer | Treated as |
 |---|---|
-| No answer, a timeout, a 5xx | retried with backoff under one deadline (`-connect-timeout`, 75 seconds) |
+| No answer, a timeout, a 5xx | retried with backoff under one deadline (75 seconds) |
 | A refused token, a malformed answer | final |
 
 The unit's `TimeoutStartSec` is the outer bound. A change to the item is live
@@ -243,9 +243,7 @@ anything else, a link above the directory included. Replacement uses a
 same-filesystem rename.
 
 The directory is never mounted into the web container; `/run/severino-hq` is
-reserved for its doorbells. `SEVERINO_CONTROLLER_SECRET_DIR`, if overridden,
-must be consistent across the renderer and all consumers, with matching
-systemd write permissions.
+reserved for its doorbells.
 
 The document's schema is emitted from the connection shapes HQ's registry
 declares (`controller/api/hq-connections.openapi.json`). Both the renderer and

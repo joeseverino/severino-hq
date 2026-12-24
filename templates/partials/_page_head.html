@@ -19,7 +19,7 @@ and what needs you.
 {% endcomment %}
 <header class="page-head">
   <div class="page-head-copy{% if page_aside and page_facts %} is-column{% endif %}">
-    {% if page.trail or page_dateline or page_visit %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a href="{{ url }}">{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" %}{% endif %}</div>{% endif %}
+    {% if page.trail or page_dateline or page_visit %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a{{ url|href }}>{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" %}{% endif %}</div>{% endif %}
     <div class="page-name"><h1>{{ page.title }}</h1>{% for badge in page_badges %}{% status badge.state tone=badge.tone title=badge.title %}{% endfor %}</div>
     {% if page_aside and not page_facts %}{% include page_aside %}{% endif %}{% if page_status %}{% status_line page_status %}{% endif %}
     {% if page.lede %}<p class="page-lede">{{ page.lede }}</p>{% endif %}
@@ -35,11 +35,11 @@ and what needs you.
     controls, and folds those in. They end the head's first line (page.css),
     so a toolbar never stands between a title and its lede.
     {% endcomment %}
-    {% head_split page.actions as split %}
+    {% head_split page.actions refresh as split %}
     <div class="page-actions"{% if split.0|length > 2 %} data-many{% endif %}>
       {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True stands="head" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh heard=True stands="head" place="head-refresh" %}{% endif %}
       {% if split.1 or split.2 or refresh %}
-        <div class="overflow-menu" data-menu>
+        <div class="overflow-menu{% if not split.2 %} is-copies{% endif %}" data-menu>
           {% button "" icon="more" popovertarget="page-actions-more" heard="More actions" %}
           <div class="overflow-menu-panel" id="page-actions-more" popover>
             {% if split.1 or refresh %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh extra="menu" stands="menu" place="head-refresh-menu" %}{% endif %}</div>{% endif %}

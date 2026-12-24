@@ -20,7 +20,6 @@ from ..display_words import Code
 from ..entity_links import entity_link
 from ..exposure import LEVELS, OPEN, UNKNOWN, Level as Exposed, exposure_of_container, status_at
 from ..findings.model import (
-    CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Fact,
     Finding,
@@ -45,6 +44,7 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
+lazy from ..app_update_approval import also_released, also_said, releases_of
 lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..instances import instances
@@ -168,8 +168,12 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     # words it; while its run is under way, the run's own standing says it.
     lines = state.lines
     asked = lines is not None and (state.flow.at_work or lines.failed)
+    # The row holds the press, so it names the other apps that press releases too.
+    also = also_said(releases_of(also_released(tuple(running)))) if state.offered is not None else ""
     said = (
-        _way_said(state) if asked and state.working is None else str(dotted(_moves_said(running, state), state.words))
+        prose(_way_said(state), ended(capfirst(also)))
+        if asked and state.working is None
+        else str(dotted(_moves_said(running, state), also, state.words))
     )
     # A merge not yet applied is looked into at the commit its host is asked to apply.
     merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
@@ -439,7 +443,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
                 + " ".join(f"-f {shlex.quote(path)}" for path in files)
                 + " up -d "
                 + " ".join(shlex.quote(service) for service in services),
-                Why.NOT_GRANTED,
+                Why.NO_COMMAND,
             )
             if files and all(services)
             else ()
@@ -521,7 +525,8 @@ HARDENING_STANDARD = Standard(
     subjects=_on_machines,
     raises=Per.SUBJECT,
     remedy=Yours(
-        Do("Make the compose change on the container's page.", label="Change compose file"), CANNOT_EDIT_COMPOSE
+        Do("Make the compose change on the container's page.", label="Change compose file"),
+        "HQ has no change it can propose for the check here.",
     ),
     primary=_containers,
     helps=_posture_help,
@@ -560,7 +565,8 @@ RULES: tuple[FindingRule, ...] = (
         _images(UNPINNED),
         gathered=True,
         remedy=Yours(
-            Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"), CANNOT_EDIT_COMPOSE
+            Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"),
+            "HQ has no command that pins an image.",
         ),
         card=CONTAINERS_CARD,
         tools=("portainer",),

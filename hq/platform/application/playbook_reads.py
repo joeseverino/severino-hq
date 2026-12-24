@@ -5,9 +5,10 @@ Each is read from what its page reads, so a read says what the pages say, plus
 the machines a playbook can run on now (``playbook_reach.reachable``).
 """
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from . import automation_adoption, automation_runs, playbook_about
+from .answers.page import ResourceCollection
 from .automation_manifest import OperationManifest, PlaybookEffect
 from .automation_sources import PLAYBOOKS as PAGE, Reviewed, standing
 from .describe import Describe
@@ -105,7 +106,7 @@ def _manifests() -> tuple[OperationManifest, ...]:
     return tuple(automation_runs.operation_registry().values())
 
 
-def _row(manifest: OperationManifest, titles: dict[str, str]) -> dict[str, Any]:
+def _row(manifest: OperationManifest, titles: dict[str, str]) -> PlaybookRow:
     return {
         "playbook": manifest.id,
         "title": automation_runs.run_title(manifest.id, titles),
@@ -116,20 +117,20 @@ def _row(manifest: OperationManifest, titles: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def _fact(fact: Fact) -> dict[str, str]:
+def _fact(fact: Fact) -> PlaybookFact:
     # A fact that names machines draws each as its link, so its words are their names.
     said = fact.value
     return {"label": str(fact.label), "value": ", ".join(map(str, said)) if isinstance(said, Listed) else str(said)}
 
 
-def list_playbooks(**_caller: Principal) -> dict[str, Any]:
+def list_playbooks(**_caller: Principal) -> ResourceCollection:
     """Every adopted playbook, in the catalog's order."""
 
     titles = automation_adoption.playbook_titles()
     return page_of([_row(manifest, titles) for manifest in _manifests()])
 
 
-def get_playbook(playbook_id: str, *, principal: Principal) -> dict[str, Any]:
+def get_playbook(playbook_id: str, *, principal: Principal) -> PlaybookRecord:
     """One adopted playbook by its id, with its Run page's facts as ``principal`` reads them."""
 
     try:
@@ -140,7 +141,7 @@ def get_playbook(playbook_id: str, *, principal: Principal) -> dict[str, Any]:
     return {**row, "facts": [_fact(fact) for fact in playbook_about.about(manifest, principal).facts]}
 
 
-def _scan(reviewed: Reviewed) -> dict[str, Any]:
+def _scan(reviewed: Reviewed) -> ScanResult:
     proposal = reviewed.proposal
     return {
         "id": proposal.pk,
@@ -159,19 +160,19 @@ def _scan(reviewed: Reviewed) -> dict[str, Any]:
     }
 
 
-def _scanned(proposal: int | None) -> dict[str, Any] | None:
+def _scanned(proposal: int | None) -> ScanResult | None:
     sources = standing(proposal)
     return _scan(sources.proposal) if sources.proposal is not None else None
 
 
-def list_scans() -> dict[str, Any]:
+def list_scans() -> ResourceCollection:
     """The newest scan result, the one there is to decide on; none before the first scan."""
 
     newest = _scanned(None)
     return page_of([newest] if newest is not None else [])
 
 
-def get_scan(scan_id: int) -> dict[str, Any]:
+def get_scan(scan_id: int) -> ScanResult:
     """One scan result by its id."""
 
     found = _scanned(scan_id)
@@ -188,7 +189,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every adopted playbook: the command that runs it, what it does, and the machines it can run on now.",
             Capability.READ,
             listing=ListRead(list_playbooks, EmptyQuery, PlaybookRow),
-            detail=DetailRead(get_playbook, PlaybookRecord),
+            detail=DetailRead(get_playbook),
             identifier="playbook",
             web_route=PAGE,
             pass_principal=True,
@@ -200,7 +201,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "an operator adopts or rejects it in HQ.",
             Capability.READ,
             listing=ListRead(list_scans, EmptyQuery, ScanResult),
-            detail=DetailRead(get_scan, ScanResult, example=3),
+            detail=DetailRead(get_scan, example=2),
             identifier="id",
             identifier_type=RecordId,
             web_route=PAGE,

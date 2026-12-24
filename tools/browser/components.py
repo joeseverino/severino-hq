@@ -19,7 +19,7 @@ from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools import demo_pages
-from tools.browser.gate import add_css, tab_key, with_script
+from tools.browser.gate import tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.overlaps import OVERLAPPING_TEXT
 from tools.browser.probes.settle import (
@@ -29,6 +29,7 @@ from tools.browser.probes.settle import (
 )
 from tools.browser.probes.shifts import LAYOUT_SHIFTS
 from tools.browser.reading import probe
+from tools.browser.shots import add_css
 from tools.browser.widths import NARROWEST, PHONE_SCREEN, WIDE, WIDTHS, viewport
 
 
@@ -536,6 +537,28 @@ class ComponentLayoutTests(LayoutBrowserTests):
         ]
         self.assertEqual([selector for selector in dropped if not anothers_part_alone(selector)], [])
 
+    @with_script
+    def test_a_tap_opens_a_tip_whole_on_the_screen_and_one_elsewhere_closes_it(self):
+        """What a tip says is read on a phone too, however long it is."""
+
+        said = "An example service answered at length. " * 8
+        marked = "{% load frame_tags %}<p>{% muted tip=said %}Failed{% endmuted %}</p><p>Example words</p>"
+        self.pages = {**self.pages, "tip-probe": probe(marked + '{% include "partials/_tip.html" %}', said=said)}
+        self.start(has_touch=True)
+        self.open("tip-probe", NARROWEST)
+        tip = self.page.locator("[data-tip-shown]")
+
+        self.page.get_by_text("Failed").tap()
+
+        self.assertEqual(tip.inner_text().strip(), said.strip())
+        box = tip.bounding_box()
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], NARROWEST)
+
+        self.page.get_by_text("Example words").tap()
+
+        self.assertTrue(tip.is_hidden())
+
     def test_a_share_fills_its_bar_from_edge_to_edge(self):
         """A share's fill is as tall as its bar, in every engine (`.meter`
         in figures.css)."""
@@ -585,7 +608,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
 
     @with_script
     def test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock(self):
-        """The gates draw text in Inter once it arrives (`serving.in_the_face`),
+        """The gates draw text in Inter once it arrives (`serving.static_file`),
         where a reader's browser draws it from the first paint or never, so the
         move its arrival makes is left out of the score however late it lands,
         under the fixed clock `dev:look` reads every page by too."""
@@ -615,8 +638,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.page.goto(f"{ORIGIN}/late-face-probe/", wait_until="domcontentloaded")
         # Drawn in the next face for well past the margin the face is given.
         self.page.wait_for_function("() => document.timeline.currentTime > 300")
-        if not held:
-            self.skipTest("Inter is withheld (HQ_BROWSER_FACE=fallback)")
+        self.assertTrue(held, "the page asked for no face")
         for route in held:
             route.fallback()
         self.page.evaluate(FONTS_READY)

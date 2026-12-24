@@ -204,20 +204,12 @@ func (g *githubRepository) checkRuns(ctx context.Context, sha string) ([]githuba
 }
 
 // suiteChecks is every check run of one check suite, a workflow run's jobs,
-// read once in a repository's read.
+// read once in a sweep.
 func (g *githubRepository) suiteChecks(ctx context.Context, suite int) ([]githubapi.CheckRun, error) {
-	if found, read := g.suitesAt[suite]; read {
-		return found, nil
-	}
-	found, err := json200(g.api.ChecksListForSuiteWithResponse(ctx, g.owner, g.repo, strconv.Itoa(suite), &githubapi.ChecksListForSuiteParams{PerPage: new(githubListPage)}))
-	if err != nil {
-		return nil, err
-	}
-	if g.suitesAt == nil {
-		g.suitesAt = map[int][]githubapi.CheckRun{}
-	}
-	g.suitesAt[suite] = found.CheckRuns
-	return found.CheckRuns, nil
+	return cached(ctx, "github.suite|"+g.name+"|"+strconv.Itoa(suite), func() ([]githubapi.CheckRun, error) {
+		found, err := json200(g.api.ChecksListForSuiteWithResponse(ctx, g.owner, g.repo, strconv.Itoa(suite), &githubapi.ChecksListForSuiteParams{PerPage: new(githubListPage)}))
+		return found.CheckRuns, err
+	})
 }
 
 // jobsOf is a workflow run's jobs, and why each that failed did: the check

@@ -5,7 +5,7 @@ import hashlib
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
 
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import transaction
@@ -19,6 +19,7 @@ from hq.domains.receipts.validation import (
     validate_receipt_file,
 )
 from hq.platform.application.answer_fields import CallMessage, PageUrl, UpdatedAt
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import (
     Checked,
     Day,
@@ -158,7 +159,7 @@ def get_receipt(identifier: int) -> ReceiptRecord:
     }
 
 
-def list_receipts(*, limit: int = 50) -> dict[str, Any]:
+def list_receipts(*, limit: int = 50) -> ResourceCollection:
     """List receipt metadata without file contents, storage paths, or URLs."""
 
     rows = Receipt.objects.select_related("related_expense", "related_asset")

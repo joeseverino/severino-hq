@@ -1,6 +1,8 @@
 from dataclasses import replace
 from typing import Any
 
+from hq.domains.projects.models import Project
+
 from .... import deploy_outcomes
 from ....decisions import Doing
 from ....findings.steps import Do
@@ -71,6 +73,51 @@ def approved_since_read() -> Example:
 # A run of CI on main, as its event says it ended, since the read.
 TOLD_FAILED = ("workflow_run.completed", "abc", {"id": "9", "status": "completed", "conclusion": "failure", "url": RUN})
 SUITE_FAILED = ("check_suite.completed", "abc", {"state": "failure"})
+
+
+def dependabot(fixed: str | None) -> dict:
+    """An open high alert, fixed in ``fixed`` or in nothing released yet."""
+
+    return {
+        "number": 8,
+        "package": "example-tiff",
+        "ecosystem": "pip",
+        "manifest_path": "uv.lock",
+        "severity": "high",
+        "first_patched_version": fixed,
+        "url": "https://github.com/example/alpha/security/dependabot/8",
+    }
+
+
+UPGRADE = Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade dependencies")
+
+
+def alerted(
+    presses: tuple[str, ...] = (),
+    steps: tuple[Do, ...] = (UPGRADE,),
+    line: str = "alpha: 1 serious alert",
+    updating: str = "",
+    **record,
+) -> Example:
+    """example/alpha, its workflows read, with one alert a released version
+    fixes, and an open update of the package ``updating`` names."""
+
+    said = {"alerts": {"dependabot": {"high": 1}}, "pins": [], "called_workflows": [], **record}
+    example = alpha(
+        dependabot_alerts=[dependabot("4.7.1")], raises=(Raised(line, presses=presses, steps=steps),), **said
+    )
+    pull = {"repository": ALPHA["repository"], "number": 9, "branch": f"renovate/{updating}", "title": updating}
+    pulls = ({**pull, "connection_ref": ALPHA["connection_ref"]},) if updating else ()
+    return replace(example, readings={**example.readings, "github.open_pull_request": pulls})
+
+
+def projected(example: Example, **fields: Any) -> Example:
+    """``example`` with example/alpha a project of HQ's, with ``fields``."""
+
+    def given() -> None:
+        Project.objects.create(name="Alpha", slug="alpha", repository_url=ALPHA["url"], **fields)
+
+    return replace(example, given=given)
 
 
 def admission(*lapses: float) -> list[dict]:
@@ -371,7 +418,7 @@ EXAMPLES = (
                         severity=SERIOUS,
                         evidence=(("Dependabot alerts", "1 high"), ("Leaked credential alerts", "1 leaked")),
                         steps=(
-                            Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade dependencies"),
+                            UPGRADE,
                             Do("Revoke each leaked credential, then close its alert.", label="Revoke credentials"),
                         ),
                     ),
@@ -385,19 +432,25 @@ EXAMPLES = (
             # One no released version fixes yet stands as a finding, and asks no one to act.
             alpha(
                 alerts={"dependabot": {"high": 1}},
-                dependabot_alerts=[
-                    {
-                        "number": 8,
-                        "package": "example-tiff",
-                        "ecosystem": "pip",
-                        "manifest_path": "uv.lock",
-                        "severity": "high",
-                        "first_patched_version": None,
-                        "url": "https://github.com/example/alpha/security/dependabot/8",
-                    }
-                ],
+                dependabot_alerts=[dependabot(None)],
                 raises=("alpha: 1 serious alert",),
             ),
+            # One a release fixes is HQ's to update: by its run, or by turning that on where nothing updates it.
+            projected(alerted(presses=("project.dependency_updates.run",), steps=()), dependency_updates=True),
+            projected(alerted(presses=("project.dependency_updates.set",), steps=())),
+            # Beside another kind, whose step stays a person's.
+            projected(
+                alerted(
+                    presses=("project.dependency_updates.run",),
+                    steps=(Do("Fix the code each code scanning alert flags.", label="Fix code"),),
+                    line="alpha: 2 serious alerts",
+                    alerts={"dependabot": {"high": 1}, "code_scanning": {"high": 1}},
+                ),
+                dependency_updates=True,
+            ),
+            # Left alone where its own Renovate updates it, or an open update already answers it.
+            projected(alerted(called_workflows=["example/.github/.github/workflows/renovate.yml"])),
+            projected(alerted(updating="example-tiff"), dependency_updates=True),
         ),
         quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
     ),

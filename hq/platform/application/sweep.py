@@ -11,7 +11,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Annotated, Any, NotRequired, Required, TypedDict
 
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
 from hq.domains.control_plane.bridge_names import Enumeration, FailureClass, Refusal
 from hq.platform.application.json_schemas import MESSAGE
@@ -27,6 +27,7 @@ lazy from hq.domains.control_plane.reading_parts import parts_of
 from .adoption import adopt_discovered, unmanaged
 from .inventory import (
     confirm_observed,
+    read_at,
     record_inventory,
     retire_departed,
 )
@@ -62,7 +63,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
 
     report = admission(admitted)
     principal = report.principal
-    result = serialized(partial(record_inventory, payload, controller_id=report.controller_id, asked=askers(payload)))
+    result = serialized(partial(_store, payload, report.controller_id))
     serialized(partial(sweep_verdict.reported, payload, report.controller_id))
     # After the sweep is stored: adoption reads each spec back out of the
     # records just recorded, so every declaration it writes starts equal to
@@ -124,6 +125,14 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     return {**result, "adopted": adopted, "confirmed": confirmed, "retired": retired}
 
 
+def _store(payload: dict[str, Any], controller_id: str) -> dict[str, Any]:
+    """Store the sweep, and with it when each reading it took is next due."""
+
+    result = record_inventory(payload, controller_id=controller_id, asked=askers(payload))
+    sweep_verdict.rows_reported(payload, read_at(controller_id))
+    return result
+
+
 def _settle(failed: str, work: Callable[[], object]) -> None:
     """Run ``work`` on what the report stored, which stays stored whether or not this can be done."""
 
@@ -152,6 +161,10 @@ def _adoptable_kinds() -> tuple[str, ...]:
     return tuple(sorted({item.kind for item in unmanaged()} - {RECORD_KIND}))
 
 
+# Left out by a report that has none.
+RetryMoment = Annotated[str, WithJsonSchema({"type": "string", "format": "date-time", "x-omitzero": True})]
+
+
 # Filed under the registry's component of the name, which ``bridge_names``
 # cannot import beneath the registry.
 READING_PART = Enumeration(
@@ -177,6 +190,8 @@ class RefusedPart(TypedDict):
     detail: NotRequired[str]
     """The cause's own text, kept apart from the reason; empty for none."""
     address: NotRequired[str]
+    retry_at: NotRequired[RetryMoment]
+    """The moment the provider named for asking again; absent where it named none."""
 
 
 @MESSAGE
@@ -204,6 +219,12 @@ class KindReport(TypedDict, total=False):
     carried: bool
     """True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and
     HQ keeps the last records and when they were read.
+    """
+    retry_at: RetryMoment
+    """The moment the provider that refused the whole read named for asking again; absent where it named none."""
+    left_unread: list[Annotated[str, Field(max_length=255)]]
+    """The kind's subjects, as its provider names each (a repository), that the pass left unread because its request
+    allowance ran low. The next pass reads them.
     """
 
 

@@ -48,14 +48,16 @@ def workflow_page(row: WorkflowInstance | None, name: str, url: str, *, user: An
         if (spec := named(workflow)) is None:
             return WorkflowPage()
         if row is not None:
-            sequence, held = way(spec, row, principal), carried(row)
+            sequence, subject = way(spec, row, principal), spec.being(row) if row.ended_at is None else None
         else:
             found = spec.subject_of(key, principal)
             subject = found[1] if found is not None else None
             sequence = spec.of(subject, key) if subject is not None else None
-            held = (spec.carries(subject) if spec.carries and subject is not None else None) or Carried()
         if sequence is None:
             return WorkflowPage()
+        # Read as it stands now while it can still be pressed, never as it stood when work was last filed.
+        held = spec.carries(subject) if spec.carries and subject is not None else None
+        held = held or (carried(row) if row is not None else Carried())
         item = next(iter(readable_queue(principal, only=lambda row: row["instance"] == name)), None)
         listed = decision(item) if item is not None else None
         asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None

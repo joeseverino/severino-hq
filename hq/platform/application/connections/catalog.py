@@ -236,7 +236,7 @@ class ConnectionView:
         observed = self.instance.observed_at
         if observed is not None and freshness(self.instance.kind, observed).stale:
             return last_read(observed)
-        aged = stale_readings(sight_by_connection()[0].get(self.instance.connection_ref))
+        aged = stale_readings(sight_by_connection().get(self.instance.connection_ref))
         oldest = min(((seen.observed_at, seen.label) for seen in aged if seen.observed_at), default=None)
         if oldest is None:
             return last_read(observed) if observed else ""
@@ -249,7 +249,7 @@ class ConnectionView:
 
         if self.lifecycle != Lifecycle.READ_FAILED:
             return ()
-        return unread(sight_by_connection()[0].get(self.instance.connection_ref))
+        return unread(sight_by_connection().get(self.instance.connection_ref))
 
     @property
     def state_url(self) -> str:

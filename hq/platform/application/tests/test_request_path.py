@@ -272,7 +272,6 @@ class ReadParityTests(TestCase):
 
         self.assertTrue(decided)
         self.assertEqual(sorted(sent), sorted(decided))
-        self.assertNotIn("layers", served["connection"])
 
     def test_without_a_request_the_read_says_why_it_is_empty(self):
         from ..resources import list_resource
@@ -339,7 +338,7 @@ class TokenIdentityTests(TestCase):
         (layer,) = [
             layer for hop in served["items"] for layer in hop.get("layers", ()) if layer["id"] == "identity-agreement"
         ]
-        return served["connection"], layer
+        return layer
 
     def test_a_token_call_agrees_only_from_a_device_a_person_approved_and_nobody_blocked(self):
         now = timezone.now()
@@ -349,9 +348,9 @@ class TokenIdentityTests(TestCase):
             with self.subTest(name), transaction.atomic():
                 self.device(**state)
 
-                said, layer = self.served()
+                layer = self.served()
 
-                self.assertEqual((said["identity_agrees"], layer["state"]), (agrees, "met" if agrees else "unmet"))
+                self.assertEqual(layer["state"], "met" if agrees else "unmet")
                 if agrees:
                     self.assertIn("example-operator", layer["detail"])
                 transaction.set_rollback(True)

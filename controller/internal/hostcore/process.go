@@ -3,6 +3,7 @@ package hostcore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -83,6 +84,29 @@ func (c *Cmd) Output() ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// Said is what the program writes to its standard output, trimmed. The error of
+// one that failed reads as what it wrote to its standard error, where it wrote
+// anything.
+func (c *Cmd) Said() (string, error) {
+	out, err := c.Output()
+	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
+		if said := strings.TrimSpace(string(exited.Stderr)); said != "" {
+			err = &failure{err, said}
+		}
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
+// failure is a program's failure in its own words.
+type failure struct {
+	error
+	said string
+}
+
+func (f *failure) Error() string { return f.said }
+
+func (f *failure) Unwrap() error { return f.error }
+
 // CombinedOutput is what the program writes to either output.
 func (c *Cmd) CombinedOutput() ([]byte, error) {
 	var out bytes.Buffer
@@ -111,9 +135,6 @@ func Docker(ctx context.Context, args ...string) *Cmd {
 // Health is a container's health status as docker inspects it, or empty when
 // docker does not answer. docker builds the command, which a test replaces.
 func Health(ctx context.Context, docker func(context.Context, ...string) *Cmd, container string) string {
-	out, err := docker(ctx, "inspect", "--format", "{{.State.Health.Status}}", container).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	health, _ := docker(ctx, "inspect", "--format", "{{.State.Health.Status}}", container).Said()
+	return health
 }

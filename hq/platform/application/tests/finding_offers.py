@@ -12,11 +12,6 @@ from hq.platform.application.security import WEB_INTERFACE, Principal, cli_princ
 from hq.platform.application.ui import ended
 from hq.platform.core.testing import MCP_READER
 
-# An agent granted everything, whose calls HQ may still hold for a person.
-GRANTED = replace(cli_principal(), actor="example-agent", interface="mcp")
-# A person signed in to the browser, whose press is its own approval.
-OPERATOR = replace(cli_principal(), interface=WEB_INTERFACE)
-
 
 def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
     """Holds its row, the API's answer and MCP's to one
@@ -25,11 +20,14 @@ def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
     call would wait, and one without none of them, told each is an operator's.
     How many presses that last one was told of."""
 
+    # Both hold everything installed as this is asked. A press of the operator's is its own approval.
+    operator = replace(cli_principal(), interface=WEB_INTERFACE)
+    granted = replace(cli_principal(), actor="example-agent", interface="mcp")
     presses = [step for step in finding.steps if isinstance(step, Press) and step.page is None]
-    offers = {reader: _read(case, finding, reader) for reader in (OPERATOR, GRANTED, MCP_READER)}
-    case.assertEqual([name for name, *_ in offers[OPERATOR]], [press.capability for press in presses])
-    case.assertFalse([name for name, *_, held in offers[OPERATOR] if held], "an operator's press waits for no one")
-    case.assertEqual([each[:-1] for each in offers[GRANTED]], [each[:-1] for each in offers[OPERATOR]])
+    offers = {reader: _read(case, finding, reader) for reader in (operator, granted, MCP_READER)}
+    case.assertEqual([name for name, *_ in offers[operator]], [press.capability for press in presses])
+    case.assertFalse([name for name, *_, held in offers[operator] if held], "an operator's press waits for no one")
+    case.assertEqual([each[:-1] for each in offers[granted]], [each[:-1] for each in offers[operator]])
     kept = [press for press in presses if not press.spec.permitted_to(MCP_READER)]
     case.assertFalse({press.capability for press in kept} & {name for name, *_ in offers[MCP_READER]})
     said = [getattr(step, "text", "") for step in offered_finding(finding, MCP_READER).steps]

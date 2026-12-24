@@ -30,8 +30,7 @@ numbers (`tools/lint/browser-floor.mjs`). A feature newer than the floor is
 written inside `@supports`, or named in the browser floor rule's `degrades`
 (`tools/lint/stylelint.config.mjs`) with what an engine without it draws;
 `lint:css` refuses one written any other way. `mise run audit:bcd` says what
-the floor has, and `mise run audit:supports` what the gates' own engines
-answer.
+the floor has.
 
 Each rule names its gate where one enforces it. A lower-case gate without
 `test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
@@ -161,6 +160,14 @@ by inheritance, so nobody has to remember it. Every other edge and shadow is
 drawn there too, from one list each; a corner elsewhere is a radius token.
 *Gate:* `lint:css` refuses any other border, shadow or corner.
 
+**The box spaces its blocks.** The boxes that stack blocks (the page, a
+region, a card, a section's body, a dialog) and the one gap between them,
+`--stack-gap`, are one rule, the stack, in `surfaces.css`. A part carries no
+margin for what may stand before or after it, and a page adds none. In a card,
+a section's body or a dialog, words and a heading keep their own distance from
+what they lead. A box that lays its members out (`{% layout %}`, a grid, a
+flex row) spaces them by its own `gap`.
+
 **Size to content, fit the window.** Layouts are intrinsic: grids fit as many
 columns as their content allows (`repeat(auto-fit, minmax(min(100%, X), 1fr))`),
 rows wrap (`flex-wrap` with a basis), text wraps at its box's edge. When a component
@@ -286,7 +293,7 @@ state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
 A length of time
-is said in the one unit it holds whole (`moments.Span`, `{{ n|span }}`),
+is said in the one unit it holds whole (`moments.Span`),
 its count kept with that unit, and a time of day always with its minutes.
 
 A template prints a value bare (`{{ host }}`, `Runs on {{ host }}.`), and

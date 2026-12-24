@@ -268,18 +268,13 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		"a probe that failed in silence":  {probe(ranAt(since, false), ""), CheckFailed, "FAIL    " + web + " failed before it could say why; 'journalctl -u " + web + "' there"},
 		"a probe from before the install": {probe(ranAt(earlier, true), ""), CheckFailed, web + " has not run since this release was installed; run 'sudo systemctl start " + web + "'"},
 		"a probe never run since boot":    {probe(Unit{ActiveState: "inactive", Result: "success"}, ""), CheckFailed, web + " has not run since this release was installed"},
-		"a release before the probe":      {func(h *checkHost) { h.probe, h.account = Unit{LoadState: "not-found"}, errors.New("not asked") }, CheckReady, "skip    " + web + " is not installed yet"},
+		"a host without the probe":        {func(h *checkHost) { h.probe = Unit{LoadState: "not-found"} }, CheckFailed, web + " has not run since this release was installed"},
 
 		"a signer outside the TPM's group": {func(h *checkHost) { h.groups = []string{"signer"} }, CheckFailed,
 			"FAIL    " + SignerOf(SignWeb) + " is in signer and not " + TPMGroup + ", so it cannot open " + TPMDevice + "; 'sudo " + HostProgram + " install' makes it"},
 		"no signer account":                {func(h *checkHost) { h.account = errors.New("unknown user") }, CheckFailed, "FAIL    web's signer account " + SignerOf(SignWeb) + " cannot be read (unknown user)"},
 		"a key's directory others enter":   {func(h *checkHost) { h.open(h.signKeys(), 0o750) }, CheckFailed, "FAIL    <keys> is drwxr-x---"},
 		"a socket's directory that is not": {func(h *checkHost) { os.Remove(h.signSockets()) }, CheckFailed, "FAIL    <sockets> cannot be read"},
-		// As the signer's account would meet it, whoever runs the check.
-		"a signer shut out above its key": {func(h *checkHost) {
-			h.open(h.checker.SignKeys, 0o070)
-			h.t.Cleanup(func() { _ = os.Chmod(h.checker.SignKeys, 0o755) })
-		}, CheckFailed, "FAIL    " + SignerOf(SignWeb) + " cannot enter "},
 
 		// run-web decides once, as the web starts, what holds its sign-in key,
 		// so one that differs from host.json is told its restart.

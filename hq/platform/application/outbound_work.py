@@ -25,7 +25,7 @@ lazy from django.utils import timezone
 from hq.domains.control_plane.bridge_names import JobState as StateName
 from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.jobs.models import LAPSE, Job, JobState, live as live_job
-lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start, wait
+lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_times, run, start, wait
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .checks import Need, broken, require
@@ -458,15 +458,24 @@ def start_due_at_start() -> datetime | None:
     return LAPSE.next(Job.objects.filter(kind__in=held), timezone.now())
 
 
+def on_a_cadence() -> tuple[tuple[OutboundWork, timedelta, datetime | None], ...]:
+    """Each piece of declared work done on a cadence, with its interval and
+    when it is next due (``runner.due_times``)."""
+
+    declared = tuple((work, work.every) for work in declared_work().values() if work.every is not None)
+    due = due_times((work.name, every, work.owed) for work, every in declared)
+    return tuple((work, every, due[work.name]) for work, every in declared)
+
+
 def start_due() -> datetime | None:
     """Start each piece of declared work whose cadence has come round, the
     host's and the extensions', on a job of its own, and say when the next
     comes due with time alone: None when none can, as when each is being done
-    and its end is the write that asks again (``runner.due_at``)."""
+    and its end is the write that asks again (``runner.due_times``)."""
 
     waiting = []
-    for work in declared_work().values():
-        if work.every is None or (at := due_at(work.name, work.every, work.owed)) is None:
+    for work, _every, at in on_a_cadence():
+        if at is None:
             continue
         if at > timezone.now():
             waiting.append(at)

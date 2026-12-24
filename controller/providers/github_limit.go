@@ -3,8 +3,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -199,8 +197,8 @@ func (b *githubBudget) check(now time.Time) {
 // secondary limit asks for, which outranks the hour's reset beside it, or
 // that reset.
 func githubResets(header http.Header, now time.Time) time.Time {
-	if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil && seconds >= 0 {
-		return now.Add(time.Duration(seconds) * time.Second).UTC()
+	if at := runtime.RetryAfter(header, now); !at.IsZero() {
+		return at
 	}
 	if seconds, err := strconv.ParseInt(header.Get("X-RateLimit-Reset"), 10, 64); err == nil && seconds > 0 {
 		return time.Unix(seconds, 0).UTC()
@@ -219,16 +217,7 @@ func githubLimited(why string, resets, now time.Time) error {
 	default:
 		until = "rate limited until " + resets.UTC().Format("2006-01-02 15:04 UTC")
 	}
-	return &ProviderError{Message: why + ": " + until + ", the last reading is kept", Limited: true}
-}
-
-// githubSaid is GitHub's own words in a refusal's body, "" where it gave none.
-func githubSaid(body []byte) string {
-	var said struct {
-		Message string `json:"message"`
-	}
-	_ = json.Unmarshal(body, &said)
-	return strings.TrimSpace(said.Message)
+	return &ProviderError{Message: why + ": " + until + ", the last reading is kept", Limited: true, RetryAt: resets}
 }
 
 // githubRefusal is a refusal GitHub gave, its own words kept as the cause
@@ -238,18 +227,15 @@ func githubSaid(body []byte) string {
 // 429, and says which by an allowance left at zero, a wait to keep, or its
 // message.
 func githubRefusal(header http.Header, err error, now time.Time) error {
-	answered, ok := errors.AsType[*ProviderError](err)
-	if !ok || answered.HTTPStatus == 0 {
+	answered := refusedBy(err)
+	if answered == nil {
 		return err
 	}
-	said := githubSaid(answered.Body)
+	said := messageSaid(answered.Body)
 	spent := header.Get("X-RateLimit-Remaining") == "0"
 	limits := answered.HTTPStatus == http.StatusForbidden || answered.HTTPStatus == http.StatusTooManyRequests
 	if !limits || (!spent && header.Get("Retry-After") == "" && !strings.Contains(strings.ToLower(said), "rate limit")) {
-		if said == "" {
-			return err
-		}
-		return answered.Told(said)
+		return answered.Of("GitHub", "the request", "", said)
 	}
 	why := "GitHub refused the request for a secondary rate limit"
 	if spent {
@@ -288,15 +274,59 @@ func (r *Registry) githubSpending(ctx context.Context, token string, reads bool,
 	return answer, githubRefusal(answer.Header, err, r.Now())
 }
 
-// githubQuery is one GraphQL query under token, which passes the fuse as a
-// read does. GraphQL is outside GitHub's REST description, so it has no
-// generated client.
-func (r *Registry) githubQuery(ctx context.Context, token, query string, variables map[string]any) (json.RawMessage, error) {
-	answer, err := r.githubExchange(token)(ctx, githubAPI+githubGraphQL, http.MethodPost, githubHeaders(token), struct {
+// githubUnanswered is why GitHub answered part of a query with nothing, and
+// where in the answer that is; no path is the query refused whole.
+type githubUnanswered struct {
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
+}
+
+// githubUnread is a query GitHub answered with these errors.
+func githubUnread(what string, unanswered []githubUnanswered) error {
+	said := []string{}
+	for _, each := range unanswered {
+		said = append(said, each.Message)
+	}
+	return (&ProviderError{}).Of("GitHub", "the "+what, "", strings.Join(said, "; "))
+}
+
+// githubQuery is one GraphQL query for what under token, which passes the
+// fuse as a read does: its data, and each error beside it. GraphQL is outside
+// GitHub's REST description, so it has no generated client.
+func githubQuery[T any](ctx context.Context, r *Registry, token, query string, variables map[string]any, what string) (T, []githubUnanswered, error) {
+	type envelope struct {
+		Data   T                  `json:"data"`
+		Errors []githubUnanswered `json:"errors"`
+	}
+	var answer envelope
+	headers := githubHeaders(token)
+	headers[runtime.OnlyReads] = ""
+	reply, err := r.githubExchange(token)(ctx, githubAPI+githubGraphQL, http.MethodPost, headers, struct {
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables"`
 	}{query, variables})
-	return answer.Body, err
+	if err == nil {
+		answer, err = decodeAnswer[envelope](reply.Body, "GitHub "+what)
+	}
+	return answer.Data, answer.Errors, err
+}
+
+// queried is what one query for the repository answers of it, under a token
+// for it alone; one that answers with an error, or nothing, is refused.
+func queried[T any](ctx context.Context, g *githubRepository, permissions githubapi.AppPermissions, query string, variables map[string]any, what string) (T, error) {
+	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
+	if err != nil {
+		var nothing T
+		return nothing, err
+	}
+	variables["owner"], variables["name"] = g.owner, g.repo
+	answer, unanswered, err := githubQuery[struct {
+		Repository *T `json:"repository"`
+	}](ctx, g.r, token, query, variables, what)
+	if err == nil && (len(unanswered) > 0 || answer.Repository == nil) {
+		err = githubUnread(what+" query", unanswered)
+	}
+	return deref(answer.Repository), err
 }
 
 // githubAllowance asks what a token's installation has left of its REST

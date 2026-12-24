@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
 from . import approval_review, approvals, held_answer
+from .answers.page import ResourceCollection
 from .call_envelope import FiledIn
 from .contracts import Effect
 from .describe import Describe
@@ -88,7 +89,7 @@ def standing(held: ApprovalRequest) -> HoldStanding:
     if settled is None:
         return HoldStanding(None, ended(f"It waits for approval in HQ, at {review_url}"))
     if held.state != ApprovalRequest.State.APPROVED:
-        return HoldStanding(settled, refusal_of(settled).said)
+        return HoldStanding(settled, refusal_of(settled).message)
     operation = held.queued
     if operation is None:
         return HoldStanding(settled, "It was approved in HQ, and it is done.")
@@ -124,11 +125,11 @@ def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *,
     return refuse(Code.OPERATION_FAILED, failed, answered)
 
 
-def _item(held: ApprovalRequest, principal: Principal, who: Attribution | None = None) -> dict[str, Any]:
+def _item(held: ApprovalRequest, principal: Principal, who: Attribution | None = None) -> HeldRequestItem:
     return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held, principal, who=who))}
 
 
-def list_held(*, principal: Principal) -> dict[str, Any]:
+def list_held(*, principal: Principal) -> ResourceCollection:
     """The changes waiting for a person that ``principal`` may read: an agent's own, or every one for a person."""
 
     held = held_answer.pending(principal=principal)
@@ -136,7 +137,7 @@ def list_held(*, principal: Principal) -> dict[str, Any]:
     return page_of(held, each=lambda each: _item(each, principal, askers.get(str(each.pk))))
 
 
-def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
+def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
     """The held request ``principal`` asked for, by its id."""
 
     held = held_answer.own_held_request(approval_id, principal=principal)
@@ -162,7 +163,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "A change you asked for that waits for approval, by the `approval.id` its answer carried.",
             Capability.READ,
             listing=ListRead(list_held, EmptyQuery, HeldRequestItem),
-            detail=DetailRead(get_held, HeldRequestRecord, example="dd98d8b4-f6a2-5938-b0ce-4dd21534a343"),
+            detail=DetailRead(get_held, example="77bf8f63-69bd-50fa-b54a-25a341609f18"),
             identifier="id",
             pass_principal=True,
             # Every held request is decided in the audit log's approval queue.

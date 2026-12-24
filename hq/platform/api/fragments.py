@@ -35,9 +35,9 @@ _NAME_MAPS = frozenset(
         "securitySchemes",
     }
 )
-# The one object written bare by design: every list's own route narrows the
-# base's items to its row type through ``allOf``.
-_NARROWED = "components/schemas/ResourceCollection/properties/items/items"
+# The one object written bare by design: every list's own route writes its
+# items of its row type in the base's place.
+_NARROWED = "components/schemas/AnyPage/properties/items/items"
 # The shorthands of a pattern the two readers of it take differently.
 _BY_READER = re.compile(r"(?<!\\)(?:\\\\)*(\\[wWdDbB])")
 

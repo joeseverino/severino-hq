@@ -176,7 +176,7 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
     HQ's last use of it proves (``Use``)."""
 
     refused, logins = credential_refusals(), _refusing_logins()
-    sights, uses = sight_by_connection()[0], connection_uses()
+    sights, uses = sight_by_connection(), connection_uses()
     return {
         (row.controller_id, row.connection_ref): standing(
             used.proves
@@ -196,7 +196,7 @@ def last_seen(row: Any) -> datetime:
     """When a reported connection was last heard from: its last report, or a
     later reading that answered through it, which proves its credential worked."""
 
-    found = sight_by_connection()[0].get(row.connection_ref)
+    found = sight_by_connection().get(row.connection_ref)
     reported: datetime = row.reported_at or row.observed_at
     return max(filter(None, (reported, found.answered_at if found else None)))
 
@@ -218,13 +218,6 @@ def _refusing_logins() -> frozenset[str]:
         for row in connection_rows()
         if row.provider in LOGS_IN and (index.resolve(row.endpoint) or host_of(row.endpoint)) in machines
     )
-
-
-def refusal(connection: Any) -> str:
-    """Why a connection stands refused: its provider's words, else the
-    playbook login its machine refused (``_refusing_logins``)."""
-
-    return credential_refusals().get(connection.provider) or "Its machine refuses a playbook's login"
 
 
 def connection_standing(connection: Any) -> Lifecycle:

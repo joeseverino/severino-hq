@@ -274,17 +274,13 @@ func (s sandbox) hides(p string) string {
 // tree, by service, with that program's name.
 func unitPrograms(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	shipped, err := Shipped(dir)
+	services, err := sandboxed(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs := map[string]string{}
-	for _, unit := range shipped {
-		if !strings.Contains(unit, "/") && strings.HasSuffix(unit, ".service") {
-			if program := unitProgram(unitValue(t, filepath.Join(dir, unit), "ExecStart")); program != "" {
-				runs[unit] = program
-			}
-		}
+	for _, service := range services {
+		runs[service.name] = service.program
 	}
 	return runs
 }

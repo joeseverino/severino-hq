@@ -114,7 +114,7 @@ def _graph() -> Topology:
             "machine:example-host-02",
             "machine:example-host-01",
             "talks_to",
-            "Talks to",
+            "Shares a network with",
             status="attention",
             detail="Through an example tunnel",
             observed_at=read,
@@ -156,8 +156,8 @@ def _one_lane() -> dict[str, Any]:
         for number in range(1, 4)
     )
     edges = (
-        TopologyEdge("e1", "machine:example-host-01", "machine:example-host-02", "talks_to", "Talks to"),
-        TopologyEdge("e2", "machine:example-host-02", "machine:example-host-03", "talks_to", "Talks to"),
+        TopologyEdge("e1", "machine:example-host-01", "machine:example-host-02", "talks_to", "Shares a network with"),
+        TopologyEdge("e2", "machine:example-host-02", "machine:example-host-03", "talks_to", "Shares a network with"),
     )
     return TopologyView.drawn(Topology(nodes=nodes, edges=edges))
 

@@ -1,14 +1,15 @@
 """Which raised findings give way to another, so one problem reaches a person once.
 
-A rule that ``subsumes`` another takes that rule's findings off the subject,
-scope or kind it speaks for. A finding that ``follows`` from another that
-stands is said beneath it, as one of its ``consequences``: the cause is the one
-item, at its own severity, and nothing that follows from it stands beside it.
+A finding that follows from another that stands, as its rule declares
+(``Follows``), is kept beneath it, as one of its ``consequences``: the cause is
+the one item, at the worst severity of them all, and nothing that follows from
+it stands beside it. Where the cause leaves (held back, set aside, or withheld
+from its reader), what follows from it stands by itself again (``released``).
 One rule saying the same of several things of one kind is one cause, said
 once for them all with each beneath it (``one_per_cause``).
 """
 
-from collections.abc import Container, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import replace
 from typing import cast
 
@@ -17,9 +18,8 @@ from ..entity_links import NODE_KINDS, EntityLink
 from ..labels import capfirst, say
 from ..references import Reference
 from ..tone import Phrase
-from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import counted, unended
-from .model import Fact, Finding, FindingRule, matter_key, opens
+from .model import Cause, Fact, Finding, FindingRule, Joined, matter_key, opens
 from .steps import Do, Plays, Step
 lazy from ..display_words import Code
 lazy from ..finding_flow import FINDING_RUN
@@ -42,35 +42,33 @@ def finding_scopes(finding: Finding) -> tuple[str, ...]:
     return ((finding.scope,) if finding.scope else ()) + finding.affected_scopes
 
 
-class Subsumed:
-    """What each rule's raised findings silence of the rules it subsumes."""
+def speaking(findings: Iterable[Finding]) -> Mapping[tuple[str, str], tuple[str, ...]]:
+    """The findings that speak for a whole kind, by their rule and that kind, each by its key."""
 
-    def __init__(self, rules: Iterable[FindingRule], raised: Mapping[str, tuple[Finding, ...]]) -> None:
-        self.kinds: set[str] = set()
-        self.scopes: dict[str, set[str]] = {}
-        # By subject and part: a finding about one part of a subject (a
-        # record a machine holds) speaks for that part, one about the whole
-        # subject for every part of it.
-        self.subjects: dict[str, set[tuple[str, str]]] = {}
-        for declared in rules:
-            found = raised[declared.name]
-            scopes = {scope for finding in found for scope in finding_scopes(finding)}
-            subjects = {(finding.subject, finding.part) for finding in found if finding.subject}
-            if declared.subsumes:
-                self.kinds |= scopes
-            for name in declared.subsumes:
-                self.scopes.setdefault(name, set()).update(scopes)
-                self.subjects.setdefault(name, set()).update(subjects)
+    found: dict[tuple[str, str], tuple[str, ...]] = {}
+    for finding in findings:
+        for scope in finding_scopes(finding):
+            found[finding.rule, scope] = (*found.get((finding.rule, scope), ()), finding_key(finding))
+    return found
 
-    def silences(self, finding: Finding, declared: FindingRule, node: TopologyNode | TopologyRecord | None) -> bool:
-        """Whether a higher-order claim already says this fact more usefully."""
 
-        subjects = self.subjects.get(declared.name, set())
-        return (
-            bool({(finding.subject, finding.part), (finding.subject, "")} & subjects)
-            or finding.scope in self.scopes.get(declared.name, set())
-            or (node is not None and node.kind_key in self.kinds)
-        )
+def joined(
+    finding: Finding, declared: FindingRule, kind: str, speak: Mapping[tuple[str, str], tuple[str, ...]]
+) -> Finding:
+    """``finding``, about a record of ``kind``, with each cause ``declared``
+    joins it to by what the two are about (``Joined``), beside those its rule
+    named by a function as it ran (``FindingRule.caused``)."""
+
+    causes = list(finding.follows)
+    for each in declared.follows:
+        if each.joined is Joined.ITS_KIND:
+            keys = speak.get((each.cause, finding.scope or kind), ())
+        elif each.joined is Joined.SAME_RECORD and finding.subject:
+            keys = tuple(matter_key(each.cause, finding.subject, part) for part in dict.fromkeys((finding.part, "")))
+        else:
+            continue
+        causes += [Cause(key, each.quiet) for key in keys]
+    return replace(finding, follows=tuple(causes))
 
 
 def beneath_causes(findings: Iterable[Finding]) -> tuple[Finding, ...]:
@@ -87,9 +85,10 @@ def beneath_causes(findings: Iterable[Finding]) -> tuple[Finding, ...]:
     for key, finding in keyed:
         cause = _root(key, found, order)
         if cause == key:
-            standing.append(finding)
+            standing.append(replace(finding, quiet=False))
         else:
-            beneath.setdefault(cause, []).append(finding)
+            quiet = next(each.quiet for each in finding.follows if each.key in found)
+            beneath.setdefault(cause, []).append(replace(finding, quiet=quiet))
     return tuple(_with(finding, beneath.get(finding_key(finding), ())) for finding in standing)
 
 
@@ -98,7 +97,7 @@ def _root(key: str, found: Mapping[str, Finding], order: Mapping[str, int]) -> s
     standing cause; in a loop of causes, the loop's first finding in ``order``."""
 
     chain = [key]
-    while (cause := next((each for each in found[chain[-1]].follows if each in found), None)) is not None:
+    while (cause := next((each.key for each in found[chain[-1]].follows if each.key in found), None)) is not None:
         if cause in chain:
             return min(chain[chain.index(cause) :], key=order.__getitem__)
         chain.append(cause)
@@ -114,16 +113,27 @@ def _with(cause: Finding, consequences: Iterable[Finding]) -> Finding:
     return replace(
         cause,
         evidence=(*cause.evidence, *(fact for consequence in beneath for fact in said_beneath(consequence, cause))),
-        consequences=beneath,
+        consequences=(*cause.consequences, *beneath),
     )
+
+
+def released(cause: Finding, gone: Callable[[Finding], bool]) -> tuple[Finding, ...]:
+    """``cause``, or, where it is ``gone``, what follows from it, each beneath the next cause that stands."""
+
+    if not gone(cause):
+        return (cause,)
+    return tuple(found for each in beneath_causes(cause.consequences) for found in released(each, gone))
 
 
 def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     """A consequence as its cause's evidence says it: what it is, linked to
-    the page that offers its own remedy, and why. One of the things a cause
-    is said of (``one_per_cause``) is named under its kind, with what was
+    the page that offers its own remedy, and why; nothing for one that only
+    says its cause again (``Follows.quiet``). One of the things a cause is
+    said of (``one_per_cause``) is named under its kind, with what was
     read of it where that is its own."""
 
+    if consequence.quiet:
+        return ()
     page = consequence.primary or consequence.subject_link
     url = page.url if page else ""
     if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
@@ -170,11 +180,11 @@ def _kind(finding: Finding) -> str:
 
 def _cause(finding: Finding) -> tuple[object, ...] | None:
     """What ``finding`` is alike with others in, None where it stands alone:
-    about one part of its subject, a request a person decides, or the cause
-    of others already. Two settled different ways (one a
+    about one part of its subject, a request a person decides, or a cause
+    already said to have others. Two settled different ways (one a
     playbook's, one its operator's) are two items, each asking its own."""
 
-    if not _kind(finding) or finding.part or finding.held or finding.consequences:
+    if not _kind(finding) or finding.part or finding.held or not all(each.quiet for each in finding.consequences):
         return None
     return (
         finding.rule,

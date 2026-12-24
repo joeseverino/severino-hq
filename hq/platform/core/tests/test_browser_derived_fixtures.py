@@ -225,9 +225,9 @@ def _shaped(model, values):
 
 
 def _required(field: models.Field) -> bool:
-    """Whether ``field`` is a relation a row cannot be stored without."""
+    """Whether ``field`` is a relation a row cannot be stored without, whoever sets it."""
 
-    return field.is_relation and field.concrete and field.editable and not field.null and not field.primary_key
+    return field.is_relation and field.concrete and not field.null and not field.primary_key
 
 
 def _pointing_back(model: type[models.Model]):
@@ -362,20 +362,18 @@ class _Fill:
 
 def list_views():
     """Every routed list page's model, the one its list read searches or the
-    one it names, by URL name. An extension's list is its own to fill; every
-    host list names its model."""
+    one it names, by URL name. The host's alone: an extension's list is its
+    own to fill, whichever are installed."""
 
     found = {}
     for route in routed():
         view = route.view
-        if not (isinstance(view, type) and issubclass(view, ListPageMixin)):
+        if not (isinstance(view, type) and issubclass(view, ListPageMixin) and view.__module__.startswith("hq.")):
             continue
         search = resource_registry()[view.resource].search
         model = search.model if search else getattr(view, "model", None)
         if model is None:
-            if view.__module__.startswith("hq."):
-                raise AssertionError(f"{route.name} names no model, so no row can be derived for it")
-            continue
+            raise AssertionError(f"{route.name} names no model, so no row can be derived for it")
         if route.pattern.pattern.regex.groups:
             raise AssertionError(f"{route.name} takes arguments a derived page cannot fill")
         found[route.name] = model

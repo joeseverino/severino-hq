@@ -33,9 +33,9 @@ the fragment `group`. Scripts and tests find each piece by its
         {# The palette's search groups, the same listbox group as the group fragment below. #}
         <div role="group" aria-labelledby="command-center-group-search-{{ group.scope }}">
           <div class="command-center-group-label eyebrow" id="command-center-group-search-{{ group.scope }}">{{ group.label }}</div>
-          {% url 'core:audit_list' as audit_url %}{% for item in group.items %}
+          {% url 'core:audit_list' as audit_url %}{% with_query audit_url q=q as audit_hits %}{% for item in group.items %}
             <a id="command-center-option-search-{{ group.scope }}-{{ forloop.counter }}"
-               class="command-center-option" href="{% if item.url %}{{ item.url }}{% else %}{% with_query audit_url q=q %}{% endif %}"
+               class="command-center-option"{{ item.url|default:audit_hits|href }}
                role="option" aria-selected="false" tabindex="-1" data-command-center-option>
               <span class="command-center-copy">
                 <span class="command-center-title">
@@ -80,7 +80,7 @@ label and never a heading, which a listbox would not expose.
   <div class="command-center-group-label eyebrow" id="command-center-group-{{ group.key }}">{{ group.label }}</div>
   {% for item in group.items %}
     <a id="command-center-option-{{ group.key }}-{{ forloop.counter }}"
-       class="command-center-option" href="{{ item.url }}" role="option"
+       class="command-center-option"{{ item.url|href }} role="option"
        aria-selected="false" tabindex="-1" data-command-center-option>
       <span class="command-center-copy">
         <span class="command-center-title"><strong>{{ item.label }}</strong></span>

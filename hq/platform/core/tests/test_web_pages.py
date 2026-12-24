@@ -13,7 +13,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.command_routes import command_url
-from hq.platform.application.domains import domain_navigation
+from hq.platform.application.domains import domain_navigation, page_name
 from hq.platform.application.markup_testing import followed, hrefs, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.context_processors import nav
@@ -137,8 +137,8 @@ class NavigationTests(SignedInTestCase):
 
     def test_every_entry_lights_itself_and_its_own_group_and_no_other(self):
         """Checked for every entry the registry declares, so a new one cannot
-        claim someone else's section: an entry with no namespace would
-        light its group on every root page, the dashboard included."""
+        claim someone else's section: one outside every namespace would light
+        its group on every root page, the dashboard included."""
 
         managing_everything()
         for entry in domain_navigation():
@@ -153,7 +153,7 @@ class NavigationTests(SignedInTestCase):
                 active = [
                     each["label"] for held in entries for each in held.get("items") or [held] if each.get("active")
                 ]
-                self.assertEqual(active, [entry.label])
+                self.assertEqual(active, [page_name(entry.route)])
 
     def test_a_page_with_no_entry_lights_the_section_that_holds_it_and_system_is_last(self):
         holder = next(item.group for item in domain_navigation() if item.route == "expenses:list")

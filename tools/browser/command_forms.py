@@ -6,16 +6,16 @@ from urllib.parse import parse_qs
 
 from django import forms
 from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.template import Context, Template
 from django.test import Client
 
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.command_routes import command_url
+from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Field, Row
+from hq.platform.core.testing import thrown_away
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -99,7 +99,7 @@ class CommandFormBrowserTests(BrowserGate):
     @override
     def render(cls):
         cls.path = command_url(DEPENDENCY_UPDATES)
-        with transaction.atomic():
+        with thrown_away():
             Project.objects.create(
                 name="Example",
                 slug="example",
@@ -109,7 +109,6 @@ class CommandFormBrowserTests(BrowserGate):
             client = Client()
             client.force_login(get_user_model().objects.create_superuser(username="operator"))
             page = answered(client.get(command_url(DEPENDENCY_UPDATES, "example")))
-            transaction.set_rollback(True)
         return {
             cls.path.strip("/"): page,
             # Where a command's post lands: a page of HQ's, which takes part

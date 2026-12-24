@@ -12,20 +12,20 @@ import (
 func RequireConnections(dir string, mounts MountChecker) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return hostError("Controller secret directory must be root-owned with mode 0700.")
+		return Refuse("Controller secret directory must be root-owned with mode 0700.")
 	}
 	if uid, _, ok := owner(info); !ok || !info.IsDir() || uid != 0 || info.Mode().Perm() != 0o700 {
-		return hostError("Controller secret directory must be root-owned with mode 0700.")
+		return Refuse("Controller secret directory must be root-owned with mode 0700.")
 	}
 	if err := mounts(dir); err != nil {
 		return err
 	}
 	info, err = os.Lstat(filepath.Join(dir, ConnectionsName))
 	if err != nil {
-		return hostError("Controller connections must be a nonempty root-owned file with mode 0400.")
+		return Refuse("Controller connections must be a nonempty root-owned file with mode 0400.")
 	}
 	if uid, _, ok := owner(info); !ok || !info.Mode().IsRegular() || info.Size() == 0 || uid != 0 || info.Mode().Perm() != 0o400 {
-		return hostError("Controller connections must be a nonempty root-owned file with mode 0400.")
+		return Refuse("Controller connections must be a nonempty root-owned file with mode 0400.")
 	}
 	return nil
 }

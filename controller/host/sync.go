@@ -26,11 +26,10 @@ var unitPath = regexp.MustCompile(regexp.QuoteMeta(Lib+"/") + `[A-Za-z0-9_./-]+`
 // made root's and writable by nobody else, refused if a unit names a path it
 // does not hold, and swapped in whole.
 func (m *Machine) Sync(ctx context.Context, image string) error {
-	out, err := m.Command(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Output()
+	id, err := m.inspect(ctx, "image", "{{.Id}}", image)
 	if err != nil {
-		return fmt.Errorf("the image %s is not on this host", image)
+		return err
 	}
-	id := strings.TrimSpace(string(out))
 	stage, err := os.MkdirTemp(filepath.Dir(m.Lib), ".severino-hq-sync.")
 	if err != nil {
 		return err
@@ -67,11 +66,10 @@ func (m *Machine) open(ctx context.Context, image string, read func(container st
 	defer own.end()
 	box := opened(image)
 	box.label = own.label()
-	out, err := m.Command(ctx, "docker", box.arguments()...).Output()
+	made, err := m.Command(ctx, "docker", box.arguments()...).Said()
 	if err != nil {
-		return fmt.Errorf("could not open the image %s", image)
+		return fmt.Errorf("could not open the image %s: %w", image, err)
 	}
-	made := strings.TrimSpace(string(out))
 	defer m.remove(ctx, made)
 	return read(made)
 }

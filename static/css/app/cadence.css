@@ -142,7 +142,6 @@
 
 /* ── Background jobs ────────────────────────────────────────────── */
 /* Work that outlives its request, reporting where it has got to. */
-.job-progress { margin: 0 0 var(--stack-gap); }
 .job-progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-6); }
 /* A `<progress>`: the browser draws the fill from its value, which the poller
    moves, so no width is written. The fill takes `color`, so a state recolors
@@ -228,7 +227,6 @@
     --surface-border: 1px solid var(--print-ink);
     --surface-shadow: none;
     padding: 10pt 12pt;
-    margin: 0 0 8pt;
   }
 
 
@@ -283,7 +281,6 @@
      margin box and silently produces nothing in ordinary flow. */
   .page-print-footer {
     display: block !important;
-    margin-top: 10pt;
     padding-top: 6pt;
     border-top: 0.5pt solid var(--print-rule);
     font-size: 8pt;

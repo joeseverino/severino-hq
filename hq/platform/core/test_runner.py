@@ -23,6 +23,8 @@ from django.conf import settings
 from django.db import connections
 from django.db.models.signals import post_save
 from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker, filter_tests_by_tags
+lazy from cryptography.hazmat.primitives.asymmetric import ec
+lazy from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 lazy from django.apps import apps
 lazy from django.contrib.auth import get_user_model
 lazy from django.core.exceptions import ImproperlyConfigured
@@ -463,14 +465,22 @@ class SeverinoTestRunner(DiscoverRunner):
         # Environment first, so spawned workers load the same settings.
         os.environ.update(NEUTRAL_IDENTITY)
         if self.profile:
-            # This run's profiles alone, in the folder every worker it spawns inherits.
+            # This run's profiles alone, in the folder every worker it spawns
+            # inherits, the last run's beside it to compare with.
             folder = Path(settings.BASE_DIR) / "var" / "profile"
-            shutil.rmtree(folder, ignore_errors=True)
+            if folder.exists():
+                shutil.rmtree(before := folder.with_name("profile.prev"), ignore_errors=True)
+                folder.rename(before)
             folder.mkdir(parents=True)
             os.environ[PROFILES] = str(folder)
         settings.ALLOWED_HOSTS = ["127.0.0.1", "testserver"]
         settings.CSRF_TRUSTED_ORIGINS = []
         settings.SEVERINO_SITE_HOST = NEUTRAL_IDENTITY["SEVERINO_SITE_HOST"]
+        # Every run signs in with one key, so a page that shows it draws the same in two runs.
+        key = ec.derive_private_key(1, ec.SECP521R1())
+        settings.OIDC_RP_CLIENT_KEY_PATH.write_bytes(
+            key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        )
         super().setup_test_environment(**kwargs)
         sys.breakpointhook = breakpoint_on_the_terminal
         prepare_this_process()

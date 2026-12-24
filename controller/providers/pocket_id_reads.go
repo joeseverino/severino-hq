@@ -158,7 +158,7 @@ func pocketIDDefault(ctx context.Context, client *pocketidapi.ClientWithResponse
 			return policy.ID, err
 		}
 	}
-	return "", &ProviderError{Message: "pocket id marks no claim-mapping policy default"}
+	return "", &ProviderError{Message: "Pocket ID marks no claim-mapping policy default"}
 }
 
 // pocketIDSettings is each setting the spec's reads name, in their order.

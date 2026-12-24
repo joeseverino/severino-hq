@@ -20,7 +20,7 @@ from django.utils import timezone
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
-from hq.platform.application import answer_clock, automation_verdict, derivations, expiry, moments, plugins
+from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.conditions import stamped
 from hq.platform.application.derivation_testing import frozen, uncached
@@ -224,10 +224,6 @@ class DerivationTests(TestCase):
             self.assertEqual((count(), len(calls)), (0, 1))
             UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
             self.assertEqual((count(), count(), len(calls)), (1, 1, 2))
-            with self.captureOnCommitCallbacks(execute=True):
-                UpstreamReading.objects.create(key="two", value={}, observed_at=MOMENT)
-                derivations.derive_after_commit("test.other", "test")
-            self.assertEqual((len(calls), count(), len(calls)), (3, 2, 3))
 
     def test_a_value_stored_by_other_code_is_never_served_to_this_code(self):
         with (
@@ -698,9 +694,6 @@ class DeclaredDerivationTests(TestCase):
         with mock.patch.object(timezone, "now", read):
             for name in SAMPLES:
                 self._run(name)
-            # What a refused press says of the runs in its way, which no sample presses.
-            with declared("test.busy", reads=(), learns=True) as (busy, _):
-                self.assertTrue(busy(automation_verdict._active_rows)())
 
         self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 

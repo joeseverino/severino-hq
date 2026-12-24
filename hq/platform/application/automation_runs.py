@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, NotRequired
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Q
-from django.utils import timezone
 from pydantic import Field, StrictBool, StrictStr, StringConstraints
 
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
@@ -51,22 +50,20 @@ lazy from .automation_verdict import (
     APPLICABLE,
     adopted_record,
     asked_on,
-    held_words,
     preview_of,
-    run_in_way,
     runnable,
+    startable,
 )
 lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
-lazy from .controller import release_lapsed
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
 lazy from .labels import prose, say
 lazy from .moments import Span
 lazy from .playbook_about import about, reading_words, run_preview, run_said
-lazy from .playbook_reach import reachable, resolved_hosts
+lazy from .playbook_reach import delegated_hosts, reachable, resolved_hosts
 lazy from .resource_operations import (
     Prepared,
     RunAsked,
@@ -81,7 +78,6 @@ lazy from .tone import Phrase
 lazy from .ui import ended
 
 if TYPE_CHECKING:
-    from .automation_verdict import HeldWords
     from .pages import PageAction
 
 
@@ -329,13 +325,15 @@ def _bound(manifest: OperationManifest, command: RunCommand, hosts: tuple[str, .
 def running(manifest: OperationManifest, command: RunCommand | None, hosts: tuple[str, ...]) -> Change | None:
     """What a run is about and measured against: the procedure as the catalog
     adopted now pins it, the parameters as validated and the hosts as they
-    resolve now, refused where it could not run now (``run_verdict``). Read
+    resolve now, refused where it could not run (``runnable``). Read
     from the catalog, so an approval of one revision never applies another
     and a new adoption stales it. A preview's approval never runs one that
     acts, since ``check`` is measured too."""
 
     if hosts:
         runnable(manifest, hosts)
+    else:
+        startable(manifest)
     if command is None:
         return None
     read = {
@@ -355,11 +353,8 @@ def run_ends(manifest: OperationManifest, _held: object = None) -> str:
 
 
 def request_run(manifest: OperationManifest, command: RunCommand, *, consented: Consented, change: Change) -> RunAsked:
-    """Queue one run of ``manifest`` for the automation worker.
-
-    A read takes no retry key, so asking twice queues twice, and the
-    procedure's one active run refuses the second.
-    """
+    """Queue one run of ``manifest`` for the automation worker. A read takes
+    no retry key: asked again while it waits, it is answered with that run."""
 
     bound = {name: change.read[name] for name in _BOUND}
     return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check)
@@ -393,15 +388,14 @@ def queue_own(
     manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow | None = None
 ) -> str:
     """Queue a run HQ asks for itself, as ``principal``, once for ``once``, a
-    step of ``flow``. Why none was, as a page says it: another run
-    holds its playbook or machines, or no worker would take it; "" once it is queued."""
+    step of ``flow``. Why none was, as a page says it, such as that no worker
+    would take it; "" once it is queued."""
 
     try:
         with transaction.atomic():
             _enqueue_run(manifest, bound, principal, reason="", once=once, flow=flow)
     except HostRefusal as refused:
-        held = held_words(refused.details)
-        return held.sentence if held is not None else str(refused)
+        return str(refused)
     return ""
 
 
@@ -473,16 +467,17 @@ def _enqueue_run(
 ) -> tuple[OperationRequest, bool]:
     def prepare() -> Prepared:
         resource = adopted_record(manifest)
-        # A claim whose lease ran out is ended or put back first, by the rule
-        # a claim applies too, so a worker that went quiet holds nothing.
-        release_lapsed(timezone.now())
         runnable(manifest, bound["hosts"])
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
     operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=filed)
     if queued:
-        OperationHost.objects.bulk_create(OperationHost(operation=operation, host=host) for host in bound["hosts"])
+        delegated = delegated_hosts(manifest, bound["hosts"])
+        OperationHost.objects.bulk_create(
+            OperationHost(operation=operation, host=host, delegated=host in delegated)
+            for host in (*bound["hosts"], *delegated)
+        )
         # The worker pulls the run over the bridge; the ring only says one
         # waits, and only once it is stored for the claim to find.
         ask(doorbell="automation")
@@ -525,7 +520,15 @@ def apply_preview(_command: ApplyPreviewCommand, *, consented: Consented, curren
     may_run(manifest, consent(consented).principal)
     bound = {name: asked[name] for name in _BOUND if name in asked}
     flow, once = flow_of(current), applying(current)
+    # An apply that ended before a worker took it changed nothing, so it no longer stands for the preview.
+    for spent in OperationRequest.objects.select_for_update().filter(NEVER_STARTED, idempotency_key=once):
+        spent.idempotency_key = f"{once}:{spent.pk}"
+        spent.save(update_fields=("idempotency_key",))
     return queue_run(manifest, bound, reason=current.reason, consented=consented, flow=flow, once=once)
+
+
+# The runs that ended while they waited: cancelled, or refused as their turn came.
+NEVER_STARTED = Q(completed_at__isnull=False, claimed_at=None)
 
 
 def applying(preview: OperationRequest) -> str:
@@ -567,13 +570,12 @@ def _apply_spec() -> CapabilitySpec:
 
 
 class PlaybookHere(NamedTuple):
-    """A playbook that may run on one machine: its title, its command, its
-    Run page with the machine chosen, and the run in the way of one asked now."""
+    """A playbook that may run on one machine: its title, its command, and
+    its Run page with the machine chosen."""
 
     title: str
     capability: str
     url: str
-    in_way: HeldWords | None
 
 
 def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]:
@@ -586,7 +588,6 @@ def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]
             run_title(manifest.id, titles),
             capability_name(manifest.id),
             command_url(capability_name(manifest.id), hosts=(machine,)),
-            run_in_way(manifest, (machine,)),
         )
         for manifest in operation_registry().values()
         if machine in reachable(manifest) and principal.permits(run_authority(manifest.effect))
@@ -693,10 +694,9 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             f"Operation {manifest.id!r} has an id too long to be run: {name!r} is over {longest} characters."
         )
 
-    # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
-        "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "
-        "run waits or works, and `details.holding` is that run."
+        "A read takes no `idempotency_key`. Asked again while it waits, it is answered with that run and "
+        "`queued: false`."
     )
     return CapabilitySpec(
         name,

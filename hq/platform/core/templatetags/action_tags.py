@@ -15,8 +15,6 @@ from django import template
 from django.template import Context
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
-lazy from django.contrib.auth.base_user import AbstractBaseUser
-lazy from django.contrib.auth.models import AnonymousUser
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import ARROW
@@ -28,7 +26,7 @@ from hq.platform.core.template_parts import Example, Part, Purpose, answers, slo
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks
-lazy from hq.platform.application.action_links import Press, offer
+lazy from hq.platform.application.action_links import Press
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.command_forms import CONFIRMATION
@@ -62,13 +60,6 @@ def confirmation_field() -> str:
     press, since a press is its own confirmation of what its command changes."""
 
     return CONFIRMATION
-
-
-@register.filter
-def row_value(item: dict[str, Any]) -> str:
-    """``{{ item|row_value }}``: what a queue row's own button names, from its one owner."""
-
-    return action_items.row_value(item)
 
 
 def triage(
@@ -137,22 +128,17 @@ def queue_refresh(context: Context, items: Iterable[Mapping[str, Any]] | None) -
 def page_refresh(context: Context) -> Ask | None:
     """``{% page_refresh as refresh %}``: the head's one Refresh, which reads
     again what the rows of the page's cut of the queue rest on, those its
-    view gathered (``problems``, every part's); none on any other page."""
+    view gathered (``problems``, every part's), and the connection its view
+    says it is drawn from (``page_connection``); none on any other page."""
 
     request = _request(context)
     user = signed_in(request)
     if request is None or user is None:
         return None
-    rows = context.get("problems")
+    rows = [*(context.get("problems") or ())]
+    if connection := context.get("page_connection"):
+        rows.append({"read_now": {"connection_refs": (connection,)}})
     return queue_tables.refresh(rows, web_principal(user), request.get_full_path()) if rows else None
-
-
-@register.filter
-def offered_to(presses: Iterable[Press], user: AbstractBaseUser | AnonymousUser) -> list[ActionLink]:
-    """``{{ presses|offered_to:user }}``: the links of those ``user`` may press."""
-
-    reader = web_principal(user)
-    return [link for press in presses if (link := offer(press, reader)) is not None]
 
 
 @register.filter
@@ -424,6 +410,9 @@ def button(
         named = {"css": classes, "title": title, "label": title if _glyph(label) else "", "content": words}
         return mark_safe(render_to_string(OUTSIDE_LINK, {"url": url, **named}).strip())  # noqa: S308 - the outside link part's own markup
     if url:
+        if not offered_now(url):
+            # A way to a page its reader may not open is no words to leave behind.
+            return SafeString()
         return format_html(
             "<a{}>{}</a>",
             html_attributes({"href": url, "data-modal-open": modal, "aria-expanded": _way(expanded)} | named),
@@ -477,21 +466,22 @@ def _ranked(actions: Iterable[PageAction]) -> list[PageAction]:
 
 @answers(register, takes_context=True)
 def head_split(
-    context: Context, actions: Iterable[PageAction] | None
+    context: Context, actions: Iterable[PageAction] | None, refresh: Ask | None = None
 ) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
-    """``{% head_split page.actions as split %}``: ``head_actions`` with as
+    """``{% head_split page.actions refresh as split %}``: ``head_actions`` with as
     many beside the title as the page names (``page_beside``), two where it
-    names none."""
+    names none, the head's Refresh one of them."""
 
-    return head_actions(actions, context.get("page_beside", ""))
+    return head_actions(actions, context.get("page_beside", ""), refreshes=refresh is not None)
 
 
 def head_actions(
-    actions: Iterable[PageAction] | None, beside: object = ""
+    actions: Iterable[PageAction] | None, beside: object = "", *, refreshes: bool = False
 ) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
     """``(beside, copies, rest)``: the controls a head draws beside its
     title, the first it reaches for (``BESIDE_THE_TITLE``, or ``beside`` where
-    the page names more); the menu's copies of each of those but the lead;
+    the page names more, the Refresh drawn after them taking one's place where
+    it names none); the menu's copies of each of those but the lead;
     and every other control, for the menu. The stylesheet shows the copies
     only where the head is too narrow for the controls beside its title, and
     folds those in."""
@@ -499,6 +489,8 @@ def head_actions(
     most = int(str(beside)) if beside else BESIDE_THE_TITLE
     if not BESIDE_THE_TITLE <= most <= MOST_BESIDE:
         raise ValueError(f"A head keeps {BESIDE_THE_TITLE} to {MOST_BESIDE} controls beside its title, not {most}.")
+    if refreshes and not beside:
+        most -= 1
     every = tuple(actions or ())
     shown = tuple(_ranked(every)[:most])
     if not shown:

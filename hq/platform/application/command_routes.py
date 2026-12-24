@@ -172,6 +172,13 @@ def _commands_routed() -> dict[tuple[str, str], CommandRoute]:
     return found
 
 
+def command_named(view: Callable[..., Any], named: Mapping[str, Any]) -> str | None:
+    """The command an address of ``view`` names, or None where its route names none."""
+
+    declared = _declared(view)
+    return named.get(declared.argument) if isinstance(declared, RouteNamed) else None
+
+
 def runs_at(url: str | Promise) -> str | None:
     """The command the page at ``url`` runs, or None for a page that runs
     none: the command's own page, or a route whose view declares it."""
@@ -183,8 +190,7 @@ def runs_at(url: str | Promise) -> str | None:
         match = resolve(parts.path)
     except Resolver404:
         return None
-    declared = _declared(match.func)
-    if isinstance(declared, RouteNamed):
-        return str(match.kwargs[declared.argument])
+    if (name := command_named(match.func, match.kwargs)) is not None:
+        return name
     runs = declared_runs(match.func)
     return runs[0][0] if runs else None

@@ -13,9 +13,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from functools import wraps
-from typing import Any, overload
+from typing import Any, cast, overload
 
 from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet, Value
 lazy from django.utils import timezone
 lazy from pydantic import ConfigDict
@@ -24,6 +25,7 @@ lazy from hq.platform.core import database
 
 from .answer_clock import Shared, reuse, sharing
 from .record_errors import RecordNotFound
+lazy from .answers.page import ResourceCollection
 
 # The most rows any single read will return, whatever a caller asks for.
 #
@@ -283,7 +285,7 @@ def listing(
     *,
     order: tuple[str, ...] = ("slug",),
     limit: int = 50,
-) -> dict[str, Any]:
+) -> ResourceCollection:
     """One page of a list read.
 
     Domains differ only in the rows (a model, or a queryset a domain has
@@ -436,14 +438,16 @@ def page_of(
     maximum: int = MAX_PAGE_SIZE,
     then: Callable[[QuerySet], QuerySet] | None = None,
     each: Callable[[Any], Any] | None = None,
-) -> dict[str, Any]:
+    together: Callable[[list[Any]], list[Any]] | None = None,
+) -> ResourceCollection:
     """One page of a list read: a queryset or a combined one, the rows its
     search finds, in the order its caller asked for, else the best match
     first, else the one its list declares first, else ``order``; or a list
     derived whole on every read, in its own order, answered whole with no
     ``limit``. ``then`` narrows the rows the filters and toggles kept by what
     depends on them all (one row per operation of those kept), and ``each``
-    is what each row of the page is answered as. ``maximum`` is a page's
+    is what each row of the page is answered as, or ``together`` what they
+    all are where they are read at once. ``maximum`` is a page's
     ceiling where its list declares its own; an uncounted list reads one row
     past its page to learn whether more follow, and counts nothing."""
 
@@ -478,7 +482,9 @@ def page_of(
     scope.more = more
     if each is not None:
         page = [each(row) for row in page]
-    return {
+    elif together is not None:
+        page = together(page)
+    answer = {
         "items": page,
         "count": len(page),
         "total": total,
@@ -487,15 +493,16 @@ def page_of(
         # page nothing could read.
         "next": scope.page + 1 if more and scope.paged else None,
         "previous": scope.page - 1 if scope.page > 1 else None,
-        **summed,
     }
+    # Its totals are typed by what reads them (``ListRead.totals``).
+    return cast("ResourceCollection", answer | summed)
 
 
-def addressable(model, serialize, slug: str) -> dict[str, Any]:
+def addressable[Row: Model, Record](model: type[Row], serialize: Callable[[Row], Record], slug: str) -> Record:
     """One record by the slug every registered resource is addressed with."""
 
     try:
-        row = model.objects.get(slug=slug)
-    except model.DoesNotExist as exc:
+        row = model._default_manager.get(slug=slug)
+    except ObjectDoesNotExist as exc:
         raise RecordNotFound("No record has that slug.") from exc
-    return serialize(row, relationships=True)
+    return serialize(row)

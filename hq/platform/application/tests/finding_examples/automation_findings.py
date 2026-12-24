@@ -10,7 +10,7 @@ from ...automation_findings import AUTOMATION_UNIT
 from ...cadence import automation_heartbeat
 from ...tone import Tone
 from . import AT, Example, Examples, Raised, Says
-from .findings.unit import KIND as UNITS, failed, timer
+from .findings.unit import KIND as UNITS, failed, off, timer
 
 # A profile HQ asked a run of, beside the read one.
 ADMIN = "example.admin"
@@ -62,6 +62,12 @@ EXAMPLES = (
                 units=(failed(AUTOMATION_UNIT), timer(activates=AUTOMATION_UNIT)),
                 raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),),
             ),
+            # Nor does it run while its timer is off.
+            worker(
+                timedelta(hours=3),
+                units=(off(AUTOMATION_UNIT),),
+                raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),),
+            ),
             # One profile's worker absent alone.
             worker(
                 timedelta(minutes=20),
@@ -77,7 +83,13 @@ EXAMPLES = (
             worker(
                 timedelta(hours=3),
                 profiles={ADMIN: timedelta(hours=3)},
-                raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),),
+                raises=(
+                    Raised(
+                        "Playbooks stopped reporting",
+                        severity=Tone.SERIOUS,
+                        beneath=(f"The {ADMIN} playbook worker stopped reporting",),
+                    ),
+                ),
             ),
         ),
         # Where nobody set automation up, and where each arrived within its interval.

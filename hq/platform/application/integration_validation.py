@@ -22,6 +22,7 @@ from .integration_specs import (
     TARGET,
     CapabilitySpec,
     ResourceSpec,
+    answer_type,
     command_schema,
     typed_keys,
 )
@@ -282,12 +283,12 @@ def _validate_record_types(spec: ResourceSpec) -> None:
     one may answer the item beside what it is read with (a service and its
     path), so that is not required."""
 
-    typed: tuple[tuple[type, str], ...] = ((spec.listing.item, "list"),) if spec.listing else ()
-    if spec.detail and spec.detail.record is not None:
-        typed += ((spec.detail.record, "detail"),)
-    for kind, operation in typed:
-        if not is_typeddict(kind):
-            raise ImproperlyConfigured(f"Resource {spec.name!r} must type its {operation} read with a TypedDict.")
+    if spec.listing and not is_typeddict(spec.listing.item):
+        raise ImproperlyConfigured(f"Resource {spec.name!r} must type its list read with a TypedDict.")
+    if spec.detail and answer_type(spec.detail.reader) is None:
+        raise ImproperlyConfigured(
+            f"Resource {spec.name!r} must annotate its detail handler with the TypedDict it answers."
+        )
     if spec.listing and (undeclared := set(spec.listing.fields) - set(typed_keys(spec.listing.item))):
         raise ImproperlyConfigured(f"Resource {spec.name!r} fields {sorted(undeclared)} are not keys of its item.")
 

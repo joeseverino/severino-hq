@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -184,25 +185,9 @@ func (r *Registry) publishFacts(ctx context.Context, publication runtime.OnePass
 		}
 	}
 	slices.Sort(changed)
-	tagged := false
-	for _, tag := range tags {
-		if tag == managedTag {
-			tagged = true
-		}
-	}
-	fingerprintMoved := false
-	for _, label := range changed {
-		if label == fingerprintLabel {
-			fingerprintMoved = true
-		}
-	}
-	missing := false
-	for _, label := range attachmentLabels {
-		if !files[label] {
-			missing = true
-		}
-	}
-	sendMaterial := material != nil && (fingerprintMoved || missing)
+	tagged := slices.Contains(tags, managedTag)
+	missing := slices.ContainsFunc(attachmentLabels, func(label string) bool { return !files[label] })
+	sendMaterial := material != nil && (missing || slices.Contains(changed, fingerprintLabel))
 	yes := true
 	if len(changed) == 0 && tagged && !sendMaterial {
 		return runtime.PublishedFact{Target: publication.Name, Written: false, Fields: &[]string{}, Tagged: &yes, Material: "current"}, nil
@@ -218,25 +203,14 @@ func (r *Registry) publishFacts(ctx context.Context, publication runtime.OnePass
 			return runtime.PublishedFact{}, err
 		}
 		defer os.RemoveAll(staged)
-		if err := os.Chmod(staged, 0o700); err != nil {
-			return runtime.PublishedFact{}, err
-		}
 		fullchain, privateKey, err := material()
 		if err != nil {
 			return runtime.PublishedFact{}, err
 		}
 		for i, content := range [][]byte{fullchain, privateKey} {
 			path := filepath.Join(staged, attachmentLabels[i])
-			file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
+			if err := atomicfile.WriteNew(path, content, 0o600); err != nil {
 				return runtime.PublishedFact{}, err
-			}
-			_, writeErr := file.Write(content)
-			if closeErr := file.Close(); writeErr == nil {
-				writeErr = closeErr
-			}
-			if writeErr != nil {
-				return runtime.PublishedFact{}, writeErr
 			}
 			assignments = append(assignments, attachmentLabels[i]+"[file]="+path)
 		}

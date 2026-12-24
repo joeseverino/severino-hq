@@ -1,6 +1,7 @@
 """What every family of the catalog draws its entries through: an entry,
 a part's ``Example``, drawn alone and on the page of its own."""
 
+import re
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
@@ -25,13 +26,18 @@ lazy from hq.platform.core.part_examples.moment import DRAWN_AT
 # the token, so an entry's form can act nowhere, and one fixed key makes each
 # entry the same markup on every run, the image's gallery with it.
 EXAMPLE_KEY = "web:example"
+# Words, or a part drawn among them.
+_WORDS = re.compile(r"\s*(?:[^<\s]|<(?:a|button|code|select|small|span|strong|svg|time)\b)")
 
 
 def drawn(example: Example, name: str) -> str:
-    """The example under its name, as a page draws it under its head."""
+    """The example under its name, as a page draws it under its head: words in
+    a box of their own, since a page stacks blocks."""
 
-    head = "" if example.heads_the_page or example.frame else head_of(name)
-    return head + alone(example, name)
+    markup = alone(example, name)
+    if example.heads_the_page or example.frame:
+        return markup
+    return head_of(name) + (f"<div>{markup}</div>" if _WORDS.match(markup) else markup)
 
 
 def _asked(_execute, sql, *_given):

@@ -1,7 +1,5 @@
 """Findings about the tailnet's policy and settings."""
 
-from dataclasses import dataclass
-
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
@@ -13,89 +11,56 @@ from .findings.model import (
     FindingEstate,
     FindingRule,
     Level,
-    Said,
-    per_connection,
 )
 from .findings.steps import Do, Runs, Yours
+from .reading_facts import OnEachConnection
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
-from .ui import agreed, counted, counted_forms, ended
+from .ui import agreed, counted, ended
 lazy from .infrastructure import enabled_resources
 
 
-def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]:
-    """Device approval is off: any valid auth key adds a device with no review."""
+def _several(names: tuple[str, ...]) -> str:
+    """The names a claim about several only counts; a claim about one says it."""
 
-    return tuple(
-        Finding(
-            subject=node.id,
-        )
-        for node in estate.nodes()
-        if node.kind == "connection" and any(key == "devices-join-unapproved" for key, _ in node.facts)
-    )
+    return ended(", ".join(names)) if len(names) > 1 else ""
 
 
-@dataclass(frozen=True, slots=True)
-class _GrantedToNobody:
-    """A name the policy grants access to that lets nobody in, and how its finding words it.
-
-    ``{names}`` in a template is the names the connection reported, joined. A
-    title for several is their count, said with ``counted_as``, then ``many``.
-    """
-
-    fact: str
-    shown_as: str
-    one: str
-    counted_as: tuple[str, str]
-    many: str
-
-    def __post_init__(self) -> None:
-        counted_forms(*self.counted_as)
-
-    def findings(self, estate: FindingEstate) -> tuple[Finding, ...]:
-        return per_connection(
-            estate,
-            self.fact,
-            shown_as=self.shown_as,
-            says=lambda _node, names: self._said(names),
-        )
-
-    def _said(self, names: tuple[str, ...]) -> Said:
-        one = len(names) == 1
-        joined = ", ".join(names)
-        return {
-            "claim": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
-            # A title for several counts them, so its gist names them.
-            "gist": "" if one else ended(joined),
-        }
-
-
-_EMPTY_GROUP_GRANTED = _GrantedToNobody(
-    fact="empty-group-granted",
-    shown_as="Empty group",
-    one="{names} has no members but is still granted access",
-    counted_as=("group has", "groups have"),
-    many="no members but are still granted access",
+# Device approval is off: any valid auth key adds a device with no review.
+_DEVICES_JOIN_WITHOUT_APPROVAL = OnEachConnection("devices-join-unapproved")
+# A group with no members that a grant or shell rule still names.
+_EMPTY_GROUP_GRANTED = OnEachConnection(
+    "empty-group-granted",
+    "Empty group",
+    claim=lambda groups: (
+        f"{groups[0]} has no members but is still granted access"
+        if len(groups) == 1
+        else f"{counted(len(groups), 'group has', 'groups have')} no members but are still granted access"
+    ),
+    gist=_several,
 )
-_TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
-    fact="tag-granted-to-nobody",
-    shown_as="Tag",
-    one="{names} is granted access but no device has it",
-    counted_as=("tag is", "tags are"),
-    many="granted access but no device has them",
+# A tag a grant names that no device carries: the policy and the devices disagree.
+_TAG_GRANTED_TO_NOBODY = OnEachConnection(
+    "tag-granted-to-nobody",
+    "Tag",
+    claim=lambda tags: (
+        f"{tags[0]} is granted access but no device has it"
+        if len(tags) == 1
+        else f"{counted(len(tags), 'tag is', 'tags are')} granted access but no device has them"
+    ),
+    gist=_several,
 )
-
-
-def _empty_group_granted(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A group with no members that a grant or shell rule still names."""
-
-    return _EMPTY_GROUP_GRANTED.findings(estate)
-
-
-def _tag_granted_to_nobody(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A tag a grant names that no device carries: the policy and the devices disagree."""
-
-    return _TAG_GRANTED_TO_NOBODY.findings(estate)
+# A tailnet resolver that is the address of no tailnet device: clients reach it
+# through a subnet router or the internet, so it sees one source address for
+# all of them rather than each device.
+_TAILNET_DNS_OFF_TAILNET = OnEachConnection(
+    "tailnet-dns-off-tailnet",
+    "DNS server",
+    claim=lambda resolvers: (
+        f"Tailnet DNS points at {', '.join(resolvers)}, which "
+        f"{agreed(len(resolvers), 'is not a tailnet address', 'are not tailnet addresses')}"
+    ),
+)
 
 
 def _managed_policy(_finding: Finding, _node: object) -> str:
@@ -104,26 +69,6 @@ def _managed_policy(_finding: Finding, _node: object) -> str:
     so a person still consents; "" where HQ declares none."""
 
     return next((resource.key for resource in enabled_resources() if resource.kind == TAILNET_POLICY_KIND), "")
-
-
-def _tailnet_dns_off_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A tailnet resolver that is not the address of any tailnet device.
-
-    Clients then reach it through a subnet router or the internet, and it sees
-    one source address for all of them rather than each device.
-    """
-
-    return per_connection(
-        estate,
-        "tailnet-dns-off-tailnet",
-        shown_as="DNS server",
-        says=lambda _node, resolvers: {
-            "claim": (
-                f"Tailnet DNS points at {', '.join(resolvers)}, which "
-                f"{agreed(len(resolvers), 'is not a tailnet address', 'are not tailnet addresses')}"
-            ),
-        },
-    )
 
 
 def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -187,7 +132,7 @@ RULES: tuple[FindingRule, ...] = (
         "tag-granted-to-nobody",
         "Tag no device has",
         (Level(Tone.NEUTRAL, "the policy grants a tag that no device carries"),),
-        _tag_granted_to_nobody,
+        _TAG_GRANTED_TO_NOBODY,
         remedy=Runs(
             "infrastructure.resource.update",
             target_of=_managed_policy,
@@ -202,7 +147,7 @@ RULES: tuple[FindingRule, ...] = (
         "tailnet-dns-off-tailnet",
         "Tailnet DNS is not a tailnet address",
         (Level(Tone.ATTENTION, "the tailnet's nameserver is not a tailnet address"),),
-        _tailnet_dns_off_tailnet,
+        _TAILNET_DNS_OFF_TAILNET,
         remedy=Yours(
             Do(
                 "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
@@ -216,7 +161,7 @@ RULES: tuple[FindingRule, ...] = (
         "devices-join-without-approval",
         "New devices join without approval",
         (Level(Tone.ATTENTION, "a new device can join the tailnet without anyone approving it"),),
-        _devices_join_without_approval,
+        _DEVICES_JOIN_WITHOUT_APPROVAL,
         claim="New devices join the tailnet without approval",
         remedy=Yours(
             Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"),
@@ -228,7 +173,7 @@ RULES: tuple[FindingRule, ...] = (
         "empty-group-granted",
         "Empty group still granted access",
         (Level(Tone.NEUTRAL, "the policy grants access to a group with no members"),),
-        _empty_group_granted,
+        _EMPTY_GROUP_GRANTED,
         remedy=Runs(
             "tailnet.policy.remove_empty_groups",
             target_of=_managed_policy,

@@ -78,16 +78,17 @@ REMOVE_AGENT = "agent.remove"
 TOKEN_INTERFACES = AGENT_SURFACES | {DEVICE_INTERFACE}
 
 
-def paused_interfaces() -> frozenset[str]:
+def paused_interfaces(*, drawn: bool = False) -> frozenset[str]:
     """The interfaces the Agents pause refuses right now: every agent's, or none.
 
     The one reading of the pause. The doors ask it through ``refusal``, and
     approving what an agent asked for and the controller's claim of what it
     queued through ``held_askers``, so pausing agents stops every agent on
     every surface at once, and a person's interface is never in it.
+    ``drawn`` reads it as a page draws it (``pause_drawn``), which decides nothing.
     """
 
-    return AGENT_SURFACES if agents_paused() else frozenset()
+    return AGENT_SURFACES if (pause_drawn() if drawn else agents_paused()) else frozenset()
 
 
 def blocks() -> Blocked:
@@ -97,7 +98,7 @@ def blocks() -> Blocked:
     return Blocked(tuple(sorted(clients)), agent_devices.blocked_devices())
 
 
-def held_askers() -> Q:
+def held_askers(*, drawn: bool = False) -> Q:
     """The rows asked for by a caller the brakes hold now, over ``requested_actor``,
     ``requested_person_key``, ``requested_device`` and ``requested_interface``.
 
@@ -105,7 +106,8 @@ def held_askers() -> Q:
     work alike: approving a hold and the controller's claim exclude these. A
     query rather than a check per row, so the claim stays one statement, its
     brakes read in the same transaction. Lifting the brake releases the rows
-    as they stand.
+    as they stand. ``drawn`` is for what a page says of its
+    rows alone (``paused_interfaces``).
     """
 
     found = derived_blocked()
@@ -114,7 +116,7 @@ def held_askers() -> Q:
         held |= Q(requested_actor=client, requested_person_key=person_key, requested_interface__in=TOKEN_INTERFACES)
     for client, node in found.devices:
         held |= Q(requested_actor=client, requested_device=node, requested_interface__in=AGENT_SURFACES)
-    if paused := paused_interfaces():
+    if paused := paused_interfaces(drawn=drawn):
         held |= Q(requested_interface__in=paused)
     return held
 

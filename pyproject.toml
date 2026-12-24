@@ -331,7 +331,7 @@ allowed_importers = [
 broken_contract_guidance = "Call the application function that does or reads the thing, which records it; what a row says is read through audit_words."
 
 [[tool.importlinter.contracts]]
-name = "Only the binding, the attribution core and a door set the bound operation, and the database backend reads it to name a write lock's holder"
+name = "Only the binding, the attribution core and a door set the bound operation, the database backend reads it to name a write lock's holder, and the outbound guard to log a wait once for each"
 type = "protected"
 protected_modules = ["hq.platform.core.bound_operation"]
 allowed_importers = [
@@ -339,6 +339,7 @@ allowed_importers = [
   "hq.platform.core.attribution",
   "hq.platform.core.bindings",
   "hq.platform.core.doorway",
+  "hq.platform.core.outbound",
   "hq.platform.core.sqlite.base",
 ]
 broken_contract_guidance = "Read the operation in force with attribution.bound(); bind one through bindings or attribution."
@@ -443,7 +444,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 314
+modules = 312
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
@@ -672,7 +673,7 @@ ignore = [".claude/worktrees"]
 # One pass over every source module, each body checked whether or not it is
 # annotated, with the interpreter requires-python admits. A test module's
 # names are resolved as the test runner loads it.
-files = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "demo", "manage.py", "hq/platform/core/tests/browser", "tests/sdk_consumer"]
+files = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "demo", "manage.py", "hq/platform/core/tests/browser", "tests/sdk_consumer", "examples/extension/src"]
 # The tests, but the browser gate's package and the SDK's consumer.
 exclude = "(^|/)(tests/(?!browser/|sdk_consumer/)|tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
@@ -749,6 +750,7 @@ module = [
     "hq_runner.*",
     "hq_sdk.*",
     "tests.sdk_consumer.*",
+    "example_extension.*",
     "tools.credentials",
 ]
 enable_error_code = ["explicit-override"]

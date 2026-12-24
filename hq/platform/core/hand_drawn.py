@@ -148,6 +148,24 @@ SHAPES = (
         refuses=("""<a href="{% url 'command' name %}?target={{ key }}">Run</a>""",),
         keeps=('<a href="{{ action.url }}">Run</a>',),
     ),
+    Shape(
+        name="link-address",
+        said="A link's address written by hand, which leads its reader to a page that may refuse them.",
+        instead="<a{{ url|href }}>, whose filter writes no address its reader may not open",
+        # A place on this page (`#id`, `?query`) is its reader's already, and an
+        # empty address is a script's to fill.
+        find=tagged("a", r"""\shref\s*=\s*(?!["']?[#?]|""|'')"""),
+        refuses=(
+            '<a href="{{ url }}">All</a>',
+            '<a class="all" href=\'{% url "projects:list" %}\'>All</a>',
+            '<a href="/projects/">All</a>',
+        ),
+        keeps=(
+            '<a class="all"{{ url|href }}>All</a>',
+            '<a href="#content">Skip to content</a>',
+            '<template><a href=""></a></template>',
+        ),
+    ),
 )
 
 

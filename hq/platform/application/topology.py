@@ -78,7 +78,6 @@ from .topology_model import (
 )
 lazy from . import derived_reads
 lazy from .adoption import manages_through
-lazy from .answers.relationship import RelationshipsRecord
 lazy from .domains import host_traffic
 lazy from .facts import kinds_read
 lazy from .integration_specs import DetailRead, ResourceSpec
@@ -99,7 +98,7 @@ def _resource_actions(
 ) -> tuple[TopologyAction, ...]:
     key = resource.key
     page = open_link(name, resource.get_absolute_url())
-    if not principal.permits(Capability.MANAGE_INFRASTRUCTURE) or removal_pending:
+    if not principal.permits(Capability.MANAGE_INFRASTRUCTURE):
         return page
     presses = []
     capabilities = resource_capabilities(resource, running=(), removal_pending=removal_pending, manages=manages)
@@ -594,7 +593,14 @@ TopologyQuery = create_model(
         Annotated[str, StringConstraints(strip_whitespace=True)],
         Field("", description="A node's id, whose neighborhood a trace follows."),
     ),
-    direction=(_DIRECTION, Field("both", description="Which way a trace from focus follows the edges.")),
+    direction=(
+        _DIRECTION,
+        Field(
+            "both",
+            description="Where a trace from focus goes: `inbound` to what stops when it does, `outbound` to what it "
+            "stops without, `both` along every edge.",
+        ),
+    ),
     depth=(int, Field(2, ge=1, le=MAX_TRACE_DEPTH, description="How many hops a trace from focus follows.")),
 )
 
@@ -668,7 +674,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Relationships",
             "One machine, service, domain or record and everything related to it.",
             Capability.READ,
-            detail=DetailRead(derived_reads.get_relationships, RelationshipsRecord, example="zone:example.com"),
+            detail=DetailRead(derived_reads.get_relationships, example="zone:example.com"),
             identifier="node",
             web_route="control_plane:topology",
             pass_principal=True,

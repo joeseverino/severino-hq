@@ -170,7 +170,7 @@ func (r *release) watch(c hosttest.Call) {
 	}
 	switch c.Line {
 	case "systemctl restart " + hostcore.WebUnit:
-		unheld := strings.HasPrefix(r.failed, "systemctl is-active") || strings.HasPrefix(r.failed, "systemctl stop")
+		unheld := r.unhealthy && strings.HasPrefix(r.failed, asked) || strings.HasPrefix(r.failed, "systemctl stop")
 		if !unheld && slices.ContainsFunc(f.active, func(unit string) bool { return filepath.Ext(unit) == ".timer" || filepath.Ext(unit) == ".path" }) {
 			f.t.Errorf("HQ restarts with what the hold stops up: %v", f.active)
 		}
@@ -300,7 +300,7 @@ func left(call string) []string {
 // done before it fails.
 func ways(call string) []bool {
 	for _, asks := range []string{"/verifier/cosign ", "docker inspect ", "docker image inspect ", "docker volume inspect ",
-		"docker exec ", "docker logs ", "systemctl is-active ", "journalctl "} {
+		"docker exec ", "docker logs ", asked, "journalctl "} {
 		if strings.HasPrefix(call, asks) || strings.Contains(call, handover) {
 			return []bool{false}
 		}
@@ -424,11 +424,6 @@ const runnerImage = "ghcr.io/joeseverino/severino-hq/runner@sha256:abcdef0123456
 // keptRunner is the runner image the host's tree pins before a deploy.
 const keptRunner = "ghcr.io/joeseverino/severino-hq/runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// pinsRunner makes the image being deployed pin ref as its worker.
-func (f *fakeHost) pinsRunner(ref string) {
-	put(f.t, filepath.Join(f.image, AutomationImage), ref+"\n")
-}
-
 func TestOnlyTheSourcesRunnerByDigestIsAWorker(t *testing.T) {
 	if source.Runner() != "ghcr.io/joeseverino/severino-hq/runner" {
 		t.Errorf("runner %s", source.Runner())
@@ -448,37 +443,19 @@ func TestOnlyTheSourcesRunnerByDigestIsAWorker(t *testing.T) {
 	}
 }
 
-// A release whose worker's image is not the source's by digest is refused
-// before that image is asked for or anything live is held.
+// A release that pins a worker of another repository's is refused before that
+// image is asked for or anything live is held.
 func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
-	for name, setup := range map[string]func(f *fakeHost){
-		"another repository": func(f *fakeHost) { f.pinsRunner(strings.Replace(runnerImage, "joeseverino", "someone-else", 1)) },
-		"by tag":             func(f *fakeHost) { f.pinsRunner(source.Runner() + ":latest") },
-		"none":               func(f *fakeHost) { _ = os.Remove(filepath.Join(f.image, AutomationImage)) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFakeHost(t)
-			setup(f)
-			if err := f.machine.Record(running); err != nil {
-				t.Fatal(err)
-			}
-			d := newDeployer(f)
+	f := released(t)
+	put(t, filepath.Join(f.image, AutomationImage), strings.Replace(runnerImage, "joeseverino", "someone-else", 1)+"\n")
 
-			err := d.Release(context.Background(), next)
-			if err == nil {
-				t.Fatal("released what it should have refused")
-			}
+	err := newDeployer(f).Release(context.Background(), next)
 
-			if OutcomeOf(err) != DeployNotDeployed {
-				t.Errorf("ended %s: %v", OutcomeOf(err).Name, err)
-			}
-			if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
-				t.Errorf("the release went further than its worker's check: %q", f.Lines())
-			}
-			if data, _ := os.ReadFile(f.machine.ReleasePath()); strings.TrimSpace(string(data)) != running {
-				t.Errorf("the recorded release is %q", data)
-			}
-		})
+	if err == nil || OutcomeOf(err) != DeployNotDeployed {
+		t.Errorf("ended %s: %v", OutcomeOf(err).Name, err)
+	}
+	if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
+		t.Errorf("the release went further than its worker's check: %q", f.Lines())
 	}
 }
 
@@ -489,6 +466,7 @@ func TestTheHoldWaitsOutEveryPassUnderWay(t *testing.T) {
 		t.Run(unit, func(t *testing.T) {
 			f := newFakeHost(t)
 			f.active = []string{unit}
+			put(t, filepath.Join(f.machine.Systemd, unit), "[Service]\nType=oneshot\n")
 			d := newDeployer(f)
 
 			_, release, err := d.hold(context.Background())

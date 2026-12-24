@@ -4,12 +4,13 @@ A session page, not an API endpoint: it is mounted beside /api/ (the domain
 registry's ``hq.api``) and keeps the login redirect every page has.
 """
 
+from typing import Any, override
+
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse
-from django.template.response import TemplateResponse
 from django.utils.csp import CSP
+from django.utils.decorators import method_decorator
 from django.views.decorators.csp import csp_override
-from django.views.decorators.http import require_safe
+from django.views.generic import TemplateView
 
 from hq.config.devtools import without_trusted_types
 from hq.platform.api.openapi import document
@@ -31,11 +32,16 @@ _APPLICATION = settings.SECURE_CSP
 POLICY = without_trusted_types(_APPLICATION) | {"style-src-elem": [*_APPLICATION["style-src-elem"], CSP.UNSAFE_INLINE]}
 
 
-@require_safe
-@csp_override(POLICY)
-def reference(request: HttpRequest) -> HttpResponse:
-    # The longest path the document serves, in characters: every list of a
-    # tag's operations is that wide, so their edges line up (api-reference.css).
-    longest = max(map(len, document()["paths"]), default=0)
-    context = {"page": Page(title="API"), "document_url": reverse("hq_api:openapi"), "longest_path": longest}
-    return TemplateResponse(request, "hq_api/reference.html", context)
+@method_decorator(csp_override(POLICY), name="dispatch")
+class ReferenceView(TemplateView):
+    page_title = "API"
+    template_name = "hq_api/reference.html"
+
+    @override
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        # The longest path the document serves, in characters: every list of a
+        # tag's operations is that wide, so their edges line up (api-reference.css).
+        longest = max(map(len, document()["paths"]), default=0)
+        return super().get_context_data(
+            page=Page(title=self.page_title), document_url=reverse("hq_api:openapi"), longest_path=longest, **kwargs
+        )

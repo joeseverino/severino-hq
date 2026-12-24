@@ -7,11 +7,11 @@ from html import unescape
 from typing import override
 from urllib.parse import urlsplit
 
-from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 
 from hq.platform.application.action_links import topology_url
+from hq.platform.core.testing import thrown_away
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
@@ -64,7 +64,7 @@ class CurrentStateBrowserTests(BrowserGate):
     @override
     def render(cls):
         answers = {}
-        with transaction.atomic(), as_production(), seeds.built("showcase") as owner:
+        with thrown_away(), as_production(), seeds.built("showcase") as owner:
             client = Client()
             sign_in(client, owner)
 
@@ -86,7 +86,6 @@ class CurrentStateBrowserTests(BrowserGate):
             answers[cls.map] = ask(topology_url(cls.focused))
             answers[urlsplit(bodies[cls.neighbor]).path] = ask(bodies[cls.neighbor], **_XHR)
             answers[reverse("search")] = ask(reverse("search"), HTTP_X_FRAGMENT="results", **_XHR)
-            transaction.set_rollback(True)
         return answers
 
     @override

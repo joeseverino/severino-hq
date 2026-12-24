@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -62,10 +63,18 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 		for _, unit := range shipped {
 			if !strings.HasSuffix(unit, kind) || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
 				!slices.Contains(installed, unit) ||
-				kind == ".service" && (unit == hostcore.WebUnit || oneshot(m.UnitDir(), unit, shipped)) {
+				unit == hostcore.WebUnit {
 				continue
 			}
-			digest, err := m.startDigest(unit, installed)
+			settings, err := unitSettings(m.Systemd, unit, installed)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if ends(settings, "[Service]", "Type") == "oneshot" {
+				continue
+			}
+			digest, err := m.startDigest(unit, installed, settings)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -79,9 +88,14 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 			if string(held) == digest {
 				continue
 			}
-			if !started[unit] && m.active(ctx, unit) && (len(held) > 0 || m.startedBefore(ctx, unit, since)) {
+			state, err := m.unit(ctx, unit)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if !started[unit] && state.up() && (len(held) > 0 || state.ActiveEnter.Before(since)) {
 				if kind == ".socket" {
-					err = m.restartSocket(ctx, unit, installed, started)
+					err = m.restartSocket(ctx, unit, settings, started)
 				} else {
 					err = m.run(ctx, "systemctl", "try-restart", unit)
 				}
@@ -106,25 +120,16 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 // socket together.
 // An Accept=yes socket's services each hold one connection, never its
 // listener, so they are left to finish.
-func (m *Machine) restartSocket(ctx context.Context, socket string, installed []string, started map[string]bool) error {
-	service, accept := strings.TrimSuffix(socket, ".socket")+".service", false
-	for _, part := range append([]string{socket}, dropInsOf(socket, installed)...) {
-		assignments, err := sectionAssignments(filepath.Join(m.Systemd, part), "[Socket]")
+func (m *Machine) restartSocket(ctx context.Context, socket string, settings []setting, started map[string]bool) error {
+	service := cmp.Or(ends(settings, "[Socket]", "Service"), strings.TrimSuffix(socket, ".socket")+".service")
+	accept := systemdTrue(ends(settings, "[Socket]", "Accept"))
+	running := false
+	if !accept {
+		state, err := m.unit(ctx, service)
 		if err != nil {
 			return err
 		}
-		for _, assignment := range assignments {
-			key, value, _ := strings.Cut(assignment, "=")
-			switch key {
-			case "Service":
-				service = value
-			case "Accept":
-				accept = systemdTrue(value)
-			}
-		}
-	}
-	running := !accept && m.active(ctx, service)
-	if !accept {
+		running = state.up()
 		if err := m.run(ctx, "systemctl", "stop", service); err != nil {
 			return err
 		}
@@ -139,58 +144,33 @@ func (m *Machine) restartSocket(ctx context.Context, socket string, installed []
 	return m.run(ctx, "systemctl", "start", service)
 }
 
-// oneshot is whether unit's definition under dir makes it a oneshot, which
-// reads what it needs each time it runs.
-func oneshot(dir, unit string, shipped []string) bool {
-	kind := ""
-	for _, part := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-		assignments, _ := sectionAssignments(filepath.Join(dir, part), "[Service]")
-		for _, assignment := range assignments {
-			if value, ok := strings.CutPrefix(assignment, "Type="); ok {
-				kind = value
-			}
-		}
-	}
-	return kind == "oneshot"
-}
-
-// startedBefore is whether unit became active before since, or when that
-// cannot be read.
-func (m *Machine) startedBefore(ctx context.Context, unit string, since time.Time) bool {
-	state, err := m.Units.Unit(ctx, unit)
-	return err != nil || state.ActiveEnter.Before(since)
-}
-
 // startDigest is a digest of what unit starts on, as installed under the
-// machine's unit directory: its files in the order systemd reads them, then
-// each path they name that it reads, by name and content, one missing told
-// as missing.
-func (m *Machine) startDigest(unit string, installed []string) (string, error) {
+// machine's unit directory with settings: its files in the order systemd reads
+// them, then each path they name that it reads, by name and content, one
+// missing told as missing.
+func (m *Machine) startDigest(unit string, installed []string, settings []setting) (string, error) {
 	digest := sha256.New()
-	var read []string
 	for _, part := range append([]string{unit}, dropInsOf(unit, installed)...) {
-		file := filepath.Join(m.Systemd, part)
-		content, err := os.ReadFile(file)
+		content, err := os.ReadFile(filepath.Join(m.Systemd, part))
 		if err != nil {
 			return "", err
 		}
 		digest.Write([]byte(part + "\x00" + string(content) + "\x00"))
-		assignments, err := sectionAssignments(file, "[Service]")
-		if err != nil {
-			return "", err
+	}
+	var read []string
+	for _, set := range settings {
+		if set.section != "[Service]" {
+			continue
 		}
-		for _, assignment := range assignments {
-			key, value, _ := strings.Cut(assignment, "=")
-			switch key {
-			case "LoadCredential", "LoadCredentialEncrypted":
-				if _, source, ok := strings.Cut(value, ":"); ok && filepath.IsAbs(source) {
-					read = append(read, source)
-				}
-			case "EnvironmentFile":
-				read = append(read, strings.TrimPrefix(value, "-"))
-			case restartTriggers:
-				read = append(read, strings.Fields(value)...)
+		switch set.key {
+		case "LoadCredential", "LoadCredentialEncrypted":
+			if _, source, ok := strings.Cut(set.value, ":"); ok && filepath.IsAbs(source) {
+				read = append(read, source)
 			}
+		case "EnvironmentFile":
+			read = append(read, strings.TrimPrefix(set.value, "-"))
+		case restartTriggers:
+			read = append(read, strings.Fields(set.value)...)
 		}
 	}
 	slices.Sort(read)

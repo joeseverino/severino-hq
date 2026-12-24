@@ -17,13 +17,13 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
 from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
 from hq.platform.application.command_routes import command_url
+from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
 from hq.platform.application.instances import stands
@@ -33,6 +33,7 @@ from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import text, texts, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
+from hq.platform.application.tests.test_github_estate import kept, store
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import operation_context
@@ -198,6 +199,8 @@ class SwitchPageTests(TestCase):
             Project.objects.create(
                 name=slug, slug=slug, repository_url=f"https://github.com/example/{slug}", dependency_updates=on
             )
+        off = {"repository": "example/example-off", "url": "https://github.com/example/example-off"}
+        store(**off, access=kept(), pins=[], called_workflows=[])
 
     def setUp(self):
         self.client.force_login(self.user)

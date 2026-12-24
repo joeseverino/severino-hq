@@ -194,8 +194,10 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
         join="spaced",
     )
     unlisted = standing.attestations_read
+    project = item.project
     return (
         Fact("Built from", source, unsaid),
+        Fact("Project", entity_link("project", project.slug, label=project.name) if project else None),
         Fact("Built", built) if built.items else Fact("Provenance", "None from its publisher" if unlisted else None),
         Fact("Packages", standing.packages, checked)
         if standing.packages

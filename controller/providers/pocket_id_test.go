@@ -7,10 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"net"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,26 +26,22 @@ const (
 var pocketIDSpec = Object{"manager": pocketIDManager, "origin": "https://hq.example.com", "issuer": "https://id.example.com", "resource": "https://hq.example.com/api"}
 
 // Before the operator registers it, the first apply makes the key, reports
-// its public half as a step not yet taken, never a fault, and writes nothing; a
-// plan makes no key. Once registered, the same key signs, and a second key
-// never appears. The walk (pocket_id_walk_test.go) holds the TPM's own.
+// its public half as a step not yet taken, never a fault, and writes nothing.
+// Once registered, the same key signs, and a second key never appears. The walk (pocket_id_walk_test.go) holds the TPM's own.
 func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	e := newEstate(t, replies{pocketIDTokenRequest: []byte(`{"$status":401,"$body":{"error":"invalid_client"}}`)})
 	r := e.controller()
-	reconcile := func(applied Object, apply bool) (runtime.PocketIDAPIStatus, Result, error) {
+	reconcile := func(applied Object) (runtime.PocketIDAPIStatus, Result, error) {
 		t.Helper()
-		result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, applied, apply)
+		result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, applied)
 		status, _ := result.Status.(runtime.PocketIDAPIStatus)
 		return status, result, err
 	}
-	if planned, _, err := reconcile(nil, false); err != nil || planned.KeyID != "" {
-		t.Fatalf("a plan made a key: %+v, %v", planned, err)
-	}
-	first, result, err := reconcile(nil, true)
+	first, result, err := reconcile(nil)
 	if err != nil || first.Registered || first.KeyID == "" || result.Conditions[0].Type != runtime.ConditionReady || len(e.wrote(0)) != 0 {
 		t.Fatalf("unregistered: %+v, %v", result, err)
 	}
-	if refused, result, err := reconcile(Object{"key_id": first.KeyID, "registered": true}, true); err != nil || !refused.Refused || refused.KeyID != first.KeyID || result.Conditions[0].Type != runtime.ConditionDegraded {
+	if refused, result, err := reconcile(Object{"key_id": first.KeyID, "registered": true}); err != nil || !refused.Refused || refused.KeyID != first.KeyID || result.Conditions[0].Type != runtime.ConditionDegraded {
 		t.Fatalf("one Pocket ID took before: %+v, %v", result, err)
 	}
 
@@ -85,22 +78,10 @@ func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
 		"it signs as another client": {`{"issuer":"https://hq.example.com","subject":"example-sign-in","audience":"https://id.example.com","key":` + string(encoded) + `,"held_by":"TPM 2.0 MSFT"}`, "example-sign-in", ""},
 		"it refuses":                 {`{"refused":"this host's TPM no longer loads HQ's controller key","command":"hq-host sign --renew controller"}`, "no longer loads", "hq-host sign --renew controller"},
 	} {
-		// A Unix socket's path is short, where a test's own directory is long.
-		dir := must(os.MkdirTemp("/tmp", "hq-sign-"))
-		t.Cleanup(func() { os.RemoveAll(dir) })
-		socket := filepath.Join(dir, "sign.sock")
-		listener := must(new(net.ListenConfig).Listen(t.Context(), "unix", socket))
-		t.Cleanup(func() { listener.Close() })
-		go func() {
-			for conn, err := listener.Accept(); err == nil; conn, err = listener.Accept() {
-				_, _ = conn.Read(make([]byte, 64))
-				_, _ = conn.Write([]byte(test.answer + "\n"))
-				conn.Close()
-			}
-		}()
+		socket, _ := lineService(t, test.answer+"\n")
 		e := newEstate(t)
 		e.env.ClientKey = "tpm:" + socket
-		result, err := e.controller().runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, nil, true)
+		result, err := e.controller().runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +92,7 @@ func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
 	}
 	e := newEstate(t)
 	e.env.ClientKey = ""
-	if _, err := e.controller().runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, nil, true); err == nil {
+	if _, err := e.controller().runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec, nil); err == nil {
 		t.Error("a controller told nothing of its key signed")
 	}
 }
@@ -119,8 +100,8 @@ func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
 // Each client the controller signs for holds a key of its own.
 func TestPocketIDKeyIsPerClient(t *testing.T) {
 	r := newEstate(t).controller()
-	manager, other := must(r.pocketIDKey("https://id.example.com", pocketIDManager, true)), must(r.pocketIDKey("https://id.example.com", "sign-in", true))
-	if again := must(r.pocketIDKey("https://id.example.com", pocketIDManager, false)); manager.Equal(other) || !manager.Equal(again) {
+	manager, other := must(r.pocketIDKey("https://id.example.com", pocketIDManager)), must(r.pocketIDKey("https://id.example.com", "sign-in"))
+	if again := must(r.pocketIDKey("https://id.example.com", pocketIDManager)); manager.Equal(other) || !manager.Equal(again) {
 		t.Fatal("a client's key is shared or not kept")
 	}
 }

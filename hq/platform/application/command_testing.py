@@ -6,20 +6,18 @@ door to one answer, so a new need is proven by the example that breaks it.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import operator, thrown_away
 
 from .approvals import APPROVE, offers
-from .automation_verdict import held_words
 from .capabilities import capability_registry, execute_capability, refusal
 from .integration_specs import CapabilitySpec
 from .refusal_codes import Code
@@ -98,13 +96,13 @@ def _walked(case: TestCase, example: CommandExample) -> None:
     approved and run, a retry answers as it ran, and one that breaks a check is refused in one sentence
     where its press is drawn, before it is held, at Approve and as it runs."""
 
-    with case.subTest(example.command, kept=True), _undone():
+    with case.subTest(example.command, kept=True), thrown_away():
         asker, decider = _people(example)
         target = example.kept()
         case.assertIsNone(refusal(example.command, target))
         if asker is not None:
             _approved(case, _held(case, example, asker, target), decider)
-    with case.subTest(example.command, retried=True), _undone():
+    with case.subTest(example.command, retried=True), thrown_away():
         _, decider = _people(example)
         target, key = example.kept(), str(uuid4())
         ran = _asked(example, decider, target, key)
@@ -112,10 +110,10 @@ def _walked(case: TestCase, example: CommandExample) -> None:
         # It ran, so what it needs may no longer hold: its answer is the first one.
         case.assertEqual(_asked(example, decider, target, key), ran)
     for check, broke in example.breaks.items():
-        with case.subTest(example.command, broken=check), _undone():
+        with case.subTest(example.command, broken=check), thrown_away():
             _refused_at_each_door(case, example, check, broke)
     for target in example.never:
-        with case.subTest(example.command, never=target), _undone():
+        with case.subTest(example.command, never=target), thrown_away():
             _, decider = _people(example)
             example.kept()
             drawn = refusal(example.command, target)
@@ -143,9 +141,7 @@ def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, b
             asked = ApprovalRequest.objects.filter(capability=example.command)
             case.assertEqual(asked.count(), 1, "a call that could not run was held")
             offered = {action.label: action.refusal for action in offers(decider, (held,))[held.pk].actions}
-            # Beside its Approve, a run in the way is named in fewer words.
-            in_way = held_words(refusal_of(at_the_run).details)
-            case.assertIn(in_way.waits if in_way else said, offered.values(), "as Approve is drawn")
+            case.assertIn(said, offered.values(), "as Approve is drawn")
             case.assertEqual(_why(case, _approve(held, decider), code), said, "at Approve")
             held.refresh_from_db()
             case.assertEqual(held.state, ApprovalRequest.State.PENDING)
@@ -165,15 +161,6 @@ def _people(example: CommandExample) -> tuple[Principal | None, Principal]:
         subject=agent_subject(asker), capability=example.command, rule=CapabilityRule.Rule.APPROVE
     )
     return asker, web_principal(operator())
-
-
-@contextmanager
-def _undone() -> Iterator[None]:
-    """A block whose writes are taken back, so each example starts from none."""
-
-    with transaction.atomic():
-        yield
-        transaction.set_rollback(True)
 
 
 def _asked(example: CommandExample, principal: Principal, target: Named, key: str = "") -> dict[str, Any]:
@@ -209,4 +196,4 @@ def _why(case: TestCase, answer: dict[str, Any], code: Code) -> str:
     case.assertFalse(answer["ok"], answer)
     refused = refusal_of(answer)
     case.assertEqual(refused.code, code, answer)
-    return refused.said
+    return refused.message

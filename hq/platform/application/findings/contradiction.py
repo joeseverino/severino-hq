@@ -6,7 +6,6 @@ what each side says, so the fix is a choice between them, and offers the
 declaration HQ can change to make them agree.
 """
 
-import shlex
 from collections.abc import Iterable, Mapping
 from typing import Any, NotRequired, TypedDict
 
@@ -29,7 +28,6 @@ from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Phrase, Tone
 from ..ui import agreed, counted, ended
 from .model import (
-    CANNOT_EDIT_COMPOSE,
     Finding,
     FindingEstate,
     FindingRule,
@@ -38,12 +36,15 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Runs, Why, Yours
+from .steps import Advice, Do, Runs, Yours
 lazy from .. import exposure
+lazy from ..app_update_open import fix_press
 lazy from ..certificates import served
+lazy from ..containers.hardening import adopts
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import readings, records_of
 lazy from ..infrastructure import enabled_resources
+lazy from ..inventory import record_token
 lazy from ..path_model import Route
 lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
@@ -179,13 +180,14 @@ def _said(state: str) -> str:
 
 
 def _start(machine: str, container: str) -> tuple[Advice, ...]:
-    """Start a container HQ watches through its own command; one it does not
-    watch is started by hand."""
+    """Start a container through the declaration that watches it, or watch one nothing does, which is what a start needs."""
 
     if watcher := container_watchers().get((machine, container), ("", False))[0]:
         return (Press("infrastructure.resource.start", watcher),)
-    by_hand = ByHand.on(machine, "Start container", f"docker start {shlex.quote(container)}", Why.NOT_GRANTED)
-    return by_hand or (Do(f"Start {container} on {machine}", label="Start container"),)
+    return (
+        adopts(record_token(CONTAINER_KIND, (machine, container)), "Adopt container"),
+        Do(ended(f"Adopt {container}, then start it"), label="Start container"),
+    )
 
 
 _STOPPED = Level(Tone.SERIOUS, "a proxy route leads to a stopped container")
@@ -334,6 +336,8 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
         open_ports = sorted(port for port in item.running.ports if port in answering)
         if not open_ports:
             continue
+        # Bound where HQ can write its compose file, which a port meant to be public must not be.
+        bind = fix_press(item, "ports-bound")
         found.append(
             Finding(
                 subject=Kind.MACHINE.of(machine.name),
@@ -342,12 +346,13 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
                 gist=ended(f"Published as {item.running.published}"),
-                evidence=(
-                    ("Container", item.link),
-                    ("Published", item.running.published),
-                    ("Open to the internet", ", ".join(str(port) for port in open_ports)),
-                ),
+                evidence=(("Container", item.link),),
                 steps=(
+                    bind,
+                    Do("If it is meant to be public, put a proxy route in front of it.", label="Add proxy route"),
+                )
+                if bind
+                else (
                     Do(
                         f"Bind {item.running.name}'s ports to 127.0.0.1 in its compose file, "
                         "or put a proxy route in front of it.",
@@ -486,7 +491,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Start the container the route leads to, or point the route at what replaced it.",
                 label="Start container",
             ),
-            "HQ starts a container only through the connection that watches it, and none watches this one.",
+            "HQ reads where the route leads, not where it should.",
         ),
         tools=("portainer",),
     ),
@@ -527,7 +532,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
                 label="Bind ports",
             ),
-            CANNOT_EDIT_COMPOSE,
+            "HQ cannot tell whether the port is meant to be public.",
         ),
         tools=("portainer",),
     ),

@@ -42,6 +42,7 @@ from ..security import (
 )
 
 TODAY = date(2026, 10, 14)
+READER = cli_principal()
 
 
 def _domain(sources, *, id="example.domain", label="Example", navigation=()):
@@ -66,7 +67,7 @@ def _source(id, events, **kwargs):
 
 def _month(*domains, **kwargs):
     with _with(*domains):
-        month = calendar_month(date(2026, 10, 1), today=TODAY, **kwargs)
+        month = calendar_month(date(2026, 10, 1), today=TODAY, **kwargs, reader=READER)
     return month, {cell.day: cell for week in month.weeks for cell in week}
 
 
@@ -105,7 +106,7 @@ class ContractTests(TestCase):
             CalendarEvent("e", "Maybe", TODAY, state="maybe"),
         )
         with self.assertLogs("severino.print", "ERROR"), _with(_domain([CalendarSource("example.odd", "Odd", odd)])):
-            day = calendar_day(TODAY, today=TODAY)
+            day = calendar_day(TODAY, today=TODAY, reader=READER)
         (drawn,) = (events for view, events in day.groups if view.id == "example.odd")
         self.assertEqual(
             sorted(event.title for event in drawn if event.covers(TODAY) and not event.span),
@@ -146,7 +147,7 @@ class MonthTests(TestCase):
             *(CalendarEvent(f"many-{n}", f"Many {n}", TODAY + timedelta(days=4)) for n in range(10)),
         ]
         with _with(_domain([_source("example.ahead", events)])):
-            month = calendar_month(TODAY.replace(day=1), today=TODAY)
+            month = calendar_month(TODAY.replace(day=1), today=TODAY, reader=READER)
 
         ids = [placed.event.id for placed in month.upcoming]
         # An event under way is still ahead; a past one and a dot are not listed.
@@ -198,7 +199,7 @@ class MonthTests(TestCase):
     def test_an_unchecked_source_leaves_the_grid_but_not_the_day(self):
         quiet = _domain([_source("example.quiet", [CalendarEvent("x", "Quiet", TODAY)], shown=False)])
         with _with(quiet):
-            day = calendar_day(TODAY, today=TODAY)
+            day = calendar_day(TODAY, today=TODAY, reader=READER)
 
         self.assertEqual([event.title for _source, events in day.groups for event in events], ["Quiet"])
         for choices, drawn in (({}, 0), ({"example.quiet": True}, 1)):
@@ -363,7 +364,7 @@ class PlacementTests(SimpleTestCase):
             routes = [(item.route, item.group) for item in domain_navigation()]
         self.assertIn(("calendar:month", ""), routes)
 
-        placed = _domain([], navigation=(NavigationItem("Calendar", "calendar:month", "calendar", 10, "Example"),))
+        placed = _domain([], navigation=(NavigationItem("calendar:month", 10, "Example"),))
         with _with(placed):
             calendar = [item for item in domain_navigation() if item.route == "calendar:month"]
         self.assertEqual([(item.group, item.order) for item in calendar], [("Example", 10)])

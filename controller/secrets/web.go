@@ -11,14 +11,13 @@ import (
 type Web interface {
 	// Installed reports whether the container exists on this host.
 	Installed(ctx context.Context) bool
+	// Restart returns once HQ is healthy, or an error where it is not.
 	Restart(ctx context.Context) error
-	// Health is the container's health status, or empty when it cannot be read.
-	Health(ctx context.Context) string
 }
 
 // UnitWeb drives HQ through its unit, which is the only thing that runs the
-// container, and reads its health from docker.
-type UnitWeb struct{ Unit, Container string }
+// container.
+type UnitWeb struct{ Unit string }
 
 // Installed is whether HQ is running or starting, so may have read an
 // environment this run replaces. A unit that is neither reads the file when
@@ -35,12 +34,8 @@ func (u UnitWeb) Installed(ctx context.Context) bool {
 	return false
 }
 
-// Restart returns once HQ is healthy on the new environment, or failed to
-// be: the unit is ready only when HQ answers its health check.
+// Restart is one systemctl call, which waits for the unit to be ready: it is
+// only when HQ answers its health check (hq-host run-web, Type=notify).
 func (u UnitWeb) Restart(ctx context.Context) error {
 	return hostcore.Command(ctx, "systemctl", "restart", u.Unit).Run()
-}
-
-func (u UnitWeb) Health(ctx context.Context) string {
-	return hostcore.Health(ctx, hostcore.Docker, u.Container)
 }

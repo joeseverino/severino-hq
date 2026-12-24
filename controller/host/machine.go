@@ -69,23 +69,45 @@ func (m *Machine) ReleasePath() string { return filepath.Join(m.State, "release"
 // revision inside it.
 func (m *Machine) RehearsalPagesPath() string { return filepath.Join(m.State, "rehearsal-pages.json") }
 
-// run runs a command whose output is safe for the public log: systemctl and
-// docker verbs that print nothing of the host's.
+// run runs a command whose words when it fails are safe for the public log:
+// systemctl and docker verbs that print nothing of the host's.
 func (m *Machine) run(ctx context.Context, name string, args ...string) error {
+	return m.feed(ctx, nil, name, args...)
+}
+
+// feed is run with input on the command's standard input.
+func (m *Machine) feed(ctx context.Context, input []byte, name string, args ...string) error {
 	command := m.Command(ctx, name, args...)
-	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %v: %w: %s", name, args, err, output)
+	hostcore.Feed(command.Cmd, input)
+	if _, err := command.Said(); err != nil {
+		return fmt.Errorf("%s %v: %w", name, args, err)
 	}
 	return nil
+}
+
+// inspect is what docker shows of the image, network or volume (kind) name, as
+// format has it, or an error where docker shows none.
+func (m *Machine) inspect(ctx context.Context, kind, format, name string) (string, error) {
+	shown, err := m.Command(ctx, "docker", kind, "inspect", "--format", format, name).Said()
+	if err != nil {
+		return "", fmt.Errorf("docker shows no %s %s: %w", kind, name, err)
+	}
+	return shown, nil
+}
+
+// privateLog is LogDir/name.log, root's alone, which takes that name once it
+// is written whole.
+func (m *Machine) privateLog(name string) (*atomicfile.File, error) {
+	if err := os.MkdirAll(m.LogDir, 0o700); err != nil {
+		return nil, err
+	}
+	return atomicfile.Create(filepath.Join(m.LogDir, name+".log"), 0o600)
 }
 
 // private runs a command with its output in LogDir/log.log and only whether
 // it passed in the public log.
 func (m *Machine) private(ctx context.Context, label, log, name string, args ...string) error {
-	if err := os.MkdirAll(m.LogDir, 0o700); err != nil {
-		return err
-	}
-	file, err := atomicfile.Create(filepath.Join(m.LogDir, log+".log"), 0o600)
+	file, err := m.privateLog(log)
 	if err != nil {
 		return err
 	}
@@ -104,7 +126,11 @@ func (m *Machine) private(ctx context.Context, label, log, name string, args ...
 	return nil
 }
 
-// active reports whether systemd says unit is active.
-func (m *Machine) active(ctx context.Context, unit string) bool {
-	return m.Command(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil
+// unit is what systemd states of the unit name now.
+func (m *Machine) unit(ctx context.Context, name string) (Unit, error) {
+	state, err := m.Units.Unit(ctx, name)
+	if err != nil {
+		return state, fmt.Errorf("systemd could not be asked for %s: %w", name, err)
+	}
+	return state, nil
 }

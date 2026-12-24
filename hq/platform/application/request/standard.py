@@ -610,9 +610,6 @@ FORWARDER = Check(
     breaks=({"hops": (("192.0.2.1", IGNORED), (LAPTOP, JUDGED))},),
     keeps=(via_proxy(),),
 )
-# How the request was let in: what the connections page answers beside the
-# connections' own checks.
-ADMISSION = (GATE, TRANSPORT, FORWARDER)
 
 # Read again by the proxy's hop, whose check the headers settle.
 PROXY_HEADERS = Check(

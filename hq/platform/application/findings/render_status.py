@@ -36,6 +36,7 @@ from .model import (
     FindingRule,
     Level,
     LookInto,
+    matter_key,
 )
 from .steps import Do, Fix, Yours
 lazy from .steps import on_unit
@@ -152,19 +153,19 @@ def _stated(estate: FindingEstate):
     return stated(estate, Rendering)
 
 
-def failed_units(estate: FindingEstate) -> dict[str, frozenset[str]]:
-    """The units on each node whose renderer says its last run failed, by node id.
+FAILING = "render-failing"
 
-    ``render-failing`` says that failure with its class, so a rule that reads
-    unit state leaves these to it, unless the reading is too old for it to.
-    """
 
-    return {
-        node.id: frozenset(
-            unit for rendering in renderings if rendering.failed and (unit := RENDERER_UNITS.get(rendering.renderer))
-        )
+def failed_as(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of the renderer whose unit the failed one ``finding`` is
+    about is, by its key, while the renderer's own status says that run failed."""
+
+    return tuple(
+        matter_key(FAILING, node.id)
         for node, renderings in _stated(estate)
-    }
+        if node.id == finding.subject
+        and any(each.failed and RENDERER_UNITS.get(each.renderer) == finding.part for each in renderings)
+    )
 
 
 def _run_again(
@@ -390,7 +391,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
-        "render-failing",
+        FAILING,
         "Credentials could not be refreshed",
         (_OUTLASTED, _ONE_BAD_RUN),
         _failing,

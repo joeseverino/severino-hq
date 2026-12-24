@@ -7,8 +7,6 @@ operation HQ asked for and nothing else runs.
     preflight          uapi answers and the SSL module is usable
     sites              every site on this account, and every name it serves
     deploy             install one certificate on several sites (JSON on stdin)
-    deploy:<site>      the same for one site, for a controller that does not
-                       send `deploy`
 
 Why sites and not names. cPanel installs a certificate on a *site* (a virtual
 host), and every alias of that site (`www.`, `mail.`, a parked domain)
@@ -144,8 +142,6 @@ def main():
         if operation == "deploy":
             certificate = read_certificate()
             return install(certificate_sites(certificate), certificate)
-        if operation.startswith("deploy:") and len(operation) > len("deploy:"):
-            return install([operation[len("deploy:") :]], read_certificate())
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1

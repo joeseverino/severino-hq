@@ -6,10 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -171,56 +169,6 @@ func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, deployedFin
 	return fullchain, privateKey, true, nil
 }
 
-// foreignACMEEntry is the first ACME state entry this process could not take
-// ownership of. Issuance replaces a lineage directory and the files in it, and
-// a process that is not root cannot remove what another account owns there.
-func foreignACMEEntry(acmeDir string) string {
-	uid, gid := os.Getuid(), os.Getgid()
-	var walk func(root string) string
-	walk = func(root string) string {
-		entries, err := os.ReadDir(root)
-		if err != nil {
-			return ""
-		}
-		dirs, files := []string{}, []string{}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				dirs = append(dirs, entry.Name())
-			} else {
-				files = append(files, entry.Name())
-			}
-		}
-		slices.Sort(dirs)
-		slices.Sort(files)
-		for _, name := range append(append([]string{}, dirs...), files...) {
-			path := filepath.Join(root, name)
-			info, err := os.Lstat(path)
-			if err != nil {
-				continue
-			}
-			stat, ok := info.Sys().(*syscall.Stat_t)
-			if !ok {
-				continue
-			}
-			if int(stat.Uid) != uid || int(stat.Gid) != gid {
-				relative, _ := filepath.Rel(acmeDir, path)
-				return fmt.Sprintf("%s is owned %d:%d, not %d:%d", relative, stat.Uid, stat.Gid, uid, gid)
-			}
-		}
-		for _, name := range dirs {
-			info, err := os.Lstat(filepath.Join(root, name))
-			if err != nil || info.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
-			if found := walk(filepath.Join(root, name)); found != "" {
-				return found
-			}
-		}
-		return ""
-	}
-	return walk(acmeDir)
-}
-
 // saveLineage puts a certificate where readLineage finds it: the two files
 // are written to a directory beside the lineage, then the two directories
 // trade names in one step, so a reader sees the old pair or the new one.
@@ -245,7 +193,7 @@ func saveLineage(dir string, fullchain, privateKey []byte) error {
 		data []byte
 		mode os.FileMode
 	}{{"fullchain.pem", fullchain, 0o644}, {"privkey.pem", privateKey, 0o600}} {
-		if err := writeNew(filepath.Join(staged, file.name), file.data, file.mode); err != nil {
+		if err := atomicfile.WriteNew(filepath.Join(staged, file.name), file.data, file.mode); err != nil {
 			return err
 		}
 	}
@@ -256,24 +204,6 @@ func saveLineage(dir string, fullchain, privateKey []byte) error {
 		return err
 	}
 	return atomicfile.SyncDir(parent)
-}
-
-// writeNew writes a file that must not exist yet, readable by mode from its
-// first byte, and flushed before it is named in a lineage.
-func writeNew(path string, data []byte, mode os.FileMode) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	return file.Close()
 }
 
 // issueCertificate orders the certificate over DNS-01 and saves it as the
@@ -297,15 +227,8 @@ func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertifi
 	if err != nil || !info.IsDir() || syscall.Access(acme, 2) != nil {
 		return nil, nil, &ProviderError{Message: "ACME state directory is not writable"}
 	}
-	if foreign := foreignACMEEntry(acme); foreign != "" {
-		return nil, nil, &ProviderError{Message: "ACME state holds an entry HQ does not own: " + foreign + ". HQ could not save a certificate, so none was requested."}
-	}
-	delay, err := r.propagationDelay()
-	if err != nil {
-		return nil, nil, err
-	}
-	challenges := r.challenges(delay)
-	ctx, cancel := context.WithTimeout(ctx, challenges.deadline())
+	challenges := r.challenges()
+	ctx, cancel := context.WithTimeout(ctx, acmeOrderTimeout)
 	defer cancel()
 	result, err := r.orderCertificate(ctx, acme, challenges, domains)
 	if err == nil {

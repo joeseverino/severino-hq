@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+
 from demo.examples import examples, own
 from demo.serve import serving
 from hq.platform.core.source import REPOSITORY, in_repository
@@ -145,20 +147,6 @@ def _shown_at(file: Path, text: str) -> str:
     return unescape(shown.group(1)) if shown else ("/" if saved == "." else f"/{saved}/")
 
 
-def _pages_linked(here: str, page: str) -> list[str]:
-    """The saved-copy key of each page of a list that ``page``, shown at
-    ``here``, links under its list, up to the pages the build keeps."""
-
-    keys = []
-    for nav in re.findall(r'<nav class="pagination">.*?</nav>', own(page), re.DOTALL):
-        for href in re.findall(r'href="([^"]+)"', nav):
-            address = urlsplit(urljoin(here, unescape(href)))
-            pairs = sorted((name, value) for name, value in parse_qsl(address.query) if value)
-            if pairs and int(dict(pairs).get("page", "1")) <= _most_pages():
-                keys.append(f"{address.path}?{urlencode(pairs)}")
-    return keys
-
-
 def _script_sources(page: str) -> list[str]:
     """The script-src of the policy ``page`` carries, empty when it has none.
     An empty directive (a trailing ``;``) is skipped, as a browser skips it."""
@@ -181,14 +169,24 @@ def _exists(path: str) -> bool:
 
 class DemoSiteTests(unittest.TestCase):
     maxDiff = None
-    # Where the saved demo is served for the class, from setUpClass.
+    # Where the saved demo is served for the class, and the browser it is
+    # opened in, from setUpClass.
     origin: str
+    browser: Browser
 
     @classmethod
     def setUpClass(cls):
         if not (OUT / "index.html").is_file():
             raise unittest.SkipTest(f"no demo at {OUT}: run demo:build first")
         cls.origin = cls.enterClassContext(serving(OUT))
+        cls.browser = cls.enterClassContext(_engine(cls.enterClassContext(sync_playwright())).launch())
+
+    def _visiting(self, **given: Any) -> tuple[Page, demo_pages.Visit]:
+        """A page of its own, closed as the test ends, and what it asks for."""
+
+        page, waiting = demo_pages.Visit.opened(self.browser, **given)
+        self.addCleanup(page.close)
+        return page, waiting
 
     def test_every_address_a_page_names_is_in_the_demo(self):
         # The examples the Design page draws in shadow roots included, and
@@ -234,7 +232,7 @@ class DemoSiteTests(unittest.TestCase):
         # Settled by its facts: nothing is dismissed that another page would show live.
         self.assertNotIn("data-set-aside", queue)
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'class="ladder-rung" data-state="(?!met")([\w-]+)"', connection), [])
+        self.assertEqual(set(re.findall(r'\sdata-state="([\w-]+)"', connection)), {"met"}, "every control passes")
 
     def test_the_dashboard_waits_on_the_agent_s_dns_change_alone(self):
         # Needs you may list more; what the dashboard opens with is this one row.
@@ -311,8 +309,6 @@ class DemoSiteTests(unittest.TestCase):
         # is drawn in with it, opens its saved copy with the box still ticked;
         # typing in the list's own search or in a typed filter says the demo
         # can't, and leaves the page and what was typed where they are.
-        from playwright.sync_api import sync_playwright
-
         lists = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["sorts"]
         self.assertTrue(lists, "the demo has lists with a toolbar")
 
@@ -326,40 +322,38 @@ class DemoSiteTests(unittest.TestCase):
                     opener.click()
             return control
 
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 900})
-            filtered, typed = [], []
-            for path in sorted(lists):
-                with self.subTest(path=path):
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 900})
+        filtered, typed = [], []
+        for path in sorted(lists):
+            with self.subTest(path=path):
+                waiting.goto(self.origin + path)
+                choice = page.locator("[data-table-toolbar] input[type=checkbox]").first
+                # A list that offers no filter (a log read newest first) is searched only.
+                if choice.count():
+                    opened(choice)
+                    name, value = choice.get_attribute("name"), choice.get_attribute("value")
+                    # Answered in place from the saved copy, the page busy until it lands.
+                    with page.expect_response(lambda response: "/__q/" in response.url):
+                        choice.check()
+                    page.wait_for_url(re.compile(rf"[?&]{re.escape(name)}="))
+                    page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
+                    self.assertEqual(page.locator("#content > .messages").count(), 0, "the filter was saved")
+                    ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
+                    self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
+                    filtered.append(path)
+                # Each field typed in, found by the name it is sent as: the list's
+                # own search (q) and each typed filter (its filter's name).
+                fields = page.locator("[data-table-toolbar] input[type=search][name]")
+                for name in [fields.nth(at).get_attribute("name") for at in range(fields.count())]:
                     waiting.goto(self.origin + path)
-                    choice = page.locator("[data-table-toolbar] input[type=checkbox]").first
-                    # A list that offers no filter (a log read newest first) is searched only.
-                    if choice.count():
-                        opened(choice)
-                        name, value = choice.get_attribute("name"), choice.get_attribute("value")
-                        # Answered in place from the saved copy, the page busy until it lands.
-                        with page.expect_response(lambda response: "/__q/" in response.url):
-                            choice.check()
-                        page.wait_for_url(re.compile(rf"[?&]{re.escape(name)}="))
-                        page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
-                        self.assertEqual(page.locator("#content > .messages").count(), 0, "the filter was saved")
-                        ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
-                        self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
-                        filtered.append(path)
-                    # Each field typed in, found by the name it is sent as: the list's
-                    # own search (q) and each typed filter (its filter's name).
-                    fields = page.locator("[data-table-toolbar] input[type=search][name]")
-                    for name in [fields.nth(at).get_attribute("name") for at in range(fields.count())]:
-                        waiting.goto(self.origin + path)
-                        field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
-                        field.press_sequentially("example", delay=40)
-                        page.wait_for_timeout(400)
-                        self.assertEqual(page.url, self.origin + path, f"typing in {name} reloads nothing")
-                        self.assertEqual(field.input_value(), "example")
-                        self.assertIn("Find anything", page.locator("#content > .messages").inner_text())
-                        typed += [path] if name != "q" else []
-            browser.close()
+                    field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
+                    field.press_sequentially("example", delay=40)
+                    page.wait_for_timeout(400)
+                    self.assertEqual(page.url, self.origin + path, f"typing in {name} reloads nothing")
+                    self.assertEqual(field.input_value(), "example")
+                    self.assertIn("Find anything", page.locator("#content > .messages").inner_text())
+                    typed += [path] if name != "q" else []
+
         self.assertTrue(filtered, "a list's toolbar filters")
         self.assertTrue(typed, "a list's toolbar has a typed filter")
 
@@ -367,16 +361,24 @@ class DemoSiteTests(unittest.TestCase):
         # Each address with a query a page links (a day, a filter, a search
         # result's command) opens a saved copy, and so does each one those
         # copies, the searches and the command center's answers link in turn:
-        # the months either side of today, a command a search found.
+        # the months either side of today, a command a search found. Next and
+        # Prev under a list open one on every saved page, a copy's included.
         saved = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))
         variants = saved["variants"]
         answers = json.loads((OUT / "__fragments__" / "index.json").read_text(encoding="utf-8"))
         first: set[str] = {key for key in variants if key.startswith("/search/?")}
-        for file in OUT.rglob("index.html"):
+        offered: dict[str, str] = {}
+        for file in (page for page in OUT.rglob("index.html") if "__fragments__" not in page.parts):
+            text = file.read_text(encoding="utf-8")
+            here = _shown_at(file, text)
+            linked = _queries_linked(here, text)
+            offered.update(
+                (key, f"{here} -> {key}") for key in linked if "page" in dict(parse_qsl(urlsplit(key).query))
+            )
             if "__q" not in file.parts:
-                text = file.read_text(encoding="utf-8")
-                first |= _queries_linked(_shown_at(file, text), text)
-        offered = {key: f"{key} (linked)" for key in first}
+                first |= linked
+        self.assertTrue(offered, "a list of the demo has more pages than one")
+        offered.update((key, f"{key} (linked)") for key in first)
         for key in sorted(first & variants.keys()):
             text = (OUT / variants[key].strip("/") / "index.html").read_text(encoding="utf-8")
             offered.update((linked, f"{key} -> {linked}") for linked in _queries_linked(key, text))
@@ -392,38 +394,20 @@ class DemoSiteTests(unittest.TestCase):
     def test_asking_for_a_reading_again_says_the_demo_cannot(self):
         # A row's Refresh and a dashboard panel's say so where each was
         # pressed, never that the request failed or as a message.
-        from playwright.sync_api import expect, sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 900})
-            waiting.goto(self.origin + "/infrastructure/connections/")
-            # A locator, found again once the press is answered with the control drawn again.
-            row = page.locator("tbody [data-ask]").first
-            row.locator("[data-ask-button]").click()
-            expect(row.locator("[data-ask-note]")).to_contain_text("demo")
-            self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, in the row")
-            waiting.goto(self.origin + "/")
-            refresh = page.locator("[data-glance] [data-ask]").first
-            panel = refresh.locator("xpath=ancestor::*[@popover][1]")
-            page.locator(f'[popovertarget="{panel.get_attribute("id")}"]').click()
-            refresh.locator("[data-ask-button]").click()
-            expect(refresh.locator("[data-ask-note]")).to_contain_text("demo")
-            self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, at the panel")
-            browser.close()
-
-    def test_a_list_s_next_page_is_saved(self):
-        # Next under a list, filtered or not, opens a saved copy, up to the
-        # pages demo/build.py keeps.
-        variants = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"]
-        missing: set[str] = set()
-        for file in (page for page in OUT.rglob("index.html") if "__fragments__" not in page.parts):
-            text = file.read_text(encoding="utf-8")
-            shown = re.search(r'name="hq-demo-address" content="([^"]+)"', text)
-            saved = file.parent.relative_to(OUT).as_posix()
-            here = unescape(shown.group(1)) if shown else ("/" if saved == "." else f"/{saved}/")
-            missing.update(f"{here} -> {key}" for key in _pages_linked(here, text) if key not in variants)
-        self.assertEqual(sorted(missing)[:20], [])
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 900})
+        waiting.goto(self.origin + "/infrastructure/connections/")
+        # A locator, found again once the press is answered with the control drawn again.
+        row = page.locator("tbody [data-ask]").first
+        row.locator("[data-ask-button]").click()
+        expect(row.locator("[data-ask-note]")).to_contain_text("demo")
+        self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, in the row")
+        waiting.goto(self.origin + "/")
+        refresh = page.locator("[data-glance] [data-ask]").first
+        panel = refresh.locator("xpath=ancestor::*[@popover][1]")
+        page.locator(f'[popovertarget="{panel.get_attribute("id")}"]').click()
+        refresh.locator("[data-ask-button]").click()
+        expect(refresh.locator("[data-ask-note]")).to_contain_text("demo")
+        self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, at the panel")
 
     def test_every_expense_has_its_receipt(self):
         # The README's account of the showcase: a year of costs, each receipted.
@@ -494,57 +478,53 @@ class DemoSiteTests(unittest.TestCase):
         self.assertEqual(plain[:20], [])
 
     def test_pages_load_whole_and_from_nowhere_else(self):
-        from playwright.sync_api import sync_playwright
+        page, _ = self._visiting()
+        errors: list[str] = []
+        made: dict[Any, Any] = {}
+        at = [""]
+        uncaught = Uncaught(page, lambda: at[0])
 
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page = browser.new_page()
-            errors: list[str] = []
-            made: dict[Any, Any] = {}
-            at = [""]
-            uncaught = Uncaught(page, lambda: at[0])
+        def console(message):
+            if message.type == "error":
+                errors.append(f"{at[0]}: {message.text}")
 
-            def console(message):
-                if message.type == "error":
-                    errors.append(f"{at[0]}: {message.text}")
+        page.on("console", console)
+        # A request cut off is one the document shown once a visit settles asked for and
+        # threw away. One whose document a navigation replaced (the next visit, or the saved
+        # copy demo-theme.js leaves an address's page for) was cut with it, which no reader
+        # sees: each document is numbered by the request that asks for it, and each visit
+        # waits out what its page asked for before the next one starts.
+        documents, cut = [0], []
 
-            page.on("console", console)
-            # A request cut off is one the document shown once a visit settles asked for and
-            # threw away. One whose document a navigation replaced (the next visit, or the saved
-            # copy demo-theme.js leaves an address's page for) was cut with it, which no reader
-            # sees: each document is numbered by the request that asks for it, and each visit
-            # waits out what its page asked for before the next one starts.
-            documents, cut = [0], []
+        def asked(request):
+            if request.is_navigation_request() and request.frame == page.main_frame:
+                documents[0] += 1
+            made.setdefault(request, documents[0])
 
-            def asked(request):
-                if request.is_navigation_request() and request.frame == page.main_frame:
-                    documents[0] += 1
-                made.setdefault(request, documents[0])
+        page.on("request", asked)
+        page.on("requestfailed", lambda r: cut.append((made[r], f"{at[0]}: {r.url} {r.failure}")))
+        waiting = demo_pages.Visit(page)
+        # Every address with a query is opened through the one saved-copy
+        # lookup in demo-theme.js, so one of them stands for all.
+        queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
+        for path in dict.fromkeys([*_VISITED, *sample(), queried]):
+            at[0] = path
+            waiting.goto(self.origin + path)
+            errors += [line for document, line in cut if document == documents[0]]
+            cut.clear()
+            if path not in _VISITED:
+                continue
+            with self.subTest(path=path):
+                self.assertTrue(page.locator(".demo-reset").count(), "Reset demo is in the user menu")
+                switch = page.locator('[role="switch"][formaction="/demo/"]')
+                self.assertEqual(switch.get_attribute("aria-checked"), "true")
+                self.assertTrue(switch.is_disabled(), "Demo data can't be turned off")
+                # The demo keeps the theme itself, with no account to keep it on.
+                page.locator('[popovertarget="user-menu"]').click()
+                page.locator('.menu-theme-option[value="dark"]').click()
+                self.assertEqual(page.locator("html").get_attribute("data-theme"), "dark")
+        errors += uncaught.so_far()
 
-            page.on("request", asked)
-            page.on("requestfailed", lambda r: cut.append((made[r], f"{at[0]}: {r.url} {r.failure}")))
-            waiting = demo_pages.Visit(page)
-            # Every address with a query is opened through the one saved-copy
-            # lookup in demo-theme.js, so one of them stands for all.
-            queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
-            for path in dict.fromkeys([*_VISITED, *sample(), queried]):
-                at[0] = path
-                waiting.goto(self.origin + path)
-                errors += [line for document, line in cut if document == documents[0]]
-                cut.clear()
-                if path not in _VISITED:
-                    continue
-                with self.subTest(path=path):
-                    self.assertTrue(page.locator(".demo-reset").count(), "Reset demo is in the user menu")
-                    switch = page.locator('[role="switch"][formaction="/demo/"]')
-                    self.assertEqual(switch.get_attribute("aria-checked"), "true")
-                    self.assertTrue(switch.is_disabled(), "Demo data can't be turned off")
-                    # The demo keeps the theme itself, with no account to keep it on.
-                    page.locator('[popovertarget="user-menu"]').click()
-                    page.locator('.menu-theme-option[value="dark"]').click()
-                    self.assertEqual(page.locator("html").get_attribute("data-theme"), "dark")
-            errors += uncaught.so_far()
-            browser.close()
         self.assertEqual(errors[:20], [])
         self.assertEqual([request.url for request in made if not request.url.startswith(self.origin)], [])
 
@@ -580,65 +560,47 @@ class DemoSiteTests(unittest.TestCase):
         self.assertRegex(about.group(0) if about else "", r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')
 
     def test_about_this_demo_stays_in_the_corner_and_opens_by_keyboard(self):
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            for width in _WIDTHS:
-                page = browser.new_page(viewport={"width": width, "height": 700})
-                page.goto(self.origin + "/", wait_until="load")
-                with self.subTest(width=width):
-                    control = page.get_by_role("link", name="About the demo")
-                    for stop in (
-                        "0",
-                        "document.documentElement.scrollHeight / 2",
-                        "document.documentElement.scrollHeight",
-                    ):
-                        page.evaluate(f"window.scrollTo(0, {stop})")
-                        self.assertTrue(control.is_visible())
-                        box = control.bounding_box()
-                        self.assertLess(box["x"] + box["width"], width / 2, f"it sits on the left at {stop}")
-                        self.assertGreater(box["y"], 700 / 2, f"it sits at the bottom at {stop}")
-                        self.assertLessEqual(box["y"] + box["height"], 700, f"it is on screen at {stop}")
-                    self._assert_opens_and_closes(page, control)
-                page.close()
-            browser.close()
+        for width in _WIDTHS:
+            page, _ = self._visiting(viewport={"width": width, "height": 700})
+            page.goto(self.origin + "/", wait_until="load")
+            with self.subTest(width=width):
+                control = page.get_by_role("link", name="About the demo")
+                for stop in (
+                    "0",
+                    "document.documentElement.scrollHeight / 2",
+                    "document.documentElement.scrollHeight",
+                ):
+                    page.evaluate(f"window.scrollTo(0, {stop})")
+                    self.assertTrue(control.is_visible())
+                    box = control.bounding_box()
+                    self.assertLess(box["x"] + box["width"], width / 2, f"it sits on the left at {stop}")
+                    self.assertGreater(box["y"], 700 / 2, f"it sits at the bottom at {stop}")
+                    self.assertLessEqual(box["y"] + box["height"], 700, f"it is on screen at {stop}")
+                self._assert_opens_and_closes(page, control)
 
     def test_about_this_demo_leaves_no_control_under_it(self):
         # Pages with controls along their left edge and at their foot: a
         # list's tick boxes and pages, the dashboard's calendar.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            for width in _WIDTHS:
-                page = browser.new_page(viewport={"width": width, "height": 700})
-                for path in ("/", "/infrastructure/containers/", "/action-items/"):
-                    page.goto(self.origin + path, wait_until="load")
-                    with self.subTest(path=path, width=width):
-                        end = page.evaluate(_ABOUT_AT_THE_END)
-                        self.assertGreaterEqual(end["room"], end["needed"], "the page ends with room for it")
-                        self.assertEqual(end["covered"], [], "no control is under it at the page's end")
-                page.close()
-            browser.close()
+        for width in _WIDTHS:
+            page, _ = self._visiting(viewport={"width": width, "height": 700})
+            for path in ("/", "/infrastructure/containers/", "/action-items/"):
+                page.goto(self.origin + path, wait_until="load")
+                with self.subTest(path=path, width=width):
+                    end = page.evaluate(_ABOUT_AT_THE_END)
+                    self.assertGreaterEqual(end["room"], end["needed"], "the page ends with room for it")
+                    self.assertEqual(end["covered"], [], "no control is under it at the page's end")
 
     def test_about_this_demo_is_read_whole_without_scrolling(self):
         # A laptop's window and a phone's screen.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            for width, height in ((1360, 800), PHONE_SCREEN):
-                page = browser.new_page(viewport={"width": width, "height": height})
-                page.goto(self.origin + "/", wait_until="load")
-                with self.subTest(width=width, height=height):
-                    page.get_by_role("link", name="About the demo").click()
-                    dialog = page.locator("#modal-demo-about")
-                    self.assertTrue(dialog.evaluate("dialog => dialog.open"))
-                    overflow = dialog.evaluate("dialog => dialog.scrollHeight - dialog.clientHeight")
-                    self.assertLessEqual(overflow, 0, "the dialog fits without scrolling")
-                page.close()
-            browser.close()
+        for width, height in ((1360, 800), PHONE_SCREEN):
+            page, _ = self._visiting(viewport={"width": width, "height": height})
+            page.goto(self.origin + "/", wait_until="load")
+            with self.subTest(width=width, height=height):
+                page.get_by_role("link", name="About the demo").click()
+                dialog = page.locator("#modal-demo-about")
+                self.assertTrue(dialog.evaluate("dialog => dialog.open"))
+                overflow = dialog.evaluate("dialog => dialog.scrollHeight - dialog.clientHeight")
+                self.assertLessEqual(overflow, 0, "the dialog fits without scrolling")
 
     def _assert_opens_and_closes(self, page, trigger):
         dialog = page.locator("#modal-demo-about")
@@ -656,119 +618,99 @@ class DemoSiteTests(unittest.TestCase):
         # demo has no search for is answered, in the palette, after Enter and
         # in the search page's own box, by saying so about the word typed,
         # never by HQ's answer that nothing matches.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
-            waiting.goto(self.origin + "/")
-            names: list[str] = []
-            for opening in ("about", "keys"):
-                with self.subTest(opening=opening):
-                    if opening == "about":
-                        page.get_by_role("link", name="About the demo").click()
-                        offered = self._answer_to(
-                            page,
-                            page.locator("#modal-demo-about").get_by_role("link", name="Find anything").click,
-                        )
-                    else:
-                        offered = self._answer_to(page, lambda: page.keyboard.press("Meta+k"))
-                    palette = page.locator("#modal-command-center")
-                    self.assertTrue(palette.evaluate("dialog => dialog.open"))
-                    self.assertTrue(offered, "it lists what it offers")
-                    names = palette.locator("[data-command-center-option]").all_inner_texts()
-                    page.keyboard.press("Escape")
-                    page.keyboard.press("Escape")
-            page.keyboard.press("Meta+k")
-            box = page.locator("#command-center-query")
-            first_words = {words[0] for name in names if (words := re.findall(r"[a-z0-9]{3,}", name.lower()))}
-            for word in sorted(first_words | set(_suggested(box.get_attribute("placeholder")))):
-                with self.subTest(word=word):
-                    found = self._answer_to(page, lambda typed=word[:4]: box.fill(typed))
-                    self.assertTrue(found, f"typing {word[:4]} finds something")
-            self._answer_to(page, lambda: box.fill("xyzzy"))
-            self._assert_no_search_for("xyzzy", page.locator("[data-command-center-empty]"))
-            box.press("Enter")
-            page.wait_for_function("() => document.readyState === 'complete' && window.hqDemo?.answeredAs")
-            waiting.settle("the search page")
-            self.assertEqual(page.locator('main input[name="q"]').input_value(), "xyzzy")
-            self._assert_no_search_for("xyzzy", page.locator("[data-empty-state]"))
-            self.assertNotIn(self._nothing(), page.locator("body").inner_text())
-            # The search page's own box asks as it is typed into, as the palette does.
-            search = page.locator('main input[name="q"]')
-            search.fill("")
-            search.press_sequentially("certificate", delay=40)
-            page.wait_for_url(re.compile(r"[?&]q=certificate"))
-            page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
-            self.assertEqual(page.locator("#content > .messages").count(), 0, "the search page says nothing of a list")
-            self.assertEqual(page.locator("[data-empty-state]").count(), 0, "certificate finds something")
-            browser.close()
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
+        waiting.goto(self.origin + "/")
+        names: list[str] = []
+        for opening in ("about", "keys"):
+            with self.subTest(opening=opening):
+                if opening == "about":
+                    page.get_by_role("link", name="About the demo").click()
+                    offered = self._answer_to(
+                        page,
+                        page.locator("#modal-demo-about").get_by_role("link", name="Find anything").click,
+                    )
+                else:
+                    offered = self._answer_to(page, lambda: page.keyboard.press("Meta+k"))
+                palette = page.locator("#modal-command-center")
+                self.assertTrue(palette.evaluate("dialog => dialog.open"))
+                self.assertTrue(offered, "it lists what it offers")
+                names = palette.locator("[data-command-center-option]").all_inner_texts()
+                page.keyboard.press("Escape")
+                page.keyboard.press("Escape")
+        page.keyboard.press("Meta+k")
+        box = page.locator("#command-center-query")
+        first_words = {words[0] for name in names if (words := re.findall(r"[a-z0-9]{3,}", name.lower()))}
+        for word in sorted(first_words | set(_suggested(box.get_attribute("placeholder")))):
+            with self.subTest(word=word):
+                found = self._answer_to(page, lambda typed=word[:4]: box.fill(typed))
+                self.assertTrue(found, f"typing {word[:4]} finds something")
+        self._answer_to(page, lambda: box.fill("xyzzy"))
+        self._assert_no_search_for("xyzzy", page.locator("[data-command-center-empty]"))
+        box.press("Enter")
+        page.wait_for_function("() => document.readyState === 'complete' && window.hqDemo?.answeredAs")
+        waiting.settle("the search page")
+        self.assertEqual(page.locator('main input[name="q"]').input_value(), "xyzzy")
+        self._assert_no_search_for("xyzzy", page.locator("[data-empty-state]"))
+        self.assertNotIn(self._nothing(), page.locator("body").inner_text())
+        # The search page's own box asks as it is typed into, as the palette does.
+        search = page.locator('main input[name="q"]')
+        search.fill("")
+        search.press_sequentially("certificate", delay=40)
+        page.wait_for_url(re.compile(r"[?&]q=certificate"))
+        page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
+        self.assertEqual(page.locator("#content > .messages").count(), 0, "the search page says nothing of a list")
+        self.assertEqual(page.locator("[data-empty-state]").count(), 0, "certificate finds something")
 
     def test_a_query_address_opens_its_copy_before_its_page_asks_for_anything(self):
         # The page a static host serves at an address with a query opens the
         # copy for it before it draws or asks for anything, so no request of
         # its own is cut off as it is left.
-        from playwright.sync_api import sync_playwright
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
+        for start in ("/reports/", "/action-items/"):
+            with self.subTest(start=start):
+                waiting.goto(self.origin + start)
+                asked: list[str] = []
+                opened: list[str] = []
 
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
-            for start in ("/reports/", "/action-items/"):
-                with self.subTest(start=start):
-                    waiting.goto(self.origin + start)
-                    asked: list[str] = []
-                    opened: list[str] = []
+                def note(request, asked=asked, opened=opened):
+                    if request.is_navigation_request():
+                        opened.append(request.url)
+                    elif "/static/" not in request.url and len(opened) < 2:
+                        asked.append(request.url)
 
-                    def note(request, asked=asked, opened=opened):
-                        if request.is_navigation_request():
-                            opened.append(request.url)
-                        elif "/static/" not in request.url and len(opened) < 2:
-                            asked.append(request.url)
-
-                    page.on("request", note)
-                    page.locator('main a[href*="/?"]:visible').first.click()
-                    page.wait_for_function("() => document.querySelector('meta[name=hq-demo-address]')")
-                    page.remove_listener("request", note)
-                    self.assertEqual(len(opened), 2, "the address, then its copy")
-                    self.assertEqual(asked, [], "the page at the address asks for nothing")
-            browser.close()
+                page.on("request", note)
+                page.locator('main a[href*="/?"]:visible').first.click()
+                page.wait_for_function("() => document.querySelector('meta[name=hq-demo-address]')")
+                page.remove_listener("request", note)
+                self.assertEqual(len(opened), 2, "the address, then its copy")
+                self.assertEqual(asked, [], "the page at the address asks for nothing")
 
     def test_a_form_that_posts_settles_with_what_the_demo_did(self):
         # A read's form (a lookup) says the demo can't run it, a write's that
         # nothing was saved, and neither is left sending.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
-            for path, said in (("/commands/lookup.name.read/", "can't run"), ("/commands/project.create/", "nothing")):
-                with self.subTest(path=path):
-                    waiting.goto(self.origin + path)
-                    form = page.locator("main form[method=post]").first
-                    form.evaluate("form => { form.noValidate = true; form.requestSubmit(); }")
-                    page.locator("#content > .messages").wait_for()
-                    self.assertIn(said, page.locator("#content > .messages").inner_text())
-                    self.assertIsNone(form.get_attribute("aria-busy"), "the form is not left sending")
-            browser.close()
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
+        for path, said in (("/commands/lookup.name.read/", "can't run"), ("/commands/project.create/", "nothing")):
+            with self.subTest(path=path):
+                waiting.goto(self.origin + path)
+                form = page.locator("main form[method=post]").first
+                form.evaluate("form => { form.noValidate = true; form.requestSubmit(); }")
+                page.locator("#content > .messages").wait_for()
+                self.assertIn(said, page.locator("#content > .messages").inner_text())
+                self.assertIsNone(form.get_attribute("aria-busy"), "the form is not left sending")
 
     def test_an_export_is_saved_as_a_file(self):
         # Each export HQ sends as an attachment downloads under HQ's name for
         # it, a year's included, rather than opening in the tab.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser, viewport={"width": 1360, "height": 800})
-            waiting.goto(self.origin + "/reports/")
-            exports = page.locator("main a[download]")
-            self.assertTrue(exports.count(), "Reports offers exports")
-            for at in range(exports.count()):
-                link = exports.nth(at)
-                with self.subTest(export=link.get_attribute("download")), page.expect_download() as download:
-                    link.click()
-                self.assertEqual(download.value.suggested_filename, link.get_attribute("download"))
-                self.assertEqual(page.url, self.origin + "/reports/")
-            browser.close()
+        page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
+        waiting.goto(self.origin + "/reports/")
+        exports = page.locator("main a[download]")
+        self.assertTrue(exports.count(), "Reports offers exports")
+        for at in range(exports.count()):
+            link = exports.nth(at)
+            with self.subTest(export=link.get_attribute("download")), page.expect_download() as download:
+                link.click()
+            self.assertEqual(download.value.suggested_filename, link.get_attribute("download"))
+            self.assertEqual(page.url, self.origin + "/reports/")
 
     def _assert_no_search_for(self, word: str, empty) -> None:
         said = empty.inner_text()
@@ -809,24 +751,19 @@ class DemoSiteTests(unittest.TestCase):
     def test_the_dashboard_keeps_its_readings_once_it_settles(self):
         # The strip asks for its due readings as the page opens; the demo
         # answers, and the homelab and the forecast are still there after.
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page, waiting = demo_pages.Visit.opened(browser)
-            waiting.goto(self.origin + "/")
-            homelab = page.locator('[data-glance] .fact[data-fragment-part^="machine-"]')
-            self.assertTrue(homelab.first.is_visible(), "the homelab's reading is on the dashboard")
-            self.assertTrue(homelab.first.locator('a[href="/infrastructure/containers/"]').count())
-            weather = page.locator('[data-glance] .fact[data-fragment-part="weather"]')
-            self.assertTrue(weather.is_visible(), "the forecast is on the dashboard")
-            self.assertIn("°", weather.locator(":scope > .fact-value").inner_text())
-            self.assertTrue(weather.locator(".fact-panel .facts-band > .fact").count())
-            for width in (402, 1360):
-                page.set_viewport_size({"width": width, "height": 900})
-                with self.subTest(width=width):
-                    self.assertEqual(self._lines_past_their_reading(page), [])
-            browser.close()
+        page, waiting = self._visiting()
+        waiting.goto(self.origin + "/")
+        homelab = page.locator('[data-glance] .fact[data-fragment-part^="machine-"]')
+        self.assertTrue(homelab.first.is_visible(), "the homelab's reading is on the dashboard")
+        self.assertTrue(homelab.first.locator('a[href="/infrastructure/containers/"]').count())
+        weather = page.locator('[data-glance] .fact[data-fragment-part="weather"]')
+        self.assertTrue(weather.is_visible(), "the forecast is on the dashboard")
+        self.assertIn("°", weather.locator(":scope > .fact-value").inner_text())
+        self.assertTrue(weather.locator(".fact-panel .facts-band > .fact").count())
+        for width in (402, 1360):
+            page.set_viewport_size({"width": width, "height": 900})
+            with self.subTest(width=width):
+                self.assertEqual(self._lines_past_their_reading(page), [])
 
     @staticmethod
     def _lines_past_their_reading(page) -> list[str]:
@@ -840,8 +777,6 @@ class DemoSiteTests(unittest.TestCase):
         )
 
     def test_a_machine_s_addresses_read_as_one_list_that_fits(self):
-        from playwright.sync_api import sync_playwright
-
         machines = sorted(
             {
                 f"/infrastructure/machines/{page.parent.name}/"
@@ -849,19 +784,15 @@ class DemoSiteTests(unittest.TestCase):
             }
         )
         self.assertTrue(machines)
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            for width in (402, 1360):
-                page = browser.new_page(viewport={"width": width, "height": 900})
-                for path in machines:
-                    page.goto(self.origin + path, wait_until="load")
-                    addresses = page.locator("dt:text-is('Addresses') + dd")
-                    if not addresses.count():
-                        continue
-                    with self.subTest(path=path, width=width):
-                        self._assert_one_list(addresses, whole=width > 900)
-                page.close()
-            browser.close()
+        for width in (402, 1360):
+            page, _ = self._visiting(viewport={"width": width, "height": 900})
+            for path in machines:
+                page.goto(self.origin + path, wait_until="load")
+                addresses = page.locator("dt:text-is('Addresses') + dd")
+                if not addresses.count():
+                    continue
+                with self.subTest(path=path, width=width):
+                    self._assert_one_list(addresses, whole=width > 900)
 
     def _assert_one_list(self, addresses, *, whole: bool):
         """Every address named by its network, the networks in one column and
@@ -887,38 +818,33 @@ class DemoSiteTests(unittest.TestCase):
             self.assertTrue(all(row["lines"] == 1 for row in rows), rows)
 
     def test_a_dismissal_is_kept_until_the_demo_is_reset(self):
-        from playwright.sync_api import expect, sync_playwright
-
-        with sync_playwright() as playwright:
-            browser = _engine(playwright).launch()
-            page = browser.new_page()
-            page.goto(self.origin + "/action-items/", wait_until="load")
-            waiting = int(page.locator("[data-action-count]").first.text_content())
-            # A queue row's own Dismiss (action_tags.triage), pressed as a
-            # reader finds it; a row HQ is acting on offers none until that ends.
-            dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-            row = page.locator("[data-queue] [data-attention-item]").filter(has=dismiss).first
-            key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
-            row.get_by_role("button", name="Dismiss", exact=True).click()
-            # Drawn as HQ draws it, at once and after a reload: under the
-            # Dismissed fold, with Restore.
-            kept = page.locator(f'[data-set-aside] [data-attention-item] button[value="{key}"]')
-            expect(kept).to_have_text("Restore")
-            page.reload(wait_until="load")
-            expect(kept).to_have_text("Restore")
-            expect(page.locator(f'[data-queue] button[value="{key}"]')).to_have_count(0)
-            expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
-            # Every other page counts the queue less it, the dashboard's line too.
-            page.goto(self.origin + "/", wait_until="load")
-            expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
-            expect(page.locator(".page-facts").first).to_contain_text(str(waiting - 1))
-            # Dismiss all dismisses each row it stands over, kept as one row's is.
-            page.goto(self.origin + "/action-items/", wait_until="load")
-            page.get_by_role("button", name="Dismiss all").click()
-            page.reload(wait_until="load")
-            expect(page.locator('[data-attention-item] button[formaction*="set-aside"]')).to_have_count(0)
-            with page.expect_navigation(wait_until="load"):
-                page.evaluate("document.querySelector('.demo-reset').click()")
-            page.goto(self.origin + "/action-items/", wait_until="load")
-            expect(page.locator(f'[data-attention-item] button[value="{key}"]')).to_have_text("Dismiss")
-            browser.close()
+        page, _ = self._visiting()
+        page.goto(self.origin + "/action-items/", wait_until="load")
+        waiting = int(page.locator("[data-action-count]").first.text_content())
+        # A queue row's own Dismiss (action_tags.triage), pressed as a
+        # reader finds it; a row HQ is acting on offers none until that ends.
+        dismiss = page.get_by_role("button", name="Dismiss", exact=True)
+        row = page.locator("[data-queue] [data-attention-item]").filter(has=dismiss).first
+        key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
+        row.get_by_role("button", name="Dismiss", exact=True).click()
+        # Drawn as HQ draws it, at once and after a reload: under the
+        # Dismissed fold, with Restore.
+        kept = page.locator(f'[data-set-aside] [data-attention-item] button[value="{key}"]')
+        expect(kept).to_have_text("Restore")
+        page.reload(wait_until="load")
+        expect(kept).to_have_text("Restore")
+        expect(page.locator(f'[data-queue] button[value="{key}"]')).to_have_count(0)
+        expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
+        # Every other page counts the queue less it, the dashboard's line too.
+        page.goto(self.origin + "/", wait_until="load")
+        expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
+        expect(page.locator(".page-facts").first).to_contain_text(str(waiting - 1))
+        # Dismiss all dismisses each row it stands over, kept as one row's is.
+        page.goto(self.origin + "/action-items/", wait_until="load")
+        page.get_by_role("button", name="Dismiss all").click()
+        page.reload(wait_until="load")
+        expect(page.locator('[data-attention-item] button[formaction*="set-aside"]')).to_have_count(0)
+        with page.expect_navigation(wait_until="load"):
+            page.evaluate("document.querySelector('.demo-reset').click()")
+        page.goto(self.origin + "/action-items/", wait_until="load")
+        expect(page.locator(f'[data-attention-item] button[value="{key}"]')).to_have_text("Dismiss")

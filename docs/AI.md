@@ -71,7 +71,7 @@ In the example estate, the operator has blocked the agent from allowing
 Tailscale connections. It asked to allow one, and the audit log records the
 refusal under its name, beside the change it asked for next:
 
-![The audit log: example-agent's held request to change a DNS rewrite, and its call to allow a blocked Tailscale connection, refused by policy](images/ai/audit.png)
+![The audit log: the ops agent's held request to change an internal DNS record, and its call to allow a blocked Tailscale connection, denied by the operator's rule](images/ai/audit.png)
 
 ### Holds, approvals and the pause switch
 
@@ -83,7 +83,7 @@ approval takes a person, never the agent that asked. The operator's switch
 pauses every agent and fails closed
 ([Security](Security.md#what-hq-enforces)).
 
-![The Agents page: agents allowed, a button to block all agents, example-assistant needing approval to act from a laptop, each agent with its person, its permissions and one its last sign-in did not grant, example-agent holding 1 of 16 update streams open and example-assistant all 16, each agent's devices approved, needing approval, refused from an address no tailnet device sent, or blocked, and example-agent's three rules: stopping a container on, record changes ask first, and allowing a Tailscale connection off](images/ai/agents.png)
+![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: managing a record on, editing a record asks first, and allowing a blocked Tailscale connection off](images/ai/agents.png)
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
 and on the "Needs you" list, where a person approves or rejects it. In the
@@ -92,7 +92,7 @@ first, and the agent asked to answer the photos library's name with the
 server's tailnet address. The request shows that address beside the one it
 replaces:
 
-![The held request: example-agent asks to change the DNS rewrite for photos.example.com, its answer shown before and after](images/ai/approvals.png)
+![The held request: the ops agent asks to change where photos.example.com points, its address shown before and after, with Approve and Reject](images/ai/approvals.png)
 
 A client sees each call allowed, held or refused;
 [What policy can do to a call](API.md#what-policy-can-do-to-a-call) says how

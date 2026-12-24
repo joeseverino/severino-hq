@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
-	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 	"github.com/joeseverino/severino-hq/controller/secrets/connect"
 	"github.com/joeseverino/severino-hq/controller/secrets/connectapi"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
@@ -46,9 +46,6 @@ type Config struct {
 	ConnectTimeout time.Duration
 	// FullEvery is the longest an unchanged vault goes without a full read.
 	FullEvery time.Duration
-	// HealthAttempts and HealthInterval bound the wait for a restarted web container.
-	HealthAttempts int
-	HealthInterval time.Duration
 }
 
 // ErrConfig is a configuration the renderer refuses; ErrUnhealthy a web
@@ -60,11 +57,16 @@ var (
 	ErrChanging  = errors.New("the vault kept changing while it was read")
 )
 
-type configError struct{ message string }
+type refusal struct{ message string }
 
-func (e *configError) Error() string { return e.message }
-func (e *configError) Unwrap() error { return ErrConfig }
-func errConfig(message string) error { return &configError{message: message} }
+func (e *refusal) Error() string { return e.message }
+func (e *refusal) Unwrap() error { return ErrConfig }
+
+// RefuseConfig is a refusal of the configuration in these words, which are logged.
+func RefuseConfig(message string) error { return &refusal{message} }
+
+// errNotRenderers is an installed file that is not as the run left it.
+var errNotRenderers = install.Refuse("An installed file could not be read back as the renderer's own.")
 
 // Class is the one word a failure is filed under: in the journal, in the
 // status document, and as the exit code (see cmd/hq-secrets). HQ declares the
@@ -114,10 +116,8 @@ type Runner struct {
 	Web    Web
 	Log    *slog.Logger
 	Now    func() time.Time
-	// Sleep waits between attempts: the Connect client's, the SSH identity
-	// lock's and the restarted container's. It
-	// is clock.Sleep outside a test; it stays a field because the render tests
-	// reach the Connect fake over real loopback, which a synctest bubble's
+	// Sleep is the Connect client's wait between attempts. It is clock.Sleep
+	// outside a test; it stays a field because the render tests reach the Connect fake over real loopback, which a synctest bubble's
 	// fake clock cannot hold.
 	Sleep func(context.Context, time.Duration) error
 	// PortFloor reads the lowest port any account may listen on
@@ -138,11 +138,6 @@ func (r *Runner) at(step string) error {
 	return r.fault(step)
 }
 
-type hostRefusal struct{ message string }
-
-func (e *hostRefusal) Error() string { return e.message }
-func (e *hostRefusal) Unwrap() error { return install.ErrHost }
-
 // privileged refuses a host where the endpoint's port is one any account may
 // listen on: the port rule rests on the kernel reserving it for root.
 func (r *Runner) privileged() error {
@@ -151,15 +146,15 @@ func (r *Runner) privileged() error {
 		return err
 	}
 	if r.PortFloor == nil {
-		return &hostRefusal{"The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's."}
+		return install.Refuse("The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's.")
 	}
 	floor, err := r.PortFloor()
 	if err != nil {
-		return &hostRefusal{"The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's."}
+		return install.Refuse("The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's.")
 	}
 	if port >= floor {
-		return &hostRefusal{"Any account can listen on the Connect port on this host: net.ipv4.ip_unprivileged_port_start is " +
-			strconv.Itoa(floor) + ", and the port must be below it."}
+		return install.Refuse("Any account can listen on the Connect port on this host: net.ipv4.ip_unprivileged_port_start is " +
+			strconv.Itoa(floor) + ", and the port must be below it.")
 	}
 	return nil
 }
@@ -170,27 +165,15 @@ var credentialName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 // process by argument, environment, log line or error.
 func (r *Runner) credential(name string) ([]byte, error) {
 	if !filepath.IsAbs(r.Config.CredentialsDir) {
-		return nil, errConfig("CREDENTIALS_DIRECTORY is required: the token comes from the unit's credentials")
+		return nil, RefuseConfig("CREDENTIALS_DIRECTORY is required: the token comes from the unit's credentials")
 	}
 	if !credentialName.MatchString(name) || name == "." || name == ".." {
-		return nil, errConfig("a credential name is required and must be a plain name")
+		return nil, RefuseConfig("a credential name is required and must be a plain name")
 	}
-	root, err := os.OpenRoot(r.Config.CredentialsDir)
+	// Root's alone to write. systemd shows a read it grants an account as the group's.
+	data, err := ownfile.Read(filepath.Join(r.Config.CredentialsDir, name), r.Config.Layout.RootUID, 0o022, 64<<10)
 	if err != nil {
-		return nil, errConfig("the credentials directory could not be opened")
-	}
-	defer root.Close()
-	file, err := root.Open(name)
-	if err != nil {
-		return nil, errConfig("a credential could not be read")
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return nil, errConfig("a credential is not a regular file")
-	}
-	data, err := bounded.Read(file, 64<<10, os.ErrInvalid)
-	if err != nil {
-		return nil, errConfig("a credential could not be read")
+		return nil, RefuseConfig("a credential could not be read")
 	}
 	return data, nil
 }
@@ -199,15 +182,13 @@ func (r *Runner) validate() error {
 	config := r.Config
 	switch {
 	case config.Vault == "":
-		return errConfig("SEVERINO_SECRETS_VAULT is required")
+		return RefuseConfig("SEVERINO_SECRETS_VAULT is required")
 	case config.EnvItem == "":
-		return errConfig("SEVERINO_ENV_ITEM is required")
+		return RefuseConfig("SEVERINO_ENV_ITEM is required")
 	case config.ConnectCredential == "":
-		return errConfig("SEVERINO_CONNECT_CREDENTIAL is required")
+		return RefuseConfig("SEVERINO_CONNECT_CREDENTIAL is required")
 	case r.open == nil && connect.CheckEndpoint(config.Endpoint) != nil:
 		return connect.CheckEndpoint(config.Endpoint)
-	case config.ConnectTimeout <= 0 || config.FullEvery <= 0:
-		return errConfig("the renderer's bounds must be positive")
 	}
 	return nil
 }
@@ -313,7 +294,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	defer tree.Close()
-	unlock, err := tree.Lock()
+	unlock, err := tree.Lock(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -346,7 +327,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	config := r.Config
 	registryBytes, err := os.ReadFile(config.RegistryPath)
 	if err != nil {
-		return Result{}, errConfig("the connection registry could not be read")
+		return Result{}, RefuseConfig("the connection registry could not be read")
 	}
 	registry, err := project.ParseRegistry(registryBytes)
 	if err != nil {
@@ -358,7 +339,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	}
 	token, err := connect.NewToken(raw)
 	if err != nil {
-		return Result{}, errConfig(err.Error())
+		return Result{}, RefuseConfig(err.Error())
 	}
 	open := connect.New
 	if r.open != nil {
@@ -426,13 +407,16 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 		}
 		defer stage.Close()
 	}
+	if err := r.at("staged"); err != nil {
+		return Result{}, err
+	}
 
 	result := Result{Outcome: secretstatus.OutcomeRendered}
 	// Every installed file changes under the lock the launcher copies them
 	// with, the application environment included: its in-place write truncates
 	// first. Taken before anything is touched, so a launcher that holds it
 	// longer than the wait leaves this run with nothing half done.
-	unlock, err := tree.LockSSH(ctx, r.Sleep)
+	unlock, err := tree.LockSSH(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -496,7 +480,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	for _, each := range targets {
 		recorded, ok := r.record(tree, salt, each.dir, each.name, each.uid, each.mode)
 		if !ok {
-			return result, &installFailure{}
+			return result, errNotRenderers
 		}
 		next.Files = append(next.Files, recorded)
 	}
@@ -561,13 +545,6 @@ func stageController(tree *install.Tree, out project.Output, layout install.Layo
 	return stage, encoded, nil
 }
 
-type installFailure struct{}
-
-func (*installFailure) Error() string {
-	return "An installed file could not be read back as the renderer's own."
-}
-func (*installFailure) Unwrap() error { return install.ErrHost }
-
 // installController moves the connections document and the identities into
 // place as one generation. The caller holds the lock the launcher reads them
 // with.
@@ -591,21 +568,4 @@ func (r *Runner) installController(tree *install.Tree, stage *install.Stage, enc
 	}
 	pruned, err := tree.PruneSSH(wanted)
 	return changed || pruned, err
-}
-
-// restart restarts the web container for a changed application environment
-// and waits for it to report healthy.
-func (r *Runner) restart(ctx context.Context) error {
-	if err := r.Web.Restart(ctx); err != nil {
-		return ErrUnhealthy
-	}
-	for range r.Config.HealthAttempts {
-		if r.Web.Health(ctx) == "healthy" {
-			return nil
-		}
-		if r.Sleep(ctx, r.Config.HealthInterval) != nil {
-			break
-		}
-	}
-	return ErrUnhealthy
 }

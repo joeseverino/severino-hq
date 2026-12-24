@@ -15,7 +15,7 @@ and lays out no fields of its own (no `.form`), so the table reaches its
 frame's sides as a table section's does, and its closing row sits under the
 table. `action` is where it posts, the page itself unless given; it takes a
 file when the form does. `verb`, `cancel_url`, `note`, `choices`,
-`choice_field`, `submit` and `gap` are the closing row's, and `bar` pins that row to
+`choice_field` and `submit` are the closing row's, and `bar` pins that row to
 the bottom of the screen once something has changed, for a long form. `next`
 is the page to come back to once it is saved. A form answered in place
 (`in_place`) is sent to the region it stands in, and says how it went in its
@@ -33,5 +33,5 @@ field's name never share a control's id.
   {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
   {% include "partials/_form_errors.html" %}
   {% if holds %}{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}{{ holds }}{% elif fields %}{% include fields %}{% else %}{{ form }}{% endif %}
-  {% include "partials/_form_actions.html" with verb=verb cancel_url=cancel_url note=note choices=choices choice_field=choice_field submit=submit bar=bar gap=gap in_place=in_place only %}
+  {% include "partials/_form_actions.html" with verb=verb cancel_url=cancel_url note=note choices=choices choice_field=choice_field submit=submit bar=bar in_place=in_place only %}
 </form>

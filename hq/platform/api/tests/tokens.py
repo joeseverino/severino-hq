@@ -10,8 +10,9 @@ from django.utils import timezone
 from jwt.algorithms import RSAAlgorithm
 
 from hq.platform.application import tokens
+from hq.platform.core.example_estate.names import SIGN_IN
 
-ISSUER = "https://sso.example.test"
+ISSUER = f"https://{SIGN_IN}"
 RESOURCE = "https://hq.example.test/api"
 KID = "example-key"
 

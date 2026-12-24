@@ -176,14 +176,31 @@ var secrets = []string{"sentinel", exampleToken, "example-token-"}
 // sudoListing is sudo-rs's listing of an account's rules, as root sees it.
 const sudoListing = "Matching Defaults entries for %[1]s on example:\n    env_reset, secret-marker-example\n\nUser %[1]s may run the following commands on example:\n%[2]s"
 
+// asked is the start of the call each question of systemd is kept as, among
+// the programs the host runs, so it fails in turn as they do.
+const asked = "systemd unit "
+
 // Unit is what the host's systemd states of a unit: a sign probe as its last
-// start left it, and the Actions runner's account.
+// start left it, the Actions runner's account, and each as it runs, a oneshot
+// activating until it ends.
 func (f *fakeHost) Unit(ctx context.Context, name string) (Unit, error) {
-	return statedUnits{
+	if err := f.Command(ctx, "systemd", "unit", name).Run(); err != nil {
+		return Unit{}, err
+	}
+	unit, err := statedUnits{
 		SignProbeOf(SignWeb):             {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
 		SignProbeOf(SignController):      {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
 		"actions.runner.example.service": {LoadState: "loaded", User: f.runnerUser},
 	}.Unit(ctx, name)
+	switch {
+	case !slices.Contains(f.active, name):
+		unit.ActiveState = "inactive"
+	case strings.Contains(f.installed(name), "Type=oneshot") && !strings.Contains(f.installed(name), "RemainAfterExit=yes"):
+		unit.ActiveState = "activating"
+	default:
+		unit.ActiveState = "active"
+	}
+	return unit, err
 }
 
 func (f *fakeHost) Loaded(context.Context, string) ([]string, error) { return f.runners, nil }
@@ -254,10 +271,6 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 
 func (f *fakeHost) systemctl(c hosttest.Call, unit string) error {
 	switch c.Args[1] {
-	case "is-active":
-		if !slices.Contains(f.active, unit) {
-			return c.Exits(3, "", "")
-		}
 	case "stop":
 		f.stop(func(held string) bool { return slices.Contains(c.Args[2:], held) })
 	case "restart":

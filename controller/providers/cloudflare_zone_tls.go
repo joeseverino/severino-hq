@@ -54,7 +54,7 @@ func zoneSettingRead(raw json.RawMessage, err error) (cfStringSetting, error) {
 }
 
 // cloudflareZoneTLSReconcile raises each TLS setting the zone declares that Cloudflare holds weaker.
-func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.CloudflareZoneTLSSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.CloudflareZoneTLSSpec, _ struct{}) (Result, error) {
 	status := runtime.CloudflareZoneTLSStatus{}
 	held := zoneTLSSettings(spec, &status)
 	if len(held) == 0 {
@@ -74,19 +74,17 @@ func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.
 		*setting.live = settingValue(item.Value)
 		live := slices.Index(setting.order, *setting.live)
 		if live < 0 {
-			return Result{}, &ProviderError{Message: "cloudflare holds a " + setting.id + " of " + *setting.live + ", which HQ cannot rank against the declared one"}
+			return Result{}, &ProviderError{Message: "Cloudflare holds a " + setting.id + " of " + *setting.live + ", which HQ cannot rank against the declared one"}
 		}
 		if live >= slices.Index(setting.order, setting.value) {
 			continue
 		}
 		changed = true
-		if apply {
-			set, err := zoneSettingRead(cloudflareResult(client.ZoneSettingsEditSingleSettingWithResponse(ctx, zoneID, setting.id, cfStringSetting{Value: setting.value})))
-			if err != nil {
-				return Result{}, err
-			}
-			*setting.live = settingValue(set.Value)
+		set, err := zoneSettingRead(cloudflareResult(client.ZoneSettingsEditSingleSettingWithResponse(ctx, zoneID, setting.id, cfStringSetting{Value: setting.value})))
+		if err != nil {
+			return Result{}, err
 		}
+		*setting.live = settingValue(set.Value)
 	}
 	if !changed {
 		return result(false, status, "Reconciled", "Its TLS settings are as strong as declared.", "Domain unchanged."), nil

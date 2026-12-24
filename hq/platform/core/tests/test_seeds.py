@@ -7,11 +7,11 @@ import sys
 from collections import Counter
 from dataclasses import replace
 from datetime import timedelta
+from importlib import import_module
 from unittest import mock
 
 from django.apps import apps
 from django.conf import settings
-from django.db import transaction
 from django.db.models import UUIDField
 from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
@@ -40,23 +40,26 @@ from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import get_sequence
 from hq.platform.application.sequences import SequenceSpec, declared
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
-from hq.platform.core import seeds
+from hq.platform.core import seeded_updates, seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
 from hq.platform.core.example_estate.names import OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.stored_json import refusals
-from hq.platform.core.testing import person
+from hq.platform.core.testing import person, thrown_away
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
+
+# The sets only tests build are registered as their modules load, which a lazy
+# import would leave to whichever test read one first.
+import_module("hq.platform.core.tests.crowding")
+import_module("hq.platform.core.tests.test_browser_derived_fixtures")
 
 
 class RegistryTests(SimpleTestCase):
     def test_a_name_is_registered_once_and_an_unknown_one_refused_with_every_known(self):
-        # Read first: the module registers its estate as it loads, which a lazy import waits for.
-        builder = crowding.build
-        self.assertIs(seeds.get("crowded").plant, builder)
+        self.assertIs(seeds.get("crowded").plant, crowding.build)
         with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
             seeds.get("no-such-set")
         with self.assertRaisesMessage(ValueError, "showcase"):
@@ -231,10 +234,9 @@ class BuiltTests(TestCase):
                     with self.subTest(alone[seed].__name__):
                         alone[seed](owner)
             for seed in sorted(scaled):
-                with transaction.atomic():
+                with thrown_away():
                     seeds.plant(seed, owner := example_owner(), 0.1)
                     holds(seed, owner)
-                    transaction.set_rollback(True)
         # Every workflow, named or not, has an example its filing is held on.
         self.assertEqual({spec.name for spec in declared()}, filed_flat)
         self.assertTrue(sum(pressed), "no page a step names drew a press")
@@ -275,7 +277,7 @@ class BuiltTests(TestCase):
             moved = [place.url for place in carried(update.row).on]
         marked = set(ActionItemRead.objects.values_list("key", flat=True))
         still = {key: told[key] for key in marked if key in told}
-        self.assertEqual({item["rule"] for item in still.values()}, set(seeds.DISMISSED))
+        self.assertEqual({item["rule"] for item in still.values()}, set(seeded_updates.DISMISSED))
         (over,) = marked - set(still)
         for name in ("action_items", "dashboard"):
             read = list_resource(name, {"limit": 100}, principal=reader, fields=["key", "dismissed"])
@@ -314,7 +316,7 @@ class BuiltTests(TestCase):
                 return loaded(*args, **kwargs)
 
             with (
-                transaction.atomic(),
+                thrown_away(),
                 projection_scope(apart=True),
                 mock.patch.object(SequenceSpec, "_made", subject),
                 mock.patch.object(WorkflowInstance, "from_db", classmethod(row)),
@@ -322,17 +324,15 @@ class BuiltTests(TestCase):
                 opened(spec.flow(key), OperationRequest(title="Example"), "")
                 rows = read["rows"]
                 spec.live(open_row(spec.name, key))
-                transaction.set_rollback(True)
             return rows, read["subjects"]
 
         once = cost()
-        with transaction.atomic():
+        with thrown_away():
             for ended in (None, timezone.now()):
                 WorkflowInstance.objects.bulk_create(
                     WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended) for n in range(20)
                 )
             self.assertEqual(cost(), once, spec.name)
-            transaction.set_rollback(True)
 
     def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:
         def signed_in():
@@ -393,9 +393,8 @@ class DemoTests(TestCase):
     def test_a_set_on_the_estate_writes_each_extensions_demo_for_its_owner_and_one_of_its_own_none(self):
         written: list = []
         with plugin_testing.installed(_with_demo(written)):
-            with transaction.atomic(), seeds.built("empty"):
+            with thrown_away(), seeds.built("empty"):
                 self.assertEqual(written, [])
-                transaction.set_rollback(True)
             with seeds.built("example-set") as owner:
                 self.assertEqual(written, [owner])
 

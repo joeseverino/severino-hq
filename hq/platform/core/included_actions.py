@@ -113,20 +113,6 @@ PAGE_ACTION = _part(
     example=tags.PAGE_ACTION,
     states=tags.PAGE_ACTION_STATES,
 )
-WRITE_GAP = _part(
-    "write_gap",
-    "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
-    purpose=Purpose.CONTROLS,
-    rules="""
-    A form or a row that would offer a change its connection cannot make offers this instead: what the change
-    needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
-    after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-    to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
-    verbs say the reason in their panels.
-    """,
-    example=tags.WRITE_GAP,
-    states=tags.WRITE_GAP_STATES,
-)
 APPROVAL_CARD = _part(
     "approval_card",
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
@@ -138,12 +124,13 @@ APPROVAL_CARD = _part(
     own (`{% change_table %}`). A change that compares says its state once, under its
     Status: what approving would do while it waits; once approved, how the work its call queued stands
     (`approval_review.work`), its kind of change once that work is done; else how the request ended
-    (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+    (`approval_review.settled`). Its facts follow: what it does beside the
+    values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
     it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
     waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
     what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
     run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-    take (`entry.offer`), one its request's state refuses now (a run in its way, its subject moved, its
+    take (`entry.offer`), one its request's state refuses now (its subject moved, its
     asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
     while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
     ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a

@@ -74,17 +74,11 @@ jobs:
           commit=$(python3 -m tools.pipeline.production running)
           git switch --quiet --detach "$commit"
           echo "Deploys the Worker from ${commit:0:12}, the commit production runs." >> "$GITHUB_STEP_SUMMARY"
-      - name: Read the pinned mise
-        id: mise
-        run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       - name: Install the pinned node
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.mise.outputs.version }}
-          install_args: node
-          cache: false
+          host: .
+          tool: node
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

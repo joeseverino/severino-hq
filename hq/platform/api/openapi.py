@@ -16,6 +16,7 @@ from typing import Any, TypeAliasType, get_args, get_type_hints
 
 from django.urls import URLPattern
 
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.automation_runs import RunCommand
 from hq.platform.application.capabilities import capability_registry, command_spec, describe_capabilities
 from hq.platform.application.contracts import camel as _camel, effect_glossary, pascal as _pascal
@@ -229,8 +230,12 @@ class _Builder:
                 "required": waits,
                 "schema": {"type": "integer", "minimum": 1},
             }
+        # A record the caller may not see is answered as one HQ does not hold.
+        unseen = (
+            " `not_found` says HQ holds no such record or the caller may not see it." if Code.NOT_FOUND in codes else ""
+        )
         response: dict[str, Any] = {
-            "description": f"{HTTPStatus(status).phrase}.",
+            "description": f"{HTTPStatus(status).phrase}.{unseen}",
             "headers": headers,
             "content": _json_content({"$ref": SCHEMAS + schema}),
         }
@@ -494,7 +499,7 @@ class _Builder:
                 view,
                 _camel(name),
                 self.tags.of_capability(name),
-                links=self.links(answering=answer_type(command_spec(name))),
+                links=self.links(answering=answer_type(command_spec(name).handler)),
                 summary=spec["label"],
                 description=spec["summary"],
                 parameters=([{"$ref": f"#/components/parameters/{IDEMPOTENCY_KEY}"}] if spec["effect"].changes else []),
@@ -578,24 +583,32 @@ class _Builder:
 
     def page_of(self, name: str) -> tuple[str, dict[str, Any]] | None:
         """A list's answer: every list's page, its items of the type the
-        resource declares, which a mask cuts and never widens."""
+        resource declares, which a mask cuts and never widens, beside the
+        keys of its own its reader's page type names."""
 
         spec = self.resource_specs[name]
         kind = masked_kind(spec, listed=True)
         if kind is None:
             return None
-        page = self.data[views.resource_list.__name__]
-        properties: dict[str, Any] = {"items": {"type": "array", "items": self.typed(kind)}}
+        page = self.data[views.resource_list.__name__]["$ref"]
+        properties: dict[str, Any] = {
+            key: {"$ref": f"{page}/properties/{key}"} for key in typed_keys(ResourceCollection)
+        }
+        properties["items"] = {"type": "array", "items": self.typed(kind)}
         # A list that reads its matched rows' totals answers them beside its page.
         if spec.listing and spec.listing.totals is not None:
-            totals = get_type_hints(spec.listing.totals)["return"]
+            totals: Any = answer_type(spec.listing.totals)
             properties["totals"] = self.components.typed({totals.__name__: totals})[totals.__name__]
-        return f"{kind.__name__}Page", {"allOf": [page], "properties": properties}
-
-    def record_of(self, record: type | None) -> tuple[str, dict[str, Any]] | None:
-        """A read of one record's answer, where its kind types it; else the view's object."""
-
-        return None if record is None else (record.__name__, self.typed(record))
+        whole = (spec.listing and answer_type(spec.listing.reader)) or ResourceCollection
+        hints = get_type_hints(whole, include_extras=True)
+        properties |= self.components.typed({key: hints[key] for key in typed_keys(whole) if key not in properties})
+        title = f"{kind.__name__}Page" if whole is ResourceCollection else whole.__name__
+        return title, {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": properties,
+            "required": list(properties),
+        }
 
     def filter(
         self, query: dict[str, Any], field: str, *, required: bool, offered: tuple[str, ...] = ()
@@ -640,9 +653,7 @@ class _Builder:
         as the parameter component named for their type."""
 
         spec = self.resource_specs[name]
-        declared = masked_kind(spec, listed=listed)
-        if declared is None:
-            return _FIELDS
+        declared: Any = masked_kind(spec, listed=listed)
         paths = mask_paths(spec, listed=listed)
         if listed and masked_kind(spec, listed=False) and set(paths) == set(mask_paths(spec, listed=False)):
             # A list whose item's paths are its record's keeps what one record's read keeps.
@@ -681,6 +692,7 @@ class _Builder:
             name = spec["name"]
             field = detail["identifier"]
             identifier = sent_schema(self.resource_specs[name].identifier_type)
+            record: Any = masked_kind(self.resource_specs[name], listed=False)
             listed = spec["operations"]["list"] is not None
             taken = _path_parameter(
                 "identifier",
@@ -709,7 +721,7 @@ class _Builder:
                 description=(f"One record of {spec['label']}, by its `{field}`." if listed else spec["summary"]),
                 parameters=[self.parameter(named, taken), self.mask(name, listed=False)],
                 codes=view.__hq_codes__ - {Code.UNKNOWN_RESOURCE},
-                answer=self.record_of(masked_kind(self.resource_specs[name], listed=False)),
+                answer=(record.__name__, self.typed(record)),
                 links=self.links(resource=name),
                 scopes=spec["required_capabilities"],
                 **{"x-hq-resource": name, "x-hq-identifier": field},

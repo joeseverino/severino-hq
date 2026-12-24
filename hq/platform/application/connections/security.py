@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from types import SimpleNamespace as Row
 from typing import TYPE_CHECKING, Any
 
-from django.conf import settings
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
@@ -26,15 +25,14 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 
 from ..absence import NotRead
-from ..checks import Check, Examples, Reading, Standing
+from ..checks import Check, Examples, Reading
 from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..labels import say
 from ..posture import SCOPE, Inputs
 from ..reach import TAILNET
-from ..request.standard import ADMISSION
-from ..standards import CheckResult, Measurement, measure
-from ..tone import Tally, Tone
+from ..standards import Measurement, measure
+from ..tone import Tally
 from ..ui import counted, ended
 from .lifecycle import Lifecycle
 lazy from .. import tailnet
@@ -297,87 +295,20 @@ EXAMPLES = Examples(
 
 @dataclass(frozen=True, slots=True)
 class ConnectionSecurityPosture:
-    """The connections standard measured, beside how the request being
-    answered was let in, where there is one."""
+    """The connections standard measured over every connection, with how they stand."""
 
     checks: Measurement
-    # HQ's standard, whose faults count against the posture too.
-    standard: Measurement
-    # The request standard's results that say how the request was let in.
-    admission: tuple[CheckResult, ...]
-    connection: Any
     # How many connections stand in each state, as each one's row draws it.
     lifecycles: Tally
-    ability_count: int
     external_custody_count: int
-    dependency_count: int
-
-    @property
-    def results(self) -> tuple[CheckResult, ...]:
-        """What the page answers, the request's first."""
-
-        return (*self.admission, *self.checks.results)
-
-    @property
-    def network_gate_enforced(self) -> bool:
-        return settings.SEVERINO_ENFORCE_TRUSTED_NETWORK
-
-    @property
-    def state(self) -> str:
-        """The worst its rows show, unless a check counting against HQ is not
-        met, which is serious; neutral at best when a check is unread or limited."""
-
-        every = (*self.results, *self.standard.results)
-        if any(result.state == Standing.UNMET and result.enforced for result in every):
-            return Tone.SERIOUS
-        checks = Tone.NEUTRAL if any(result.tone != Tone.GOOD for result in self.results) else Tone.GOOD
-        return Tone.worst((*self.lifecycles.tones, checks))
-
-    @property
-    def admitted(self) -> bool:
-        return bool(self.admission) and all(result.met for result in self.admission)
-
-    @property
-    def headline(self) -> str:
-        if self.connection is None:
-            return ""
-        if self.admitted and self.connection.channel.id == "tailnet":
-            return "You are connected over the tailnet."
-        if self.admitted:
-            return "You are connected over a private network."
-        return "This connection needs attention."
-
-    @property
-    def summary(self) -> str:
-        if self.connection is None:
-            return "What each connection could reach when last read."
-        return "How this request reached HQ, and what each connection could reach when last read."
-
-    @property
-    def trusted_proxy_count(self) -> int:
-        if self.connection is None:
-            return 0
-        return self.connection.facts.forwarding.proxies
 
 
-def connection_security_posture(
-    inputs: Inputs, standard: Measurement, *, connection: Any = None
-) -> ConnectionSecurityPosture:
-    """The posture from already-authorized, already-cached input: the estate
-    alone, or with ``connection``, the request being answered, joined in."""
+def connection_security_posture(inputs: Inputs) -> ConnectionSecurityPosture:
+    """The posture from already-authorized, already-cached input."""
 
     connections = _connections(inputs)
     return ConnectionSecurityPosture(
         checks=measure(inputs, CONNECTIONS_STANDARD),
-        standard=standard,
-        admission=tuple(
-            result
-            for result in (connection.checks.results if connection is not None else ())
-            if any(result.check is check for check in ADMISSION)
-        ),
-        connection=connection,
         lifecycles=Tally(Lifecycle(connection.lifecycle) for connection in connections),
-        ability_count=sum(len(connection.abilities) for connection in connections),
         external_custody_count=sum(len(group.connections) for group in inputs.groups if group.spec.secret_store),
-        dependency_count=sum(len(connection.instance.dependencies) for connection in connections),
     )

@@ -22,6 +22,7 @@ from .derived_inputs import region
 from .display_words import display
 from .labels import ARROW
 from .tone import Tone
+lazy from .pages import offered_now
 lazy from .ui import button_classes, counted, counted_forms
 
 
@@ -30,17 +31,28 @@ def html_attributes(named: Mapping[str, object]) -> SafeString:
     drawn bare, and None, False or "" not at all, so a count of 0 is still
     drawn. A flag is read by its type, which ``isinstance`` sees through a
     lazy object for, so a context processor's lazy False draws nothing and
-    never ``="False"``. Every part with ``data_*`` options draws them here."""
+    never ``="False"``. Every part with ``data_*`` options draws them here,
+    and every link its ``href``, which is left out where the page's reader may not open what it leads to: a link
+    with none is its words (base.css)."""
 
     if follows := named.get("data-fragment-live"):
         # A part drawn from a read set core.live declares is a region of its page.
         region(str(follows))
         named = {"data-fragment": True, **named}
+    if (leads := named.get("href")) and not offered_now(str(leads)):
+        named = {**named, "href": None}
     flags = {key: True if value else None for key, value in named.items() if isinstance(value, bool | None)}
     drawn = [(key, value) for key, value in {**named, **flags}.items() if value is not None and value != ""]
     valued = "".join(format_html(' {}="{}"', key, value) for key, value in drawn if value is not True)
     bare = "".join(f" {conditional_escape(key)}" for key, value in drawn if value is True)
     return mark_safe(valued + bare)  # noqa: S308 - each name and value escaped
+
+
+def href(url: object) -> SafeString:
+    """The one way a link says where it leads, inside its opening tag
+    (``<a{{ url|href }}>``): nothing where its reader may not open it."""
+
+    return html_attributes({"href": url})
 
 
 SECTION_PARTIAL = "partials/_part_section.html"
@@ -166,7 +178,7 @@ class SectionPart:
             return mark_safe(said)  # noqa: S308 - escaped above or the template's own output
         # The label is words, also when a template's literal arrives marked safe.
         label = format_html("{}{}", str.__str__(strip_tags(self.more_label)), mark_safe(ARROW))  # noqa: S308 - the words escaped, the arrow HQ's own markup
-        link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
+        link = format_html('<a class="{}"{}>{}</a>', button_classes("quiet"), href(self.more_url), label)
         if not said:
             return link
         # The words and the link read as one line of text, the link set

@@ -40,7 +40,7 @@ lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
 lazy from .certificate_renewal import RENEWALS
 lazy from .connections.catalog import ConnectionTotal, connection_total
-lazy from .connections.lifecycle import connection_standing, refusal
+lazy from .connections.lifecycle import connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, readings
 lazy from .machines import MachineState, in_states
@@ -101,7 +101,6 @@ class ConnectionState:
 
     ref: str
     state: Lifecycle
-    detail: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,8 +163,7 @@ def connection_states() -> tuple[ConnectionState, ...]:
     for row in connection_rows():
         state = connection_standing(row)
         if state in UNREADABLE:
-            detail = refusal(row) if state == Lifecycle.REVOKED else row.detail
-            found.append(ConnectionState(row.connection_ref, state, detail))
+            found.append(ConnectionState(row.connection_ref, state))
     return tuple(sorted(found, key=lambda item: item.ref))
 
 

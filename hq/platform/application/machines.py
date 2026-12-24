@@ -18,7 +18,7 @@ from hq.domains.control_plane.observations.glance import MachineReading
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
-from hq.platform.core.network import host_of
+from hq.platform.core.network import host_of, join_endpoint
 
 from .automation_adoption import generation
 from .containers.running import Running, container_watchers
@@ -482,7 +482,7 @@ def _resources_by_host() -> dict[str, set[str]]:
 
 # What a request for a name passes through on its way, by the facet of the
 # record that sends it there: each is one more name a restart interrupts.
-PASSES_THROUGH = {"dns": "resolves", "proxy": "routes"}
+PASSES_THROUGH: dict[str, str] = {"dns": "resolves", "proxy": "routes"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,13 +505,15 @@ def served_by() -> dict[tuple[str, str], Serving]:
 
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
+    proxies = _proxies_at_logins()
     through: dict[tuple[str, str], dict[str, set[str]]] = {}
     # The shared read of every enabled declaration, not a query of its own.
     for resource in enabled_resources():
         provider = PROVIDERS.get(resource.kind)
         if provider is None or provider.hostnames is None or provider.facet not in PASSES_THROUGH:
             continue
-        holder = holders.get(_held_through(resource.spec, provider))
+        ref = _held_through(resource.spec, provider)
+        holder = holders.get(ref) or (proxies.get(ref) if provider.facet == "proxy" else None)
         if holder is None:
             continue
         if found := read_spec(resource.kind, resource.spec, provider.hostnames):
@@ -539,6 +541,21 @@ def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]
         if origin is not None and origin.host and origin.container:
             found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
     return {key: tuple(rows.values()) for key, rows in found.items()}
+
+
+def _proxies_at_logins() -> dict[str, tuple[str, str]]:
+    """By a login's ref, the container answering HTTPS on the machine it opens:
+    the proxy, where HQ holds a proxy's routes through that login. None where
+    a connection of its own opens that container, which would hold its routes."""
+
+    at, inside = whereabouts(), connections_inside()
+    found = {}
+    for row in connection_rows():
+        if points_at_host(row.endpoint):
+            origin = locate(join_endpoint(host_of(row.endpoint), "443"), at=at, loopback_on=row.controller_id)
+            if origin.host and origin.container and (origin.host, origin.container) not in inside:
+                found[row.connection_ref] = (origin.host, origin.container)
+    return found
 
 
 def _held_through(spec: dict[str, Any], provider: Any) -> str:
@@ -585,7 +602,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every machine anything reported, its roles, addresses and what runs on it.",
             Capability.READ,
             listing=ListRead(derived_reads.list_machines, BoundedQuery, MachineRecord, fields=typed_keys(MachineRow)),
-            detail=DetailRead(derived_reads.get_machine, MachineRecord, example="docker-host-01"),
+            detail=DetailRead(derived_reads.get_machine, example="docker-host-01"),
             identifier="name",
             web_route="control_plane:machines",
         ),

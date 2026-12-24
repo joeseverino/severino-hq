@@ -64,14 +64,14 @@ func (r *Registry) npmSession(ctx context.Context, ref string) (string, string, 
 		return "", "", nil, err
 	}
 	token, err := cached(ctx, "npm-token:"+base+":"+connection.Ref, func() (string, error) {
-		signIn := &npmapi.ClientWithResponses{ClientInterface: &npmapi.API{Server: base, Client: vendorDoer{r: r}}}
+		signIn := &npmapi.ClientWithResponses{ClientInterface: &npmapi.API{Server: base, Client: vendorDoer{r: r, vendor: "Nginx Proxy Manager"}}}
 		answer, err := json200(signIn.RequestTokenWithResponse(ctx, npmapi.RequestTokenJSONRequestBody{Identity: login.Username, Secret: login.Password.Reveal()}))
 		if err != nil {
-			return "", fmt.Errorf("npm sign-in: %w", err)
+			return "", fmt.Errorf("sign-in: %w", err)
 		}
 		token, err := answer.AsTokenObject()
 		if err != nil || token.Token == "" {
-			return "", &ProviderError{Message: "npm sign-in returned no token", Err: err}
+			return "", &ProviderError{Message: "NPM sign-in returned no token", Err: err}
 		}
 		return token.Token, nil
 	})
@@ -87,7 +87,7 @@ func (r *Registry) npmSession(ctx context.Context, ref string) (string, string, 
 // that fails fails every call, as npmSessionFailed.
 func (r *Registry) npm(ctx context.Context, ref string) *npmapi.ClientWithResponses {
 	held, base, headers, err := r.npmSession(ctx, ref)
-	doer := vendorDoer{r: r, headers: headers, cache: "npm:" + held}
+	doer := vendorDoer{r: r, vendor: "Nginx Proxy Manager", headers: headers, cache: "npm:" + held}
 	if err != nil {
 		doer.err = npmSessionFailed{err}
 	}
@@ -98,7 +98,7 @@ func (r *Registry) npm(ctx context.Context, ref string) *npmapi.ClientWithRespon
 func npmBase(address string) (string, error) {
 	base, err := url.Parse(strings.TrimRight(address, "/"))
 	if err != nil {
-		return "", &ProviderError{Message: "npm API address is not a URL", Failure: runtime.FailureClassAddress}
+		return "", &ProviderError{Message: "NPM API address is not a URL", Failure: runtime.FailureClassAddress}
 	}
 	base.Path = strings.TrimRight(base.Path, "/")
 	if !strings.HasSuffix(base.Path, "/api") {
@@ -167,7 +167,7 @@ func npmProxyHostList(ctx context.Context, client *npmapi.ClientWithResponses) (
 		return nil, session.error
 	}
 	if err != nil {
-		return nil, fmt.Errorf("npm %s: %w", npmProxyHosts.what, err)
+		return nil, fmt.Errorf("%s: %w", npmProxyHosts.what, err)
 	}
 	return hosts, nil
 }
@@ -175,7 +175,7 @@ func npmProxyHostList(ctx context.Context, client *npmapi.ClientWithResponses) (
 // npmID is a record's id; NPM always gives one, so a record without it is malformed.
 func npmID(id *npmapi.Id, what string) (int, error) {
 	if id == nil {
-		return 0, &ProviderError{Message: "npm " + what + " record has no id"}
+		return 0, &ProviderError{Message: "NPM " + what + " record has no id"}
 	}
 	return int(*id), nil
 }
@@ -289,20 +289,9 @@ func npmDiffers(held, desired npmProxyHostRequest) bool {
 	return !reflect.DeepEqual(held, desired)
 }
 
-// npmUpdate is a create's body as the update that writes every field of it:
-// NPM takes the same fields for both.
-func npmUpdate(body npmProxyHostRequest) (npmapi.UpdateProxyHostJSONRequestBody, error) {
-	var update npmapi.UpdateProxyHostJSONRequestBody
-	data, err := json.Marshal(body)
-	if err == nil {
-		err = json.Unmarshal(data, &update)
-	}
-	return update, err
-}
+const npmDuplicateHosts = "NPM holds more than one proxy host for the domain set"
 
-const npmDuplicateHosts = "npm holds more than one proxy host for the domain set"
-
-func (r *Registry) npmReconcile(ctx context.Context, spec, observed runtime.NPMProxyHostSpec, apply bool) (Result, error) {
+func (r *Registry) npmReconcile(ctx context.Context, spec, observed runtime.NPMProxyHostSpec) (Result, error) {
 	client := r.npm(ctx, "")
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
@@ -343,16 +332,16 @@ func (r *Registry) npmReconcile(ctx context.Context, spec, observed runtime.NPMP
 	} else if spec.ForceSsl && deref(spec.CertificateID) == 0 {
 		return Result{}, &ProviderError{Message: "an HTTPS proxy host needs an issued certificate and none is set yet"}
 	}
-	if changed && apply {
+	if changed {
 		if id == 0 {
 			_, err = client.CreateProxyHostWithResponse(ctx, desired)
-		} else if update, encoded := npmUpdate(desired); encoded != nil {
+		} else if update, encoded := recast[npmapi.UpdateProxyHostJSONRequestBody](desired); encoded != nil {
 			err = encoded
 		} else {
 			_, err = client.UpdateProxyHostWithResponse(ctx, id, update)
 		}
 		if err != nil {
-			return Result{}, fmt.Errorf("npm write proxy host: %w", err)
+			return Result{}, fmt.Errorf("write proxy host: %w", err)
 		}
 	}
 	message := "NPM proxy host unchanged."
@@ -365,7 +354,7 @@ func (r *Registry) npmReconcile(ctx context.Context, spec, observed runtime.NPMP
 	}, "Reconciled", "NPM proxy host is current.", message), nil
 }
 
-func (r *Registry) npmDelete(ctx context.Context, spec runtime.NPMProxyHostSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) npmDelete(ctx context.Context, spec runtime.NPMProxyHostSpec, _ struct{}) (Result, error) {
 	client := r.npm(ctx, "")
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
@@ -384,10 +373,8 @@ func (r *Registry) npmDelete(ctx context.Context, spec runtime.NPMProxyHostSpec,
 	if err != nil {
 		return Result{}, err
 	}
-	if apply {
-		if _, err := client.DeleteProxyHostWithResponse(ctx, id); err != nil {
-			return Result{}, fmt.Errorf("npm delete proxy host: %w", err)
-		}
+	if _, err := client.DeleteProxyHostWithResponse(ctx, id); err != nil {
+		return Result{}, fmt.Errorf("delete proxy host: %w", err)
 	}
 	return result(true, status, "Removed", "NPM proxy host was removed.", "NPM proxy host removed."), nil
 }
@@ -412,7 +399,7 @@ func npmEnrichment[T any](ctx context.Context, r *Registry, src npmSource[T]) ([
 		return []T{}, nil
 	}
 	if err != nil {
-		return nil, &ProviderError{Message: "npm " + src.what + " did not decode", Err: err}
+		return nil, &ProviderError{Message: "NPM " + src.what + " did not decode", Err: err}
 	}
 	return items, nil
 }

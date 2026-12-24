@@ -25,6 +25,7 @@ from hq.platform.application.linked import Linked
 from hq.platform.application.moments import (
     Span,
     days_away,
+    moment,
     span,
     the_last,
     when,
@@ -98,6 +99,7 @@ __all__ = [
     "horizon",
     "line_chart",
     "measured",
+    "moment",
     "say",
     "short_list",
     "span",

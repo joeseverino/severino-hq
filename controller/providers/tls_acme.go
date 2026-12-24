@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,37 +48,28 @@ import (
 // wait: an authorization the authority never decides must not hold the pass.
 const acmeExchangeTimeout = 10 * time.Minute
 
+// acmePropagation is how long a challenge record is given to reach
+// Cloudflare's nameservers before the certificate authority is asked to look.
+const acmePropagation = 30 * time.Second
+
+// acmeOrderTimeout bounds the whole order: the exchange's own budget on top
+// of the propagation wait.
+const acmeOrderTimeout = acmePropagation + acmeExchangeTimeout
+
 // acmeChallengeCleanup bounds removing the challenge records once the order
 // has ended, which happens even when the order's own context was cancelled.
 const acmeChallengeCleanup = time.Minute
 
 // acmeHTTP is how the controller reaches the certificate authority: the
 // controller's trust roots, its request timeout, and no redirect.
-func (r *Registry) acmeHTTP() (*http.Client, error) {
+func (r *Registry) acmeHTTP() *http.Client {
 	if r.ACMEHTTP != nil {
-		return r.ACMEHTTP, nil
+		return r.ACMEHTTP
 	}
-	client, err := runtime.NewHTTPClient(r.Env.CAFile)
-	if err != nil {
-		return nil, err
-	}
+	client := runtime.NewHTTPClient(r.Roots)
 	return &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
-	}}, nil
-}
-
-// propagationDelay is how long a challenge record is given to reach
-// Cloudflare's nameservers before the certificate authority is asked to look.
-func (r *Registry) propagationDelay() (time.Duration, error) {
-	configured := r.Env.ACMEPropagationSeconds
-	if configured == "" {
-		configured = "30"
-	}
-	seconds, err := strconv.Atoi(configured)
-	if err != nil || seconds < 0 || seconds > 3600 {
-		return 0, &ProviderError{Message: "ACME_PROPAGATION_SECONDS is not a number of seconds between 0 and 3600"}
-	}
-	return time.Duration(seconds) * time.Second, nil
+	}}
 }
 
 // accountKeyPath is where this controller keeps its key for one directory:
@@ -154,15 +144,11 @@ func (r *Registry) acmeClient(ctx context.Context, acmeDir string, challenges *c
 	if err != nil {
 		return nil, err
 	}
-	httpClient, err := r.acmeHTTP()
-	if err != nil {
-		return nil, err
-	}
 	// lego writes to stdout unless told otherwise, and stdout is the controller's answer.
 	legolog.SetDefault(slog.Default())
 	client, err := lego.NewClient(&lego.Config{
 		CADirURL: account.DirectoryURL, User: acmeAccount{email: account.Email, key: key},
-		UserAgent: "severino-hq-controller", HTTPClient: httpClient,
+		UserAgent: "severino-hq-controller", HTTPClient: r.acmeHTTP(),
 	})
 	if err != nil {
 		return nil, &ProviderError{Message: "the certificate authority's directory could not be read", Err: err}
@@ -187,7 +173,6 @@ type challengeRecord struct {
 // split-horizon network the resolver answers for names the public never sees.
 type cloudflareChallenges struct {
 	r     *Registry
-	delay time.Duration
 	once  sync.Once
 	slept error
 
@@ -196,8 +181,8 @@ type cloudflareChallenges struct {
 	failure []error
 }
 
-func (r *Registry) challenges(delay time.Duration) *cloudflareChallenges {
-	return &cloudflareChallenges{r: r, delay: delay, placed: map[string]challengeRecord{}}
+func (r *Registry) challenges() *cloudflareChallenges {
+	return &cloudflareChallenges{r: r, placed: map[string]challengeRecord{}}
 }
 
 // Present places the record that answers one challenge (RFC 8555 8.4).
@@ -235,22 +220,16 @@ func (c *cloudflareChallenges) CleanUp(ctx context.Context, _, token, _ string) 
 	return nil
 }
 
-// deadline bounds the whole order: the exchange's own budget on top of the
-// propagation wait, so no delay propagationDelay accepts is cut short.
-func (c *cloudflareChallenges) deadline() time.Duration {
-	return c.delay + acmeExchangeTimeout
-}
-
 // Timeout is lego's pause before it checks propagation, none here: the
 // wait is the one wait gives.
 func (c *cloudflareChallenges) Timeout() (time.Duration, time.Duration) {
-	return c.deadline(), 0
+	return acmeOrderTimeout, 0
 }
 
 // wait stands in for lego's propagation check. Every record is placed before
-// the first check, so the first sleeps the delay and the rest go straight on.
+// the first check, so the first sleeps acmePropagation and the rest go straight on.
 func (c *cloudflareChallenges) wait(ctx context.Context, _, _, _ string, _ dns01.PreCheckFunc) (bool, error) {
-	c.once.Do(func() { c.slept = clock.Sleep(ctx, c.delay) })
+	c.once.Do(func() { c.slept = clock.Sleep(ctx, acmePropagation) })
 	return true, c.slept
 }
 
@@ -283,7 +262,7 @@ func (r *Registry) challengeZone(ctx context.Context, name string) (string, erro
 		}
 	}
 	if bestID == "" {
-		return "", &ProviderError{Message: fmt.Sprintf("the cloudflare credential cannot see a zone for %q", name)}
+		return "", &ProviderError{Message: fmt.Sprintf("the Cloudflare credential cannot see a zone for %q", name)}
 	}
 	return bestID, nil
 }
@@ -303,7 +282,7 @@ func (r *Registry) placeChallenge(ctx context.Context, name, value string) (chal
 		return challengeRecord{}, err
 	}
 	if written.ID == "" {
-		return challengeRecord{}, &ProviderError{Message: "cloudflare created the challenge record without an id"}
+		return challengeRecord{}, &ProviderError{Message: "Cloudflare created the challenge record without an id"}
 	}
 	return challengeRecord{name: name, zoneID: zoneID, recordID: written.ID}, nil
 }

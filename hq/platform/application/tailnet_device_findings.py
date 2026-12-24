@@ -24,6 +24,7 @@ from .moments import Span, moment, when_day
 from .projection import projected
 from .reading_facts import by_node, stands
 from .references import Kind
+from .resource_capabilities import UPDATE_CAPABILITY
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
@@ -191,7 +192,10 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
         # A device with key expiry disabled has no date, so it is silent here.
         if expires is None or (days := days_until(expires)) > KEY_EXPIRY_ATTENTION_DAYS.value:
             return None
-        name = node.label
+        again = f"Sign in to Tailscale again on {node.label}"
+        # Expiry is a protection, so its second way opens the device's form for
+        # a person to save, beside signing in and never in its place.
+        declared = declared_device(node.label) if days > 0 else ""
         return Finding(
             subject=node.id,
             crossed=_SOON if days <= KEY_EXPIRY_SERIOUS_DAYS.value else _WITHIN,
@@ -200,16 +204,16 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(("Key expires" if days > 0 else "Key expired", when_day(expires)),),
             steps=(
                 Do(
-                    (
-                        f"Sign in to Tailscale again on {name}, or turn off key expiry for it in the Tailscale admin "
-                        "console."
-                        if days > 0
-                        else ended(f"Sign in to Tailscale again on {name}")
-                    ),
-                    notes=_console(row),
+                    f"{again}, or turn off key expiry for it in the Tailscale admin console."
+                    if days > 0 and not declared
+                    else ended(again),
+                    notes=() if declared else _console(row),
                     label="Sign in again",
                 ),
             ),
+            offers=(Press(UPDATE_CAPABILITY, declared, {"key_expiry_disabled": "true"}, intent="Turn off key expiry"),)
+            if declared
+            else (),
         )
 
     return _each(estate, says)
@@ -319,7 +323,7 @@ def _update_said(row: TailnetDevice) -> str:
     return ended(f"Runs {row.running}")
 
 
-def _update_steps(row: TailnetDevice) -> tuple[ByHand | Do, ...]:
+def _update_steps(row: TailnetDevice, why: Why) -> tuple[ByHand | Do, ...]:
     """How the device's own kind updates its client
     (https://tailscale.com/docs/features/client/update): the CLI on Linux and
     Windows, the app itself on a Mac, the app store on a phone or a TV; and on
@@ -327,9 +331,9 @@ def _update_steps(row: TailnetDevice) -> tuple[ByHand | Do, ...]:
 
     system = row.os.casefold()
     if system in ("linux", "windows"):
-        update = ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE)
+        update = ByHand("Update Tailscale", "tailscale update", why)
         if system == "linux" and row.updates_itself is False:
-            return (update, ByHand("Update automatically", "tailscale set --auto-update", Why.OTHER_MACHINE))
+            return (update, ByHand("Update automatically", "tailscale set --auto-update", why))
         return (update,)
     if system == "macos":
         return (Do("Update Tailscale from its menu bar app, or from the App Store.", label="Update Tailscale"),)
@@ -351,7 +355,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
         return Finding(
             subject=node.id,
             gist=_update_said(row),
-            steps=_update_steps(row),
+            steps=_update_steps(row, Why.NO_PLAYBOOK if reached else Why.OTHER_MACHINE),
             remedy=None if reached else _UPDATED_BY_HAND,
         )
 
@@ -392,7 +396,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
+                "Sign in to Tailscale again on the machine, or turn off its key expiry.",
                 label="Sign in again",
             ),
             "HQ cannot sign the machine in.",
@@ -420,7 +424,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do("Approve it in the Tailscale admin console, under Machines.", label="Approve device"),
-            "HQ cannot approve a device on the tailnet.",
+            "HQ has no command that approves a device.",
         ),
         card=TAILNET_CARD,
         tools=("tailscale",),

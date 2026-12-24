@@ -6,7 +6,7 @@ field is described once and means one thing at every door.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cache, cached_property
 from typing import (
     TYPE_CHECKING,
@@ -37,8 +37,8 @@ from ..tone import Tone
 from ..url_query import with_query
 from ..workflows import WrittenAction
 from .derived import NODE_READ, offered_finding
-from .fold import finding_key
-from .model import ITS_KIND, Finding, FindingEvidence, written_fact
+from .fold import beneath_causes, finding_key, said_beneath
+from .model import ITS_KIND, Fact, Finding, FindingEvidence, written_fact
 from .rules import rule_for
 from .steps import ByHand, Do, OfferedPress, WrittenReason, WrittenSteps
 lazy from .. import instances
@@ -256,6 +256,8 @@ class Told(TypedDict):
     until: str
     # What follows from it, each told as it is.
     consequences: list[Any]
+    # Whether, beneath its cause, it draws no line there (``Finding.quiet``).
+    quiet: bool
 
 
 # What a page draws from and no answer publishes.
@@ -273,7 +275,7 @@ _DRAWN = (
         "read_now",
         "reads",
     ),
-    *("held", "asked", "under_way", "standing", "asked_by", "says_its_work", "until", "consequences"),
+    *("held", "asked", "under_way", "standing", "asked_by", "says_its_work", "until", "consequences", "quiet"),
 )
 
 
@@ -437,7 +439,51 @@ def kept(finding: Finding, source_id: str, source: str, work: Mapping[str, Stand
         "says_its_work": carried.own_words,
         "until": iso(finding.until) or "",
         "consequences": [kept(each, source_id, source, work) for each in finding.consequences],
+        "quiet": finding.quiet,
     }
+
+
+def with_beneath(row: Kept, beneath: list[Kept]) -> Kept:
+    """``row`` with ``beneath`` as all that follows from it: its lines, its
+    severity and its reason said again of those alone."""
+
+    def lines(rows: list[Kept]) -> list[Fact]:
+        return [fact for each in rows for fact in said_beneath(each["finding"], row["finding"])]
+
+    was, now = lines(row["consequences"]), lines(beneath)
+    dropped = [written_fact(*fact) for fact in was]
+    finding = replace(
+        row["finding"],
+        evidence=(*(fact for fact in row["finding"].evidence if fact not in was), *now),
+        consequences=tuple(each["finding"] for each in beneath),
+    )
+    return {
+        **row,
+        "finding": finding,
+        "severity": finding.severity,
+        "tone": finding.tone,
+        "why": finding_why(finding, rule_for(finding.rule)),
+        "revision": item_revision(finding),
+        "evidence": [
+            *(line for line in row["evidence"] if line not in dropped),
+            *(written_fact(*fact) for fact in now),
+        ],
+        "consequences": beneath,
+    }
+
+
+def standing_rows(rows: Iterable[Kept]) -> list[Kept]:
+    """``rows`` whose cause left, each beneath the next cause among them that stands (``fold.beneath_causes``)."""
+
+    by_key = {finding_key(row["finding"]): row for row in rows}
+    found = []
+    for finding in beneath_causes(row["finding"] for row in by_key.values()):
+        row = by_key[finding_key(finding)]
+        new = finding.consequences[len(row["consequences"]) :]
+        beneath = [{**by_key[finding_key(each)], "finding": each, "quiet": each.quiet} for each in new]
+        alone = {**row, "finding": replace(row["finding"], quiet=False), "quiet": False}
+        found.append(with_beneath(alone, [*row["consequences"], *beneath]) if beneath else alone)
+    return found
 
 
 def raised_rows(findings: Iterable[Finding], work: Mapping[str, Stands]) -> list[Kept]:

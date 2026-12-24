@@ -359,7 +359,7 @@ DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_contention
 mise run manage -- bench_contention --no-ahead --seconds 10
 ```
 
-Five rules keep a page from waiting on a writer:
+Six rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
@@ -386,6 +386,9 @@ Five rules keep a page from waiting on a writer:
   deletes through `database.delete_by_rows`, so a person's write waits for one
   short transaction. What is slow to derive is derived first and handed to
   `serialized`, since work that runs again holds the lock throughout.
+- Nothing outside the process is waited on while the write lock is held: work
+  asks first, then opens the transaction that stores the answer
+  ([held by the interpreter](#what-a-request-waits-on)).
 - A request never waits on the derive-ahead pass: it derives what it does not
   find stored, and the pass then finds it stored. While writes keep landing
   during passes, the pass waits longer for them to settle
@@ -405,11 +408,11 @@ before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
-costs seven derivations in all, whichever pages ask first:
+costs six derivations in all, whichever pages ask first:
 
-- the queue, the catalog and the relation graph;
-- the topology and findings, once for the queue's reader and once for the
-  operator's.
+- the queue, the catalog, the relation graph and the findings;
+- the topology, once for the queue's reader and once for the operator's,
+  since it offers each its presses.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
 derivations a change costs.
@@ -506,6 +509,10 @@ timestamp.
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
 on, and whether HQ is in use, which sets the sweep interval a finding quotes.
+An answer that offers its reader nothing, as the findings do, is derived for
+the host's shell holding what a person holds (`derived_inputs.shared_reader`),
+so every person who holds the same shares it. A credential reads only what it
+asked for, so its answer is derived for it alone.
 A derivation that composes every domain varies by `composed_variant`, which
 adds the providers composing it. A person's pins and set-aside items are
 applied after the derivation.
@@ -691,7 +698,6 @@ served while refreshed, as `refreshing`.
 | A request | never waits on the pass: it derives what it does not find stored, and the pass waits between questions while a request is deriving |
 | `ahead=` on a derivation | how many ways of asking are kept current (eight by default); a way nobody asked for in a day is forgotten |
 | A question asked ahead | counts as HQ being in use |
-| A write that changes a whole family (an import) | `derive_after_commit(*namespaces)` derives every one within a namespace asked with no arguments once it commits, in the writer's process, remembered or not |
 
 Every declared derivation is in `derivations.DERIVATIONS`, by name. `SAMPLES`
 in `test_derivations` holds one call of each the host declares, and the test
@@ -740,6 +746,11 @@ starts a process or sleeps. While a request is served, that event raises
 it (`SEVERINO_STRICT_REQUESTS`): in development, under test, and in the walk a
 release's rehearsal makes of its pages. Production answers the page, lets the
 call go and keeps it as that request's error, with the calls that led to it.
+
+The same events raise `OutboundInWrite` while the thread holds the write lock,
+on a request or off it. HQ's own HTTP read (`http_read.fetch`) raises one of
+its own as it begins, so a read a test answers is judged too. In production a
+job's call goes and is logged once for its operation.
 
 A place a request must wait is a named entry in `outbound_allowed.ALLOWED`
 with its reason, entered with `outbound_allowed.allowed("name")`. Each entry
@@ -1184,6 +1195,9 @@ follow, each held by `controller/providers/github_spend_test.go`:
   whole repository, so a partial record never stands as read.
 - A read refused for an allowance names it, with when it lifts ("rate limited
   until 18:06 UTC, the last reading is kept"), never as a permission to grant.
+  The report carries that moment as `retry_at`, as it does any provider's
+  `Retry-After`, and names each repository the allowance left unread
+  (`left_unread`).
   An operation it refuses is reported `limited` over the bridge, and HQ
   queues it again under the same key, held until a read is next asked
   (`controller._next_round`), so its pass ends cleanly and the round after
@@ -1338,8 +1352,8 @@ handler for. A claim may carry an `attempt` name: retried under the same
 name, as Amazon SQS's receive attempt id is, it is answered the operation it
 already leased rather than a second one. A claimed run's answer carries its
 `input` (`RunInput`), what it was asked and approved to run, and a claimed try
-of the logins its machines (`LoginsInput`); a peek, and a claim of other work,
-carry none.
+of the logins its machines (`LoginsInput`); a claim of other work
+carries none.
 
 Long work keeps its lease through `renew`, which only the claimant may call and
 only before the lease runs out. A run's renewal also carries its tasks so far
@@ -1470,7 +1484,7 @@ HQ runs. It drops every capability and sets `no-new-privileges`, with a
 read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
 and `--pull never`. Every container `hq-host` makes is one declaration
 (`controller/host/container.go`) whose zero value is that confinement, and a
-rehearsal's plan runs under the pass's own. Its
+rehearsal's probe pass runs under the pass's own. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which
@@ -1558,8 +1572,16 @@ pass's own output line splits the container's time (`phases`, in milliseconds).
   work as a job and answers how it ended. The bridge does only the host's own
   work by name, never an extension's or a capability's.
 
-Plan mode authenticates and peeks without leasing work. Apply mode schedules
-due work, then claims only supported kind and action pairs.
+What a provider answers other than a success is worded in one place, by its
+status (`ProviderError.Of`): the service failed, asked HQ to slow down, or
+refused, with its own words kept as the detail. A read it failed (500, 502, 503,
+504, or a connection dropped before its answer was whole) is asked once more by
+the transport every provider's client shares (`controller/runtime/repeat.go`). A
+query sent as a POST carries `runtime.OnlyReads` to be one of those reads.
+
+A probe pass, the one with no flag, asks every connection whether it answers
+and claims nothing. An apply pass schedules due work, then claims only
+supported kind and action pairs.
 
 The validated capability document declares which actions are automatic. A
 generic scheduler derives reconciliation for generation and health drift, and
@@ -1572,7 +1594,7 @@ through one kind-and-action map.
 | NPM | reconciles. One managed certificate is uploaded once, and every enabled proxy host its SANs cover is found, rebound, reloaded and live-verified |
 | TLS reconciliation | reuses the existing lineage without contacting ACME |
 | TLS renewal | issues through DNS-01 only when needed, snapshots the rollback artifact, deploys to every consumer, and verifies one fingerprint everywhere before reporting success |
-| Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them, and a plan asks its validate endpoint |
+| Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them |
 
 The tailnet policy's security property is consent: every change to its
 document waits for a person (`requires_approval`), or is that person's own act
@@ -1588,7 +1610,7 @@ one, it registers a new P-256 key with the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
 `cloudflare_api` connection, in the zone that connection lists. The records
-are given `ACME_PROPAGATION_SECONDS` (default 30) to propagate, one wait for
+are given 30 seconds to propagate, one wait for
 the whole order in place of lego's own check, since a resolver on a
 split-horizon network does not answer as the public one does. They are removed
 once the order ends, whether it succeeded or not. The Cloudflare token is
@@ -1648,7 +1670,7 @@ Such a container names its unit in the label `severino-hq.unit` (`unit.Label`,
 beside HQ's `severino-hq.run` and `severino-hq.role`), and its record carries
 the unit. Stop, Start and Restart on it go through the unit and never through
 Docker. `portainerCycler` hands them to `providers.UnitControl`. Where no unit
-control reaches the container's machine, it refuses in a plan and a run alike.
+control reaches the container's machine, it refuses.
 
 HQ shows the same. On the machine HQ runs on, the verbs name the unit.
 Elsewhere they are disabled with the reason, and a request is refused.
@@ -1953,9 +1975,10 @@ runs in the request, and the controller never claims one. How the worker
 holds its lease and reports: [The controller](#the-controller).
 
 Whether a run can be made now is one verdict,
-`automation_verdict.run_verdict`, asked by the run command's `change`: its
+`automation_verdict.runnable`, asked by the run command's `change`: its
 machines and the logins that reach them, the playbook as adopted and switched
-on, a worker that will take it, and the run in its way. Its press asks it as it
+on, and a worker that will take it. A busy playbook or machine refuses
+nothing: the run waits its turn, below. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
 run as it is queued, under the record's lock, so none offers what the next
 refuses. It only withholds: authority stays with the runner.
@@ -1972,8 +1995,9 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 `check` on a preview alone; the web
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
-written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query. A run pressed from a finding is likewise
+written in the same transaction, as is each machine only a delegated task
+reaches (`delegated`), so a machine's runs, and the turn each waits
+for, are one indexed query. A run pressed from a finding is likewise
 a step of that finding's way: the finding its link names
 (`SequenceSpec.press_url`), or, asked with no link, the one finding its asker
 sees offering that run on those machines, and none where several do
@@ -1984,20 +2008,24 @@ run is first asked for and pinned to the manifest at every ask. Its spec is the
 manifest as data, the input type standing as its schema's digest. While the
 adopted catalog names the procedure, its record lives on the procedure's
 command page and offers no hand edit or removal (`ProviderSpec.sourced`); once
-the catalog drops it, the record is back on its own page with its removal. One
-run per procedure is active at a time, and two runs never share a machine while
-either waits or works. A run whose lease ran out works no longer: the ask
-first ends it, as the next claim would, or puts it back to wait when its
-playbook is safe to repeat. The refusal's `details.holding`
-is the run in the way, `details.machines` the machines it is on and
-`details.shared` the asked machines it holds, empty when it is the playbook's
-own run; a page words it with the run's playbook, state and age and a link to
-it on Runs (`automation_runs.held_words`), with the button that cancels it
-where the reader may. A run nothing has claimed, a playbook's or work the
+the catalog drops it, the record is back on its own page with its removal.
+
+Runs of one playbook queue side by side (`resource_operations.enqueue`):
+
+- The same asker asking for the same again (playbook, revision, machines, mode
+  and inputs), as the same step of a workflow or of none, is answered with that
+  run while it waits, `queued: false`. Any other ask queues another.
+- HQ's own ask replaces the run HQ left waiting for the same playbook, machines
+  and mode in the same workflow, or in none, which ends cancelled. Nobody's ask
+  ends a run a person or an agent asked for.
+- An apply is queued once for its preview. One that ended before a worker took
+  it changed nothing, so the preview can be applied again.
+
+A run nothing has claimed, a playbook's or work the
 controller takes, is cancelled through `automation.run.cancel`, by its
 `operation.id`: a person cancels any run they have the authority to ask
-for, from its row on Runs, its own page, its approval's card, or from that
-refusal, and an agent only a run it asked
+for, from its row on Runs, its own page or its approval's card, and an
+agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
@@ -2061,7 +2089,24 @@ rings the automation worker's doorbell (`cadence.ask(doorbell="automation")`),
 a file named `automation-doorbell` beside the controller's, which starts the
 worker on the host. It says only that a run waits; the worker claims it over
 the bridge, so a forged or replayed ring starts a worker that finds nothing.
-A refused run, or a retry answered with the run already queued, rings nothing.
+A refused run, or an ask answered with a run already queued, rings nothing.
+
+A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
+claimed run, or one queued before it, shares its playbook or one of its
+machines, a machine its playbook delegates to included
+(`OperationHost.delegated`). The oldest goes first, whoever asked, and a run
+whose agent is paused or blocked neither starts nor holds another's. Its note
+on every surface names the run it is behind. As a run ends while another waits,
+HQ rings the worker again (`resource_operations.ring_next_run`), since the host
+asks which profiles have work once a pass. The security properties:
+
+- Two claimed runs never share a playbook or a machine. The turn is part of the
+  claim's own query, read and written in one write transaction, and the
+  database keeps one claimed run per playbook
+  (`one_active_operation_per_resource_action`).
+- A waiting run is held to the revision, inputs and machines it was asked with.
+  As it is claimed (`run_overtaken`), one whose playbook was adopted at another
+  revision since, or whose asker may not run it any more, ends refused.
 
 ### Approving an app update
 
@@ -2076,7 +2121,7 @@ denies it), a head that moved, an update open against any branch but the
 repository's default, an update whose diff GitHub did not give,
 checks that are not passing, an approval at that head that is merging,
 applying or merged, and what would refuse the apply it leads to
-(`run_verdict`), which its press asks too as it is drawn. Otherwise it writes the `github.pull_request` record at
+(`runnable`), which its press asks too as it is drawn. Otherwise it writes the `github.pull_request` record at
 that head and queues its merge as the person
 (`resource_operations.request_step`), handing on the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply
@@ -2196,11 +2241,19 @@ app released with `changed` false reads as unchanged.
 
 Before it is pressed, Approve says what applying it interrupts while its
 containers restart, on the press and in a held request's preview
-(`app_update_approval.interrupted`): each name whose path lands on the
+(`app_update_approval.reached`): each name whose path lands on the
 container (`service_list.served_from`), and each name whose record a
 connection inside it holds, by the record's facet (a DNS server resolves its
 rewrites, a proxy routes its hosts). Both come from `machines.served_by`, which
-places each connection's endpoint once (`machines.connections_inside`).
+places each connection's endpoint once (`machines.connections_inside`). A proxy
+whose routes HQ holds through a login to its machine is the one container
+answering 443 there.
+
+A pull releases every app of its machine that the commit moves, so the update's
+page and both held requests also name each other app that is merged and not
+applied there, with its release, and what restarting it interrupts, and the row that holds the press names those
+apps after the move. A held request is bound to them: one merged on GitHub
+after it was asked stales it.
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
@@ -2248,9 +2301,8 @@ Its security properties:
 - Nothing the person did not approve runs. A playbook adopted since the
   approval, or a record that no longer pins it, runs nothing, and the merge
   says why.
-- Every check a run passes still applies: a worker must take runs, one run
-  per playbook, one writer per machine (`_holding`), and a login for each
-  machine (`reached`). A refused merge (`head_moved`, `checks_failing`, `checks_pending`) queues
+- Every check a run passes still applies: a worker must take runs, its turn
+  must come (`waits_its_turn`), and each machine needs a login (`reached`). A refused merge (`head_moved`, `checks_failing`, `checks_pending`) queues
   no run.
 
 A container's hardening finding offers Fix (`container.hardening.apply`,
@@ -2507,7 +2559,7 @@ header Ansible prints (`run_preview.MachinePreview`).
 Their security property: a run
 states nothing about a machine it was not asked on. The worker drops what a
 playbook stated or wrote about any other machine, and HQ refuses a report
-that names one (`controller._hold_stated`, `_hold_preview`), so a compromised
+that names one (`run_outcome.hold_stated`, `hold_preview`), so a compromised
 worker can misstate only the machines of the runs it claims. Both doors
 strike secrets, the worker as it reports and HQ as it settles; a secret
 Ansible prints is already hidden by `no_log`. The `runs` read carries each reading as stated; the run's page says
@@ -2740,7 +2792,7 @@ What it is given, and what that means:
   mount takes no `noexec`, so the directory is a `noexec` mount of its own
   (`var-lib-severino\x2dhq-automation.mount`, which the unit requires), whose
   flags a bind copies, and `hq-host automation` refuses to start the worker
-  when the mount table does not hold it so. No controller or glance pass
+  when the mount that holds it is not. No controller or glance pass
   holds a runner connection or its key (`lendConnections`), and the controller
   never dials one (`SSHRefs`). It is given no other credential, no web volume,
   no seal key, certificate state, unit socket or docker socket.

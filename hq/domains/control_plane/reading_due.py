@@ -20,6 +20,10 @@ class ReadingDue(models.Model):
     subject = models.CharField(max_length=512, blank=True)
     # None for one whose answer never changes, read again only when asked.
     due_at = models.DateTimeField(null=True, blank=True)
+    # When it is due sooner, which counts only while its condition holds
+    # (``reading_due.Reach``): HQ is used, or the events that keep it current
+    # stopped. None for one with no such moment.
+    soon_at = models.DateTimeField(null=True, blank=True)
     # When the read that last took it began.
     tried_at = models.DateTimeField(null=True, blank=True)
     # A read that begins at or after this moment is owed.

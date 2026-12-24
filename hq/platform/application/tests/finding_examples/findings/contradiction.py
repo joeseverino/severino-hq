@@ -2,8 +2,10 @@ from collections.abc import Callable
 
 from hq.platform.core.testing import declare
 
+from ....findings.steps import Do
 from ....tone import Tone
 from ...service_world import declare_world, healthy
+from ...test_app_updates import UPDATER
 from ...test_paths import CLOUDFLARE, PUBLIC_RANGE, declare_certificate, estate, record, store
 from .. import Example, Examples, Raised, Says, managed, on, otherwise
 
@@ -11,12 +13,15 @@ APP, SHOP = (
     {"host": "lab-1", "name": "app", "ports": [8000], "state": "running"},
     {"host": "edge-1", "name": "shop", "ports": [8080], "state": "running"},
 )
+STRAY = {**SHOP, "name": "stray", "ports": [9000]}
 OLD = (record("shop.example.com", "A", "198.51.100.20"), record("old.example.com", "A", "198.51.100.20", proxied=False))
 DB = record("db.example.com", "A", "198.51.100.20", proxied=False)
 DB_REWRITE = {"domain": "db.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"}
 APP_REWRITE = {"domain": "app.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"}
 SPLIT = {"cloudflare.dns_record": (OLD[0], DB), "adguard.rewrite": (APP_REWRITE, DB_REWRITE)}
 CHANGE = "infrastructure.resource.update"
+WATCHED = {"connection_ref": "example-portainer"}
+STOPPED = "shop.example.com: Leads to shop on edge-1, which is stopped"
 UNPUBLISHED = "app.example.com: Forwards to an unpublished port on lab-1"
 UNPUBLISHED_ROUTE = {"domain_names": ["app.example.com"], "forward_host": "100.64.0.10", "forward_port": 8099}
 # Said with its name away from the name's own page.
@@ -25,7 +30,14 @@ SPLIT_SAID = f"db.example.com: {SPLIT_HERE}"
 
 
 def gate(name: str, domain: str, kind: str = "self_hosted") -> dict:
-    return {"connection_ref": CLOUDFLARE, "id": "a1", "name": name, "domain": domain, "type": kind}
+    return {
+        "connection_ref": CLOUDFLARE,
+        "account_id": "0123abcd",
+        "id": "a1",
+        "name": name,
+        "domain": domain,
+        "type": kind,
+    }
 
 
 def open_on(*ports: int) -> dict:
@@ -134,7 +146,19 @@ EXAMPLES = (
         fires=(
             on_estate(
                 {"portainer.container": (APP, {**SHOP, "state": "exited"})},
-                raises=("shop.example.com: Leads to shop on edge-1, which is stopped",),
+                raises=(
+                    Raised(
+                        STOPPED,
+                        presses=("infrastructure.resource.adopt",),
+                        steps=(Do("Adopt shop, then start it.", label="Start container"),),
+                    ),
+                ),
+            ),
+            # One HQ watches is started.
+            on_estate(
+                {"portainer.container": (APP, {**SHOP, "state": "exited"})},
+                ("edge-1-shop", "portainer.container", {**WATCHED, "host": "edge-1", "name": "shop"}),
+                raises=(Raised(STOPPED, presses=("infrastructure.resource.start",)),),
             ),
             on_estate(
                 {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
@@ -146,7 +170,7 @@ EXAMPLES = (
                 (
                     "lab-1-report",
                     "portainer.container",
-                    {"connection_ref": "example-portainer", "host": "lab-1", "name": "report", "serves_ports": [8099]},
+                    {**WATCHED, "host": "lab-1", "name": "report", "serves_ports": [8099]},
                 ),
                 raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
@@ -221,7 +245,7 @@ EXAMPLES = (
             # shop answers too, but a route leads to it.
             on_estate(
                 {
-                    "portainer.container": (APP, SHOP, {**SHOP, "name": "stray", "ports": [9000]}),
+                    "portainer.container": (APP, SHOP, STRAY),
                     "host.perimeter": (open_on(8080, 9000),),
                 },
                 raises=(Raised("stray: Open to the internet on port 9000", severity=Tone.SERIOUS),),
@@ -230,12 +254,56 @@ EXAMPLES = (
             # route: the port answers all the same.
             Example(
                 readings={
-                    "portainer.container": ({**SHOP, "name": "stray", "ports": [9000]},),
+                    "portainer.container": (STRAY,),
                     "host.perimeter": (open_on(9000),),
                     "caddy.route": (),
                 },
                 given=an_edge,
                 raises=(Raised("stray: Open to the internet on port 9000", severity=Tone.SERIOUS),),
+            ),
+            # One whose compose file a repository holds has its port bound there by HQ.
+            Example(
+                readings={
+                    "portainer.container": ({**STRAY, "stack": "stray"},),
+                    "portainer.runtime": (
+                        {
+                            **WATCHED,
+                            "host": "edge-1",
+                            "container": "stray",
+                            "service": "stray",
+                            "port_bindings": [{"container_port": "80/tcp", "host_ip": "", "host_port": "9000"}],
+                        },
+                    ),
+                    "portainer.compose_project": (
+                        {"host": "edge-1", "name": "stray", "config_files": ["/srv/apps/stray/compose.yaml"]},
+                    ),
+                    "github.repository": (
+                        {
+                            "connection_ref": "github",
+                            "repository": "example/alpha",
+                            "url": "https://github.com/example/alpha",
+                            "default_branch": "main",
+                            "compose": ["compose/stray/compose.yaml"],
+                            "updater": UPDATER,
+                        },
+                    ),
+                    "host.perimeter": (open_on(9000),),
+                    "caddy.route": (),
+                },
+                given=an_edge,
+                raises=(
+                    Raised(
+                        "stray: Open to the internet on port 9000",
+                        severity=Tone.SERIOUS,
+                        presses=("container.hardening.apply",),
+                        steps=(
+                            Do(
+                                "If it is meant to be public, put a proxy route in front of it.",
+                                label="Add proxy route",
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
         # The proxy every route enters through is what is in front.

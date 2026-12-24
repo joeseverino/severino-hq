@@ -966,11 +966,10 @@ def repository_for(url: str) -> Repository | None:
 
 
 def last_push(record: Any) -> datetime | None:
-    """When a record's repository last moved: GitHub's reading of it where the
-    App reads it, else the public read a refresh stored as its ``last_push_at``."""
+    """When a record's repository last moved; None where the App does not read it."""
 
     repository = repository_for(record.repository_url)
-    return (moment(repository.pushed_at) if repository is not None else None) or record.last_push_at
+    return repository.pushed_at if repository is not None else None
 
 
 def build_of(image: str) -> dict[str, Any] | None:

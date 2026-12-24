@@ -6,20 +6,14 @@ shape; adapters only parse input and render output.
 """
 
 import logging
-import secrets
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass, fields, replace
-from datetime import datetime
-from functools import partial
-from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, Value, When
 
-from hq.domains.content.content_sync import ContentSyncError, sync_content_index
-from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import PROJECT_CATEGORY_CHOICES, Project
 from hq.platform.application.answer_fields import (
     LinkedContent,
@@ -29,28 +23,21 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.approval_subjects import Change
 from hq.platform.application.checks import Need, Standing
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.dependency_updates import Updater, last_run, updated_by
-from hq.platform.application.domains import by_repository, records_of
-from hq.platform.application.freshness import READ_AGAIN
+from hq.platform.application.domains import by_repository
 from hq.platform.application.github_public import repository_key
-from hq.platform.application.labels import prose
-from hq.platform.application.outbound_work import OutboundWork
-from hq.platform.application.projection import addressable, iso, listing, projection_scope
+from hq.platform.application.projection import addressable, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
-from hq.platform.application.records.commands import acts_on
 from hq.platform.application.records.fields import Notes, OneOf, PublishedUrl, Slug
-from hq.platform.application.records.links import linked
+from hq.platform.application.records.links import newest_expenses, slugs
 from hq.platform.application.records.saves import held, linked_saver, row
-from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
-from hq.platform.application.ui import counted
-from hq.platform.core.audit import record_operation
+from hq.platform.application.sensitivity import safe_doc_ids
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
-lazy from hq.platform.application import capabilities
-lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
@@ -112,10 +99,6 @@ def built_from(plugin_id: str) -> EntityLink | None:
     return entity_link("project", project.slug, label=project.name) if project else None
 
 
-GitHubFetcher = Callable[..., datetime | None]
-ContentSync = Callable[[], dict[str, Any]]
-
-
 @dataclass(frozen=True, slots=True)
 class ProjectCommand:
     name: ProjectName
@@ -131,7 +114,7 @@ class ProjectCommand:
     notes: Notes = ""
 
 
-def serialize_project(project: Project, *, relationships: bool = False) -> dict[str, Any]:
+def _row(project: Project) -> ProjectRow:
     fields = row(
         project,
         ProjectRow,
@@ -141,10 +124,22 @@ def serialize_project(project: Project, *, relationships: bool = False) -> dict[
     )
     if repository_key(project.repository_url):
         fields["updates"] = _updates(project)
-    return linked(fields, project, relationships=relationships, assets=project.assets)
+    return fields
 
 
-def _updates(project: Project) -> dict[str, Any]:
+def serialize_project(project: Project) -> ProjectRecord:
+    return {
+        **_row(project),
+        "relationships": {
+            "assets": slugs(project.assets),
+            "documentation": safe_doc_ids(project.documentation_records),
+            "content": slugs(project.content_items),
+            "expense_ids": newest_expenses(project.expenses),
+        },
+    }
+
+
+def _updates(project: Project) -> Updates:
     """What HQ's update run has open in the repository, and when it last ran.
 
     A count the reading does not hold is None: a repository the App does not
@@ -155,7 +150,7 @@ def _updates(project: Project) -> dict[str, Any]:
     run = last_run(project.repository_url)
     updater = updated_by(project.dependency_updates, repository)
     return {
-        "updated_by": updater.value if updater is not None else None,
+        "updated_by": updater,
         "open_pulls": len(repository.update_pulls) if repository is not None else None,
         "oldest_pull_days": repository.oldest_update_days if repository is not None else None,
         "unmatched_alerts": (
@@ -163,190 +158,27 @@ def _updates(project: Project) -> dict[str, Any]:
             if repository is not None and repository.dependabot_alerts is not None
             else None
         ),
-        "last_run": run.as_record() if run is not None else None,
+        "last_run": row(run, UpdateRun) if run is not None else None,
     }
 
 
-def list_projects(*, limit: int = 50) -> dict[str, Any]:
+def list_projects(*, limit: int = 50) -> ResourceCollection:
     # Archived projects rank last, which every declared sort orders by first.
     rows = Project.objects.annotate(
         archive_rank=Case(When(status=Project.Status.ARCHIVED, then=Value(1)), default=Value(0))
     )
     # Every item reads the same stored GitHub reading.
     with projection_scope():
-        return listing(rows, serialize_project, limit=limit)
+        return listing(rows, _row, limit=limit)
 
 
-def get_project(slug: str) -> dict[str, Any]:
+def get_project(slug: str) -> ProjectRecord:
     return addressable(Project, serialize_project, slug)
 
 
-def refresh_project(
-    slug: str,
-    *,
-    principal: Principal,
-    github_fetcher: GitHubFetcher = fetch_last_push,
-    content_sync: ContentSync = sync_content_index,
-) -> dict[str, Any]:
-    """Refresh external project metadata through injected integration gateways.
-
-    A repository the GitHub App reads is refreshed by asking the controller to
-    read that connection now; one it does not read falls back to the anonymous
-    public read of when it was last pushed.
-    """
-
-    try:
-        project = Project.objects.get(slug=slug)
-    except Project.DoesNotExist as exc:
-        raise RecordNotFound("That project was not found.") from exc
-
-    result: dict[str, Any] = {"ok": True, "content": None, "github": None, "github_app": None}
-    if slug == settings.CONTENT_INDEX_PROJECT_SLUG:
-        try:
-            stats = content_sync()
-            record_operation("Project", "Updated the site's content.", obj=project, metadata=stats)
-            result["content"] = {"ok": True, **stats}
-        except ContentSyncError as exc:
-            result["content"] = {"ok": False, "error": str(exc)}
-
-    if not project.repository_url:
-        result["github"] = {"ok": False, "error": "This project has no GitHub repository address."}
-        return result
-
-    app = request_app_read(project.repository_url, principal=principal)
-    if app is not None:
-        result["github_app"] = app
-        if app["ok"]:
-            # The App's reading is where a project's last push is read from, so nothing is copied.
-            result["github"] = {"ok": True, "last_push_at": iso(app.pop("pushed_at")) or None}
-            return result
-
-    try:
-        pushed_at = github_fetcher(project.repository_url)
-    except GitHubMetadataError as exc:
-        result["github"] = {"ok": False, "error": str(exc)}
-        return result
-
-    if pushed_at is None:
-        result["github"] = {"ok": False, "error": "GitHub did not say when this repository was last pushed."}
-        return result
-    result["github"] = _record_push(project, pushed_at)
-    return result
+save_project = linked_saver("projects", serialize_project)
 
 
-def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, Any] | None:
-    """Ask the controller to read the GitHub App connection that reads this repository.
-
-    None when the App does not read it, leaving the anonymous public read the
-    only source. Otherwise the Connections page's Read now, through the same
-    capability, which alone decides whether this principal may wake the
-    controller and whether policy holds the request for a person. The project
-    page's pull requests, checks and workflows follow on the controller's next pass.
-    """
-
-    repository = repository_for(repository_url)
-    if repository is None or not (connection_ref := repository.record.connection_ref):
-        return None
-    # Asked once for each refresh that runs, which its own key already holds
-    # to once, so a key of its own is fresh each time.
-    answer = capabilities.run_capability(
-        READ_NOW_CAPABILITY,
-        {"connection_refs": [connection_ref]},
-        principal=principal,
-        idempotency_key=f"refresh:{secrets.token_urlsafe(18)}",
-    ).answer
-    # One held for approval stands nowhere yet: nothing was asked.
-    if answer.get("ok") and answer.get("standing"):
-        return {
-            "ok": True,
-            "connection_ref": connection_ref,
-            "message": str(answer.get("message") or ""),
-            "pushed_at": repository.pushed_at,
-        }
-    return {
-        "ok": False,
-        "connection_ref": connection_ref,
-        "error": str(answer.get("message") or "The controller was not asked.")
-        if answer.get("ok")
-        else refusal_of(answer).said,
-    }
-
-
-def _record_push(project: Project, pushed_at: datetime) -> dict[str, Any]:
-    """Persist when a repository the App does not read last moved, as the public read said."""
-
-    with transaction.atomic():
-        project = held(project)
-        project.last_push_at = pushed_at
-        project.save(update_fields=["last_push_at"])
-    return {"ok": True, "last_push_at": iso(pushed_at)}
-
-
-REFRESH = "project.refresh"
-
-
-def refresh_summary(result: dict[str, Any]) -> str:
-    """What a refresh did, in a sentence a person reads when it ends."""
-
-    said = []
-    content = result.get("content")
-    if content and content["ok"]:
-        said.append(
-            f"Read {counted(content['total'], 'writeup or page', 'writeups and pages')} from the site "
-            f"({content['created']} new, {content['updated']} changed)."
-        )
-    elif content:
-        said.append(f"The site's list of writeups and pages could not be read: {content['error']}")
-    app, github = result.get("github_app"), result.get("github")
-    if app and app["ok"]:
-        said.append(app["message"])
-    else:
-        if app:
-            said.append(f"GitHub was not read: {app['error']}")
-        if github and github["ok"]:
-            said.append("Read the last push from GitHub.")
-        elif github:
-            said.append(github["error"])
-    return prose(*said)
-
-
-def _refresh(progress: Any, *, subject: str, principal: Principal) -> dict[str, Any]:
-    progress("Reading GitHub.")
-    result = refresh_project(subject, principal=principal)
-    progress(refresh_summary(result), force=True)
-    return result
-
-
-def outbound_work() -> tuple[OutboundWork, ...]:
-    """A refresh waits on GitHub and on the published site, so it is done off
-    the request, one at a time, and says what it did as its last note."""
-
-    return (
-        OutboundWork(
-            REFRESH,
-            "Refresh a project",
-            "Read a project's latest GitHub activity and published pages.",
-            records_of("projects").write,
-            _refresh,
-            target=acts_on(records_of("projects")),
-            verb=READ_AGAIN,
-            execution_notes=(
-                ("Where the GitHub App reads the repository, ask HQ to read that connection now, through Refresh."),
-                (
-                    "For a repository the App does not read, read its last push from GitHub's "
-                    "public API, which needs no credential."
-                ),
-                "Save when it was last pushed to, and record who asked.",
-            ),
-            tools=("github_app",),
-        ),
-    )
-
-
-save_project = linked_saver("projects", partial(serialize_project, relationships=True))
-
-
-DEPENDENCY_UPDATES = "project.dependency_updates.set"
 # The repository check updates rest on: Renovate opens its security fixes from
 # these alerts.
 UPDATES_NEED = "vulnerability-alerts"
@@ -374,8 +206,7 @@ def set_dependency_updates(
     project.dependency_updates = command.dependency_updates
     project.full_clean()
     project.save()
-    # A project serialized with its relationships is its record, as a read of one answers it.
-    return {"ok": True, "project": cast(ProjectRecord, serialize_project(project, relationships=True))}
+    return {"ok": True, "project": serialize_project(project)}
 
 
 NAMES_REPOSITORY = Need(
@@ -383,19 +214,19 @@ NAMES_REPOSITORY = Need(
 )
 
 
-def switched(command: DependencyUpdatesCommand | None, project: Project) -> Change | Refused | None:
-    """The switch as it stands and as it is asked for, which goes on only
-    while the repository passes ``UPDATES_NEED``."""
+def switched(command: DependencyUpdatesCommand | None, project: Project) -> Change | Refused:
+    """The switch as it stands and as it is asked for, the other way as a
+    press is drawn, which goes on only while the repository passes
+    ``UPDATES_NEED``."""
 
-    if command is None:
-        return None
-    if command.dependency_updates and (refused := _updates_refusal(project)):
+    on = not project.dependency_updates if command is None else command.dependency_updates
+    if on and (refused := _updates_refusal(project)):
         return Refused(refused, settles=False)
     return Change(
         kind="projects",
         key=project.slug,
         before={"dependency_updates": project.dependency_updates},
-        after={"dependency_updates": command.dependency_updates},
+        after={"dependency_updates": on},
     )
 
 
@@ -515,7 +346,9 @@ class ProjectRow(TypedDict):
     public_url: PublishedUrl
     last_push_at: Annotated[
         str | None,
-        Describe("When its repository was last pushed to, an ISO 8601 date-time; null until HQ has read it."),
+        Describe(
+            "When its repository was last pushed to, an ISO 8601 date-time; null where the GitHub App does not read it."
+        ),
     ]
     dependency_updates: DependencyUpdates
     deployment_notes: DeploymentNotes

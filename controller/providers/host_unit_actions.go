@@ -22,16 +22,14 @@ func (r *Registry) admitHostUnits() {
 }
 
 // hostUnitActor asks the unit socket for verb on one unit. The next unit
-// reading says where it stands, so a plan only checks the socket is there.
-func (r *Registry) hostUnitActor(verb string) func(context.Context, runtime.HostUnitSpec, struct{}, bool) (Result, error) {
-	return func(ctx context.Context, spec runtime.HostUnitSpec, _ struct{}, apply bool) (Result, error) {
+// reading says where it stands.
+func (r *Registry) hostUnitActor(verb string) func(context.Context, runtime.HostUnitSpec, struct{}) (Result, error) {
+	return func(ctx context.Context, spec runtime.HostUnitSpec, _ struct{}) (Result, error) {
 		if r.Units == nil {
 			return Result{}, &ProviderError{Message: "HQ cannot act on units on this machine: no unit socket is mounted"}
 		}
-		if apply {
-			if err := r.Units.Act(ctx, r.controllerID(), verb, spec.Unit); err != nil {
-				return Result{}, fmt.Errorf("%s %s: %w", verb, spec.Unit, err)
-			}
+		if err := r.Units.Act(ctx, r.controllerID(), verb, spec.Unit); err != nil {
+			return Result{}, fmt.Errorf("%s %s: %w", verb, spec.Unit, err)
 		}
 		said := fmt.Sprintf("Asked systemd to %s %s.", verb, spec.Unit)
 		return result(true, runtime.HostUnitStatus{Unit: spec.Unit}, "Asked", said, said), nil

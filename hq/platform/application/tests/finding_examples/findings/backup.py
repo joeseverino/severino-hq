@@ -4,16 +4,24 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.platform.core.testing import connection
 
+from ....findings.backup import BACKUP_UNIT
 from .. import AT, Example, Examples, ago, on
+from .unit import KIND as UNITS, failed, off
 
 REF = "example-backups"
+LATE = on("Cloudflare R2 backups", "Off-site backup is late")
 
 
 def bucket(
-    uploaded: timedelta | None, *, set_up: timedelta = timedelta(days=30), raises: tuple[str, ...] = ()
+    uploaded: timedelta | None,
+    *,
+    set_up: timedelta = timedelta(days=30),
+    units: tuple[dict, ...] = (),
+    raises: tuple[str, ...] = (),
 ) -> Example:
     """A backup connection first reported ``set_up`` ago, whose bucket's
-    newest archive arrived ``uploaded`` ago, or holds none."""
+    newest archive arrived ``uploaded`` ago, or holds none, on a machine
+    whose ``units`` were read."""
 
     def given() -> None:
         found = connection("r2", REF, manages=True)
@@ -27,14 +35,18 @@ def bucket(
         "uploaded_at": ago(seconds=uploaded.total_seconds()).written() if uploaded else "",
         "copies": 90,
     }
-    return Example(readings={BACKUP_KIND: [record] if uploaded else []}, given=given, raises=raises)
+    held = {UNITS: units} if units else {}
+    return Example(readings={BACKUP_KIND: [record] if uploaded else [], **held}, given=given, raises=raises)
 
 
 EXAMPLES = (
     Examples(
         "offsite-backup-late",
         fires=(
-            bucket(timedelta(days=3), raises=(on("Cloudflare R2 backups", "Off-site backup is late"),)),
+            bucket(timedelta(days=3), raises=(LATE,)),
+            # Its job failed, or nothing starts it: that is the item, and this is said beneath it.
+            bucket(timedelta(days=3), units=(failed(BACKUP_UNIT),), raises=(LATE,)),
+            bucket(timedelta(days=3), units=(off(BACKUP_UNIT),), raises=(LATE,)),
             bucket(None, raises=(on("Cloudflare R2 backups", "No off-site backup yet"),)),
         ),
         # Last night's copy, and a connection set up today whose first copy is still to come.

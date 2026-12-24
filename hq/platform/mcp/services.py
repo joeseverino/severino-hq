@@ -5,6 +5,7 @@ from typing import Annotated, Any, cast
 from pydantic import Field, SkipValidation
 
 from hq.platform.application.access import ANYONE, READS_A_LIST, READS_A_RECORD, RUNS_A_CAPABILITY, holding
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.call_envelope import InstanceName
 from hq.platform.application.capabilities import Performed, run_capability
 from hq.platform.application.connections.reachable import (
@@ -24,7 +25,6 @@ from hq.platform.application.resources import (
     InvalidResourceInput,
     PageNumber,
     ResourceCatalog,
-    ResourceCollection,
     describe_resources as describe_application_resources,
     get_resource as get_application_resource,
     list_resource as list_application_resource,

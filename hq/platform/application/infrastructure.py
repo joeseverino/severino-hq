@@ -1,5 +1,6 @@
 """Infrastructure desired state and policy-gated operation requests."""
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
@@ -61,7 +62,7 @@ lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .page_reads import here
-lazy from .record_needs import EDITED_HERE, declaring
+lazy from .record_needs import EDITED_HERE, declaring, writable
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
 lazy from .run_reads import OperationItem
@@ -457,12 +458,22 @@ def managed(*kinds: str) -> Target[ManagedResource]:
     )
 
 
-def saved(command: ManagedResourceCommand | None, current: ManagedResource | None) -> Change | None:
-    """What saving ``command`` over ``current``, or as a new record, writes;
-    None as a press is drawn, which has no command yet (``CapabilitySpec.change``)."""
+def saved(command: ManagedResourceCommand | None, current: ManagedResource | Mapping[str, Any] | None) -> Change | None:
+    """What saving ``command`` over ``current``, or as a new record, writes; as
+    a press is drawn, what its form writes with nothing on it changed but the
+    connection, where a person may choose one that lets it
+    (``record_needs.writable``). None for a new record of no kind yet."""
 
+    if isinstance(current, Mapping):
+        kind = current.get("kind", "")
+        made = Declaration(kind=kind, spec=writable(kind, current)) if kind in PROVIDERS else None
+        return Change(kind=kind, key="", declares=(made,), again=True) if made else None
     if command is None:
-        return None
+        if current is None:
+            return None
+        spec = writable(current.kind, current.spec)
+        held = Declaration(kind=current.kind, key=current.key, spec=spec, enabled=current.enabled, was=current)
+        return Change(kind=held.kind, key=held.key, declares=(held,), again=True)
     about = command if current is None else current
     return Change(
         kind=about.kind,

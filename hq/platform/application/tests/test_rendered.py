@@ -8,16 +8,19 @@ them. The plugin check crawls the pages an extension reaches the same way
 (``installed_pages``).
 
 Every page it reaches must answer, and each must have one heading, no form inside a form, no id used
-twice, a place for each link that names one, and no em dash or count that disagrees with its noun ("1 resources",
+twice, a place for each link and control that names one, and no em dash or count that disagrees with its noun ("1 resources",
 "account(s)") in what it says. No template asks a record for a name it has not got, which Django
 draws as nothing. No answer, a fragment's included, writes a style: HQ's policy takes one only from
 a sheet of its own origin.
+
+A viewer then opens each address that crawl asked, and each their own pages
+link to: every one answers, if only to refuse them, and every link they are drawn opens.
 """
 
 import logging
 import re
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import is_dataclass
 from html.parser import HTMLParser
 from unittest import mock
@@ -34,6 +37,7 @@ from django.views.generic.base import TemplateResponseMixin
 from hq.platform.api.testing import ContractClient
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core import revisions, seeds
+from hq.platform.core.example_estate.agents import example_viewer
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
@@ -114,6 +118,11 @@ _VOID = frozenset(
 )
 
 
+# The attributes that name other elements of the page by their ids: what a control
+# opens, sends or drives, and what an element is said by. One naming none does nothing.
+_POINTS = ("for", "form", "list", "popovertarget", "commandfor", "aria-controls", "aria-labelledby", "aria-describedby")
+
+
 class _Page(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -122,11 +131,15 @@ class _Page(HTMLParser):
         self.ids: dict[str, int] = {}
         self.h1 = 0
         self.links: list[str] = []
+        # Each id an element names, with the attribute that names it.
+        self.named: dict[str, str] = {}
         self.text: list[str] = []
         self._hidden = 0
         # Open elements, each marked when it is a sideways scroll container.
         self._open: list[tuple[str, bool]] = []
         self.unwrapped_tables = 0
+        # Whether it names the pages it opens from.
+        self.trail = False
         # Each element that writes a style the policy refuses.
         self.styled: list[str] = []
         # Each open template, marked when it is a shadow root. What a shadow
@@ -148,6 +161,7 @@ class _Page(HTMLParser):
             self._templates.append("shadowrootmode" in attrs)
         if any(self._templates):
             return
+        self.trail |= "page-trail" in classes
         if tag == "style":
             self.styled.append("<style>")
         elif "style" in attrs:
@@ -161,6 +175,9 @@ class _Page(HTMLParser):
             self.ids[attrs["id"]] = self.ids.get(attrs["id"], 0) + 1
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
+        # What a closed control opens may be drawn only as it opens.
+        if attrs.get("aria-expanded") != "false":
+            self.named.update((name, f"<{tag} {by}>") for by in _POINTS for name in (attrs.get(by) or "").split())
 
     def handle_endtag(self, tag):
         # A cell's words end with it, so a heading's count never reads as the
@@ -194,16 +211,13 @@ def _draws_records(view) -> bool:
     )
 
 
-def _onward(links, seen: set[str]):
-    """Each page of this site a page links to that the crawl has yet to read, by its path."""
+def _pages_linked(links) -> Iterator[tuple[str, str]]:
+    """Each page of this site ``links`` lead to, as its path and query."""
 
     for href in links:
         parts = urlsplit(href)
-        if parts.scheme or parts.netloc or not parts.path.startswith("/"):
-            continue
-        if parts.query or SKIPPED.search(parts.path) or parts.path in seen:
-            continue
-        yield parts.path
+        if not (parts.scheme or parts.netloc or SKIPPED.search(parts.path)) and parts.path.startswith("/"):
+            yield parts.path, parts.query
 
 
 def _leads_nowhere(href: str, at: str, crawled: Mapping[str, _Page]) -> bool:
@@ -238,10 +252,12 @@ class Crawl:
     page_type = _Page
     secure = False
 
-    def crawl(self, refused: list[str]):
-        routes = set(_page_routes())
+    def crawl(self, refused: list[str], asked: set[str] | None = None):
+        """Each page and its path; what fails is added to ``refused``, and each address read to ``asked``."""
+
+        routes = self.starts()
         queue = deque(sorted(routes))
-        seen: set[str] = set()
+        seen = set[str]() if asked is None else asked
         while queue:
             path = queue.popleft()
             if len(seen) == PAGE_LIMIT:
@@ -270,7 +286,41 @@ class Crawl:
             # as part of that page, not as a page of its own.
             if "<main" in html:
                 yield path, page
-            queue.extend(to for to in _onward(page.links, seen) if self.follows(path, to))
+            queue.extend(
+                to for to, query in _pages_linked(page.links) if not query and to not in seen and self.follows(path, to)
+            )
+
+    def failing(self, addresses: Iterable[str]) -> list[str]:
+        """What fails as the signed-in ``client`` opens ``addresses`` and what
+        its own pages link to: an address that answers with a failure, or a
+        link to a page that does not open."""
+
+        self.client.raise_request_exception = False
+        answers: dict[str, int] = {}
+        linked: dict[str, str] = {}
+        queue = deque(sorted(addresses))
+        while queue:
+            path = queue.popleft()
+            if path in answers:
+                continue
+            response = self.client.get(path, secure=self.secure, follow=True)
+            answers[path] = response.status_code
+            if response.status_code != 200 or "text/html" not in response.get("Content-Type", ""):
+                continue
+            page = self.page_type()
+            page.feed(response.content.decode())
+            onward = {to: path for to, _query in _pages_linked(page.links) if self.follows(path, to)}
+            linked = onward | linked
+            queue.extend(onward)
+        return [
+            *(f"{path}: answered {status}" for path, status in answers.items() if status >= 500),
+            *(f"{at}: links to {to}, which answered {answers[to]}" for to, at in linked.items() if answers[to] != 200),
+        ]
+
+    def starts(self) -> set[str]:
+        """The addresses the crawl begins from."""
+
+        return set(_page_routes())
 
     def follows(self, at: str, to: str) -> bool:
         """Whether the crawl goes on from the page at ``at`` to the one it links at ``to``."""
@@ -284,12 +334,15 @@ class Crawl:
 class RenderedPageTests(Crawl, SignedInTestCase):
     # The failure is the list of what the pages got wrong, said whole.
     maxDiff = None
+    # The data set its pages are drawn over, or none.
+    seed = "showcase"
 
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        with throwaway_media():
-            seeds.plant("showcase", cls.user)
+        if cls.seed:
+            with throwaway_media():
+                seeds.plant(cls.seed, cls.user)
 
     def expects(self, route) -> bool:
         """Whether the crawl must reach ``route``: a page of a record kind, or its list, is never listed here."""
@@ -304,7 +357,8 @@ class RenderedPageTests(Crawl, SignedInTestCase):
         self.enterContext(mock.patch.multiple(lookups, handlers=[_NotThere(missing)], propagate=False))
         self.addCleanup(lookups.setLevel, lookups.level)
         lookups.setLevel(logging.DEBUG)
-        for path, page in self.crawl(problems):
+        asked: set[str] = set()
+        for path, page in self.crawl(problems, asked):
             crawled[path] = page
             text = " ".join(" ".join(page.text).split())
             if page.h1 != 1:
@@ -318,6 +372,11 @@ class RenderedPageTests(Crawl, SignedInTestCase):
             doubled = sorted(name for name, count in page.ids.items() if count > 1)
             if doubled:
                 problems.append(f"{path}: ids used twice: {', '.join(doubled[:5])}")
+            problems.extend(
+                f"{path}: {by} names {name}, which that page does not have"
+                for name, by in page.named.items()
+                if name not in page.ids
+            )
             if "\u2014" in text:
                 at = text.index("\u2014")
                 problems.append(f"{path}: em dash in {text[max(at - 30, 0) : at + 30]!r}")
@@ -337,7 +396,21 @@ class RenderedPageTests(Crawl, SignedInTestCase):
         )
         reached = {resolve(path).view_name for path in crawled}
         self.assertEqual({route.name for route in routed() if self.expects(route)} - reached, set())
+        if self.seed:
+            self.client.force_login(example_viewer())
+            problems.extend(f"as a viewer, {each}" for each in self.failing(asked))
         self.assertEqual([*problems, *sorted(missing)], [])
+
+
+class EmptyPageTests(RenderedPageTests):
+    """The same pages before HQ holds anything, as a new install shows them."""
+
+    seed = ""
+
+    def expects(self, route):
+        """A page of one record is reached through a record, and there is none."""
+
+        return "<" not in route.path and super().expects(route)
 
 
 def _declares_no_get(route) -> bool:

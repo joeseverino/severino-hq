@@ -377,13 +377,9 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
 
 
 def _ports(ports: tuple[tuple[str, str], ...]) -> Cell:
-    """A grant's ports, each held to its name where it has one."""
+    """A grant's ports, each before its name where it has one."""
 
-    return Cell(
-        parts=Listed(
-            *(Cell(Code(ip), readout=True, after=f"\N{NO-BREAK SPACE}{name}" if name else "") for ip, name in ports)
-        )
-    )
+    return Cell(parts=Listed(*(Cell(Code(ip), readout=True, after=f" {name}" if name else "") for ip, name in ports)))
 
 
 def _checks(action: str) -> Cell:
@@ -463,13 +459,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
             only = PageAction.of(Press(here.capability, given={"hosts": hosts}, variant=HERE))
             return (only,) if only is not None else ()
-        # A playbook a run is in the way of stands refused, its reason in its own panel.
-        entries = tuple(
-            (here, PageAction(here.title, "", refusal=here.in_way.sentence) if here.in_way else None)
-            for here in self.playbooks_here
-        )
-        held = Piece(Partial.RUN_PLAYBOOK, {"playbook_entries": entries}, words=RUN_HERE)
-        dialog = PageDialog("run-playbook", RUN_HERE, (held,))
+        listed = Piece(Partial.RUN_PLAYBOOK, {"playbooks": self.playbooks_here}, words=RUN_HERE)
+        dialog = PageDialog("run-playbook", RUN_HERE, (listed,))
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)
 
     @cached_property

@@ -6,8 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/clock"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"maps"
 	"os"
@@ -15,6 +13,10 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
@@ -509,7 +511,11 @@ func (d *Deployer) still(ctx context.Context) ([]string, error) {
 	}
 	var held []string
 	for _, name := range shipped {
-		if (strings.HasSuffix(name, ".timer") || strings.HasSuffix(name, ".path")) && d.active(ctx, name) {
+		if !strings.HasSuffix(name, ".timer") && !strings.HasSuffix(name, ".path") {
+			continue
+		}
+		state, unread := d.unit(ctx, name)
+		if err = errors.Join(err, unread); state.up() {
 			held = append(held, name)
 		}
 	}
@@ -519,21 +525,32 @@ func (d *Deployer) still(ctx context.Context) ([]string, error) {
 	return held, err
 }
 
-// hold stills the host and waits for the runs under way. It takes the deploy lock first and returns what it
-// stopped, with the lock's release.
+// hold stills the host and waits for the runs under way. It takes the deploy
+// lock first and returns what it stopped, whether or not it fails, with the
+// lock's release.
 func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
-	release, err := Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
+	release, err := flock.Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	held, err := d.still(ctx)
 	if err != nil {
 		release()
-		return nil, nil, err
+		return held, nil, err
 	}
 	deadline := time.Now().Add(d.Drain)
 	for time.Now().Before(deadline) {
-		if !d.active(ctx, ControllerUnit) && !d.active(ctx, GlanceUnit) && !d.active(ctx, SecretsUnit) {
+		under := false
+		for _, unit := range []string{ControllerUnit, GlanceUnit, SecretsUnit} {
+			// Each is a oneshot, activating for as long as it runs (systemd.service(5)).
+			state, err := d.unit(ctx, unit)
+			if err != nil {
+				release()
+				return held, nil, err
+			}
+			under = under || state.up() || state.ActiveState == "activating"
+		}
+		if !under {
 			return held, release, nil
 		}
 		if err := clock.Sleep(ctx, d.Poll); err != nil {

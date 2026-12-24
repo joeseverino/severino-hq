@@ -40,7 +40,6 @@ from tools.perf.targets import (
     Scratch,
     clean_env,
     run,
-    set_refused,
 )
 from tools.task import ESTATE, PageRefused, RefError, estate_name, trusted_mise, usage, worktree
 lazy from hq.platform.core import seeds
@@ -57,8 +56,6 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "var" / "perf"
 # How a run's closing line names the file it kept, the one way a caller learns which run that is.
 KEPT = re.compile(r"; kept in (var/perf/\S+\.json)$")
-# Set when a run starts again host alone, to the refusal that made it.
-ALONE_BECAUSE = "PERF_HOST_ALONE_BECAUSE"
 # What perf says of a page asked that the base answers 404 and this tree serves.
 NOT_AT_BASE = "not at the base, so measured only in the tree that asked"
 
@@ -85,15 +82,14 @@ class Plan:
 
     @property
     def target(self) -> str:
-        """What is served: a composed image's memory and cold start are not the host image's, so a
-        kept report of one never stands in for the other."""
+        """What is served, as the run's file and its closing line name it."""
 
         if not self.image:
             return "dev:scratch"
         return "image:composed" if self.extensions else "image"
 
     def key(self) -> dict[str, Any]:
-        """What a kept report must have been asked to stand in for a measurement under this plan."""
+        """What was asked, as the run and each side's report keep it."""
 
         return {
             "target": self.target,
@@ -104,25 +100,12 @@ class Plan:
             "extensions": self.extensions,
             "browser_waits_for": SETTLED,
             "memory": IMAGE_MEMORY if self.image else SCRATCH_MEMORY,
-            # Memory and cold start are the machine's: a report kept on another stands in for nothing.
             "machine": platform.node(),
         }
 
 
 class Unservable(Exception):
     """A page or data set asked for that perf cannot serve."""
-
-
-class SetRefused(Exception):
-    """A tree whose HQ serves the host alone cannot load the extension set."""
-
-
-def alone_because() -> str:
-    """Why this run measures the host alone, or nothing when it composes the extension set."""
-
-    if because := os.environ.get(ALONE_BECAUSE):
-        return because
-    return "--host-alone asked for it" if usage().switch("host_alone") else ""
 
 
 def seed_of(asked: str) -> str:
@@ -168,11 +151,11 @@ def served(names: tuple[str, ...], every: list[str]) -> list[str]:
 
 def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
     """Django set up with the pages the servers measured will compose, why the host is measured
-    alone, as ``alone_because``, and the set the ``base`` commit's server composes, with the commits
-    it composes. A base that can load no extension this tree composes has the host measured alone on
-    both sides, so the extensions' cost is never counted as the change's."""
+    alone (nothing where the set is composed), and the set the ``base`` commit's server composes,
+    with the commits it composes. A base that can load no extension this tree composes has the host
+    measured alone on both sides, so the extensions' cost is never counted as the change's."""
 
-    alone = alone_because()
+    alone = "--host-alone asked for it" if usage().switch("host_alone") else ""
     base_set: dict[str, str] = {}
     base_at = ""
     if base and not alone and os.environ.get("SEVERINO_HQ_PLUGINS"):
@@ -217,14 +200,6 @@ def plan(base: str | None = None) -> Plan:
         base_set=base_set,
         loaded={"here": here_at, "base": base_at if base_set else ""},
     )
-
-
-def commit_of(tree: Path, ref: str = "HEAD") -> str:
-    """The commit, short, and for a checkout holding changes past it, marked so."""
-
-    sha = run(["git", "-C", str(tree), "rev-parse", "--short=12", ref]).strip()
-    changed = ref == "HEAD" and run(["git", "-C", str(tree), "status", "--porcelain"]).strip()
-    return f"{sha}-changed" if changed else sha
 
 
 @contextmanager
@@ -425,14 +400,8 @@ def serve(
         )
         with recorder.timed("start"):
             target.__enter__()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - whatever stops one side's start is recorded, and the other goes on
         recorder.fail("start", error)
-        # Whatever stopped the start, a scratch boot or a composed image's build, a tree whose HQ
-        # serves the host alone but cannot load the set is measured alone on both sides, so the
-        # extensions' cost is never counted as the change's.
-        refused = None if asked.alone else set_refused(tree, trusted=not here, named=named)
-        if refused:
-            raise SetRefused(f"{commit} cannot load the extension set: {refused}") from error
         return None
     server = Live(recorder, target)
     stack.callback(server.stop)
@@ -506,8 +475,6 @@ def closing(kept: runs.Run, here: runs.Report, base: runs.Report | None) -> str:
     said += f" ({here['target']}, {kept.doc['plan']['seed']})"
     if kept.doc.get("alone"):
         said += f", the host measured alone{' on both sides' if base else ''} because {kept.doc['alone'].rstrip('.')}"
-    if reused := kept_from(kept.doc):
-        said += f", {reused}"
     if base:
         said += f": {verdict(here)};"
         if absent := [estate_name(entry["page"]) for entry in base["pages"] if entry.get("absent")]:
@@ -523,35 +490,7 @@ def stop(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
 
 
-def kept_from(doc: dict[str, Any]) -> str | None:
-    """Which run the base's numbers but its server time are kept from, and both sides' loads, or
-    None when this run measured them."""
-
-    if not (reused := doc.get("base_reused_from")):
-        return None
-    said = f"the base's browser, memory and cold start kept from run {reused}, at load {doc['base']['load']}"
-    here = (doc.get("here") or {}).get("load")
-    return said + (f" beside this run's {here}" if here is not None else ", this run's unmeasured")
-
-
-def kept_base(commit: str, asked: Plan, kept: runs.Run) -> bool:
-    """Whether the base's numbers but its server time come from a complete report of these pages
-    kept under the same plan and a load alike the load now, taken into this run's base."""
-
-    now = runs.load()
-    if not (found := runs.saved(OUT, commit, asked.key(), now)):
-        print(f"Base {commit}: no complete run of it kept under this plan within load {runs.LOAD_BOUND} of {now}")
-        return False
-    source, report = found
-    said = f"Base {commit}: its browser, memory and cold start from run {source}, at load {report['load']}"
-    print(f"{said} (--fresh measures them)")
-    runs.stand_in(kept.doc["base"], report)
-    kept.doc["base_reused_from"] = source
-    kept.save()
-    return True
-
-
-def measure_run(base_commit: str | None, here_commit: str, asked: Plan, kept: runs.Run, *, fresh: bool) -> None:
+def measure_run(base_commit: str | None, here_commit: str, asked: Plan, kept: runs.Run) -> None:
     """Both servers started, their server time asked of both in turn, then each side's other
     numbers; every server stopped and the base's worktree gone however the block ends."""
 
@@ -574,15 +513,9 @@ def measure_run(base_commit: str | None, here_commit: str, asked: Plan, kept: ru
         # history the other lacks.
         if serving:
             measure_server(serving, asked)
-        # Whether a kept base stands in is decided under the load here's numbers are measured
-        # under next, after the builds and boots, which load the machine more than measuring does.
-        measuring = set(serving)
-        if base_commit and not fresh and kept_base(base_commit[:12], asked, kept):
-            measuring.discard("base")
         # One server at a time, so the other's work is not in its numbers.
-        for side, server in serving.items():
-            if side in measuring:
-                measure_costs(server, asked)
+        for server in serving.values():
+            measure_costs(server, asked)
             server.stop()
     for side in live:
         kept.doc[side]["finished_at"] = runs.now()
@@ -605,19 +538,10 @@ def main() -> int:
     except Unservable as error:
         print(f"perf: {error}", file=sys.stderr)
         return 2
-    here_commit = commit_of(ROOT)
+    here_commit = task.commit_named()
     stem = runs.name(here_commit, base_commit and base_commit[:12], asked.target, datetime.now(UTC))
     kept = runs.Run.start(OUT, stem, target=asked.target, plan=asked.key(), alone=asked.alone or None)
-    try:
-        measure_run(base_commit, here_commit, asked, kept, fresh=usage().switch("fresh"))
-    except SetRefused as refused:
-        kept.doc["refused"] = str(refused)
-        kept.save()
-        print(f"{refused}; measuring the host alone on both sides instead", flush=True)
-        # The page list comes from this process's Django, composed with the set, so the run starts again.
-        os.execve(
-            sys.executable, [sys.executable, "-m", "tools.perf.report"], os.environ | {ALONE_BECAUSE: str(refused)}
-        )
+    measure_run(base_commit, here_commit, asked, kept)
     here, base = kept.doc["here"], kept.doc.get("base")
     rendered = table.render(here, base)
     every_page = kept.path.with_suffix(".table")

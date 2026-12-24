@@ -63,7 +63,8 @@ class QueueTests(TestCase):
 
     def test_a_failed_automatic_renewal_is_tried_again_only_the_next_day(self):
         self.served(days=29)
-        now = timezone.now()
+        # An hour on is another day in UTC, and the same day by HQ's own clock.
+        now = timezone.now().replace(hour=23, minute=30)
         for later, queued in ((timedelta(), 1), (timedelta(hours=1), 1), (timedelta(days=1), 2)):
             with self.subTest(later=later), frozen(now + later):
                 schedule_automatic_operations("example-controller")

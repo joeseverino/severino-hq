@@ -36,6 +36,7 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     ReadRequest,
 )
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
@@ -71,13 +72,13 @@ from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability
 from .tone import Tone, Toned
-lazy from . import derived_inputs, outbound_work, release_snapshots
+lazy from . import derived_inputs, outbound_work, reading_due, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
 lazy from .inbound_events import SILENT_AFTER as CHANNEL_SILENT_AFTER, covers, falls_silent
 lazy from .page_reads import here
-lazy from .sweep_verdict import oldest_sweep, sweep_due
+lazy from .sweep_verdict import asked as rows_asked, oldest_sweep, sweep_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
 # the command loads no registry.
@@ -224,10 +225,6 @@ class WorkerStanding:
     seen_at: datetime | None
     silent: bool
     known: bool = False
-    # Seen by its heartbeat, which only its own calls to HQ write, rather than
-    # by readings alone. A database copied from elsewhere carries both, and
-    # its heartbeat goes silent on its own.
-    here: bool = False
     named: Sentence = worded(CONTROLLER_NAMED)
     # What never heard from means of it.
     unheard: WorkerState = WorkerState.NOT_CONFIGURED
@@ -236,20 +233,20 @@ class WorkerStanding:
 
     @classmethod
     def heard(
-        cls, seen_at: datetime | None, silent_after: timedelta, *, holding: bool = False, here: bool = True, **said: Any
+        cls, seen_at: datetime | None, silent_after: timedelta, *, holding: bool = False, **said: Any
     ) -> WorkerStanding:
         """A worker last seen at ``seen_at``, silent once ``silent_after``
         passes with no arrival unless it is ``holding`` work it took. One never
-        seen is never silent, and never here."""
+        seen is never silent."""
 
         silent = seen_at is not None and not holding and reached(seen_at + silent_after)
-        return cls(seen_at=seen_at, silent=silent, known=seen_at is not None, here=here and seen_at is not None, **said)
+        return cls(seen_at=seen_at, silent=silent, known=seen_at is not None, **said)
 
     @classmethod
     def beat(cls, heard: readings.Heard, **said: Any) -> WorkerStanding:
         """A worker by its heartbeat, judged by its own window (``silent_after``)."""
 
-        return cls(seen_at=heard.at, silent=heard.overdue, known=True, here=True, **said)
+        return cls(seen_at=heard.at, silent=heard.overdue, known=True, **said)
 
     @property
     def heartbeat(self) -> Freshness:
@@ -266,11 +263,9 @@ class WorkerStanding:
     @property
     def takes_reads(self) -> bool:
         """Whether a read asked for now will be read: a controller reaches
-        this HQ, and has lately. Readings alone never say so, since a copy of
-        another host's database holds them with no controller to drain its
-        requests."""
+        this HQ, and has lately."""
 
-        return self.here and not self.silent
+        return self.known and not self.silent
 
     @property
     def absent(self) -> bool:
@@ -278,7 +273,7 @@ class WorkerStanding:
         asked without wording how late it is, so it holds until it next
         changes and never only until the wording does."""
 
-        return not self.known or not self.takes_reads
+        return not self.takes_reads
 
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
@@ -292,7 +287,7 @@ class WorkerStanding:
         if not self.absent:
             return worded("")
         named = self.named
-        if self.seen_at is None or not self.here:
+        if self.seen_at is None:
             if not doing:
                 return worded(say(t"Starts when a {named} reports; none ever has."))
             return worded(say(t"Cannot {doing}: no {named} reports to this HQ."))
@@ -304,15 +299,13 @@ class WorkerStanding:
 
 
 def controller_standing() -> WorkerStanding:
-    """The controller's last arrival: its heartbeat, else the newest read it
-    reported, answered or failed, since only a controller writes one (a
-    database copied from another host has readings and no heartbeat here).
-    Never seen is unknown, not silent: an installation with no controller has
+    """The controller's last arrival, by the heartbeat only its own calls write:
+    HQ takes readings too, so none of those says a controller has run. Never
+    seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    if (beat := heard(_CONTROLLER)) is not None:
-        return WorkerStanding.beat(beat)
-    return WorkerStanding.heard(newest_reading(), CONTROLLER_SILENT_AFTER, here=False)
+    beat = heard(_CONTROLLER)
+    return WorkerStanding(seen_at=None, silent=False) if beat is None else WorkerStanding.beat(beat)
 
 
 def heard(name: str) -> readings.Heard | None:
@@ -348,10 +341,15 @@ AUTOMATION_FLOOR = unit_timers.span("severino-hq-automation.timer", "OnUnitInact
 # A worker that arrives arrives at least once per floor; the second floor
 # allows for one that started late. One holding a run renews its lease instead.
 AUTOMATION_SILENT_AFTER = 2 * AUTOMATION_FLOOR
-# The work only HQ's playbook workers claim, each with a page of its own: a
-# playbook's runs and the tries of its logins, and the source's scans. The
-# controller takes the rest.
-AUTOMATION_WORK = (OperationRequest.Action.SCAN, OperationRequest.Action.TRY_LOGINS, OperationRequest.Action.RUN)
+# The work only HQ's playbook workers claim, by its record's kind, each with
+# a page of its own: a playbook's runs and the tries of the logins they play
+# as, and the source's scans. The controller takes the rest.
+WORKER_WORK = (
+    (OPERATION_KIND, OperationRequest.Action.RUN),
+    (OPERATION_KIND, OperationRequest.Action.TRY_LOGINS),
+    (SOURCE_KIND, OperationRequest.Action.SCAN),
+)
+AUTOMATION_WORK = tuple(action for _kind, action in WORKER_WORK)
 
 
 def _automation(profile: str) -> str:
@@ -438,15 +436,6 @@ def automation_standing(profile: str) -> WorkerStanding:
     )
 
 
-def newest_reading() -> datetime | None:
-    """When a controller last reported a read, whichever controller and
-    whether or not it answered: a failed first read stores no ``observed_at``
-    and is still a report."""
-
-    times = [row.read_at for rows in stored_snapshots().values() for row in rows]
-    return max(times, default=None)
-
-
 def sweep_interval() -> timedelta:
     """How stale a sweep may be before another is worth the calls.
 
@@ -457,9 +446,13 @@ def sweep_interval() -> timedelta:
     nothing and saves the calls.
     """
 
-    active = _seconds("SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS")
-    idle = _seconds("SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS")
-    return timedelta(seconds=active if recently_used() else idle)
+    return quickest_sweep_interval() if recently_used() else slowest_sweep_interval()
+
+
+def quickest_sweep_interval() -> timedelta:
+    """The gap between sweeps while somebody uses HQ."""
+
+    return timedelta(seconds=_seconds("SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS"))
 
 
 def slowest_sweep_interval() -> timedelta:
@@ -570,7 +563,8 @@ def pass_due() -> str:
     no pass here.
     """
 
-    now = timezone.now()
+    now, verdict = timezone.now(), sweep_due()
+    reading_due.TOLD.send_robust(None, asked="pass-due", verdict=verdict)
     # What a controller's claim would take: a playbook's run, work an agent
     # held back, or an apply waiting on a read is no controller's to start.
     if claimable(enabled_controller_actions()).exists():
@@ -579,7 +573,6 @@ def pass_due() -> str:
         return "Work a controller took did not finish in time."
     if schedules():
         return "The controller has work of its own to queue."
-    verdict = sweep_due()
     return str(verdict["reason"]) if verdict["due"] else ""
 
 
@@ -792,6 +785,7 @@ def ask(
             subject=subject if kind else "",
             defaults={"requested_at": now, "traceparent": queued_in()},
         )
+    rows_asked(kinds, now, connection=connection, every=every, subject=subject)
     if panels:
         asked = DashboardRefreshRequest.objects.select_for_update().in_bulk(list(panels), field_name="panel_id")
         for panel_id, said in panels.items():

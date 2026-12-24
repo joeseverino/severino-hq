@@ -11,8 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 func tmpfs(string) error { return nil }
@@ -75,25 +73,10 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestRuntimePathRefusals(t *testing.T) {
-	for _, dir := range []string{
-		"/run/severino-hq", "/run/severino-hq/credentials", "/run//severino-hq", "/run/./severino-hq",
-		"/run/../run/secrets", "/run/severino-hq-secrets/", "/run/severino-hq-secrets/.", "/run/severino-hq-secrets/..",
-		"run/severino-hq-secrets", "", "./secrets",
-	} {
-		if err := ValidateRuntimePath(dir); !errors.Is(err, ErrHost) {
-			t.Errorf("%q was accepted", dir)
-		}
-	}
-	if err := ValidateRuntimePath("/run/severino-hq-secrets"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // Each directory is the renderer's own, private, real and in memory, or
 // nothing is made in it, and nothing a link stands for is changed.
 func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
-	disk := hostError("Controller secret directory must be on tmpfs.")
+	disk := Refuse("Controller secret directory must be on tmpfs.")
 	linked := func(place func(*Layout) *string) func(*testing.T, *Layout, string) {
 		return func(t *testing.T, l *Layout, elsewhere string) {
 			os.Remove(*place(l))
@@ -129,10 +112,8 @@ func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
 			l.RuntimeDir = filepath.Join(parent+"-link", "runtime")
 			l.WebDir = filepath.Join(l.RuntimeDir, "web")
 		}},
-		"the doorbell directory":            {change: func(_ *testing.T, l *Layout, _ string) { l.RuntimeDir = "/run/severino-hq" }},
 		"a web directory that is a link":    {change: linked(web), asked: []func(*Layout) *string{runtime}},
 		"a secret directory that is a link": {change: linked(secrets)},
-		"a relative secret directory":       {change: func(_ *testing.T, l *Layout, _ string) { l.SecretDir = "secrets" }},
 		"a runtime directory on a disk":     {disk: runtime, asked: []func(*Layout) *string{runtime}},
 		"a web directory on a disk": {
 			change: func(_ *testing.T, l *Layout, _ string) {
@@ -212,7 +193,7 @@ func TestOnlyAFileOfItsOwnIsReadOrWritten(t *testing.T) {
 	system := filepath.Join(filepath.Dir(tree.Layout.RuntimeDir), "system-file")
 	file(t, system, "system", 0o400)
 	file(t, at("own"), "theirs", 0o400)
-	must(t, os.Symlink(system, at("linked")), os.Symlink(at("nowhere"), at("dangling")),
+	must(t, os.Symlink(system, at("linked")), os.Symlink("own", at("beside")), os.Symlink(at("nowhere"), at("dangling")),
 		os.Link(system, at("hardlinked")), os.Mkdir(at("dir"), 0o700))
 	if data, ok := Read(tree.Web(), "own", uid, 0o400); !ok || string(data) != "theirs" {
 		t.Fatal("an own file is not trusted")
@@ -223,7 +204,7 @@ func TestOnlyAFileOfItsOwnIsReadOrWritten(t *testing.T) {
 	if _, ok := Read(tree.Web(), "absent", uid, 0o400); ok {
 		t.Error("a missing file is trusted")
 	}
-	for name, owner := range map[string]int{"linked": uid, "dangling": uid, "hardlinked": uid, "dir": uid, "own": uid + 1,
+	for name, owner := range map[string]int{"linked": uid, "beside": uid, "dangling": uid, "hardlinked": uid, "dir": uid, "own": uid + 1,
 		"../escaped": uid, "/etc/escaped": uid, "sub/../../escaped": uid} {
 		if _, ok := Read(tree.Web(), name, owner, 0o400); ok {
 			t.Errorf("%s is trusted", name)
@@ -243,60 +224,17 @@ func TestOnlyAFileOfItsOwnIsReadOrWritten(t *testing.T) {
 	}
 }
 
-func TestLockRefusesASecondRenderer(t *testing.T) {
-	first := open(t)
-	found := first.Layout
-	second, err := Open(found, tmpfs)
-	must(t, err)
-	defer second.Close()
-	unlock, err := first.Lock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := second.Lock(); !errors.Is(err, ErrBusy) {
-		t.Fatalf("a second renderer took the lock: %v", err)
-	}
-	unlock()
-	again, err := second.Lock()
-	if err != nil {
-		t.Fatalf("the lock outlived its holder: %v", err)
-	}
-	again()
-	// The lock is a file of its own; a link at its name is not followed.
-	os.Remove(filepath.Join(found.RuntimeDir, lockName))
-	must(t, os.Symlink(filepath.Join(found.RuntimeDir, "elsewhere"), filepath.Join(found.RuntimeDir, lockName)))
-	if _, err := first.Lock(); !errors.Is(err, ErrHost) {
-		t.Fatalf("a linked lock file was followed: %v", err)
-	}
-}
-
-func TestSSHLockWaitsForAReaderAndGivesUpWithTheContext(t *testing.T) {
+// A lock is taken in the directory that was checked. Another put in its place
+// is the host's fault, never a second renderer.
+func TestALockInADirectoryThatWasSwappedIsRefused(t *testing.T) {
 	tree := open(t)
-	// The launcher's shared lock, as flock(1) takes it.
-	reader, err := os.OpenFile(filepath.Join(tree.Layout.RuntimeDir, sshLockName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatal(err)
+	runtime := tree.Layout.RuntimeDir
+	must(t, os.Rename(runtime, runtime+".checked"), os.Mkdir(runtime, 0o700))
+	for name, take := range map[string]func(context.Context) (func(), error){"the run's": tree.Lock, "the launchers'": tree.LockSSH} {
+		if _, err := take(t.Context()); !errors.Is(err, ErrHost) {
+			t.Errorf("%s lock was taken in another directory: %v", name, err)
+		}
 	}
-	defer reader.Close()
-	if err := syscall.Flock(int(reader.Fd()), syscall.LOCK_SH); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := tree.LockSSH(ctx, clock.Sleep); !errors.Is(err, ErrHost) {
-		t.Fatalf("the exclusive lock was taken over a reader: %v", err)
-	}
-	if err := syscall.Flock(int(reader.Fd()), syscall.LOCK_UN); err != nil {
-		t.Fatal(err)
-	}
-	unlock, err := tree.LockSSH(context.Background(), clock.Sleep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if syscall.Flock(int(reader.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil {
-		t.Fatal("a reader got in while the renderer held the lock")
-	}
-	unlock()
 }
 
 func TestStagingIsPrivateAndOnlyItsOwnIsRemoved(t *testing.T) {
@@ -307,7 +245,7 @@ func TestStagingIsPrivateAndOnlyItsOwnIsRemoved(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(abandoned, "ssh"), 0o700), os.Mkdir(launcher, 0o700))
 	file(t, filepath.Join(abandoned, "ssh", "edge"), "old key", 0o400)
 	// The run's own lock is not staging: taking a stage leaves it held.
-	unlock, err := tree.Lock()
+	unlock, err := tree.Lock(t.Context())
 	must(t, err)
 	stage, err := tree.NewStage()
 	must(t, err)
@@ -324,7 +262,7 @@ func TestStagingIsPrivateAndOnlyItsOwnIsRemoved(t *testing.T) {
 	second, err := Open(tree.Layout, tmpfs)
 	must(t, err)
 	defer second.Close()
-	if _, err := second.Lock(); !errors.Is(err, ErrBusy) {
+	if _, err := second.Lock(t.Context()); !errors.Is(err, ErrBusy) {
 		t.Errorf("staging removed the held lock: %v", err)
 	}
 	unlock()

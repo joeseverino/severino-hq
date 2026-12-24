@@ -17,7 +17,6 @@ from django.db import transaction
 from pydantic import Field
 lazy from django.core.exceptions import ValidationError
 lazy from django.utils import timezone
-lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
@@ -28,7 +27,6 @@ from hq.domains.control_plane.providers import (
     registry_label,
     reported_asks,
 )
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
 from .answer_fields import CallMessage
 from .approval_subjects import Change
@@ -37,15 +35,10 @@ from .command_fields import Describe, Names, stored_in
 from .command_target import Addressed
 from .conditions import READY, stamped
 from .inventory import live_spec, record_identity, record_token, service_hostnames
-from .labels import prose
 from .record_errors import PolicyError, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
-from .tone import Tone
-lazy from .connections.catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
-lazy from .connections.contracts import ConnectionAbility, ConnectionInstance
 lazy from .connections.rows import offered_rows
-lazy from .connections.setup import MANAGES_FIELD
 lazy from .entity_links import record_name
 lazy from .facts import every_snapshot
 lazy from .infrastructure import (
@@ -79,17 +72,12 @@ ONLY_READS: Final = (
 class WriteGap:
     """Why HQ cannot make a change through a declaration's connection, and where that is fixed.
 
-    Every page that would offer the change offers this instead, and every
-    write path refuses with its ``refusal``, so the two cannot disagree.
+    Every press of the change is drawn refused with it, and every write path
+    refuses with its ``refusal``, so the two cannot disagree.
     """
 
-    # Whole sentences: what is missing, then what a change needs beside it.
-    reason: str
-    # What is missing, in words HQ wrote alone, for a refusal to carry: the
-    # reason names a connection and permissions, which a refusal may not.
+    # What is missing, in words that name no connection.
     refusal: Sentence
-    # The same in a few words, for a row: "Needs manages: 1 and Zone Write".
-    needs: str
     # The Connections page, at how to set the connection up to make changes.
     setup_url: str
 
@@ -139,31 +127,13 @@ class _Management:
 
         providers = PROVIDERS[kind].connection_providers
         found = [
-            (provider, ref, flag)
+            provider
             for provider, rows in self._by_provider.items()
-            for ref, flag in rows
+            for ref, _ in rows
             if (ref == connection_ref if connection_ref else provider in providers)
         ]
-        provider = found[0][0] if found else providers[0]
-        label = CONNECTION_KINDS[provider].label
-        if not found:
-            named = f" named {connection_ref}" if connection_ref else ""
-            said = [f"No {label} connection{named} has reported, so HQ cannot make this change."]
-            needs = [f"a {label} connection"]
-            refusal = worded(NO_CONNECTION)
-        else:
-            reading = get_text_list(sorted(ref for _, ref, flag in found if not flag), "and")
-            unset = f"its 1Password item does not let HQ make changes through it ({MANAGES_FIELD})."
-            said = [f"HQ only reads through {label} connection {reading}: {unset}"]
-            needs = [f"{MANAGES_FIELD}: 1"]
-            refusal = worded(ONLY_READS)
-        permissions = CONNECTION_KINDS[provider].writes
-        evidence = _write_evidence(kind, provider, permissions, connection_ref)
-        if permissions and evidence not in PROVEN_EVIDENCE:
-            also = ended(f"A change through it also needs {get_text_list([*permissions], 'and')}")
-            said.append(f"{also} {EVIDENCE_DETAILS[evidence]}")
-            needs.extend(permissions)
-        return WriteGap(prose(*said), refusal, f"Needs {get_text_list(needs, 'and')}", setup_url(provider))
+        refusal = worded(ONLY_READS) if found else worded(NO_CONNECTION)
+        return WriteGap(refusal, setup_url(found[0] if found else providers[0]))
 
     def _every_of_kind_manages(self, kind: str) -> bool:
         provider = PROVIDERS.get(kind)
@@ -190,24 +160,6 @@ def observes_only(kind: str, spec, manages=None) -> bool:
         return False
     test = manages or manages_through()
     return not test(kind, str((spec or {}).get("connection_ref", "")))
-
-
-def _write_evidence(kind: str, provider: str, permissions: tuple[str, ...], connection_ref: str) -> str:
-    """What proves the credential holds the permissions a change needs, by the
-    rule the Connections page judges every ability by. A connection reports
-    reach and its ``manages`` flag, never its grants."""
-
-    if not permissions:
-        return "not_applicable"
-    ability = ConnectionAbility(name=kind, label=kind, summary="", grant="scoped", required_scopes=permissions)
-    instance = ConnectionInstance(
-        id=connection_ref or provider,
-        label=connection_ref or provider,
-        kind=provider,
-        status=Tone.NEUTRAL,
-        credential_model=connection_credential(provider),
-    )
-    return grant_evidence(ability, instance)[0]
 
 
 def write_gap(kind: str, spec, manages: _Management | None = None) -> WriteGap | None:

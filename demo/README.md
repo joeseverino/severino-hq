@@ -19,7 +19,7 @@ as HQ; no page is made for the demo alone.
 | Seed | Built with | What it shows |
 | --- | --- | --- |
 | Showcase (default) | the example estate | A small homelab that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. Advanced HQ Posture is on. |
-| Standard | `standard` | The same homelab with Advanced HQ Posture off. |
+| Standard | `standard` | The same homelab with its app updates open, merged and held, and Advanced HQ Posture off. |
 | Empty | `empty` | A fresh install: one signed-in user and nothing else. What someone sees the first time. |
 
 ## The example estate and its crowding
@@ -27,58 +27,24 @@ as HQ; no page is made for the demo alone.
 | Estate | Where | What it is for |
 | --- | --- | --- |
 | The example estate | `hq/platform/core/example_estate/` | The one homelab HQ is shown with: this demo, a dev database (`manage.py seed showcase`, every set named in `hq/platform/core/seeds.py`), the rendered-page and export tests, and the layout gate's realistic pass, which reads every page the navigation reaches. The checks and the demo read the same data. |
-| The crowded estate | `crowd()` in `hq/platform/core/tests/crowding.py`, laid on top of the example estate | Long names, many rows, held requests and long histories, added to the example estate so the layout gate tests layouts at their worst. It lives in the test tree, so the demo never loads it. |
+| The crowded estate | `crowd()` in `hq/platform/core/tests/crowding.py`, laid on top of the example estate | Long names, many rows, held requests, long histories and each state a healthy homelab never stands in, added to the example estate so the layout gate tests layouts at their worst. It lives in the test tree, so the demo never loads it. |
 
 The example estate lives in `hq/`, not here, because `seed` and the suite
 run inside the image, which `demo/` is not copied into. `seed` refuses a
 database that already holds records rather than merging into it.
 
-The example estate holds every state a page can draw, for development and the
-tests: failed scans and runs, held requests, findings. The demo's first glance
-is a healthy homelab, so `first_glance.py` has the estate's owner settle it
-after it is seeded and before a page is saved, through the capabilities and
-controller reports HQ's own pages use. It:
+The example estate is a healthy homelab at rest, and what it leaves to do is
+declared: `LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`
+and the agent's held DNS change, the one request the dashboard opens with. A
+state worth testing and not worth showing belongs in the crowded estate, a
+part's `example`, or the seed whose workflow draws it, never here.
 
-- adopts the commit a later Refresh reads;
-- declines the agent's held requests except its DNS change, and approves the
-  owner's laptop for the assistant that calls from it;
-- lets the worker finish the run it holds and what waits, and runs again each
-  playbook whose newest run did not finish, each run reporting the tasks and
-  taking the time its playbook's runs in the estate do (`ENDS_WELL` in
-  `hq/platform/core/example_estate/automation.py`);
-- adopts the playbook that applies app updates and has the open app update
-  approved, applied and live as a GitHub deployment, each other app's
-  release the set puts out applied, and the privileged thumbnailer's Fix
-  pressed, its pull request merged and applied;
-- runs HQ's own jobs under way or waiting to their end;
-- has the controller's next sweep find the machine restarted, room on its
-  root, the failing service fixed, the laptop's tailnet key renewed, the
-  proxy's unused certificates deleted, the edge certificates renewed, the
-  events Worker deployed again with Tailscale's secret, the App's webhook
-  answered, the failing branch fixed,
-  the deploy that waited on its reviewer live with every check passing, the
-  critical alert a release fixes gone with the update to it, and the alert no
-  release fixes dismissed on GitHub;
-- has the controller's next report find the Cloudflare API token rolled over;
-- hears the host's event reader again, and the host health playbook's next
-  run on the edge, after its failed update job was started again;
-- files the dropped-in receipt against its expense, and writes the handed-down
-  gear as costing nothing;
-- has the controller read what each read still asked for forces (the event
-  reader, heard again, asks for what it may have missed), so no read stands
-  under way.
-
-It dismisses nothing. What is left is left on purpose, declared by the
-estate beside the records that raise it, each by the key its finding's rule
-gives it: a `LEFT_ON_PURPOSE` in each example estate module that seeds such a
-record, gathered in `hq/platform/core/example_estate/__init__.py`; and, in
-`first_glance.py`, the agent's held DNS change, the one request the
-dashboard opens with. A build whose queue holds anything else, or lacks one
-of these, stops, so a finding the estate raises shows in the demo once its
-declaration sits beside its records.
-
-History stays: a failed run is still in Jobs and on its machine. Only the showcase and standard sets
-are settled, and only in the demo build.
+For the showcase, `first_glance.py` adds two changes carried to their end a
+few days ago, through the capabilities and controller reports HQ's own pages
+use: an app update approved, applied and live as a GitHub deployment, and the
+thumbnailer's Fix merged and applied. It then has the controller read what
+each read still asked for forces, so no read stands under way. It dismisses
+nothing, and a build whose queue holds anything but what is left on purpose stops.
 
 Everything in the seeds is `example.*` and private address ranges; tailnet
 addresses are derived from the range HQ declares, never written out.
@@ -158,10 +124,10 @@ so Scalar does not offer GitHub Pages as one.
 - Every address a page links or a script reads is a file in the demo, the
   examples the Design page draws in shadow roots included, and so is every
   address an example's form would send a press to.
-- Next and Prev under a list, filtered or not, open a saved copy, up to the
-  sixth page.
 - Every address with a query a page links opens a saved copy, and so does
-  each one those copies and the command center's answers link.
+  each one those copies and the command center's answers link. Next and
+  Prev under a list do on every saved page, filtered or sorted, up to the
+  sixth.
 - A row's Refresh and the dashboard's say the demo can't read it again,
   never that the request failed or that something was saved. No page outside
   the Design page draws work under way.

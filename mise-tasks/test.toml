@@ -59,10 +59,7 @@ sources = [
   ".github/workflows/ci.yml",
   ".github/actions/toolchain/**/*",
   "tools/lib/**/*",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.pins }}",
 ]
 outputs = []
 run = "gotestsum --format standard-quiet --raw-command -- go -C controller test -json ${CI:+-race -count=1} ./..."
@@ -77,9 +74,7 @@ sources = [
   "worker/**",
   "!worker/node_modules/**",
   "!worker/worker-configuration.d.ts",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
+  "{{ vars.pins }}",
 ]
 outputs = []
 depends = ["setup:worker-tools"]

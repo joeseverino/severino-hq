@@ -214,5 +214,11 @@ func (m *Machine) launch(ctx context.Context, c container, stdout, stderr io.Wri
 func (m *Machine) remove(ctx context.Context, name string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	_ = m.Command(ctx, "docker", "rm", "--force", "--volumes", name).Run()
+	_ = m.Command(ctx, "docker", removal(name)...).Run()
+}
+
+// removal removes containers, there or not, with the anonymous volumes docker
+// made them, which it otherwise leaves on the host for good.
+func removal(names ...string) []string {
+	return append([]string{"rm", "--force", "--volumes"}, names...)
 }

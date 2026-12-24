@@ -38,6 +38,7 @@ from hq.platform.application.page_body import (
     saying,
     shares,
 )
+from hq.platform.application.page_parts import href
 from hq.platform.application.pages import DENIED, PageAction, PageDialog, runs_here
 from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, DataTable, Piece, Region, Said
@@ -61,6 +62,7 @@ from hq.platform.core.templatetags.select_tags import SELECT
 from hq.platform.core.templatetags.switch_tags import CHOICE, SWITCH
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.templatetags.value_tags import data_attributes
+lazy from hq.platform.core.writes import PostedOnce
 
 register = template.Library()
 
@@ -185,7 +187,6 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
                 verb=body.verb,
                 cancel_url=body.cancel,
                 note=body.note,
-                gap=body.gap,
                 method=body.method,
                 fields=body.fields,
                 action=body.action,
@@ -215,13 +216,19 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
 
 
 def _withheld(form: Form, context: Context) -> PageAction | None:
-    """The verb of a form its reader may not send, refused as any press is:
-    what is posted to a page runs what the page's view declares it ``runs``."""
+    """The verb of a form its reader may not send, or whose command would be
+    refused whatever it holds, refused as any press is: what is posted to a
+    page runs what the page's view declares it ``runs``, its ``press``."""
 
-    here = "view" in context and form.method == "post" and not form.action
-    runs = declared_runs(context["view"]) if here else ()
-    barred = runs and not any(runs_here(name) for name, _variant in runs)
-    return PageAction(form.verb, "", refusal=DENIED["body"]) if barred else None
+    if "view" not in context or form.method != "post" or form.action:
+        return None
+    view = context["view"]
+    runs = declared_runs(view)
+    if runs and not any(runs_here(name) for name, _variant in runs):
+        return PageAction(form.verb, "", refusal=DENIED["body"])
+    press = view.press(form.of) if isinstance(view, PostedOnce) else None
+    refused = press.refused if press is not None else None
+    return PageAction(form.verb, "", refusal=refused.said, fix_url=refused.fix_url) if refused is not None else None
 
 
 def _asked(asked: Asked, heading: str, context: Context) -> SafeString:
@@ -235,7 +242,7 @@ def _asked(asked: Asked, heading: str, context: Context) -> SafeString:
     waits = format_html(
         ' data-fragment-load data-fragment-failure="{}" data-fragment-fallback="{}"', asked.failure, opened
     )
-    return safe(region, waits, ">", format_html('<a href="{}">{}</a>', opened, asked.words), "</div>")
+    return safe(region, waits, ">", format_html("<a{}>{}</a>", href(opened), asked.words), "</div>")
 
 
 def _opened(context: Context) -> list[str]:
@@ -259,7 +266,7 @@ def _section(section: Section, context: Context) -> SafeString:
         return {
             "body": _bodies(section, context),
             "aside": safe(said, " " if said and presses else "", presses),
-            "foot": format_html('Every row in the <a href="{}">audit log</a>', whole[0]) if whole else "",
+            "foot": format_html("Every row in the <a{}>audit log</a>", href(whole[0])) if whole else "",
         }
 
     return framed(
@@ -348,12 +355,9 @@ def _filters(bar: Filters, context: Context) -> SafeString:
 
 
 def _way_on(part: Confirm, context: Context) -> SafeString:
-    """The press that does it, or what it needs first, then the way back."""
+    """The press that does it, then the way back."""
 
-    if part.gap:
-        does = Drawing(context).included("partials/_write_gap.html", gap=part.gap)
-    else:
-        does = _presses((part.press,), context, " ")
+    does = _presses((part.press,), context, " ")
     back = button(context, "Cancel", part.cancel, look="ghost") if does else button(context, "Back", part.cancel)
     return safe(does, back)
 

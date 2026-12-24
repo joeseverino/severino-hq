@@ -2,6 +2,8 @@ package hostcore
 
 import (
 	"errors"
+	"os"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -87,4 +89,16 @@ func FuzzReadFilesystems(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The mount this test's own program runs from is not noexec, and one each
+// system mounts so is: a wrong bit would let a worker start on a journal that
+// runs programs.
+func TestAMountThatRunsNoProgramIsToldFromOneThatDoes(t *testing.T) {
+	never := map[string]string{"linux": "/proc", "darwin": "/System/Volumes/VM"}[runtime.GOOS]
+	for path, want := range map[string]bool{os.Args[0]: false, never: true} {
+		if got, err := NoExec(path); err != nil || got != want {
+			t.Errorf("NoExec(%s) = %t, %v", path, got, err)
+		}
+	}
 }

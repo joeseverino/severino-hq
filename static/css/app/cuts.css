@@ -148,6 +148,9 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   padding-block: calc((var(--target-min) - 1.2em) / 2);
 }
 .data-table > tbody > tr > td[data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }
+/* A row's name is a target wide too, however few letters it has: the area opens on the name's first letter and runs past its last, clear of the row's toggle before it. A longer name covers it whole. */
+.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a) { position: relative; }
+.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--target-min); block-size: var(--target-min); }
 /* A box a reader presses or tabs to is a target tall, as a link on a line of its own is (figures.css). */
 .data-table > tbody > tr > [data-kind="identifier"] > :is(a[href], [tabindex]):not(.btn),
 .data-table > tbody > tr > [data-kind="identifier"] > .cell-clamp > :is(a[href], [tabindex]):not(.btn) { line-height: var(--target-min); }

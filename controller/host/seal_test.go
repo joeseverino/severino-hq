@@ -32,7 +32,7 @@ func (l *launch) seeds(t *testing.T) map[string][]byte {
 func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	l := newLaunch(t)
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 	first := l.seeds(t)
 	if len(first) != 1 {
 		t.Fatalf("a first pass made %d seeds", len(first))
@@ -74,7 +74,7 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 	if err := os.Remove(l.controller.SealPublic); err != nil {
 		t.Fatal(err)
 	}
-	l.run(t, Plan)
+	l.run(t, Probe)
 	if !bytes.Equal(public(), key.PublicKey()) {
 		t.Error("a missing public key was not written again")
 	}
@@ -85,13 +85,13 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 
 func TestASecondSeedStopsThePassRatherThanChoosing(t *testing.T) {
 	l := newLaunch(t)
-	l.run(t, Plan)
+	l.run(t, Probe)
 	if err := os.WriteFile(filepath.Join(l.controller.Seal, "00000000.seed"), bytes.Repeat([]byte{1}, sealing.SeedSize), 0o400); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(l.controller.SealPublic)
 
-	if err := l.controller.Run(t.Context(), Plan); err == nil {
+	if err := l.controller.Run(t.Context(), Probe); err == nil {
 		t.Fatal("a pass ran with two seeds to choose between")
 	}
 	if after, _ := os.ReadFile(l.controller.SealPublic); !bytes.Equal(before, after) {

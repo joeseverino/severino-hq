@@ -167,8 +167,6 @@ func payloadOf(payload json.RawMessage) deploymentPayload {
 // write, to make the deployment and post its statuses.
 var githubDeploymentWrite = githubapi.AppPermissions{Deployments: githubapi.AppPermissionsDeploymentsWrite}
 
-// GitHubDeploymentSpec is a github.deployment declaration.
-
 // deploymentStands is each state a deployment is marked at, in words.
 var deploymentStands = map[runtime.GitHubDeploymentState]string{
 	runtime.GitHubDeploymentStateInProgress: "in progress",
@@ -178,12 +176,9 @@ var deploymentStands = map[runtime.GitHubDeploymentState]string{
 
 // githubDeploy makes the run's deployment where none is yet, then posts its
 // declared state unless its newest status says it already.
-func (r *Registry) githubDeploy(ctx context.Context, spec runtime.GitHubDeploymentSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubDeploy(ctx context.Context, spec runtime.GitHubDeploymentSpec, _ Object) (Result, error) {
 	which := short(spec.Sha, 7) + " of " + spec.Repository + " to " + spec.Environment
 	stands := deploymentStands[spec.State]
-	if !apply {
-		return Result{Changed: true, Message: "Would mark the deployment of " + which + " " + stands + "."}, nil
-	}
 	c, err := r.githubConnection("")
 	if err != nil {
 		return Result{}, err

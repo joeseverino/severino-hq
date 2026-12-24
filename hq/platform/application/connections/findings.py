@@ -2,11 +2,14 @@
 
 from hq.domains.control_plane.provider_adapters.contracts import ADDRESS_FAILURE
 
+from ..automation_logins import RULE as LOGIN_REFUSED, refused_there
 from ..entity_links import entity_link
+from ..findings.controller import LOST, lost_with
 from ..findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Follows,
     Level,
     fact_values,
     open_the_path,
@@ -19,26 +22,25 @@ from ..tone import Tone
 from ..ui import agreed, ended
 from . import credential_findings
 from .credential_findings import mint_steps
-from .lifecycle import STATE_FACT, UNREADABLE, Lifecycle
+from .lifecycle import STATE_FACT, Lifecycle
 lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
+
+# The states in which nothing reads through a connection. One that answers
+# while a reading through it fails is that reading's to say.
+_SHUT = (Lifecycle.UNREPORTED, Lifecycle.REVOKED, Lifecycle.UNREACHABLE)
 
 
 def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A connection whose last probe got no answer, or whose credential is refused."""
+    """A connection whose last probe got no answer, whose credential is
+    refused, or that its controller no longer reports."""
 
     found: list[Finding] = []
     for node in estate.nodes():
-        # Said once for its controller, by connections-lost.
-        if node.kind != "connection" or fact_values(node, credential_findings.UNREPORTED):
+        states = fact_values(node, STATE_FACT) if node.kind == "connection" else ()
+        if (state := next((each for each in _SHUT if each in states), None)) is None:
             continue
-        states = set(fact_values(node, STATE_FACT))
-        if not states & UNREADABLE:
-            continue
-        refusal = next((value for key, value in node.facts if key == "credential-refused"), None)
-        refused = refusal is not None
-        # Refused for a playbook's login, which its machine's finding says.
-        if not refused and Lifecycle.UNREACHABLE not in states:
-            continue
+        refusal = next(iter(fact_values(node, "credential-refused")), "")
+        refused = state is Lifecycle.REVOKED
         # A controller's row says what its probe got; a connection no
         # controller reports carries its description there instead.
         error = refusal or (node.detail if node.controller_id else "")
@@ -47,11 +49,9 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 subject=node.id,
                 claim=(
-                    "Credential refused"
-                    if refused
-                    else f"The address is not {_service(node)}'s API"
-                    if failure == ADDRESS_FAILURE
-                    else "Not answering"
+                    f"The address is not {_service(node)}'s API"
+                    if failure == ADDRESS_FAILURE and state is Lifecycle.UNREACHABLE
+                    else str(state.label)
                 ),
                 gist=ended(error)
                 if error
@@ -60,6 +60,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                 else "",
                 evidence=(
                     *((("Error", error),) if error else ()),
+                    *(("Said", words) for words in fact_values(node, "credential-refused-said") if words),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
                     *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
@@ -132,6 +133,7 @@ RULES: tuple[FindingRule, ...] = (
             Do("Open the connection and fix what its error says.", label="Fix connection"),
             "HQ cannot change its credential store or your network.",
         ),
+        follows=(Follows(LOST, lost_with, quiet=True), Follows(LOGIN_REFUSED, refused_there, quiet=True)),
     ),
     FindingRule(
         "unreachable-consumer",
@@ -146,8 +148,5 @@ RULES: tuple[FindingRule, ...] = (
             Do("Make it reachable from the controller's machine.", label="Fix network path"),
             "HQ cannot reach it any other way.",
         ),
-        # Says the same thing with the name of the consumer in it. The generic
-        # rule would otherwise put this in front of an operator twice.
-        subsumes=("reporting-a-fault",),
     ),
 )

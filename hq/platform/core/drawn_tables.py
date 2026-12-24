@@ -10,7 +10,7 @@ from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import get_text_list, slugify
 
-from hq.platform.application.linked import Linked
+from hq.platform.application.column_kinds import column_kind
 from hq.platform.application.printable import format_html
 from hq.platform.application.table_layout import (
     SAYS_NOTHING,
@@ -20,7 +20,7 @@ from hq.platform.application.table_layout import (
     TableFacts,
     lay_out,
 )
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, column_kind
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Row
 from hq.platform.core.drawn_values import (
     SHOWN,
     Drawing,
@@ -299,14 +299,10 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
                 if not ask.refusal
             ),
             *(
-                Moved("below", label, Below(label, (Cell(reason, reason.href if isinstance(reason, Linked) else ""),)))
+                Moved("below", label, Below(label, (Cell(reason),)))
                 for label, reason in ((get_text_list(labels, "and"), reason) for reason, labels in refused.items())
             ),
         ]
-        # A change its connection cannot make says why there too, its needs
-        # in the row (``_write_gap.html``).
-        if row.gap:
-            actions.facts.moved.append(Moved("below", row.gap.needs, Below(row.gap.needs, (Cell(row.gap.reason),))))
         # In line, what its controls say beneath the row is its line's cell's to hold.
         if table.controls_per_row:
             drawn_row.in_line = True
@@ -354,13 +350,13 @@ def _actions(row: Row) -> CellFacts:
 
 def _asks(row: Row) -> str:
     """What the presses ``_row_actions.html`` draws for a row ask of a narrow
-    box (``table_layout.CONTROLS``); a gap's link stands in place of its own."""
+    box (``table_layout.CONTROLS``)."""
 
     icons = len(row.order.presses if row.order else ()) + bool(row.mark)
-    own = 0 if row.gap else bool(row.editor) + len(row.actions) + len(row.asks)
+    own = bool(row.editor) + len(row.actions) + len(row.asks)
     if icons + own + bool(row.put_away) > 2:
         return "crowded"
-    if own or row.gap or row.put_away:
+    if own or row.put_away:
         return "labeled"
     return "icons" if icons else ""
 
@@ -496,7 +492,7 @@ def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:
     """A row's controls as its line ends with them (``_row_actions.html``)."""
 
     row = drawn_row.row
-    said = {"editor": drawn_row.way_in, "actions": row.actions, "mark": row.mark, "order": row.order, "gap": row.gap}
+    said = {"editor": drawn_row.way_in, "actions": row.actions, "mark": row.mark, "order": row.order}
     return drawing.included("partials/_row_actions.html#presses", **said, put_away=row.put_away, asks=row.asks)
 
 

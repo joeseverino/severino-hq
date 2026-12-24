@@ -117,7 +117,7 @@ func (w Web) key() ClientKey {
 }
 
 // copyKey is what holds the client key of a container that runs a release on
-// a copy (a rehearsal's web and plan, a drill): a file, by the host's own
+// a copy (a rehearsal's web, a drill): a file, by the host's own
 // choice for one with no signer, so it never reaches the signer and is told
 // a value it accepts.
 var copyKey = ClientKeyOf(Config{}, "")
@@ -232,7 +232,7 @@ func releasePhase(ctx context.Context, docker func(context.Context, ...string) *
 	name := web.name() + ReleaseSuffix
 	ended := context.WithoutCancel(ctx)
 	// One a killed run left holds the name.
-	_ = docker(ended, "rm", "--force", name).Run()
+	_ = docker(ended, removal(name)...).Run()
 	args := web.ReleaseArgs()
 	fmt.Fprintf(log, "$ docker %s\n", strings.Join(args, " "))
 	started := time.Now()
@@ -261,7 +261,7 @@ func releasePhase(ctx context.Context, docker func(context.Context, ...string) *
 	case <-exited:
 	case <-time.After(grace):
 	}
-	_ = docker(ended, "rm", "--force", name).Run()
+	_ = docker(ended, removal(name)...).Run()
 	select {
 	case <-exited:
 	case <-time.After(StopBound):

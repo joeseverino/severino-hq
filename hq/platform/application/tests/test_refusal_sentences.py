@@ -1,8 +1,11 @@
 """A refusal says what HQ wrote, in the shapes its schema names, and nothing the caller sent or a dependency said."""
 
+from typing import Annotated, TypedDict
+
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from jsonschema import Draft202012Validator
+from pydantic import Field, TypeAdapter, ValidationError as PydanticValidationError
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.docs_index.importer import validate_manifest_data
@@ -11,6 +14,7 @@ from hq.platform.mcp.shapes import REFUSED
 
 from ..capabilities import execute_capability
 from ..certificates import material_for
+from ..command_fields import RequiredText
 from ..input_errors import django_refusal, pydantic_refusal
 from ..record_errors import CertificateError, RecordNotFound
 from ..refusal_codes import Code
@@ -60,6 +64,28 @@ class OwnWordsTests(TestCase):
 
 
 class DetailsTests(SimpleTestCase):
+    def test_a_text_sent_with_nothing_in_it_is_required_and_no_pattern_is_ever_said(self):
+        blank, patterned = r"\S", r"^[a-z]+$"
+        sent = TypeAdapter(
+            TypedDict(
+                "Sent",
+                {
+                    "named": RequiredText,
+                    "reason": Annotated[str, Field(pattern=blank)],
+                    "form": Annotated[str, Field(pattern=patterned)],
+                },
+            )
+        )
+        with self.assertRaises(PydanticValidationError) as refused:
+            sent.validate_python({"named": "", "reason": " ", "form": "9"})
+
+        refusal = pydantic_refusal("example", refused.exception.errors())
+
+        said = {error["loc"][0]: error["msg"] for error in refusal.details}
+        self.assertEqual((said["named"], said["reason"]), ("is required", "is required"))
+        for pattern in (blank, patterned):
+            self.assertNotIn(pattern, f"{refusal.message} {said}")
+
     def test_each_shape_a_refusal_gives_its_details_meets_the_schema(self):
         missing = [{"type": "missing", "loc": ("title",), "msg": "Required"}]
         for shape, details in {

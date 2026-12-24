@@ -5,9 +5,9 @@
 # A quick gate, one `mise run fast` runs when a change affects it, is tagged
 # fast: it reads the files a change touched, or the few its sources name. A
 # gate whose input is the whole tree is untagged, left to this job and
-# `mise run check`. A quick gate's sources are the files it reads, then the dependencies, tool pins
-# and task definitions every gate reads; `!` takes out a path its tool never
-# reads, as the tool's own config says. outputs = [] keeps mise from skipping
+# `mise run check`. A quick gate's sources are the files it reads, then the pins
+# and task definitions every gate reads (mise.toml's vars); `!` takes out a
+# path its tool never reads, as the tool's own config says. outputs = [] keeps mise from skipping
 # it as up to date. tools/tests/test_drift_sources.py holds a drift gate's
 # sources to every file of the checkout its run opens.
 
@@ -19,21 +19,13 @@ vars = { step = "ruff" }
 usage = 'flag "--fix" help="Write the fixes the tool makes instead of checking: fast runs it first"'
 
 ["lint:mypy"]
-description = "mypy type-checks every source module, the browser test package and the SDK's consumer, and holds the seams pyproject.toml names to full annotations"
+description = "mypy type-checks every source module, the browser test package, the SDK's consumer and the example extension, and holds the seams pyproject.toml names to full annotations"
 hide = true
 # Quick though it names the whole tree: mypy's cache (.mypy_cache, which a
 # worktree copies) rechecks only a changed module and those whose imports'
 # interfaces changed.
 tags = ["fast"]
-sources = [
-  "**/*.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
-]
+sources = ["**/*.py", "{{ vars.python }}", "{{ vars.pins }}"]
 outputs = []
 # django-stubs loads the host's settings.
 extends = "django"
@@ -94,12 +86,8 @@ sources = [
   "controller/api/*.openapi.json",
   "tools/lint/package*.json",
   "tools/lint/redocly.yaml",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 depends = ["setup:lint-tools"]
@@ -119,12 +107,8 @@ sources = [
   "hq_sdk/**/*.py",
   "tools/sdk_breaking.py",
   "tools/pipeline/plugin_identity.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 # CI's lint job names the commit its change lands on in CHECK_BASE, and fast its own base in HQ_FAST_BASE.
@@ -148,11 +132,8 @@ sources = [
   "hq_runner/**/*.py",
   "hq_bridge/**/*.py",
   "tools/**/*.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 run = "uv run lint-imports --no-cache"
@@ -161,14 +142,7 @@ run = "uv run lint-imports --no-cache"
 description = "uv.lock matches pyproject.toml"
 hide = true
 tags = ["fast"]
-sources = [
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
-]
+sources = ["{{ vars.python }}", "{{ vars.pins }}"]
 outputs = []
 # uv's own hint, a plain uv lock, is refused under mise.toml's UV_LOCKED.
 run = "uv lock --check || { echo 'lint:lockfile: write the lock with UV_LOCKED=0 uv lock, then commit uv.lock (docs/Development.md).' >&2; exit 1; }"
@@ -182,12 +156,8 @@ sources = [
   "Dockerfile",
   "composition/Dockerfile",
   "tools/pipeline/toolchain_lock.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 # `mise lock --check` fails on whatever a locked install on each of
@@ -202,15 +172,7 @@ run = [
 description = "Every task is valid: its usage spec parses, its dependencies exist, its timeout and globs are well formed"
 hide = true
 tags = ["fast"]
-sources = [
-  "mise-tasks/**",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
-]
+sources = ["mise-tasks/**", "{{ vars.python }}", "{{ vars.pins }}"]
 outputs = []
 run = "mise tasks validate"
 
@@ -223,12 +185,8 @@ sources = [
   ".github/actions/**",
   ".github/arbitre.yaml",
   ".github/zizmor.yml",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 # zizmor runs offline, with no token, at its default persona; a deliberate
@@ -255,12 +213,8 @@ sources = [
   "tools/lint/ansible-lint.yml",
   "hq_runner/collections.yml",
   "tools/lib/runner-environment.sh",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 run = '. ./tools/lib/runner-environment.sh && ANSIBLE_CONFIG=deploy/ansible/ansible.cfg ANSIBLE_HOME="$PWD/var/runner/ansible" ANSIBLE_COLLECTIONS_PATH="$PWD/$runner_collections" UV_PROJECT_ENVIRONMENT="$runner_venv" uv run --no-default-groups --group runner --group ansible-lint ansible-lint --config-file tools/lint/ansible-lint.yml --project-dir deploy/ansible deploy/ansible'
@@ -292,12 +246,8 @@ sources = [
   "static/css/**",
   "tools/lint/*.mjs",
   "tools/lint/package*.json",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 depends = ["setup:lint-tools"]
@@ -314,12 +264,8 @@ sources = [
   "tools/lint/eslint-suppressions.json",
   "tools/lint/*.mjs",
   "tools/lint/package*.json",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 depends = ["setup:lint-tools"]
@@ -338,9 +284,7 @@ sources = [
   "worker/**",
   "!worker/node_modules/**",
   "!worker/worker-configuration.d.ts",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
+  "{{ vars.pins }}",
 ]
 outputs = []
 depends = ["setup:worker-tools"]
@@ -358,12 +302,8 @@ sources = [
   "go.sum",
   # workerd.gen.go's spec.
   "worker/package-lock.json",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
+  "{{ vars.python }}",
+  "{{ vars.pins }}",
 ]
 outputs = []
 usage = 'flag "--fix" help="Format, modernize and regenerate the controller instead of checking: fast runs it first"'
@@ -429,26 +369,7 @@ vars = { command = "inbound_worker", writes = "deploy/workerd/hq-events.capnp de
 description = "The served font is its source cut to the characters HQ prints and the features its stylesheets use"
 hide = true
 tags = ["fast", "derived"]
-sources = [
-  "tools/fonts/**",
-  "static/fonts/**",
-  "static/css/**",
-  "tools/__init__.py",
-  "tools/derived.py",
-  "hq/__init__.py",
-  "hq/platform/__init__.py",
-  "hq/platform/core/__init__.py",
-  "hq/platform/core/tests/__init__.py",
-  "tools/task.py",
-  "tests/__init__.py",
-  "tests/mise_tasks.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
-]
+sources = ["tools/fonts/**", "static/fonts/**", "static/css/**"]
 outputs = []
 usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
 vars = { writes = "static/fonts/inter/inter-variable-latin.woff2" }
@@ -463,23 +384,7 @@ sources = [
   "policy/plugin-admission-v1.json",
   "tools/pipeline/admission_policy.py",
   "tools/pipeline/plugin_identity.py",
-  "tools/pipeline/__init__.py",
-  "tools/__init__.py",
-  "tools/derived.py",
-  "hq/__init__.py",
-  "hq/platform/__init__.py",
-  "hq/platform/core/__init__.py",
-  "hq/platform/core/tests/__init__.py",
-  "tools/task.py",
-  "tests/__init__.py",
-  "tests/mise_tasks.py",
   "hq/platform/application/plugins.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
 ]
 outputs = []
 usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
@@ -495,21 +400,6 @@ sources = [
   "controller/providers/githubapi/github.gen.go",
   "hq/domains/control_plane/github_permissions.py",
   "tools/github_permissions.py",
-  "tools/__init__.py",
-  "tools/derived.py",
-  "hq/__init__.py",
-  "hq/platform/__init__.py",
-  "hq/platform/core/__init__.py",
-  "hq/platform/core/tests/__init__.py",
-  "tools/task.py",
-  "tests/__init__.py",
-  "tests/mise_tasks.py",
-  "pyproject.toml",
-  "uv.lock",
-  "mise.toml",
-  "mise.lock",
-  "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
 ]
 outputs = []
 usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
@@ -524,21 +414,8 @@ tags = ["fast", "derived"]
 sources = [
   ".gitattributes",
   "tools/gitattributes.py",
-  "tools/derived.py",
-  "hq/__init__.py",
-  "hq/platform/__init__.py",
-  "hq/platform/core/__init__.py",
-  "hq/platform/core/tests/__init__.py",
-  "tools/task.py",
-  "tools/__init__.py",
-  "tests/__init__.py",
-  "tests/mise_tasks.py",
-  "pyproject.toml",
-  "uv.lock",
   "mise.toml",
-  "mise.lock",
   "mise-tasks/*.toml",
-  "tools/pipeline/toolchain.env",
 ]
 outputs = []
 usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'

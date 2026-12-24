@@ -33,7 +33,7 @@ class PlaybookAdmits(TypedDict):
 
 class RefusalPointers(TypedDict, total=False, extra_items=Any):  # type: ignore[call-arg]  # mypy does not read PEP 728's extra_items
     """What gets past a refusal, each part where the refusal has it: `next`
-    is the call that finds what was missing, `holding` the run in the way,
+    is the call that finds what was missing, `holding` the work already under way,
     `operation` the one the refused change asked for, and `admits` what the
     playbook refused is written for."""
 
@@ -54,7 +54,4 @@ class RefusalPointers(TypedDict, total=False, extra_items=Any):  # type: ignore[
     admits: PlaybookAdmits
     missing: Annotated[list[MissingConnection], Field(description="Each machine the runner has no connection to.")]
     holding: OperationItem
-    playbook: Annotated[str, Field(description="The playbook of the run in the way.")]
-    machines: Annotated[list[str], Field(description="The machines the run in the way is on.")]
-    shared: Annotated[list[str], Field(description="The machines asked for that the run in the way holds.")]
     operation: OperationItem

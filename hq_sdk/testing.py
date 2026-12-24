@@ -22,7 +22,6 @@ from hq.platform.application.plugin_testing import (
     ComposedPluginTestCase,
     form_keyed,
     holding,
-    providers_derived_again,
     raised_by,
     sibling,
 )
@@ -46,10 +45,11 @@ def reaches_out() -> None:
 
     A double opens no connection, so without this a test of a view that reaches
     out proves nothing. Called from the double, it raises ``OutboundInRequest``
-    while a request is served and does nothing inside a job, as the real call.
+    while a request is served, ``OutboundInWrite`` while the write lock is held,
+    and does nothing elsewhere in a job, as the real call.
     """
 
-    # A sleep is what the rule refuses in a request and allows in a job.
+    # A sleep is what the rule refuses there and allows in a job.
     time.sleep(0)
 
 
@@ -90,7 +90,6 @@ __all__ = [
     "hrefs",
     "links",
     "plain",
-    "providers_derived_again",
     "raised_by",
     "reaches_out",
     "select",

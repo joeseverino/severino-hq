@@ -17,14 +17,12 @@ from ..money import money, quantize_money
 
 class MoneyTests(SimpleTestCase):
     def test_the_filter_writes_what_the_function_writes(self):
-        drawn = Template("{{ a|money }} {{ a|money_whole }} {{ nothing|money }}").render(
+        drawn = Template("{{ a|money }} {{ nothing|money }}").render(
             Context({"a": Decimal("-1234.5"), "nothing": None})
         )
         self.assertEqual(money("not a number"), DoesNotApply().words)
 
-        self.assertEqual(
-            text(drawn), f"{money(Decimal('-1234.5'))} {money(Decimal('-1234.5'), cents=False)} {DoesNotApply().words}"
-        )
+        self.assertEqual(text(drawn), f"{money(Decimal('-1234.5'))} {DoesNotApply().words}")
 
 
 EDGES = (

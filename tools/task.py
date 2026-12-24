@@ -54,8 +54,6 @@ FAST_BASE = "HQ_FAST_BASE"
 ESTATE = "estate"
 # A page named by a template it draws.
 TEMPLATE = "template:"
-# Every catalog entry a change to a sheet or a template reaches (tools/look/reach.py).
-CATALOG = "catalog:"
 # How many names a refused page is offered.
 _NEAREST = 5
 _RECORDS_OFFERED = 5
@@ -270,10 +268,9 @@ def _takes_a_record(address: str) -> bool:
 
 
 def _names_a_record(name: str, record_routes: set[str]) -> bool:
-    """Whether ``name`` is found only in the estate drawn: a route that takes a record, ``template:<name>``, or
-    ``catalog:<path>``, which the catalog's entries drawn as the run draws them resolve."""
+    """Whether ``name`` is found only in the estate drawn: a route that takes a record, or ``template:<name>``."""
 
-    return name.startswith((TEMPLATE, CATALOG)) or name in record_routes
+    return name.startswith(TEMPLATE) or name in record_routes
 
 
 def naming_records(asked: Sequence[str]) -> list[str]:
@@ -463,6 +460,13 @@ def commit_of(ref: str, root: Path = ROOT) -> str:
         return git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}", root=root)[0]
     except RefError:
         raise RefError(f"{ref!r} names no commit") from None
+
+
+def commit_named(ref: str = "HEAD", root: Path = ROOT) -> str:
+    """The commit ``ref`` names, short, and for a checkout holding changes past its HEAD, marked so."""
+
+    changed = ref == "HEAD" and git("status", "--porcelain", root=root)
+    return f"{commit_of(ref, root)[:12]}{'-changed' if changed else ''}"
 
 
 # The browser suite lives outside any tests/ folder, since no image ships it; its modules and probes are cases.

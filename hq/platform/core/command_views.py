@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, override
 
 from django import forms
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import Http404
 from django.shortcuts import redirect
@@ -38,6 +37,7 @@ from hq.platform.application.integration_specs import (
     capability_schema,
     requested,
 )
+from hq.platform.application.integration_validation import required_capability_names
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import Listed, field_label, lower_first
@@ -48,7 +48,7 @@ from hq.platform.application.payload_words import value_words
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refusal_of, refusal_response
+from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
@@ -117,7 +117,7 @@ def _answer_said(spec) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """What ``spec``'s answer type declares of each of its fields, and the
     definitions they refer to; nothing for a handler that names no shape."""
 
-    answer = answer_type(spec)
+    answer = answer_type(spec.handler)
     if answer is None:
         return {}, {}
     schema = json_schema(answer, mode="serialization")
@@ -244,16 +244,18 @@ class CommandView(View):
     # The command its route names, set as it dispatches.
     spec: CapabilitySpec
 
+    @classmethod
+    def read_capabilities(cls, name: str = "", **_named: Any) -> tuple[str, ...]:
+        """What the command its address names asks, so its form opens to whoever may run it."""
+
+        return required_capability_names(spec) if (spec := capability_spec(name)) else ()
+
     @override
     def dispatch(self, request, name: str, *args, **kwargs):
         if (spec := capability_spec(name)) is None:
             raise Http404("Unknown command.")
         self.spec = as_here(spec)
         self.principal = web_principal(request.user)
-        try:
-            self.spec.authorize(self.principal)
-        except Exception as exc:
-            raise PermissionDenied(refusal_of(exc, name=self.spec.name, principal=self.principal).said) from exc
         self.target_options = capability_target_options(self.spec, principal=self.principal)
         if self.target_options is not None:
             self.target_options = with_requested_target(

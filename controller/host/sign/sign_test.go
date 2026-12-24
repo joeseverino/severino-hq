@@ -91,7 +91,7 @@ func stored(t *testing.T, signer *Signer) []string {
 }
 
 // provisioned is client's registration once --provision has made its key.
-func provisioned(t *testing.T, signer *Signer, client Client) Answer {
+func provisioned(t *testing.T, signer *Signer, client Client) host.SignAnswer {
 	t.Helper()
 	registered, err := signer.Provision(client, false)
 	if err != nil {
@@ -102,7 +102,7 @@ func provisioned(t *testing.T, signer *Signer, client Client) Answer {
 
 // ask is the signer's answer to request on client's socket, from a caller
 // of this test's own account, which stands for the containers'.
-func ask(t *testing.T, signer *Signer, client Client, request string) Answer {
+func ask(t *testing.T, signer *Signer, client Client, request string) host.SignAnswer {
 	t.Helper()
 	caller, stdin := hosttest.Connection(t)
 	if _, err := caller.Write([]byte(request + "\n")); err != nil {
@@ -112,7 +112,7 @@ func ask(t *testing.T, signer *Signer, client Client, request string) Answer {
 	if code := Main("--serve", client, stdin, &out, &errs, signer); code != 0 {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
-	var answer Answer
+	var answer host.SignAnswer
 	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func ask(t *testing.T, signer *Signer, client Client, request string) Answer {
 }
 
 // verified is the assertion's claims, checked against the key registered.
-func verified(t *testing.T, assertion string, registered Answer) jwt.Claims {
+func verified(t *testing.T, assertion string, registered host.SignAnswer) jwt.Claims {
 	t.Helper()
 	var public jose.JSONWebKey
 	if err := public.UnmarshalJSON(registered.Key); err != nil {

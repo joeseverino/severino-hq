@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
-    ManagedResource,
     OperationHost,
     OperationRequest,
     WorkflowInstance,
@@ -25,7 +24,7 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.model import Finding, Level, opens
+from .findings.model import Finding, FindingEstate, Level, matter_key, opens
 from .instance_rows import carried, opened as opened_in, over, recent_rows, under_way, way as way_of, work_ended
 from .integration_specs import Offer
 from .labels import dotted, lower_first, say
@@ -34,7 +33,7 @@ from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
 from .sequence_steps import Flow, Sequence
-from .sequences import SequenceSpec, declared, lines_of, named, own_flow
+from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
@@ -42,6 +41,7 @@ lazy from .approval_review import ENDS_ON, change_said, ends, title
 lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
+lazy from .infrastructure import enabled_resources
 lazy from .integration_specs import Refused
 lazy from .ui import ended
 lazy from .work_runs import standing as work_standing
@@ -135,7 +135,8 @@ def _moved() -> dict[str, tuple[str, ...]]:
     if not instance_of:
         return {}
     moved: dict[str, dict[str, None]] = {}
-    for operation, host in OperationHost.objects.filter(operation__in=instance_of).values_list("operation", "host"):
+    acts = OperationHost.objects.filter(operation__in=instance_of, delegated=False)
+    for operation, host in acts.values_list("operation", "host"):
         moved.setdefault(host, {})[instance_of[operation]] = None
     return {host: tuple(names) for host, names in moved.items()}
 
@@ -530,13 +531,17 @@ def of_record(kind: str, key: str) -> Sequence | None:
     return way if way is not None and way.steps else None
 
 
-def spoken_for(resource: ManagedResource) -> bool:
-    """Whether the record's own faults are its way's to speak of: its way
-    explains every one, and stands at a step whose finding it raises."""
+def explained_by(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of the workflow whose way explains every fault of the
+    record ``finding`` is about, by its key, while that way raises one."""
 
-    spec = record_way(resource.kind)
-    return (
-        spec is not None
-        and (subject := spec.explaining(resource)) is not None
-        and spec.raised(resource.key, subject) is not None
-    )
+    thing = estate.things.get((finding.subject, finding.part))
+    key = thing.key if thing is not None else ""
+    for resource in enabled_resources():
+        if resource.key != key or (spec := record_way(resource.kind)) is None:
+            continue
+        subject = spec.explaining(resource)
+        lines = spec.raised(key, subject) if subject is not None else None
+        if lines is not None and isinstance(lines.finds, Finds):
+            return (matter_key(lines.finds.rule, finding.subject, finding.part),)
+    return ()

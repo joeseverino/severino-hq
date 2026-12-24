@@ -57,7 +57,7 @@ class CommandViewTests(SignedInTestCase):
 
     def test_authority_is_checked_before_the_schema_is_built_and_its_refusal_recorded(self):
         with (
-            mock.patch("hq.platform.core.command_views.web_principal", return_value=READER),
+            mock.patch("hq.platform.application.pages.web_principal", return_value=READER),
             mock.patch("hq.platform.core.command_views.command_form_class") as form_factory,
         ):
             response = self.client.get(CREATE)
@@ -193,7 +193,7 @@ class CommandViewTests(SignedInTestCase):
         }
         for refusal, (status, address, sent, principal) in refusals.items():
             press = self._payload(**sent)
-            as_principal = mock.patch("hq.platform.core.command_views.web_principal", return_value=principal)
+            as_principal = mock.patch("hq.platform.application.pages.web_principal", return_value=principal)
             with self.subTest(refusal), as_principal if principal else nullcontext():
                 response = self.client.post(address, press, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
 

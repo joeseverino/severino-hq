@@ -46,8 +46,7 @@ type Environment struct {
 	// ACMEDir is the certificate lineage directory, and the one directory of
 	// its own a pass may write that outlives it: a key file of the manager's
 	// is kept there too (PocketIDKeyFiles).
-	ACMEDir                string `env:"HQ_ACME_DIR"`
-	ACMEPropagationSeconds string `env:"ACME_PROPAGATION_SECONDS"`
+	ACMEDir string `env:"HQ_ACME_DIR"`
 	// SealKeyDir holds the private keys HQ's web seals to (NewOpener),
 	// mounted read-only.
 	SealKeyDir string `env:"HQ_SEAL_DIR"`
@@ -78,8 +77,6 @@ type Environment struct {
 	// Out is the directory this run may hand files to root through; root
 	// reads it after the run exits.
 	Out string `env:"HQ_CONTROLLER_OUT"`
-	// PortainerInspectConcurrency bounds container inspections in flight.
-	PortainerInspectConcurrency string `env:"HQ_PORTAINER_INSPECT_CONCURRENCY"`
 	// inherited is what a child process may inherit (childEnvironment).
 	inherited map[string]string
 }

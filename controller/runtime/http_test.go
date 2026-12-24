@@ -59,7 +59,7 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 		"cut short":         {200, "{", "invalid JSON", ""},
 		"a second document": {200, `{"a": 1} trailing`, "invalid JSON", ""},
 		"over the limit":    {200, strings.Repeat("1", MaxResponseBytes+1), "over 32 MB", ""},
-		"refused":           {400, `{"errors":[{"message":"must be a valid IPv4 address"}]}`, "answered 400", ""},
+		"refused":           {400, `{"errors":[{"message":"must be a valid IPv4 address"}]}`, "refused the request", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -90,7 +90,7 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 }
 
 func TestMissingCABundleFailsClosed(t *testing.T) {
-	if _, err := NewHTTPClient(t.TempDir() + "/missing.pem"); err == nil {
+	if _, err := Roots(t.TempDir() + "/missing.pem"); err == nil {
 		t.Fatal("missing CA accepted")
 	}
 }

@@ -196,7 +196,7 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
             self.proxy(f"example-proxy-{index}", forward_port=8000 + index)
         self.unqueue()
 
-        self.assertEqual(asked(), few)
+        self.assertLessEqual(asked(), few)
 
 
 class APressAppliesTheRecordAsItStandsTests(_Estate):

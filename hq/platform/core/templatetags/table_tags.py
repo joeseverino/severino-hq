@@ -10,8 +10,9 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
+from hq.platform.application.column_kinds import check_drop, column_kind
 from hq.platform.application.describe import Describe
-from hq.platform.application.tables import Cell, DataTable, Field, Row, check_drop, column_kind
+from hq.platform.application.tables import Cell, DataTable, Field, Row
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.core.drawn_tables import drawn
@@ -205,8 +206,7 @@ ROW_ACTIONS = Part(
     which their column asks for, and the words beside them wrap first; in a narrow box they take the
     row's last line. Every row's controls end on one edge, and each draws its edge of its own but the
     last, which is quiet only when it sets the row aside (`put_away`, a button). A cell of the row's
-    actions is a control whatever its heading says. A sentence in a control cell (what a write gap
-    links) is long, so it keeps a measure of `--row-words` as any long value does.
+    actions is a control whatever its heading says.
 
     **A row's controls stand in the row.** The rows' actions, or a column of kind `control`, stand at
     every width in the row, every one in the row's cell, with its order and mark, side by side on one
@@ -469,8 +469,9 @@ DATA_TABLE = Part(
     `note`, said once beneath its rows and never repeated in each row's open line. A state every row
     of two or more says alike (a column of states, or of pills, past the one naming the row, each
     cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
-    "All 6" before the value), its column gone (`DataTable.shared`), so no column repeats one
-    word down the table and the line never reads as a state of the table itself.
+    "All 6" before the value, and its column's heading where the value is words with no mark, as in
+    "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
+    the table and the line never reads as a state of the table itself.
     """,
     partial="partials/_data_table.html",
     function=data_table,

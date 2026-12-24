@@ -337,13 +337,13 @@ class OperationProjectionTests(TestCase):
                 },
             )
 
-        (result,) = get_managed_resource("certificate")["operations"]
+        (result,) = get_managed_resource("certificate", principal=cli_principal())["operations"]
 
         self.assertEqual(result["headline"], "One consumer serves the previous certificate.")
         self.assertEqual(result["condition"]["reason"], "VerificationFailed")
         self.assertEqual(result["affected"][0]["domain"], "hq.example.com")
         self.assertEqual(result["requested_interface"], "controller")
-        json.dumps(get_managed_resource("certificate"))
+        json.dumps(get_managed_resource("certificate", principal=cli_principal()))
 
 
 class SerializedReadsTests(TestCase):

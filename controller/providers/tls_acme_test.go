@@ -209,23 +209,21 @@ func TestARenewalOrdersACertificateAndRemovesItsChallenges(t *testing.T) {
 	})
 }
 
-// The records get the configured wait once, however many names the order
-// proves, and the longest wait the setting accepts still ends in a
-// certificate; the authority's own polling adds seconds, never a second wait.
+// The records get one wait, however many names the order proves; the
+// authority's own polling adds seconds, never a second wait.
 func TestIssuanceWaitsOnceForPropagation(t *testing.T) {
 	f := newIssuance(t, "waited.example.com")
-	f.c.Env.ACMEPropagationSeconds = "3600"
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		if err := f.order(t); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(start); waited < time.Hour || waited >= 2*time.Hour {
+		if waited := time.Since(start); waited < acmePropagation || waited >= 2*acmePropagation {
 			t.Fatalf("propagation wait: %v", waited)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := f.c.challenges(time.Minute).wait(ctx, "", "", "", nil); err == nil {
+		if _, err := f.c.challenges().wait(ctx, "", "", "", nil); err == nil {
 			t.Fatal("a cancelled order still waited")
 		}
 	})
@@ -268,7 +266,7 @@ func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
 		}, "did not issue the certificate", 0, 0},
 		"record-refused": {func(f *issuance) {
 			f.answers["POST "+challengeRecords] = []byte(`{"$status":200,"$body":{"success":true,"result":{"id":"placed","type":"TXT"}},"$then":{"POST ` + challengeRecords + `":{"$status":403}}}`)
-		}, "cloudflare refused the request", 2, 1},
+		}, "Cloudflare refused the request", 2, 1},
 		"not-answered": {func(f *issuance) { f.refuse = func(asked) bool { return false } }, "did not issue the certificate", 2, 2},
 	} {
 		for _, existing := range []bool{false, true} {
@@ -313,7 +311,7 @@ func TestIssuanceKeepsTheCertificateWhenCleanupFails(t *testing.T) {
 	}
 }
 
-// A setting, a name or a state the controller cannot use stops issuance
+// A name or a state the controller cannot use stops issuance
 // before the authority or Cloudflare is asked.
 func TestIssuanceRefusesWhatItCannotUse(t *testing.T) {
 	type refusal struct {
@@ -321,9 +319,6 @@ func TestIssuanceRefusesWhatItCannotUse(t *testing.T) {
 		prepare func(f *issuance)
 	}
 	refused := []refusal{}
-	for _, value := range []string{"soon", "-1", "3601"} {
-		refused = append(refused, refusal{"ACME_PROPAGATION_SECONDS", func(f *issuance) { f.c.Env.ACMEPropagationSeconds = value }})
-	}
 	for _, name := range []string{"--server=x", "a.example.com\n"} {
 		refused = append(refused, refusal{"a certificate domain is not a domain name", func(f *issuance) { f.spec.Domains = append(f.spec.Domains, name) }})
 	}

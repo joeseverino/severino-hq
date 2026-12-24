@@ -18,7 +18,7 @@ and this repository names none of them: it holds the contracts they meet at.
 The [demo](https://demo.jseverino.com/) is HQ's own pages filled with an
 example homelab, saved as a static site ([how it is built](demo/README.md)).
 
-![The Severino HQ dashboard, showing the example homelab the demo is built from](docs/images/dashboard.png)
+![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the estate, the calendar and the projects](docs/images/dashboard.png)
 
 Nothing about the infrastructure is typed in. A controller holds the
 credentials and reads what each can see; HQ stores the readings, derives the

@@ -12,8 +12,9 @@ from hq.domains.control_plane.dns_lookup import LookupUnavailable
 
 from ..capabilities import execute_capability
 from ..integration_specs import command_adapter
-from ..lookup import AddressCommand, NameCommand, look_up_address, look_up_name
+from ..lookup import AddressCommand, NameCommand, ask_address, ask_name, look_up_address
 from ..security import Capability, Principal
+from .network import PUBLIC, Response, answering, moved, resolving
 
 OPERATOR = Principal("joe", "test", frozenset(Capability))
 
@@ -70,6 +71,13 @@ def _address(address, **extra):
     return command_adapter(AddressCommand).validate_python({"address": address, **extra})
 
 
+def _look_up(address, *, refresh=False, **registries):
+    """What the capability answers, asking the stand-ins it is handed."""
+
+    command = _address(address, refresh=refresh)
+    return look_up_address(command, asked=ask_address(command, **registries))
+
+
 def _resolver(payload):
     return lambda path, params: payload
 
@@ -83,7 +91,7 @@ class NameLookupTests(SimpleTestCase):
         """CAA names its tag in the key rather than in a fixed field, so matching
         one tag would render its twin as a raw object beside it."""
 
-        answer = look_up_name(_name("Example.test."), resolver=_resolver(A_NAME))
+        answer = ask_name(_name("Example.test."), resolver=_resolver(A_NAME))
 
         self.assertEqual((answer["ok"], answer["name"]), (True, "example.test"))
         values = [item["value"] for item in answer["answers"]]
@@ -94,8 +102,8 @@ class AddressLookupTests(TestCase):
     # A TestCase rather than a SimpleTestCase: the reading is cached, so the
     # service touches the database on the way in and out.
     def _look(self, address, resolver=None, allocations=None):
-        return look_up_address(
-            _address(address),
+        return _look_up(
+            address,
             resolver=resolver or _resolver(AN_ADDRESS),
             allocations=allocations or (lambda ip: AN_ALLOCATION),
         )
@@ -163,6 +171,19 @@ class ReadCapabilityTests(TestCase):
 
                 self.assertEqual((result["error"]["code"], result["error"]["message"]), ("invalid_input", said))
 
+    @override_settings(SEVERINO_RDAP_ENDPOINT="https://rdap.example.test")
+    def test_both_registries_are_asked_before_the_write_lock_is_taken(self):
+        """The network stands in, so ``core.outbound`` judges each read."""
+
+        with (
+            resolving({"rdap.example.test": PUBLIC}),
+            answering(lambda asked: Response(AN_ALLOCATION if "rdap" in asked.url.host else AN_ADDRESS)),
+        ):
+            result = execute_capability("lookup.address.read", {"address": GLOBAL}, principal=OPERATOR)
+
+        self.assertEqual(result["hostnames"], ["host.example.test"])
+        self.assertEqual(result["allocation"]["organization"], "Example Networks LLC")
+
     def test_the_panels_stored_read_refuses_a_caller_without_the_grant(self):
         """It runs off the runner, so it checks the spec's grant itself."""
 
@@ -189,8 +210,9 @@ class AddressCacheTests(TestCase):
         return AN_ALLOCATION
 
     def _look(self, **extra):
-        return look_up_address(
-            _address(GLOBAL, **extra),
+        return _look_up(
+            GLOBAL,
+            **extra,
             resolver=self._resolver,
             allocations=self._allocations,
         )
@@ -202,7 +224,7 @@ class AddressCacheTests(TestCase):
         self.assertEqual(self._look()["allocation"]["organization"], "Example Networks LLC")
         self.assertEqual(len(self.calls), asked)
 
-        refused = look_up_address(_address(GLOBAL, refresh=True), resolver=self._resolver, allocations=_fails)
+        refused = _look_up(GLOBAL, refresh=True, resolver=self._resolver, allocations=_fails)
         self.assertGreater(len(self.calls), asked)
         self.assertEqual(refused["allocation"]["organization"], "Example Networks LLC")
 
@@ -218,8 +240,6 @@ class RegistryRedirectTests(SimpleTestCase):
 
     def follow(self, location):
         from hq.domains.control_plane.dns_lookup import registry
-
-        from .network import PUBLIC, Response, answering, moved, resolving
 
         asked = []
 

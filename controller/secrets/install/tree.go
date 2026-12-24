@@ -9,8 +9,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +16,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
@@ -30,10 +32,8 @@ const (
 	ConnectionsName = "controller-connections.json"
 	SSHDirName      = "ssh"
 	lockName        = "refresh.lock"
-	sshLockName     = "ssh.lock"
 	stagePrefix     = ".refresh."
 	maxFileBytes    = 16 << 20
-	sshLockWait     = 60 * time.Second
 )
 
 // ErrHost is a host that is not as the renderer requires; ErrBusy another
@@ -48,7 +48,8 @@ type refusal struct{ message string }
 func (e *refusal) Error() string { return e.message }
 func (e *refusal) Unwrap() error { return ErrHost }
 
-func hostError(parts ...string) error { return &refusal{message: strings.Join(parts, "")} }
+// Refuse is a refusal of the host in these words, which are logged.
+func Refuse(parts ...string) error { return &refusal{message: strings.Join(parts, "")} }
 
 // Layout is where everything lives and who owns it.
 type Layout struct {
@@ -63,20 +64,6 @@ type Layout struct {
 	RootUID, RootGID, WebUID, WebGID int
 }
 
-// ValidateRuntimePath refuses a runtime directory that is, or is under, the
-// web container's doorbell mount, or that is not one clean absolute path.
-func ValidateRuntimePath(dir string) error {
-	if !strings.HasPrefix(dir, "/") {
-		return hostError("Controller secret directory must be absolute.")
-	}
-	if dir == hostcore.RunDir || strings.HasPrefix(dir, hostcore.RunDir+"/") ||
-		strings.Contains(dir, "//") || strings.Contains(dir, "/../") || strings.Contains(dir, "/./") ||
-		strings.HasSuffix(dir, "/..") || strings.HasSuffix(dir, "/.") || strings.HasSuffix(dir, "/") {
-		return hostError("Unsafe controller secret directory.")
-	}
-	return nil
-}
-
 var owner = hostcore.Ownership
 
 // openPrivate opens a directory that must already be a real directory, not a
@@ -84,22 +71,22 @@ var owner = hostcore.Ownership
 func openPrivate(dir string, uid int, what string) (*os.Root, error) {
 	listed, err := os.Lstat(dir)
 	if err != nil || listed.Mode()&os.ModeSymlink != 0 || !listed.IsDir() {
-		return nil, hostError(what, " must be a directory, not a link.")
+		return nil, Refuse(what, " must be a directory, not a link.")
 	}
 	// A link above the directory would let the mount check answer for
 	// somewhere else.
 	if resolved, err := filepath.EvalSymlinks(dir); err != nil || resolved != dir {
-		return nil, hostError(what, " must not be reached through a link.")
+		return nil, Refuse(what, " must not be reached through a link.")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, hostError(what, " could not be opened.")
+		return nil, Refuse(what, " could not be opened.")
 	}
 	opened, err := root.Stat(".")
 	held, _, ok := owner(listed)
 	if err != nil || !os.SameFile(listed, opened) || !ok || held != uid || opened.Mode().Perm() != 0o700 {
 		root.Close()
-		return nil, hostError(what, " must be owned by uid ", strconv.Itoa(uid), " with mode 0700.")
+		return nil, Refuse(what, " must be owned by uid ", strconv.Itoa(uid), " with mode 0700.")
 	}
 	return root, nil
 }
@@ -109,19 +96,19 @@ func openPrivate(dir string, uid int, what string) (*os.Root, error) {
 func ensurePrivate(dir string, uid, gid int, what string) error {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return hostError(what, " could not be created.")
+			return Refuse(what, " could not be created.")
 		}
 	}
 	handle, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
 	if err != nil {
-		return hostError(what, " must be a directory, not a link.")
+		return Refuse(what, " must be a directory, not a link.")
 	}
 	defer handle.Close()
 	if err := handle.Chown(uid, gid); err != nil {
-		return hostError(what, " could not be given to uid ", strconv.Itoa(uid), ".")
+		return Refuse(what, " could not be given to uid ", strconv.Itoa(uid), ".")
 	}
 	if err := handle.Chmod(0o700); err != nil {
-		return hostError(what, " could not be closed to other accounts.")
+		return Refuse(what, " could not be closed to other accounts.")
 	}
 	return nil
 }
@@ -137,13 +124,6 @@ type Tree struct {
 // this has passed: a disk-backed or swappable runtime directory is refused
 // first.
 func Open(layout Layout, mounts MountChecker) (*Tree, error) {
-	if err := ValidateRuntimePath(layout.RuntimeDir); err != nil {
-		return nil, err
-	}
-	if !filepath.IsAbs(layout.SecretDir) || !filepath.IsAbs(layout.WebDir) ||
-		filepath.Clean(layout.SecretDir) != layout.SecretDir || filepath.Clean(layout.WebDir) != layout.WebDir {
-		return nil, hostError("Secret directories must be clean absolute paths.")
-	}
 	if err := ensurePrivate(layout.SecretDir, layout.RootUID, layout.RootGID, "The secret directory"); err != nil {
 		return nil, err
 	}
@@ -182,51 +162,35 @@ func (t *Tree) Close() {
 	}
 }
 
-func flock(file *os.File, how int) error {
-	for {
-		err := syscall.Flock(int(file.Fd()), how)
-		if err != syscall.EINTR {
-			return err
-		}
-	}
-}
-
 // Lock refuses a concurrent run. The lock is not about speed: two renderers
 // interleaving their installs is how a host ends up holding files from two
 // different reads of the vault. It lives on the runtime tmpfs, which only root
 // can enter and whose parent only root can change; a lock under the checkout
 // could be held, or swapped, by the account that deploys.
-func (t *Tree) Lock() (func(), error) {
-	file, err := t.runtime.OpenFile(lockName, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, hostError("The refresh lock could not be opened.")
-	}
-	if err := flock(file, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
+func (t *Tree) Lock(ctx context.Context) (func(), error) {
+	unlock, err := t.lock(lockName, 0).Exclusive(ctx)
+	if errors.As(err, new(flock.Held)) {
 		return nil, ErrBusy
 	}
-	return func() { file.Close() }, nil
+	return unlock, asHost(err)
 }
 
 // LockSSH serializes the connections document and the identities as one
-// generation: the launcher holds the shared lock while it copies them. sleep
-// is the caller's wait between attempts, clock.Sleep outside a test.
-func (t *Tree) LockSSH(ctx context.Context, sleep func(context.Context, time.Duration) error) (func(), error) {
-	file, err := t.runtime.OpenFile(sshLockName, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, hostError("The SSH identity lock could not be opened.")
+// generation: the launcher holds the shared lock while it copies them.
+func (t *Tree) LockSSH(ctx context.Context) (func(), error) {
+	unlock, err := t.lock(hostcore.IdentityLockName, hostcore.IdentityLockWait).Exclusive(ctx)
+	return unlock, asHost(err)
+}
+
+func (t *Tree) lock(name string, wait time.Duration) flock.Lock {
+	return flock.Lock{Path: filepath.Join(t.Layout.RuntimeDir, name), Wait: wait, Within: t.runtime}
+}
+
+func asHost(err error) error {
+	if err == nil {
+		return nil
 	}
-	deadline := time.Now().Add(sshLockWait)
-	for {
-		if err := flock(file, syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-			return func() { file.Close() }, nil
-		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			file.Close()
-			return nil, hostError("Timed out waiting for the SSH identity lock.")
-		}
-		_ = sleep(ctx, 100*time.Millisecond)
-	}
+	return Refuse(err.Error())
 }
 
 // Stage is one run's staging directory on the private tmpfs. Everything is
@@ -242,28 +206,28 @@ type Stage struct {
 func (t *Tree) NewStage() (*Stage, error) {
 	directory, err := t.runtime.Open(".")
 	if err != nil {
-		return nil, hostError("The controller secret directory could not be read.")
+		return nil, Refuse("The controller secret directory could not be read.")
 	}
 	names, err := directory.Readdirnames(-1)
 	directory.Close()
 	if err != nil {
-		return nil, hostError("The controller secret directory could not be read.")
+		return nil, Refuse("The controller secret directory could not be read.")
 	}
 	for _, name := range names {
 		if strings.HasPrefix(name, stagePrefix) {
 			if err := t.runtime.RemoveAll(name); err != nil {
-				return nil, hostError("An abandoned staging directory could not be removed.")
+				return nil, Refuse("An abandoned staging directory could not be removed.")
 			}
 		}
 	}
 	name := stagePrefix + rand.Text()
 	if err := t.runtime.Mkdir(name, 0o700); err != nil {
-		return nil, hostError("The staging directory could not be created.")
+		return nil, Refuse("The staging directory could not be created.")
 	}
 	root, err := t.runtime.OpenRoot(name)
 	if err != nil {
 		t.runtime.RemoveAll(name)
-		return nil, hostError("The staging directory could not be opened.")
+		return nil, Refuse("The staging directory could not be opened.")
 	}
 	return &Stage{tree: t, name: name, root: root}, nil
 }
@@ -277,7 +241,7 @@ func (s *Stage) Close() {
 // Mkdir makes a private directory in the stage.
 func (s *Stage) Mkdir(name string) error {
 	if err := s.root.Mkdir(name, 0o700); err != nil {
-		return hostError("A staging directory could not be created.")
+		return Refuse("A staging directory could not be created.")
 	}
 	return nil
 }
@@ -286,7 +250,7 @@ func (s *Stage) Mkdir(name string) error {
 func (s *Stage) Write(name string, data []byte, uid, gid int, mode fs.FileMode) error {
 	file, err := s.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
-		return hostError("A file could not be staged.")
+		return Refuse("A file could not be staged.")
 	}
 	_, err = file.Write(data)
 	if err == nil {
@@ -299,51 +263,28 @@ func (s *Stage) Write(name string, data []byte, uid, gid int, mode fs.FileMode) 
 		err = closeErr
 	}
 	if err != nil {
-		return hostError("A file could not be staged.")
+		return Refuse("A file could not be staged.")
 	}
 	return nil
 }
 
-// trusted opens name beneath root if it is a regular file with one name, not
-// a link, owned by uid: the only kind of destination root writes into in
-// place, or reads a secret back from. Missing is (nil, nil).
-func trusted(root *os.Root, name string, uid int) (*os.File, fs.FileInfo, error) {
-	listed, err := root.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
-	}
-	if err != nil || !listed.Mode().IsRegular() {
-		return nil, nil, errUntrusted
-	}
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, nil, errUntrusted
-	}
-	opened, err := file.Stat()
-	held, links, ok := owner(opened)
-	if err != nil || !os.SameFile(listed, opened) || !opened.Mode().IsRegular() || !ok || held != uid || links != 1 {
-		file.Close()
-		return nil, nil, errUntrusted
-	}
-	return file, opened, nil
-}
-
-var errUntrusted = errors.New("untrusted file")
-
 // Read returns an installed file's bytes if it is still the file the renderer
-// installed: trusted, and with this mode.
+// installed: uid's own, and with this mode.
 func Read(root *os.Root, name string, uid int, mode fs.FileMode) ([]byte, bool) {
-	file, info, err := trusted(root, name, uid)
-	if err != nil || file == nil {
+	file, info, err := ownfile.Open(root, name, uid, 0)
+	if err != nil {
 		return nil, false
 	}
 	defer file.Close()
 	if info.Mode().Perm() != mode {
 		return nil, false
 	}
-	data, err := bounded.Read(file, maxFileBytes, errUntrusted)
+	data, err := bounded.Read(file, maxFileBytes, errLonger)
 	return data, err == nil
 }
+
+// errLonger is a file that holds more than is asked of it.
+var errLonger = errors.New("longer")
 
 // InPlace installs data at name beneath root, keeping the inode when the file
 // exists: replacing it would break a single-file bind mount, and the running
@@ -352,11 +293,8 @@ func Read(root *os.Root, name string, uid int, mode fs.FileMode) ([]byte, bool) 
 // to a system file, a hard link, a directory) is refused rather than written
 // through, followed or re-owned.
 func InPlace(root *os.Root, name string, data []byte, uid, gid int, mode fs.FileMode) (bool, error) {
-	current, info, err := trusted(root, name, uid)
-	if err != nil {
-		return false, hostError("Refusing to write ", name, ": it is not a file only uid ", strconv.Itoa(uid), " owns.")
-	}
-	if current == nil {
+	current, info, err := ownfile.Open(root, name, uid, 0)
+	if errors.Is(err, fs.ErrNotExist) {
 		// A fresh destination: written beside it, then renamed into place.
 		file, err := atomicfile.CreateIn(root, name, mode)
 		if err == nil {
@@ -370,35 +308,38 @@ func InPlace(root *os.Root, name string, data []byte, uid, gid int, mode fs.File
 			err = file.Replace()
 		}
 		if err != nil {
-			return false, hostError("Could not create ", name, ".")
+			return false, Refuse("Could not create ", name, ".")
 		}
 		return true, nil
 	}
-	defer current.Close()
-	existing, err := io.ReadAll(io.LimitReader(current, maxFileBytes+1))
 	if err != nil {
-		return false, hostError("Could not read ", name, ".")
+		return false, Refuse("Refusing to write ", name, ": it is not a file only uid ", strconv.Itoa(uid), " owns.")
 	}
-	if bytes.Equal(existing, data) {
+	defer current.Close()
+	existing, err := bounded.Read(current, len(data), errLonger)
+	if err != nil && !errors.Is(err, errLonger) {
+		return false, Refuse("Could not read ", name, ".")
+	}
+	if err == nil && bytes.Equal(existing, data) {
 		if current.Chown(uid, gid) != nil || current.Chmod(mode) != nil {
-			return false, hostError("Could not set the owner and mode of ", name, ".")
+			return false, Refuse("Could not set the owner and mode of ", name, ".")
 		}
 		return false, nil
 	}
 	// Writable by its owner for the write; an unprivileged run needs it, root does not.
 	if info.Mode().Perm()&0o200 == 0 {
 		if err := current.Chmod(0o600); err != nil {
-			return false, hostError("Could not open ", name, " for writing.")
+			return false, Refuse("Could not open ", name, " for writing.")
 		}
 	}
-	writer, err := root.OpenFile(name, os.O_WRONLY|syscall.O_NOFOLLOW, 0)
+	writer, err := root.OpenFile(name, os.O_WRONLY, 0)
 	if err != nil {
-		return false, hostError("Could not open ", name, " for writing.")
+		return false, Refuse("Could not open ", name, " for writing.")
 	}
 	defer writer.Close()
 	// The same inode that was checked, not whatever is at the name now.
 	if opened, err := writer.Stat(); err != nil || !os.SameFile(info, opened) {
-		return false, hostError("Refusing to write ", name, ": it changed while it was being checked.")
+		return false, Refuse("Refusing to write ", name, ": it changed while it was being checked.")
 	}
 	if err = writer.Truncate(0); err == nil {
 		_, err = writer.Write(data)
@@ -413,7 +354,7 @@ func InPlace(root *os.Root, name string, data []byte, uid, gid int, mode fs.File
 		err = writer.Sync()
 	}
 	if err != nil {
-		return false, hostError("Could not write ", name, ".")
+		return false, Refuse("Could not write ", name, ".")
 	}
 	return true, nil
 }
@@ -437,11 +378,11 @@ func (s *Stage) Rename(staged, name string, staging []byte, mode fs.FileMode, sa
 	// A directory at the name cannot be renamed over; nothing else belongs there.
 	if listed, err := runtime.Lstat(name); err == nil && listed.IsDir() {
 		if err := runtime.RemoveAll(name); err != nil {
-			return false, hostError("Could not replace ", name, ".")
+			return false, Refuse("Could not replace ", name, ".")
 		}
 	}
 	if err := runtime.Rename(s.name+"/"+staged, name); err != nil {
-		return false, hostError("Could not install ", name, ".")
+		return false, Refuse("Could not install ", name, ".")
 	}
 	return true, nil
 }
@@ -451,12 +392,12 @@ func (s *Stage) Rename(staged, name string, staging []byte, mode fs.FileMode, sa
 func (t *Tree) PruneSSH(wanted map[string]bool) (bool, error) {
 	directory, err := t.runtime.Open(SSHDirName)
 	if err != nil {
-		return false, hostError("The identity directory could not be read.")
+		return false, Refuse("The identity directory could not be read.")
 	}
 	names, err := directory.Readdirnames(-1)
 	directory.Close()
 	if err != nil {
-		return false, hostError("The identity directory could not be read.")
+		return false, Refuse("The identity directory could not be read.")
 	}
 	changed := false
 	for _, name := range names {
@@ -464,7 +405,7 @@ func (t *Tree) PruneSSH(wanted map[string]bool) (bool, error) {
 			continue
 		}
 		if err := t.runtime.RemoveAll(SSHDirName + "/" + name); err != nil {
-			return changed, hostError("A retired identity could not be removed.")
+			return changed, Refuse("A retired identity could not be removed.")
 		}
 		changed = true
 	}
@@ -474,11 +415,11 @@ func (t *Tree) PruneSSH(wanted map[string]bool) (bool, error) {
 // EnsureSSHDir makes the identity directory, refusing a link in its place.
 func (t *Tree) EnsureSSHDir() error {
 	if err := t.runtime.Mkdir(SSHDirName, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return hostError("The identity directory could not be created.")
+		return Refuse("The identity directory could not be created.")
 	}
 	listed, err := t.runtime.Lstat(SSHDirName)
 	if err != nil || !listed.IsDir() {
-		return hostError("The identity directory must be a directory, not a link.")
+		return Refuse("The identity directory must be a directory, not a link.")
 	}
 	return nil
 }
@@ -486,7 +427,7 @@ func (t *Tree) EnsureSSHDir() error {
 // WriteAtomic replaces name in the runtime directory with data in one rename.
 func (t *Tree) WriteAtomic(name string, data []byte, mode fs.FileMode) error {
 	if err := atomicfile.WriteFileIn(t.runtime, name, data, mode); err != nil {
-		return hostError("Could not write ", name, ".")
+		return Refuse("Could not write ", name, ".")
 	}
 	return nil
 }

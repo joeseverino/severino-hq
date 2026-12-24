@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from .reference import reference
+from .reference import ReferenceView
 
 app_name = "api_reference"
-urlpatterns = [path("", reference, name="reference")]
+urlpatterns = [path("", ReferenceView.as_view(), name="reference")]

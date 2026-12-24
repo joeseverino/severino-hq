@@ -21,14 +21,13 @@
 // unlink the socket or bind one of its own in its place, so the answer a
 // container reads is always its own service's. Which key a request reaches
 // is the unit systemd started for the socket, never anything the request
-// says. The peer's account is checked last (admitted), for a process of
-// another account that holds the group all the same.
+// says. The peer's account is checked last (runtime.LineCallers), for a
+// process of another account that holds the group all the same.
 //
-// A request is one word, `assertion` or `registration`, read within
-// hostcore.RequestWait, and the answer one line of JSON (Answer), logged to the journal
-// as one line without the assertion. The signer mints the whole assertion:
-// its issuer (HQ's address), subject (the client) and audience (Pocket ID's
-// issuer) are the host's configuration (host.SignerConfig), its times this
+// A request is one word, `assertion` or `registration`, and the answer one
+// line of JSON (host.SignAnswer), logged to the journal as one line without
+// the assertion. The signer mints the whole assertion: its issuer (HQ's
+// address), subject (the client) and audience (Pocket ID's issuer) are the host's configuration (host.SignerConfig), its times this
 // clock's and its jti fresh. A caller that could have bytes of its own signed
 // could mint an assertion that stood for years, which is the key exported in
 // all but name. Each stands for runtime.AssertionLifetime: one token request, with Pocket ID's
@@ -46,9 +45,7 @@
 package sign
 
 import (
-	"bufio"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +56,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -68,7 +64,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -90,25 +85,6 @@ const (
 	Assertion    = "assertion"
 	Registration = "registration"
 )
-
-const (
-	// requestLimit bounds one request line, its newline included.
-	requestLimit = 64
-)
-
-// Answer is the one line a request is answered with: an assertion, or what
-// an operator registers at Pocket ID and what holds the key; else why not,
-// and the command on the host that fixes it when one does.
-type Answer struct {
-	Assertion string          `json:"assertion,omitempty"`
-	Issuer    string          `json:"issuer,omitempty"`
-	Subject   string          `json:"subject,omitempty"`
-	Audience  string          `json:"audience,omitempty"`
-	Key       json.RawMessage `json:"key,omitempty"`
-	HeldBy    string          `json:"held_by,omitempty"`
-	Refused   string          `json:"refused,omitempty"`
-	Command   string          `json:"command,omitempty"`
-}
 
 // Signer answers for the keys in Keys, signed by the TPM Open reaches.
 type Signer struct {
@@ -142,7 +118,7 @@ type Signer struct {
 // and --probe once every step passed, or host.SignProbeInFile, each 1 with
 // why not, the probe host.SignProbeUnprovisioned for a key not yet made;
 // anything else is 2.
-func Main(verb string, client Client, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
+func Main(verb string, client Client, stdin io.Reader, stdout, stderr io.Writer, signer *Signer) int {
 	if !slices.Contains(Clients, client) {
 		fmt.Fprintf(stderr, "hq-host sign: %s is no client: %v are\n", client, Clients)
 		return 2
@@ -171,13 +147,13 @@ func Main(verb string, client Client, stdin *os.File, stdout, stderr io.Writer, 
 		}
 		return 0
 	case "--serve":
-		uid, err := admitted(stdin, signer.Caller)
+		request, err := runtime.LineCallers{Accounts: []int{signer.Caller}}.Request(stdin)
 		if err != nil {
-			signer.Log.Info("hq-host sign", "client", client, "peer", uid, "outcome", "refused", "error", err)
-			write(stdout, Answer{Refused: "the request came from an account that may not ask"})
+			signer.Log.Info("hq-host sign", "client", client, "outcome", "refused", "error", err)
+			runtime.AnswerLine(stdout, host.SignAnswer{Refused: err.Error()})
 			return 0
 		}
-		write(stdout, signer.Serve(client, stdin))
+		runtime.AnswerLine(stdout, signer.Serve(client, request))
 		return 0
 	case "--provision", "--renew":
 		answer, err := signer.provisioned(client, verb == "--renew", stdout)
@@ -191,26 +167,6 @@ func Main(verb string, client Client, stdin *os.File, stdout, stderr io.Writer, 
 	return 2
 }
 
-// admitted is nil when the connection on stdin is a local socket's from the
-// account caller, its reads then bounded; else why not, with the peer's uid
-// where the kernel named one.
-func admitted(stdin *os.File, caller int) (int, error) {
-	// Read in place: net.FileConn would dup the descriptor and make the open
-	// file it shares with stdin nonblocking, as package unit says.
-	raw, err := stdin.SyscallConn()
-	if err != nil {
-		return -1, err
-	}
-	uid, err := runtime.PeerUIDOf(raw)
-	switch {
-	case err != nil:
-		return -1, err
-	case uid != caller:
-		return uid, fmt.Errorf("the peer's account is %d, and only %d may ask", uid, caller)
-	}
-	return uid, runtime.ReadTimeoutOf(raw, hostcore.RequestWait)
-}
-
 // served is what the journal says of one answer: what the page is never
 // told (why the TPM refused) among it.
 type served struct {
@@ -219,10 +175,10 @@ type served struct {
 	detail            error
 }
 
-// Serve reads one request for client and answers it.
-func (s *Signer) Serve(client Client, in io.Reader) Answer {
+// Serve answers one request for client.
+func (s *Signer) Serve(client Client, request string) host.SignAnswer {
 	var record served
-	answer := s.serve(client, in, &record)
+	answer := s.serve(client, request, &record)
 	outcome := "answered"
 	if answer.Refused != "" {
 		outcome = answer.Refused
@@ -238,18 +194,13 @@ func (s *Signer) Serve(client Client, in io.Reader) Answer {
 	return answer
 }
 
-func (s *Signer) serve(client Client, in io.Reader, record *served) Answer {
-	line, err := bufio.NewReaderSize(io.LimitReader(in, requestLimit), requestLimit).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return Answer{Refused: "the request could not be read"}
+func (s *Signer) serve(client Client, request string, record *served) host.SignAnswer {
+	if request != Assertion && request != Registration {
+		return host.SignAnswer{Refused: "a request is `assertion` or `registration`"}
 	}
-	record.request = strings.TrimSuffix(line, "\n")
-	if record.request != Assertion && record.request != Registration {
-		record.request = ""
-		return Answer{Refused: "a request is `assertion` or `registration`"}
-	}
+	record.request = request
 	if s.Config == nil {
-		return Answer{Refused: "this host's configuration names no signer (signer in " + host.ConfigFile + ")"}
+		return host.SignAnswer{Refused: "this host's configuration names no signer (signer in " + host.ConfigFile + ")"}
 	}
 	answer, err := s.answer(client, record)
 	if err != nil {
@@ -260,26 +211,26 @@ func (s *Signer) serve(client Client, in io.Reader, record *served) Answer {
 }
 
 // answer is the answer to record's request, signed in the TPM.
-func (s *Signer) answer(client Client, record *served) (Answer, error) {
+func (s *Signer) answer(client Client, record *served) (host.SignAnswer, error) {
 	tpm, err := s.Open()
 	if err != nil {
-		return Answer{}, fmt.Errorf("%w: %w", errUnopened, err)
+		return host.SignAnswer{}, fmt.Errorf("%w: %w", errUnopened, err)
 	}
 	defer tpm.Close()
 	k, err := readKey(s.path(client))
 	if err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	public, err := k.jwk()
 	if err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	record.kid = public.KeyID
 	if record.request == Registration {
 		return s.registrationOf(tpm, client, k)
 	}
 	assertion, err := s.mint(tpm, k, public, client, record)
-	return Answer{Assertion: assertion}, err
+	return host.SignAnswer{Assertion: assertion}, err
 }
 
 // errUnopened is a TPM this account could not open.
@@ -319,31 +270,31 @@ func me() string {
 // refusal is the one fixed sentence a page is told for each kind of refusal,
 // with the command on the host that fixes it or says why; what the TPM said
 // goes to the journal alone.
-func refusal(client Client, err error) Answer {
+func refusal(client Client, err error) host.SignAnswer {
 	if refused, ok := known(client, err); ok {
 		return refused
 	}
-	return Answer{Refused: fmt.Sprintf("this host's TPM did not sign with HQ's %s key", client), Command: journalOf(client)}
+	return host.SignAnswer{Refused: fmt.Sprintf("this host's TPM did not sign with HQ's %s key", client), Command: journalOf(client)}
 }
 
 // known is refusal's sentence for a kind of refusal the signer tells apart,
 // with the command that fixes it; false for any other, whose detail only the
 // journal of the run that met it holds.
-func known(client Client, err error) (Answer, bool) {
+func known(client Client, err error) (host.SignAnswer, bool) {
 	var shut *unreachable
 	switch {
 	case errors.As(err, &shut):
-		return Answer{Refused: fmt.Sprintf("%s, which holds HQ's %s key", shut, client), Command: "sudo " + host.HostProgram + " install"}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("%s, which holds HQ's %s key", shut, client), Command: "sudo " + host.HostProgram + " install"}, true
 	case errors.Is(err, errNotProvisioned):
-		return Answer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}, true
 	case errors.Is(err, errUnloadable):
-		return Answer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}, true
 	case errors.Is(err, errBroken):
-		return Answer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}, true
 	case errors.Is(err, errUnopened):
-		return Answer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}, true
+		return host.SignAnswer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}, true
 	}
-	return Answer{}, false
+	return host.SignAnswer{}, false
 }
 
 // journalOf is the host command that shows why client's signer refused.
@@ -361,15 +312,15 @@ func command(verb string, client Client) string {
 // host names no signer: as root, the files that held client's key before the
 // TPM are retired, each key's id said on out; then root is given up for the
 // account that owns the key's directory, and the key made as it.
-func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (Answer, error) {
+func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (host.SignAnswer, error) {
 	if s.Config == nil {
-		return Answer{}, fmt.Errorf("%s names no signer: add one, and install again, before a key is made for it", host.ConfigFile)
+		return host.SignAnswer{}, fmt.Errorf("%s names no signer: add one, and install again, before a key is made for it", host.ConfigFile)
 	}
 	if err := s.retire(client, out); err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	if err := s.Become(s.dir(client)); err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	return s.Provision(client, replace)
 }
@@ -377,28 +328,28 @@ func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (Answer
 // Provision makes client's key when it has none, or a new one in its place
 // when replace is set, and answers its registration. It is the only way a
 // key is made, reached through provisioned.
-func (s *Signer) Provision(client Client, replace bool) (Answer, error) {
+func (s *Signer) Provision(client Client, replace bool) (host.SignAnswer, error) {
 	path := s.path(client)
 	k, err := readKey(path)
 	if shut := new(unreachable); errors.As(err, &shut) {
-		return Answer{}, refused(client, err)
+		return host.SignAnswer{}, refused(client, err)
 	}
 	tpm, opened := s.Open()
 	if opened != nil {
-		return Answer{}, fmt.Errorf("the TPM could not be opened: %w", opened)
+		return host.SignAnswer{}, fmt.Errorf("the TPM could not be opened: %w", opened)
 	}
 	defer tpm.Close()
 	if replace || errors.Is(err, errNotProvisioned) {
 		k, err = s.made(tpm, path, replace)
 	}
-	var answer Answer
+	var answer host.SignAnswer
 	if err == nil {
 		answer, err = s.registrationOf(tpm, client, k)
 	}
 	if err == nil || replace {
 		return answer, err
 	}
-	return Answer{}, refused(client, err)
+	return host.SignAnswer{}, refused(client, err)
 }
 
 // refused is err as an operator at the host reads it: a known refusal's
@@ -426,22 +377,22 @@ func (s *Signer) made(tpm transport.TPM, path string, replace bool) (key, error)
 
 // registrationOf is what an operator registers for client at Pocket ID, once
 // the TPM has loaded its key, so a key it no longer loads is never offered.
-func (s *Signer) registrationOf(tpm transport.TPM, client Client, k key) (Answer, error) {
+func (s *Signer) registrationOf(tpm transport.TPM, client Client, k key) (host.SignAnswer, error) {
 	_, flush, err := k.loaded(tpm)
 	if err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	flush()
 	public, err := k.jwk()
 	if err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	encoded, err := public.MarshalJSON()
 	if err != nil {
-		return Answer{}, err
+		return host.SignAnswer{}, err
 	}
 	issuer, subject, audience := s.claims(client)
-	return Answer{Issuer: issuer, Subject: subject, Audience: audience, Key: encoded, HeldBy: heldBy(tpm)}, nil
+	return host.SignAnswer{Issuer: issuer, Subject: subject, Audience: audience, Key: encoded, HeldBy: heldBy(tpm)}, nil
 }
 
 // dir is client's key directory, which its signer's account owns.
@@ -517,15 +468,9 @@ var purposes = map[Client]string{SignIn: "browser sign-in", Manager: "manager"}
 
 // printRegistration is the registration as an operator reads it on the host,
 // in the words of Pocket ID's federated credential form.
-func printRegistration(out io.Writer, client Client, answer Answer) {
+func printRegistration(out io.Writer, client Client, answer host.SignAnswer) {
 	fmt.Fprintf(out, "HQ's %s key (%s) is held by %s.\n", purposes[client], client, answer.HeldBy)
 	fmt.Fprintf(out, "At Pocket ID, add a federated credential to client %s with Replay protection on:\n", answer.Subject)
 	fmt.Fprintf(out, "  Issuer:     %s\n  Subject:    %s\n  Audience:   %s\n  Public key: %s\n",
 		answer.Issuer, answer.Subject, answer.Audience, answer.Key)
-}
-
-func write(out io.Writer, answer Answer) {
-	encoder := json.NewEncoder(out)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(answer)
 }

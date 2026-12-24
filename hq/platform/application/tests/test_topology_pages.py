@@ -45,7 +45,7 @@ class TopologyPageTests(TestCase):
             return self.client.get(reverse("control_plane:topology_node"), {"node": node_id})
 
     def test_a_node_states_each_edge_from_where_it_stands(self):
-        """Direction is the half of an edge a neighbor list throws away."""
+        """Which end depends on which is the half of an edge a neighbor list throws away."""
 
         response = self.page(lens="everything")
 
@@ -57,11 +57,11 @@ class TopologyPageTests(TestCase):
         }
         self.assertEqual(
             [(row["direction"], row["other"].id) for row in relations["resource:internal-name"]],
-            [("in", "service:app.example.test"), ("in", ability_id)],
+            [("in", "service:app.example.test"), ("", ability_id)],
         )
         self.assertEqual(
             [(row["direction"], row["other"].id) for row in relations[ability_id]],
-            [("out", "resource:internal-name")],
+            [("", "resource:internal-name")],
         )
 
     def test_only_a_kind_no_sweep_reads_is_never_observed(self):

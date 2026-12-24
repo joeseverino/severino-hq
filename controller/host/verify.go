@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,11 +20,10 @@ import (
 // against the ones HQ renders. It changes
 // nothing. An empty answer is a host that is what its release says.
 func (m *Machine) Verify(ctx context.Context) ([]string, error) {
-	out, err := m.Command(ctx, "docker", "inspect", "--format", "{{.Image}}", hostcore.Container).Output()
+	running, err := m.Command(ctx, "docker", "inspect", "--format", "{{.Image}}", hostcore.Container).Said()
 	if err != nil {
-		return nil, errors.New("could not read the image HQ runs")
+		return nil, fmt.Errorf("could not read the image HQ runs: %w", err)
 	}
-	running := strings.TrimSpace(string(out))
 	var drift []string
 
 	source, _ := os.ReadFile(filepath.Join(m.Lib, ".source"))
@@ -79,11 +76,11 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 	if user == "" || user == "root" {
 		return []string{fmt.Sprintf("the Actions runner runs as '%s'; it must run as the deploy account", cmp.Or(user, "root"))}
 	}
-	listed, err := m.Command(ctx, "sudo", "-n", "-l", "-U", user).Output()
+	rules, err := m.Command(ctx, "sudo", "-n", "-l", "-U", user).Said()
 	if err != nil {
-		return []string{fmt.Sprintf("could not list %s's sudo rules: %s", user, refusal(err))}
+		return []string{fmt.Sprintf("could not list %s's sudo rules: %v", user, err)}
 	}
-	rules, program := strings.TrimSpace(string(listed)), filepath.Join(m.Lib, hostRelative)
+	program := filepath.Join(m.Lib, hostRelative)
 	deploy := program + " deploy *"
 	var drift []string
 	switch {
@@ -93,17 +90,6 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 		drift = append(drift, fmt.Sprintf("%s has no NOPASSWD sudo rule for %s", user, deploy))
 	}
 	return append(drift, onlyRendered(user, rules, program)...)
-}
-
-// refusal is why a command run through Output failed: what it wrote to
-// stderr, which Output keeps on the error, or the error itself.
-func refusal(err error) string {
-	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
-		if said := strings.TrimSpace(string(exited.Stderr)); said != "" {
-			return said
-		}
-	}
-	return err.Error()
 }
 
 // onlyRendered: every command sudo lists for the runner is one HQ renders a

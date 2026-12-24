@@ -1,7 +1,6 @@
 """The assets resource, declared on its domain in application/domains.py."""
 
 from decimal import Decimal
-from typing import Annotated, TypedDict
 
 from django.db.models import Exists, OuterRef, Q
 
@@ -9,12 +8,6 @@ from hq.domains.assets import services as assets
 from hq.domains.assets.services import AssetRow
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses import services as expenses
-from hq.platform.application.answer_fields import (
-    LinkedContent,
-    LinkedDocs,
-    LinkedExpenses,
-)
-from hq.platform.application.describe import Describe
 from hq.platform.application.integration_specs import (
     DetailRead,
     ListFilter,
@@ -89,21 +82,6 @@ NO_DOCS = ListToggle(
 )
 
 
-class AssetLinks(TypedDict):
-    """The records an asset is linked to."""
-
-    projects: Annotated[list[str], Describe("Slugs of the projects that use this asset, sorted.")]
-    content: LinkedContent
-    documentation: LinkedDocs
-    expense_ids: LinkedExpenses
-
-
-class AssetRecord(AssetRow):
-    """One asset with the records it is linked to."""
-
-    relationships: AssetLinks
-
-
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
@@ -120,7 +98,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 toggles=(UNPRICED, NO_DOCS),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(assets.get_asset, AssetRecord, example="usb-microphone"),
+            detail=DetailRead(assets.get_asset, example="hallway-switch"),
             identifier="slug",
             search=SearchDefinition.of(
                 Asset,

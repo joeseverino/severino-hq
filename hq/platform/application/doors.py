@@ -60,9 +60,11 @@ def _machinery() -> dict[tuple[str, str], str]:
 
 
 def is_hq(actor: str, interface: str) -> bool:
-    """Whether HQ itself asked: its controller, by whatever name its host gives it, or its schedule."""
+    """Whether HQ itself asked: its controller, by whatever name its host gives
+    it, or its schedule. Only through a door no person comes by: a job keeps
+    its asker's own name, which may be one of HQ's."""
 
-    return interface == CONTROLLER_INTERFACE or (actor, interface) in _machinery()
+    return interface == CONTROLLER_INTERFACE or (interface == INTERNAL_INTERFACE and (actor, interface) in _machinery())
 
 
 def interface_label(interface: str) -> str:

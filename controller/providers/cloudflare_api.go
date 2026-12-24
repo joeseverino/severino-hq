@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/cfapi"
@@ -82,31 +82,37 @@ func (r *Registry) cloudflare(provider runtime.ConnectionProvider, ref string) *
 	held, base, doer := r.cloudflareDoer(provider, ref)
 	doer.cache = "cloudflare:" + string(provider) + ":" + held
 	doer.exchange = func(ctx context.Context, url, method string, headers map[string]string, payload any) (runtime.Answer, error) {
-		if err := r.cloudflareBreaker(held); err != nil {
-			return runtime.Answer{}, err
-		}
-		answer, err := r.HTTP.Exchange(ctx, url, method, headers, payload)
-		var answered *ProviderError
-		switch {
-		case errors.As(err, &answered) && answered.HTTPStatus != 0:
-			return answer, r.cloudflareRefused(held, "cloudflare refused the request", cloudflareErrors(answered.Body), answered.HTTPStatus, func() bool {
-				return r.cloudflareVerified(ctx, provider, ref)
-			})
-		case err != nil:
-			return answer, fmt.Errorf("cloudflare: %w", err)
-		case !present(answer.Body):
-			return answer, &ProviderError{Message: "cloudflare answered with no body"}
+		answer, err := r.cloudflareExchange(ctx, provider, ref, "the request", cloudflareErrors, url, method, headers, payload)
+		if err != nil {
+			return answer, err
 		}
 		envelope, err := cloudflareDecode[cfEnvelope](answer.Body, "answer")
 		if err != nil {
 			return answer, err
 		}
 		if !envelope.Success {
-			return answer, r.cloudflareRefused(held, "cloudflare refused the request", cloudflareErrors(answer.Body), 0, nil)
+			return answer, r.cloudflareRefused(ctx, provider, ref, "the request", cloudflareErrors(answer.Body), &ProviderError{})
 		}
 		return answer, nil
 	}
 	return &cfapi.ClientWithResponses{ClientInterface: &cfapi.API{Server: base, Client: doer}}
+}
+
+// cloudflareExchange is one request for asked under a credential this sweep has
+// not seen refused, an answer other than a success worded with what said reads
+// in its body (cloudflareRefused).
+func (r *Registry) cloudflareExchange(ctx context.Context, provider runtime.ConnectionProvider, ref, asked string, said func([]byte) string, url, method string, headers map[string]string, payload any) (runtime.Answer, error) {
+	if err := r.cloudflareBreaker(provider, ref); err != nil {
+		return runtime.Answer{}, err
+	}
+	answer, err := r.HTTP.Exchange(ctx, url, method, headers, payload)
+	if refused := refusedBy(err); refused != nil {
+		return answer, r.cloudflareRefused(ctx, provider, ref, asked, said(refused.Body), refused)
+	}
+	if err == nil && !present(answer.Body) {
+		err = &ProviderError{Message: "Cloudflare answered " + asked + " with no body"}
+	}
+	return answer, err
 }
 
 // cloudflareRead is one call's envelope, which the client's exchange checked.
@@ -127,26 +133,25 @@ func cloudflareResult(reply vendorReply, err error) (json.RawMessage, error) {
 // cloudflareBreaker refuses without a call when this sweep already saw the
 // credential refused: every further call is refused too, and repeated failures
 // lock the token out.
-func (r *Registry) cloudflareBreaker(held string) error {
+func (r *Registry) cloudflareBreaker(provider runtime.ConnectionProvider, ref string) error {
+	held, _, _ := r.cloudflareDoer(provider, ref)
 	r.snapshotMu.Lock()
-	reason, refused := r.refusedCredentials[held]
-	r.snapshotMu.Unlock()
-	if !refused {
-		return nil
-	}
-	return &ProviderError{Message: "cloudflare refused the credential earlier in this read: " + reason, Failure: runtime.FailureClassCredential, Reason: reason}
+	defer r.snapshotMu.Unlock()
+	return r.refusedCredentials[held]
 }
 
-// cloudflareRefused is the error for a refusal, recording a refused credential
-// so the rest of the sweep does not call with it again.
-func (r *Registry) cloudflareRefused(held, message, detail string, status int, verified func() bool) error {
-	failure := cloudflareRefusal(detail, status, verified)
-	refused := &ProviderError{Message: message + ": " + detail, Failure: failure, HTTPStatus: status}
-	if failure == runtime.FailureClassCredential {
-		refused.Reason = detail
+// cloudflareRefused is what an answer to asked other than a success means, in
+// HQ's words with Cloudflare's behind them, recording a refused credential so
+// the rest of the sweep does not call with it again. answered is the refusal
+// as the request met it, empty for one said in an answer.
+func (r *Registry) cloudflareRefused(ctx context.Context, provider runtime.ConnectionProvider, ref, asked, said string, answered *ProviderError) error {
+	answered.Failure = cloudflareRefusal(said, answered.HTTPStatus, func() bool { return r.cloudflareVerified(ctx, provider, ref) })
+	refused := answered.Of("Cloudflare", asked, "", said)
+	if refused.Failure == runtime.FailureClassCredential {
+		held, _, _ := r.cloudflareDoer(provider, ref)
 		r.snapshotMu.Lock()
 		if r.refusedCredentials != nil {
-			r.refusedCredentials[held] = detail
+			r.refusedCredentials[held] = refused
 		}
 		r.snapshotMu.Unlock()
 	}
@@ -157,15 +162,15 @@ func (r *Registry) cloudflareRefused(held, message, detail string, status int, v
 // Under 401 the words alone cannot tell a missing permission from a dead
 // credential, so whether the credential still verifies decides.
 func cloudflareRefusal(detail string, status int, verified func() bool) runtime.FailureClass {
-	lowered := strings.ToLower(detail)
-	for _, phrase := range cloudflareCredentialRefusals {
-		if strings.Contains(lowered, phrase) {
-			return runtime.FailureClassCredential
-		}
+	if status >= 500 {
+		return runtime.FailureClassUnclassified
 	}
+	lowered := strings.ToLower(detail)
 	permissionWords := strings.Contains(lowered, cloudflarePermissionRefusal)
 	switch {
-	case status == 401 && permissionWords && verified != nil && verified():
+	case slices.ContainsFunc(cloudflareCredentialRefusals, func(phrase string) bool { return strings.Contains(lowered, phrase) }):
+		return runtime.FailureClassCredential
+	case status == 401 && permissionWords && verified():
 		return runtime.FailureClassPermission
 	case status == 401:
 		return runtime.FailureClassCredential
@@ -191,25 +196,17 @@ func (r *Registry) cloudflareVerified(ctx context.Context, provider runtime.Conn
 	return bool(verified.Success) && verified.Result.Status == "active"
 }
 
-// cloudflareErrors joins the messages in an error envelope.
+// cloudflareErrors joins the messages in an answer's errors, "" for none.
 func cloudflareErrors(raw []byte) string {
-	if !present(raw) {
-		return "no reason given"
-	}
 	var parsed struct {
 		Errors []cfMessage `json:"errors"`
 	}
-	if json.Unmarshal(raw, &parsed) != nil {
-		return "an unreadable error"
-	}
+	_ = json.Unmarshal(raw, &parsed)
 	messages := []string{}
 	for _, item := range parsed.Errors {
 		if message := strings.TrimSpace(item.Message); message != "" {
 			messages = append(messages, message)
 		}
-	}
-	if len(messages) == 0 {
-		return "no reason given"
 	}
 	return strings.Join(messages, "; ")
 }
@@ -244,7 +241,7 @@ func cloudflarePages[T any](what string, perPage int, read func(page int) (vendo
 			return cloudflareItems[T](collected, what)
 		}
 	}
-	return nil, &ProviderError{Message: fmt.Sprintf("cloudflare list of %ss ran past %d pages", what, cloudflareMaxPages)}
+	return nil, &ProviderError{Message: fmt.Sprintf("Cloudflare list of %ss ran past %d pages", what, cloudflareMaxPages)}
 }
 
 // cloudflareCursorPages reads a cursor-paginated list; an empty cursor ends it.
@@ -266,7 +263,7 @@ func cloudflareCursorPages[T any](what string, read func(cursor *string) (vendor
 		}
 		cursor = &envelope.ResultInfo.Cursor
 	}
-	return nil, &ProviderError{Message: fmt.Sprintf("cloudflare list of %ss ran past %d pages", what, cloudflareMaxCursorPages)}
+	return nil, &ProviderError{Message: fmt.Sprintf("Cloudflare list of %ss ran past %d pages", what, cloudflareMaxCursorPages)}
 }
 
 // cloudflareBatch is a list page's result: missing or null is empty, anything but a list is invalid.

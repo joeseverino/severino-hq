@@ -327,7 +327,7 @@ def a_row_rule() -> None:
 
 
 def a_manifest() -> None:
-    item = plugin.NavigationItem("Notes", "example_notes:list", "example_notes", 40, "Example")
+    item = plugin.NavigationItem("example_notes:list", 40, "Example")
     group = plugin.NavigationGroup("Example", "Notes kept to show how a group is declared.")
     manifest = plugin.PluginManifest(
         id="example.notes",
@@ -344,13 +344,9 @@ def a_manifest() -> None:
     )
 
     manifest.id = "example.other"  # type: ignore[misc]
-    plugin.NavigationItem("Notes", "example_notes:list", "example_notes", "40")  # type: ignore[arg-type]
+    plugin.NavigationItem("example_notes:list", "40")  # type: ignore[arg-type]
     plugin.PluginManifest(id="example.notes")  # type: ignore[call-arg]
     plugin.NavigationGroup("Example")  # type: ignore[call-arg]
-
-
-def an_attention_url() -> None:
-    plugin.PluginIntegration(findings=tuple, attention_url="/x/")  # type: ignore[arg-type]
 
 
 def a_demo() -> None:
@@ -371,6 +367,8 @@ def a_finding_rule() -> None:
     remedy = findings.Yours(findings.Do("Example.", label="Example"), "Example.")
     plugin.PluginIntegration(findings=(findings.FindingRule("example", "Example", "attention", detect, remedy=remedy),))  # type: ignore[arg-type]
     findings.FindingRule("example", "Example", "attention", unasked, remedy=remedy)  # type: ignore[arg-type]
+    # A cause is joined by what the two are about or by a function, never by a word.
+    findings.Follows("example-cause", "same record")  # type: ignore[arg-type]
 
 
 def a_finding_about_a_record(note: Note) -> None:

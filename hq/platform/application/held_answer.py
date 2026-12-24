@@ -24,9 +24,10 @@ from .facts import every_snapshot
 from .freshness import freshness, stale_after
 from .projection import projected, projection_scope
 from .records.saves import row
-from .security import INTERNAL_INTERFACE, OPERATOR_INTERFACES, Principal, internal_principal
+from .security import INTERNAL_INTERFACE, OPERATOR_INTERFACES, Principal
 from .site import site_url
 lazy from . import sequences
+lazy from .pages import reads_page
 lazy from .projection import iso
 
 if TYPE_CHECKING:
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
 # The resource a held request is read by, which a held answer names for a
 # caller whose client cannot wait on it as a task.
 HELD = "approvals"
+# The page a held request is read and decided on.
+HOLD_PAGE = "approvals:request"
 
 
 class HeldRequest(TypedDict):
@@ -124,16 +127,23 @@ def serialize_approval(held: ApprovalRequest) -> HeldRequest:
     )
 
 
+def is_no_credential(principal: Principal) -> bool:
+    """Whether ``principal`` is a person at a door of their own, or HQ itself:
+    any other caller is a credential, which acts on and reads only what it
+    asked for. An allowlist, so an interface added later is one."""
+
+    return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
+
+
 def reads_every_hold(principal: Principal) -> bool:
     """Whether ``principal`` reads every held request, rather than only its own.
 
-    A person decides them, and HQ composes the person's queue, so both read
-    them all. Any other caller is a credential, which reads only what it asked
-    for: another caller's requests, and who made them, are not its business.
-    An allowlist, so an interface added later reads only its own.
+    A person who may open a held request's page reads them, and HQ composes
+    the person's queue, so both read them all. Another caller's requests, and
+    who made them, are not a credential's business.
     """
 
-    return principal.interface in OPERATOR_INTERFACES or principal.interface == INTERNAL_INTERFACE
+    return is_no_credential(principal) and reads_page(principal, HOLD_PAGE)
 
 
 def _asker(principal: Principal) -> dict[str, str]:
@@ -201,10 +211,10 @@ def all_waiting() -> tuple[ApprovalRequest, ...]:
         return tuple(held for held in live.select_related("instance") if not ended_under(held))
 
 
-def awaiting_ids() -> tuple[str, ...]:
+def awaiting_ids(principal: Principal) -> tuple[str, ...]:
     """pending(), as audit object ids."""
 
-    return tuple(str(held.pk) for held in pending(principal=internal_principal("approvals"), limit=None))
+    return tuple(str(held.pk) for held in pending(principal=principal, limit=None))
 
 
 def ended_under(held: ApprovalRequest) -> bool:

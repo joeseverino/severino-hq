@@ -11,6 +11,7 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.platform.core.tracing import chain_of
 
 from .answer_fields import DateTime
+from .answers.page import ResourceCollection
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ResourceSpec
 from .labels import field_label
@@ -98,7 +99,7 @@ class EventSearchDefinition(SearchDefinition):
         return event_title(instance.provider, instance.event, instance.subject)
 
 
-def item_of(event: InboundEvent) -> dict[str, Any]:
+def item_of(event: InboundEvent) -> InboundEventItem:
     """``event`` as the list and a read of one answer it."""
 
     return {
@@ -154,13 +155,13 @@ def _named(names: list[str]) -> Q:
     return named
 
 
-def list_events(*, limit: int = 50) -> dict[str, Any]:
+def list_events(*, limit: int = 50) -> ResourceCollection:
     """The events kept, newest first."""
 
     return page_of(guarded(InboundEvent.objects.all()), limit, each=item_of)
 
 
-def get_event(identifier: int) -> dict[str, Any]:
+def get_event(identifier: int) -> InboundEventItem:
     """One event by its id."""
 
     event = InboundEvent.objects.filter(pk=identifier).first()
@@ -223,7 +224,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 span=ListSpan("applied_at", "Received"),
             ),
-            detail=DetailRead(get_event, InboundEventItem, example=1),
+            detail=DetailRead(get_event, example=1),
             identifier="id",
             identifier_type=RecordId,
             web_route="control_plane:events",

@@ -3,14 +3,10 @@
 from hq_sdk.plugin import PLUGIN_API_VERSION, NavigationItem, PluginIntegration, PluginManifest
 
 
-def ready() -> bool:
-    return True
-
-
 def integration() -> PluginIntegration:
     from . import demo
 
-    return PluginIntegration(health=ready, demo_seed=demo.plant, demo_pages=demo.pages)
+    return PluginIntegration(demo_seed=demo.plant, demo_pages=demo.pages)
 
 
 plugin = PluginManifest(
@@ -27,6 +23,6 @@ plugin = PluginManifest(
     django_apps=("example_extension",),
     url_prefix="examples/extension/",
     urlconf="example_extension.urls",
-    navigation=(NavigationItem("Example", "example_extension:index", "example_extension"),),
+    navigation=(NavigationItem("example_extension:index"),),
     description="One page that shows an extension composed into HQ.",
 )

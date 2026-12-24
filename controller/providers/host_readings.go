@@ -20,14 +20,6 @@ import (
 // (host.Readings), each edge's perimeter and in host_edge_reboot.go whether
 // each edge waits on a restart.
 
-// PublishedContainer is a container the sweep found and the ports it publishes.
-// Host is the environment's connection ref, HostAddress its address.
-type PublishedContainer struct {
-	Host        string
-	HostAddress string
-	Ports       []int
-}
-
 // perimeterReading is what the perimeter operation prints on the edge.
 type perimeterReading struct {
 	PublicAddresses string `json:"public_addresses"`
@@ -102,7 +94,7 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRe
 // the check would read as shut.
 func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses map[string]bool) (map[int]bool, error) {
 	ports := map[int]bool{}
-	containers, err := r.PublishedContainers(ctx)
+	containers, err := r.portainerContainerRecords(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("published ports of %s: %w", ref, err)
 	}

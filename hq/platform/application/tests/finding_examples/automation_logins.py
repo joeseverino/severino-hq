@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from hq.domains.control_plane.observations.automation import LOGIN_KIND
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
 from ...machines import Machine
@@ -29,12 +29,15 @@ def login(outcome: str, **said: str) -> dict[str, str]:
     }
 
 
-def logins(*records: dict[str, str], adopted: bool = True, raises=()) -> Example:
+def logins(*records: dict[str, str], adopted: bool = True, connected: bool = False, raises=()) -> Example:
     """example-box, logged in to as the read profile by the adopted playbook
-    that applies app updates unless not ``adopted``, with ``records`` read."""
+    that applies app updates unless not ``adopted``, with ``records`` read,
+    and by HQ's own connection to it where ``connected``."""
 
     def given() -> ExitStack:
         declare(BOX, "machine", {"name": BOX, "addresses": ["192.0.2.10"]})
+        if connected:
+            connection("ssh", "example-ssh", endpoint="192.0.2.10:22")
         stack = ExitStack()
         registry = {APPLY: applies(hosts=(BOX,))} if adopted else {}
         reaches = SimpleNamespace(reaches=[{"machine": BOX, "profile": "read"}])
@@ -75,6 +78,12 @@ EXAMPLES = (
                         ),
                     ),
                 ),
+            ),
+            # The connection that logs in there stands refused for it, said beneath it.
+            logins(
+                REFUSED,
+                connected=True,
+                raises=(Raised(on(BOX, "Refuses the hq-runner login"), beneath=("SSH: Credential refused",)),),
             ),
         ),
         quiet=(

@@ -15,17 +15,14 @@ lazy from django.template.defaultfilters import linebreaksbr
 lazy from django.template.loader import render_to_string
 
 from hq.domains.docs_index.services import related_documents
-from hq.domains.projects.services import (
-    DEPENDENCY_UPDATES,
-    REFRESH,
-    hq_sections,
-)
+from hq.domains.projects.services import hq_sections
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, Unreadable
 from hq.platform.application.action_links import Press, offer, read_now
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import (
+    DEPENDENCY_UPDATES,
     KIND as RUN_KIND,
     RUN_NOW,
     Updater,
@@ -36,7 +33,7 @@ from hq.platform.application.dependency_updates import (
 from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import KIND as PROFILE_KIND, profile
-from hq.platform.application.github_public import github_repository, repository_key
+from hq.platform.application.github_public import repository_key
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
@@ -68,7 +65,6 @@ lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
 lazy from hq.platform.application.linked_accounts import linked_login
-lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
 lazy from hq.platform.core.models import LinkedAccount
 
@@ -148,7 +144,7 @@ def _chips(names) -> Cell:
     return replace(chips[0], parts=Listed(*chips[1:], join="spaced")) if chips else Cell()
 
 
-# A repository HQ's GitHub App was not given: only a refresh reads it, by its public page.
+# A repository HQ's GitHub App was not given.
 NOT_READ_BY_APP = Unreadable("not connected")
 
 
@@ -160,7 +156,7 @@ def _repository(row) -> tuple[Cell, ...]:
     elif row["repository"]:
         found = [Cell(NoneHeld("pushes"))]
     else:
-        # Nothing reads it on a schedule, so it says why rather than that a read is due.
+        # Nothing reads it, so it says why rather than that a read is due.
         found = [Cell(NOT_READ_BY_APP)] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
@@ -285,7 +281,11 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
         # Its state beside its name, as a service shows its reach; the category
         # leads the line of facts under it.
         state = Project.Status(self.record["status"])
-        return super().get_context_data(**kwargs) | {"page_badges": (PageBadge(state),), "page_facts": self.facts()}
+        return super().get_context_data(**kwargs) | {
+            "page_badges": (PageBadge(state),),
+            "page_facts": self.facts(),
+            "page_connection": self.repository.record.connection_ref if self.repository is not None else "",
+        }
 
     @cached_property
     def updated_by(self) -> Updater | None:
@@ -326,8 +326,6 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         record = self.record
         actions: list[PageAction | Ask | None] = []
-        if github_repository(record["repository_url"]):
-            actions.append(ask(REFRESH, record["slug"]))
         # Off is offered where HQ's run updates it, on only where nothing does.
         if (found := self.updated_by) is not None and (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(found)):
             actions.append(PageAction.of(Press(DEPENDENCY_UPDATES, record["slug"], variant=switch)))

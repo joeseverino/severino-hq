@@ -10,7 +10,10 @@ what it would take to change it. Nothing here derives a fact.
 from collections.abc import Callable, Mapping
 from typing import Any
 
+lazy from hq.domains.control_plane.observations.public_registry import ReleaseRecord, Vulnerability
+
 from ..absence import NotRead
+from ..answers.page import ResourceCollection
 from ..integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from ..projection import iso, page_of, projection_scope
 from ..record_errors import one_of
@@ -22,16 +25,19 @@ lazy from ..derived_reads import serialize_measurement
 lazy from ..records.saves import row
 lazy from ..upgrades import plans
 lazy from .answers import (
+    AdvisoryPart,
     AppUpdateRecord,
     AppUpdateRow,
     ContainerRecord,
     ContainerRow,
+    ReleasePart,
     RepositoryPart,
+    SupplyChainPart,
     UpgradeRecord,
     UpgradeRow,
     UsagePart,
 )
-lazy from .running import containers
+lazy from .running import Container, containers
 
 
 def _repository(repo: Any) -> RepositoryPart | None:
@@ -60,7 +66,7 @@ def _repository(repo: Any) -> RepositoryPart | None:
     }
 
 
-def _supply_chain(item: Any) -> dict[str, Any]:
+def _supply_chain(item: Container) -> SupplyChainPart:
     """What its publisher attached to the digest that runs, and what OSV knows
     against those packages, fixed versions included."""
 
@@ -70,8 +76,10 @@ def _supply_chain(item: Any) -> dict[str, Any]:
         "source": standing.upstream,
         "source_known_by": standing.source_from,
         "provenance": (
-            {key: getattr(provenance, key) for key in ("format", "revision", "builder")}
-            | {
+            {
+                "format": provenance.format,
+                "revision": provenance.revision,
+                "builder": provenance.builder,
                 "built_at": iso(standing.built_at),
                 "built_on": list(standing.built_on),
                 "commit_url": item.commit_url,
@@ -84,11 +92,19 @@ def _supply_chain(item: Any) -> dict[str, Any]:
         "attestations_unread": attested.unread if attested else NotRead("its registry").words,
         "vulnerabilities_read_at": iso(standing.checked_at),
         "vulnerabilities": [
-            {key: getattr(finding, key) for key in ("id", "package", "installed", "severity", "summary", "url")}
-            | {"fixed": list(finding.fixed)}
+            {
+                "id": finding.id,
+                "package": finding.package,
+                "installed": finding.installed,
+                "severity": finding.severity,
+                "summary": finding.summary,
+                "url": finding.url,
+                "fixed": list(finding.fixed),
+            }
             for finding in standing.findings
         ],
         "urgent": [finding.id for finding in standing.urgent],
+        "standard": serialize_measurement(item.supply_chain),
     }
 
 
@@ -109,7 +125,7 @@ def _usage(usage: Any) -> UsagePart | None:
     }
 
 
-def serialize_container(item: Any) -> ContainerRecord:
+def serialize_container(item: Container) -> ContainerRecord:
     standing = item.standing
     return {
         "address": item.address,
@@ -136,10 +152,10 @@ def serialize_container(item: Any) -> ContainerRecord:
             "summary": standing.summary,
             "newer": list(standing.newer),
             "latest": standing.latest,
-            "release": (_release(standing.release)),
+            "release": _release(standing.release),
             "advisories": [
-                said | {"vulnerabilities": [list(pair) for pair in advisory.vulnerabilities]}
-                for advisory, said in zip(standing.advisories, _advisories(standing.advisories), strict=True)
+                {**_advisory(advisory), "vulnerabilities": [list(pair) for pair in advisory.vulnerabilities]}
+                for advisory in standing.advisories
             ],
             "unmatched_advisories": standing.unmatched,
             "unread": standing.unread,
@@ -160,16 +176,15 @@ def serialize_container(item: Any) -> ContainerRecord:
         "runtime": item.runtime.stored() | {"host": item.machine.name} if item.runtime is not None else None,
         "usage": _usage(item.usage),
         "posture": serialize_measurement(item.posture),
-        "supply_chain": _supply_chain(item) | {"standard": serialize_measurement(item.supply_chain)},
+        "supply_chain": _supply_chain(item),
     }
 
 
 def _listed(
     found: Callable[[], list[Any]], serialize: Callable[[Any], Mapping[str, Any]], limit: int
-) -> dict[str, Any]:
+) -> ResourceCollection:
     with projection_scope():
-        page = page_of(found(), limit)
-        return {**page, "items": [serialize(item) for item in page["items"]]}
+        return page_of(found(), limit, each=serialize)
 
 
 def _one[Record](found: Callable[[], list[Any]], address: str, serialize: Callable[[Any], Record]) -> Record:
@@ -184,7 +199,7 @@ def _one[Record](found: Callable[[], list[Any]], address: str, serialize: Callab
         return serialize(addressed)
 
 
-def list_containers(*, limit: int = 50) -> dict[str, Any]:
+def list_containers(*, limit: int = 50) -> ResourceCollection:
     """Every running container, worst standing first, as the containers page lists them."""
 
     return _listed(containers, serialize_container, limit)
@@ -194,12 +209,14 @@ def get_container(address: str) -> ContainerRecord:
     return _one(containers, address, serialize_container)
 
 
-def _release(release: Any) -> dict[str, Any] | None:
-    return release and {"tag": release.tag, "url": release.url, "published": iso(release.published_at)}
+def _release(release: ReleaseRecord | None) -> ReleasePart | None:
+    if release is None:
+        return None
+    return {"tag": release.tag, "url": release.url, "published": iso(release.published_at)}
 
 
-def _advisories(items) -> list[dict[str, Any]]:
-    return [{key: getattr(item, key) for key in ("id", "severity", "summary", "url")} for item in items]
+def _advisory(item: Vulnerability) -> AdvisoryPart:
+    return {"id": item.id, "severity": item.severity, "summary": item.summary, "url": item.url}
 
 
 def serialize_plan(plan: Any) -> UpgradeRecord:
@@ -212,14 +229,14 @@ def serialize_plan(plan: Any) -> UpgradeRecord:
         UpgradeRecord,
         address=plan.container.address,
         release=_release(plan.release),
-        fixes=_advisories(plan.fixes),
-        introduces=_advisories(plan.introduces),
+        fixes=map(_advisory, plan.fixes),
+        introduces=map(_advisory, plan.introduces),
         data=[mount.stored() for mount in plan.data],
         **ends,
     )
 
 
-def list_upgrades(*, limit: int = 50) -> dict[str, Any]:
+def list_upgrades(*, limit: int = 50) -> ResourceCollection:
     """Every container something newer is published for, and what upgrading it would take."""
 
     return _listed(plans, serialize_plan, limit)
@@ -249,13 +266,13 @@ def serialize_app_update(update: Any) -> AppUpdateRecord:
             }
             for pin in update.pins
         ],
-        fixes=_advisories(update.fixes),
-        brings=_advisories(update.brings),
+        fixes=map(_advisory, update.fixes),
+        brings=map(_advisory, update.brings),
         sequence=f"{UPDATE.name}:{update.pull_request}",
     )
 
 
-def list_app_updates(*, limit: int = 50) -> dict[str, Any]:
+def list_app_updates(*, limit: int = 50) -> ResourceCollection:
     """Every open update of an app's Compose pins, and what it would move."""
 
     return _listed(lambda: list(app_updates()), serialize_app_update, limit)
@@ -277,7 +294,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "memory and CPU, and its posture.",
             Capability.READ,
             listing=ListRead(list_containers, BoundedQuery, ContainerRecord, fields=typed_keys(ContainerRow)),
-            detail=DetailRead(get_container, ContainerRecord, example="docker-host-01:jellyfin"),
+            detail=DetailRead(get_container, example="docker-host-01:jellyfin"),
             identifier="address",
             web_route="control_plane:containers",
         ),
@@ -288,7 +305,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "blockers and steps. Read-only.",
             Capability.READ,
             listing=ListRead(list_upgrades, BoundedQuery, UpgradeRecord, fields=typed_keys(UpgradeRow)),
-            detail=DetailRead(get_upgrade, UpgradeRecord, example="docker-host-01:jellyfin"),
+            detail=DetailRead(get_upgrade, example="docker-host-01:jellyfin"),
             identifier="address",
             web_route="control_plane:containers",
         ),
@@ -299,7 +316,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "the containers it moves, its checks, and what it fixes and brings. Read-only.",
             Capability.READ,
             listing=ListRead(list_app_updates, BoundedQuery, AppUpdateRecord, fields=typed_keys(AppUpdateRow)),
-            detail=DetailRead(get_app_update, AppUpdateRecord, example="example:homelab:58:home-automation"),
+            detail=DetailRead(get_app_update, example="example:homelab:58:home-automation"),
             identifier="key",
             web_route="control_plane:containers",
         ),

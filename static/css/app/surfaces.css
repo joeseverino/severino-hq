@@ -17,17 +17,11 @@
      A grid that draws its dividers with a colored background behind 1px gaps
      keeps that background; the frame around it is still this one. A section
      part ({% section %}, `.section`) is framed whole, head and body, and its
-     body draws no second frame inside. One whose body is a table region and
-     nothing else is framed by its body instead, its head above the frame, so
-     the table reaches the frame's edges (the same selector below draws the
-     head). In a section flow, where
-     the parts of a thing's page are cards alike, it is framed whole, so the
-     frames in a row start together. A section inside a section
+     body draws no second frame inside. A section inside a section
      is part of the outer frame. `--surface-edge` is the frame's starting
-     edge, which an edged section sets (below), so whichever box frames
-     it draws the edge. */
+     edge, which an edged section sets (below). */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.section-flow > *):has(> .section-body > .table-scroll:only-child > .data-table > thead)),
+  .table-scroll, .card, .section:not(.section .section),
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -54,7 +48,7 @@
      above, and a dialog, which draws its own (forms.css), hands what its body
      holds the same. */
   :where(
-  .table-scroll:has(> .data-table), .card, .section:not(.section .section, :not(.section-flow > *):has(> .section-body > .table-scroll:only-child > .data-table > thead)),
+  .table-scroll, .card, .section:not(.section .section),
   .filter-bar, .insight-grid,
   .form,
   .topology-workspace,
@@ -174,8 +168,8 @@
      dead space inside the card's padding. */
   /* A frame's own padding is its edge: the first and last thing in it keep no
      margin of their own, or a heading's top margin doubles the padding above it. */
-  :is(.card, .section-flow > section) > :last-child { margin-bottom: 0; }
-  :is(.card, .section-flow > section) > :first-child { margin-top: 0; }
+  .card > :last-child { margin-bottom: 0; }
+  .card > :first-child { margin-top: 0; }
   /* A card holding only a table region (and words for a screen reader
      alone) has no inset of its own: its rows keep theirs, so they reach the
      card's sides as a section's table does (a section's body reaches them
@@ -223,22 +217,22 @@
   .section-line::details-content { flex: 1 0 100%; order: 2; }
   /* Among a row's buttons ({% button_row %}) it is one of their items while
      closed, and opens onto a line of its own the row's whole width. */
-  .form-actions > .section-fold { flex: 0 1 auto; margin: 0; }
+  .form-actions > .section-fold { flex: 0 1 auto; }
   .form-actions > .section-fold[open] { flex-basis: 100%; }
 
   /* A head's controls: the lead and the next beside the title (more where
      the page names them, data-many), the menu holding a copy of each of those
      but the lead, then every other. The copies are left out wherever their
-     controls stand beside the title, and a menu holding nothing else with
-     them. A head too narrow for its controls folds them in: one holding more
+     controls stand beside the title, and a menu holding nothing else
+     (`is-copies`) with them. A head too narrow for its controls folds them in: one holding more
      than two keeps two, and one too narrow for three keeps the lead and the
      menu (the head is the container, page.css). */
   .page-head .overflow-menu-copies { display: none; }
-  .page-head .overflow-menu:not(:has(.overflow-menu-panel > :not(.overflow-menu-copies))) { display: none; }
+  .page-head .overflow-menu.is-copies { display: none; }
   @container page-head (width < 48rem) {
     .page-head .page-actions:where([data-many]) > :nth-child(n + 3):not(.overflow-menu) { display: none; }
     .page-head .page-actions:where([data-many]) .overflow-menu-copies { display: contents; }
-    .page-head .page-actions:where([data-many]) .overflow-menu:not(:has(.overflow-menu-panel > :not(.overflow-menu-copies))) { display: flex; }
+    .page-head .page-actions:where([data-many]) .overflow-menu.is-copies { display: flex; }
   }
   /* The second control still stands beside the title here, so its copy is
      left out only in this range: a copy is never shown by undoing a rule,
@@ -249,7 +243,7 @@
   @container page-head (width < 30rem) {
     .page-head .page-actions > :nth-child(n + 2):not(.overflow-menu) { display: none; }
     .page-head .page-actions .overflow-menu-copies { display: contents; }
-    .page-head .overflow-menu:not(:has(.overflow-menu-panel > :not(.overflow-menu-copies))) { display: flex; }
+    .page-head .overflow-menu.is-copies { display: flex; }
   }
 
   /* A row's toggle, drawn by the server where a row holds something back or heads rows folded under it: the one disclosure a row has, sized to be hit, turned when open. */
@@ -302,9 +296,7 @@
      there, so it goes with the rest of the chrome (cadence.css). */
   @media print { .section-head .pill { display: none !important; } }
 
-/* A section ({% section %}): its head inside its frame, over a rule, or,
-   when its body is one table region, its head on the page and its body the
-   frame. What draws its own edges, cells or fill reaches the frame's sides,
+/* A section ({% section %}): its head inside its frame, over a rule. What draws its own edges, cells or fill reaches the frame's sides,
    as a card's flush list group does in Bootstrap: the frame names each such part.
    Anything else sits in the frame's padding. A section inside a section is part of the
    outer frame: its body adds no inset, and what fills it reaches the outer
@@ -333,17 +325,15 @@
   inline-size: fit-content; max-inline-size: 100%;
   --section-side: var(--row-gutter);
 }
-/* An edged section (`edge=`) wears its tone down its frame's starting edge,
-   drawn by whichever box frames it: the section framed whole,
-   or its body under a head that stands above. */
+/* An edged section (`edge=`) wears its tone down its frame's starting edge. */
 .section-edge { --surface-edge: 3px solid var(--tone-mark); }
 /* A figure's own margin is the browser's; the page's stacking gives it its room. */
 :where(figure.section) { margin: 0; }
 /* A heading is never left alone at the foot of a printed page: Chromium
    keeps the break after a flex head only when the head is whole. */
-.section > .section-head { margin-bottom: var(--space-5); break-inside: avoid; break-after: avoid; }
+.section > .section-head { break-inside: avoid; break-after: avoid; }
 /* A head inside the frame stands at the inset the body's words stand at. */
-.section:not(.section .section, :not(.section-flow > *):has(> .section-body > .table-scroll:only-child > .data-table > thead)) > .section-head {
+.section:not(.section .section) > .section-head {
   margin: 0; padding: var(--section-head-pad, var(--space-4) var(--section-side));
   border-block-end: var(--section-head-rule, 1px solid var(--line));
 }
@@ -357,8 +347,11 @@
 /* An ask there (a queue's Refresh) says how its work stands on its button's
    line, before the button, and only once there is something to say. */
 .section-aside:has(> .ask) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--space-3); }
-.section-aside > .ask > .ask-said { order: -1; flex: 0 1 auto; min-block-size: 0; contain: none; }
+.section-aside > .ask:not(.is-refused) > .ask-said { order: -1; flex: 0 1 auto; min-block-size: 0; contain: none; }
 .section-aside > .ask > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
+/* A refused one's word stands after its button, as it does everywhere
+   (forms.css), and the two are one item of the head, so neither wraps alone. */
+.section-aside > .ask.is-refused { display: flex; align-items: center; }
 /* On a phone's screen (640px, where the command center turns phone-wide
    too, forms.css) a head is laid out as Primer's PageHeader lays out a
    narrow one, by the screen's width, so no head's size is contained: the
@@ -390,7 +383,7 @@
   .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) { display: contents; }
   .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) > :not(.btn:not(.quiet), form, nav, .ask) { order: 1; }
   .section-aside > * + .btn, .section-aside > * + * > .btn { margin-inline-start: 0; }
-  .section-aside > .ask > .ask-said { order: 1; flex-basis: 100%; }
+  .section-aside > .ask:not(.is-refused) > .ask-said { order: 1; flex-basis: 100%; }
 }
 .section > .section-body {
   --section-start: var(--section-inset, var(--space-8));
@@ -427,9 +420,19 @@
 :is(.section > .section-body, .section > .section-body > :is(form:not(.form), [data-fragment])) > :is(.table-scroll, .insight-grid):where(.section-body > :is(form, [data-fragment]):last-child > *):last-child {
   margin-block-end: calc(-1 * var(--section-end));
 }
-.section-body > * + :is(.section, .facts-band), .section-body > .section + *, .section-body > .stack-list + .facts-list { margin-block-start: var(--stack-gap); }
-/* A dialog's sections stand a stack gap apart. */
-.modal-panel > .section + .section { margin-block-start: var(--stack-gap); }
+/* ── The stack: the boxes that hold blocks one over another, and the gap
+   between them. The box spaces them (Every Layout's Stack), so a part has no
+   margin for what may stand beside it. A margin rather than a `gap`, since it
+   collapses with the browser's own between lines of words. What draws nothing
+   in the stack or stands over it is no block of it: hidden, or a dialog,
+   which its own `margin: auto` centers. A box with no class (a region a
+   script swaps) stacks as what holds it does.
+   The page and the design gallery set every block a gap apart. */
+:where(.content, .design-gallery, :is(.content, .design-gallery) > div:not([class], [role])) > :nth-child(n + 2 of :where(:not(dialog, .messages, .visually-hidden, [hidden], [type="hidden"]))),
+/* In a card, a section's body or a dialog, words and a head stand their own
+   distance from what they lead. A card laid out in a row, alone on its
+   page or following a job, and a body in its grid's tracks, space their own. */
+:where(.card:not([data-alone], .job-progress, .section-tracks > *, :has(> .identity + .facts-band:last-child)), .modal-panel, :is(.card, .modal-panel) > :is(div, form):not([class])) > :nth-child(n + 2 of :where(:not(dialog, .visually-hidden, [hidden], [type="hidden"]))):not(:where(p:not(.section-foot), h1, h2, h3, .modal-head) + *) { margin-block-start: var(--stack-gap); }
 /* A reading a section holds (raw JSON, a provider's readout) has paths of any
    length: wrapped, so only its height scrolls and never the page sideways. */
 .section-body > pre { max-block-size: 18rem; white-space: pre-wrap; }

@@ -20,7 +20,7 @@ from .action_links import Press
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS, composed_variant
 from .findings.derived import finding_key, raised_findings
-from .findings.fold import said_beneath
+from .findings.fold import released
 from .findings.model import Finding, FindingRule, Level, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .freshness import last_read
@@ -38,6 +38,7 @@ lazy from .approval_review import asked
 lazy from .approvals import Offer, offers
 lazy from .domains import all_domains, domain_attention_items
 lazy from .entity_links import EntityLink
+lazy from .findings.told import Kept, standing_rows, with_beneath
 lazy from .held_answer import held_in, pending
 lazy from .history import asked_by
 
@@ -58,7 +59,10 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     stands at; one no rule raises says that bar alone. A gist that is only when
     its reading was taken is ``observed_at``'s to say, beside the reason."""
 
-    bar = finding.crossed.bar if finding.crossed else ""
+    # One more severe than its own level says too the bar of what follows from it and makes it so.
+    worst = next(each.crossed for each in finding.every if each.own_severity == finding.severity)
+    levels = dict.fromkeys(filter(None, (finding.crossed, worst)))
+    bar = ". ".join(level.bar if not index else capfirst(level.bar) for index, level in enumerate(levels))
     if rule is None:
         return bar
     aged = finding.observed_at is not None and finding.gist == ended(last_read(finding.observed_at))
@@ -98,8 +102,8 @@ def raised(domain: str) -> tuple[Finding, ...]:
 @projected
 def _raised() -> dict[str, tuple[Finding, ...]]:
     found: dict[str, list[Finding]] = {}
-    for finding in queue_findings():
-        if not held_back(finding):
+    for cause in queue_findings():
+        for finding in released(cause, lambda each: bool(held_back(each))):
             found.setdefault(raising_section(finding), []).append(finding)
     return {domain: tuple(items) for domain, items in found.items()}
 
@@ -178,16 +182,10 @@ def standings_of(findings: Iterable[Finding]) -> dict[str, instances.Stands]:
 
 
 def _standing(findings: Iterable[Finding], kept: Mapping[str, instances.Stands]) -> dict[str, instances.Stands]:
-    every = {finding_key(each): each for finding in findings for each in (*finding.consequences, finding)}
+    every = {finding_key(each): each for finding in findings for each in reversed(finding.every)}
     return {
         key: kept.get(key) or replace(instances.stands(each), held_back=held_back(each)) for key, each in every.items()
     }
-
-
-def approval_queue() -> str:
-    """The audit log narrowed to the changes still waiting for a person."""
-
-    return f"{reverse('core:audit_list')}?awaiting=1"
 
 
 def rows() -> tuple[Finding, ...]:
@@ -249,7 +247,7 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
     not read, goes.
     """
 
-    items = [told for item in items for told in _told(principal, item)]
+    items = [cast(Item, told) for item in items for told in _told(principal, item)]
     asks = {pk for item in items if (pk := item.get("asked"))}
     if not asks:
         return items
@@ -267,25 +265,15 @@ def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]
     return shown
 
 
-def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Item]:
-    """``item`` as ``principal`` may read it: without the lines of what
-    follows from it that it may not read, or, where it may not read the item,
-    each thing that follows from it that it may, so no reader loses one."""
+def _told(principal: Principal, item: Mapping[str, Any]) -> list[Kept]:
+    """``item`` as ``principal`` may read it: without what follows from it
+    that it may not read, or, where it may not read the item, each thing that
+    follows from it that it may, so no reader loses one."""
 
-    finding, consequences = item["finding"], item["consequences"]
-    told = [each for each in consequences if principal.permits(*each["finding"].read_capabilities)]
-    if not principal.permits(*finding.read_capabilities):
-        return told
-    if len(told) == len(consequences):
-        return [item]
-    untold = [
-        written_fact(*fact)
-        for each in consequences
-        if each not in told
-        for fact in said_beneath(each["finding"], finding)
-    ]
-    evidence = [fact for fact in item["evidence"] if fact not in untold]
-    return [cast(Item, {**item, "evidence": evidence, "consequences": told})]
+    beneath = [told for each in item["consequences"] for told in _told(principal, each)]
+    if not principal.permits(*item["finding"].read_capabilities):
+        return standing_rows(beneath)
+    return [dict(item) if beneath == item["consequences"] else with_beneath(dict(item), beneath)]
 
 
 def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: Offer, asker: Any) -> Item:

@@ -54,22 +54,6 @@ func grantPermissions(levels map[string]string) (githubapi.AppPermissions, error
 	return permissions, nil
 }
 
-// owners is repositories grouped by their owner, in the order first named.
-func owners(repositories []string) []runtime.DependencyUpdatesOwner {
-	found := []runtime.DependencyUpdatesOwner{}
-	index := map[string]int{}
-	for _, repository := range repositories {
-		owner, _, _ := strings.Cut(repository, "/")
-		key := strings.ToLower(owner)
-		if _, seen := index[key]; !seen {
-			index[key] = len(found)
-			found = append(found, runtime.DependencyUpdatesOwner{Owner: owner})
-		}
-		found[index[key]].Repositories = append(found[index[key]].Repositories, repository)
-	}
-	return found
-}
-
 // handOffGrant mints each owner's token and writes the hand-off for grant,
 // answering the owners handed off. An owner the App is not installed on, or
 // whose token GitHub refuses, is told to refused and left out; when every
@@ -201,8 +185,8 @@ func (r *Registry) HandOffGrants(ctx context.Context) {
 	}
 	for _, request := range requests {
 		step := grantStep(request.Name)
-		scope := owners(request.Repositories)
-		if err := checkGrantRequest(request, scope); err != nil {
+		owner, err := grantOwner(request)
+		if err != nil {
 			fail(step, err)
 			continue
 		}
@@ -211,21 +195,18 @@ func (r *Registry) HandOffGrants(ctx context.Context) {
 			fail(step, err)
 			continue
 		}
-		if _, err := r.handOffGrant(ctx, c, request.Name, scope, permissions, func(string, error) {}); err != nil {
+		if _, err := r.handOffGrant(ctx, c, request.Name, []runtime.DependencyUpdatesOwner{{Owner: owner, Repositories: request.Repositories}}, permissions, func(string, error) {}); err != nil {
 			fail(step, err)
 		}
 	}
 }
 
-// checkGrantRequest refuses a grant this controller would not mint: the
-// dependency run's name, which only HQ's plan mints, or a repository that
-// is not GitHub's.
-func checkGrantRequest(request host.GrantRequest, scope []runtime.DependencyUpdatesOwner) error {
+// grantOwner is the account a grant is for, and refuses a grant this
+// controller would not mint: the dependency run's name, which only HQ's plan
+// mints, or repositories that are not one account's.
+func grantOwner(request host.GrantRequest) (string, error) {
 	if request.Name == host.DependencyUpdates.Name || !host.GrantNamed.MatchString(request.Name) {
-		return &ProviderError{Message: fmt.Sprintf("%q is not a grant root may name", request.Name)}
+		return "", &ProviderError{Message: fmt.Sprintf("%q is not a grant root may name", request.Name)}
 	}
-	if len(scope) != 1 {
-		return &ProviderError{Message: "a grant names one account's repositories"}
-	}
-	return checkRunRepositories(scope[0].Owner, scope[0].Repositories)
+	return repositoriesOwner(request.Repositories)
 }

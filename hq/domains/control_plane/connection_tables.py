@@ -11,7 +11,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.asks import read_ask
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.connections.setup import ProviderSetup, documentation
-from hq.platform.application.display_words import Code
+from hq.platform.application.display_words import Code, Quoted
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.labels import Listed
@@ -138,8 +138,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if reached := _reached(row):
         lines.append(reached)
     if sight is not None and sight.credential_refusal:
-        refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
-        lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
+        lines.append(Cell.toned(sight.credential_refusal, Lifecycle.REVOKED.tone))
     if row.unread_said:
         lines.append(Cell(row.unread_said, muted=True))
     if row.fix and row.fix.expiring and not row.fix.refused:
@@ -172,9 +171,11 @@ def _reached(row: Any) -> Cell | None:
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
-    """What else its credential would see, and the steps of its fix."""
+    """What its provider said refusing the credential, what else it would see, and the steps of its fix."""
 
+    said = row.sight.credential_refusal_detail if row.sight else ""
     return (
+        *((Below("Said", (Cell(Quoted(said)),)),) if said else ()),
         *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
             (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)

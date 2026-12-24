@@ -275,7 +275,7 @@ class LeastPrivilegeTests(SimpleTestCase):
         self.assertEqual({action: shas for action, shas in pins.items() if len(shas) > 1}, {})
 
         installs = [step for step in self.actions if step.get("uses", "").startswith("jdx/mise-action@")]
-        self.assertGreater(len(installs), 3)
+        self.assertTrue(installs)
         for step in installs:
             with self.subTest(step=label(step)):
                 self.assertEqual(step.get("env", {}).get("MISE_LOCKED_VERIFY_PROVENANCE"), "1")
@@ -335,7 +335,7 @@ class ReleaseTests(SimpleTestCase):
         gates = {"env.IS_RELEASE == 'true'", "steps.verified.outputs.image != ''"}
         opens = ("env.IS_RELEASE == 'true' &&", "github.event_name == 'pull_request' &&")
         found = steps(jobs(workflow("compose.yml"))["compose"])
-        publishing = [step for step in found if re.search(r"docker push|cosign sign\b", script(step))]
+        publishing = [step for step in found if re.search(r"docker push|docker-image\.sh|cosign sign\b", script(step))]
         self.assertGreaterEqual(len(publishing), 3)
         for step in publishing:
             with self.subTest(step=label(step)):

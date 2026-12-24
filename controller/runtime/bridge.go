@@ -170,12 +170,6 @@ func (b *SocketBridge) Registry(ctx context.Context) (ControllerRegistry, error)
 	})
 }
 
-func (b *SocketBridge) Peek(ctx context.Context, capabilities []string) (Pending, error) {
-	return fetch[Pending](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
-		return b.client.Peek(ctx, &PeekParams{Capability: capabilities})
-	})
-}
-
 // PassDue answers whether a controller pass would find anything to do.
 func (b *SocketBridge) PassDue(ctx context.Context) (PassDue, error) {
 	return fetch[PassDue](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {

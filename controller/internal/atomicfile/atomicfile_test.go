@@ -58,20 +58,15 @@ func TestAFileIsReplacedWholeOrLeftAsItWas(t *testing.T) {
 	}
 }
 
-func TestLinkRefusesADestinationThatExists(t *testing.T) {
+func TestANewFileRefusesADestinationThatExists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "seed")
-	if err := staged(t, path, 0o400).Link(); err != nil {
+	if err := WriteNew(path, []byte("first"), 0o400); err != nil {
 		t.Fatal(err)
 	}
-	holds(t, path, "half")
-	file := staged(t, path, 0o400)
-	if _, err := file.WriteString(" again"); err != nil {
-		t.Fatal(err)
+	if err := WriteNew(path, []byte("second"), 0o400); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("a new file over another: %v, want it to exist", err)
 	}
-	if err := file.Link(); !errors.Is(err, fs.ErrExist) {
-		t.Fatalf("Link over a file: %v, want it to exist", err)
-	}
-	holds(t, path, "half")
+	holds(t, path, "first")
 }
 
 func TestWriteFileInStaysBeneathItsRoot(t *testing.T) {

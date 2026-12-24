@@ -58,11 +58,12 @@ lazy from .app_updates import (
     app_updates,
     head_of,
     managed_by,
+    merged_apps,
     merged_as,
     merged_of,
     update_state,
 )
-lazy from .approval_review import ChangePreview
+lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
@@ -71,9 +72,10 @@ lazy from .automation_runs import (
     queue_follow_up,
     queue_run,
 )
-lazy from .automation_verdict import CHANGED, held_words, outdated, run_verdict
+lazy from .automation_verdict import CHANGED, outdated, runnable
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
+lazy from .card_items import Answer
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .findings.model import opens
@@ -88,6 +90,7 @@ lazy from .playbook_reach import LoginRefused
 lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
+lazy from .tables import Fact
 lazy from .web_addresses import web_url
 
 _COMMIT = re.compile(COMMIT)
@@ -142,20 +145,20 @@ def _updates(named: Mapping[str, Any]) -> tuple[AppUpdate, ...] | None:
 
 def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, ...]) -> Change | Refused:
     """What an approval is of: the head, every pin before and after, what the
-    new pins fix and bring, and the run that applies the merge, so a moved
-    head, a changed pin or a new adoption stales it. One HQ is moving
-    already is answered with where it stands (``approve_update``)."""
+    new pins fix and bring, the run that applies the merge, and every other
+    app it releases, so a moved head, a changed pin, a new adoption or
+    another merge stales it. One HQ is moving already is answered with where
+    it stands (``approve_update``)."""
 
-    first, items, then = updates[0], _moved(updates), None
+    first, items, then, also = updates[0], _moved(updates), None, {}
     if command is not None and first.head != command.head_sha:
         raise StaleRecord("The update has a new head commit since you reviewed it. Review it again.")
     if _at_work(items) is None:
-        row = opened_in(SEQUENCE.open().values(), first)
         for update in updates:
-            if (held := approval_of(update, row).held) is not None:
+            if (held := approval_of(update).held) is not None:
                 return held
         manifest = applier()
-        then = _bound(manifest, applied_on(manifest, items))
+        then, also = _bound(manifest, applied_on(manifest, items)), releases_of(also_released(items))
     # The open pull request, by the `owner/name#number` its reading is titled.
     return Change(
         kind=OPEN_PULL_REQUEST,
@@ -176,6 +179,7 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
             "fixes": sorted({each.id for update in updates for each in update.fixes}),
             "brings": sorted({each.id for update in updates for each in update.brings}),
             "then": then,
+            "also": also,
         },
         again=True,
     )
@@ -186,26 +190,86 @@ FILES = "Files changed"
 
 
 # What an apply interrupts while a container restarts, by what the container
-# does for each name (``machines.Serving``), in the words that say it.
-_INTERRUPTS = {"serves": "serving", "resolves": "resolving", "routes": "routing"}
+# does for each name (``machines.Serving``), as a page labels it, and the
+# label of the other apps its pull releases.
+_INTERRUPTS = {"serves": "Interrupts serving", "resolves": "Interrupts resolving", "routes": "Interrupts routing"}
+ALSO = "Also releases"
+REACHES = (ALSO, *_INTERRUPTS.values())
 
 
-def interrupted(items: tuple[Container, ...]) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """What applying ``items`` briefly interrupts as each restarts: the names
-    each serves, resolves or routes, by that word (``_INTERRUPTS``)."""
+def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
+    """The other containers a run that applies ``items`` releases on their
+    machines (``applied_on``): each of an app its machine's pull releases,
+    merged in the same repository (``merged_apps``) and not applied there."""
 
-    serving = served_by()
+    managed = managed_by(items[0]) if items else None
+    releases = {
+        host: _pulls().apps.get(host, ()) for item in items for host in [normalized_hostname(item.machine.name)]
+    }
+    return tuple(
+        item
+        for app, behind in sorted((merged_apps(managed.repository) if managed else {}).items())
+        for item in behind
+        if app in releases.get(normalized_hostname(item.machine.name), ()) and item not in items
+    )
+
+
+def releases_of(items: tuple[Container, ...]) -> dict[str, str]:
+    """What ``items`` are released to, by app and any service named apart
+    from it: the image their default branch pins, else the commit it builds.
+    Keyed by app, since a request's title names each record of a list it holds."""
+
+    return {
+        " ".join(dict.fromkeys(filter(None, (managed.app, item.service)))): next(filter(None, merged_as(item)), "")
+        for item in items
+        if (managed := managed_by(item))
+    }
+
+
+def also_said(also: Iterable[str]) -> str:
+    """The other apps a press releases, ``also`` by name, as its one line says them; "" for none."""
+
+    return f"also releases {get_text_list(list(also), 'and')}" if also else ""
+
+
+def reached(items: tuple[Container, ...], also: Mapping[str, str] | None = None) -> tuple[tuple[str, Answer], ...]:
+    """What a run that applies ``items`` does beside moving them, by its label
+    (``REACHES``), the one rule every place it is pressed says it by: the other
+    apps it releases, as a request bound them (``also``) or as they stand now,
+    and each name it interrupts while a container restarts."""
+
+    others, serving = also_released(items), served_by()
+    released = [
+        f"{app} {short_commit(to) if _COMMIT.fullmatch(to) or image is None else image.said}"
+        for app, to in (releases_of(others) if also is None else also).items()
+        for image in [ImageRef.parse(to)]
+    ]
     found: dict[str, set[str]] = {}
-    for item in items:
+    for item in (*items, *others):
         held = serving.get((item.machine.name, item.running.name))
         for does, names in (("serves", held.names), *held.through) if held else ():
             found.setdefault(_INTERRUPTS[does], set()).update(names)
-    return tuple((doing, tuple(sorted(names))) for doing, names in sorted(found.items()) if names)
+    stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
+    return (
+        *(((ALSO, Answer(get_text_list(released, "and"))),) if released else ()),
+        *(
+            (label, Answer(*names) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
+            for label, names in stops
+        ),
+    )
+
+
+def _reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:
+    """``shown`` with what the run ``held`` ends in reaches, by the other apps it bound."""
+
+    also = held.baseline.get("also") or {}
+    facts = tuple(Fact(label, answer) for label, answer in reached(items, also))
+    return replace(shown, facts=facts, beside=also_said(also))
 
 
 def _shown(held: Any) -> ChangePreview:
-    """Each pin it moves and what applying it interrupts, and the files it
-    changes one link away, on GitHub."""
+    """Each pin it moves and what applying it reaches (``reached``), and the
+    files it changes one link away, on GitHub."""
 
     pins = {
         f"{pin.get('app', '')} {pin.get('service', '')}".strip(): _releases(pin.get("before"), pin.get("after"))
@@ -215,18 +279,22 @@ def _shown(held: Any) -> ChangePreview:
     # A service named as its app is said once.
     moved = tuple(replace(row, label=" ".join(dict.fromkeys(row.label.split()))) for row in moved)
     # Its subject is the pull request, `owner/name#number`, whose files GitHub shows under its address.
-    update = next((each for each in app_updates() if f"{each.repository}#{each.number}" == held.resource_key), None)
-    stops = {f"Interrupts {doing}": names for doing, names in interrupted(update.containers if update else ())}
-    # What it interrupts is no value of it, so it has no kind of change.
-    interrupts = tuple(replace(row, change="") for row in changed_words({}, stops))
-    pull = web_url(update.url) if update else ""
-    return ChangePreview(
+    updates = tuple(each for each in app_updates() if f"{each.repository}#{each.number}" == held.resource_key)
+    pull = web_url(updates[0].url) if updates else ""
+    shown = ChangePreview(
         label="Would change",
-        rows=(*moved, *interrupts),
+        rows=moved,
         lines=(),
         more_label=FILES if pull else "",
         more_url=f"{pull}/files" if pull else "",
     )
+    return _reaching(shown, held, _moved(updates))
+
+
+def _apply_shown(held: Any) -> ChangePreview:
+    """What it was asked with, and what applying it reaches (``reached``)."""
+
+    return _reaching(asked_with(held), held, _behind(held.payload) or ())
 
 
 def _releases(before: Any, after: Any) -> tuple[str, str]:
@@ -356,7 +424,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
     commit HQ made, as the approval of the press ``asked`` is, once for that
     press and head: as its requester, handing on the apply on the machines and
     with the playbook the press fixed (``handed``). None while its checks
-    or a run in its apply's way run; refused once they fail, which ends the
+    run; refused once they fail, which ends the
     press, where anything else would refuse an approval, or its requester may not run it."""
 
     names, fixed = named_by(asked), handed(asked)
@@ -380,8 +448,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         if reason := _unapprovable(update).why:
             raise PolicyError(reason)
     manifest, hosts = _approved_playbook(fixed)
-    if run_verdict(manifest, hosts) is not None:
-        return None
+    runnable(manifest, hosts)
     acting = acting_for(asked)
     may_run(manifest, held_now(acting))
     save = partial(save_carried, principal=acting)
@@ -503,21 +570,21 @@ def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
 
 
 def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) -> Change | Refused:
-    """What an apply is of: the head, and the run that applies it. One HQ is
-    moving already is answered with where it stands (``apply_update``)."""
+    """What an apply is of: the head, the run that applies it, and every
+    other app it releases. One HQ is moving already is answered with where
+    it stands (``apply_update``)."""
 
     if (managed := managed_by(items[0])) is None:
         raise StaleRecord("HQ no longer reads the repository that holds its Compose files. Look again.")
-    head, then = head_of(managed.repository), None
+    head, then, also = head_of(managed.repository), None, {}
     if command is not None and head != command.head_sha:
         raise StaleRecord("Its default branch has a new head since you looked. Look again.")
     if _at_work(items) is None:
-        row = merged_in(SEQUENCE.open().values(), items[0])
-        if (held := apply_of(managed.repository, head, items, row).held) is not None:
+        if (held := apply_of(managed.repository, head, items).held) is not None:
             return held
         manifest = applier()
-        then = _run_input(manifest, head, applied_on(manifest, items))
-    return Change(kind=APPLY, key="", read={"app": managed.app, "head": head, "then": then}, again=True)
+        then, also = _run_input(manifest, head, applied_on(manifest, items)), releases_of(also_released(items))
+    return Change(kind=APPLY, key="", read={"app": managed.app, "head": head, "then": then, "also": also}, again=True)
 
 
 @transaction.atomic
@@ -617,6 +684,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             change=_applying,
             waits=every_call,
+            shown=_apply_shown,
             execution_notes=(
                 RUNS_ITS_PLAYBOOK,
                 "Queue one run of the playbook with the head as its revision, as you.",
@@ -870,36 +938,32 @@ def _pulls() -> _Pulls:
     return _Pulls(released, apps)
 
 
-def approval_of(update: AppUpdate, row: WorkflowInstance | None = None) -> Approval:
+def approval_of(update: AppUpdate) -> Approval:
     """How approving ``update`` stands now. The applier is resolved as the
     approval resolves it (``applier``), so no surface offers a press it refuses."""
 
-    return _approval(
-        update.containers,
-        _unapprovable(update),
-        f"Merges {update.label} and applies its merge commit",
-        row,
-    )
+    does = f"Merges {update.label} and applies its merge commit"
+    pull = _updates({"repository": update.repository, "number": str(update.number)}) or (update,)
+    return _approval(_moved(pull), _unapprovable(update), does)
 
 
 def held_back(items: tuple[Container, ...]) -> Refused | None:
     """Why a change to ``items`` could not be applied now, as an approval of it
     would be held back (``_approval``); None where it could."""
 
-    return _approval(items, _APPROVABLE, "", None).held
+    return _approval(items, _APPROVABLE, "").held
 
 
-def apply_of(repository: str, head: str, items: tuple[Container, ...], row: WorkflowInstance | None = None) -> Approval:
+def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, _APPROVABLE, f"Applies {repository} at {short_commit(head)}", row)
+    return _approval(items, _APPROVABLE, f"Applies {repository} at {short_commit(head)}")
 
 
-def _approval(items: tuple[Container, ...], refused: _Refused, does: str, row: WorkflowInstance | None) -> Approval:
+def _approval(items: tuple[Container, ...], refused: _Refused, does: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
     ``refused`` (why, and what clears it), that playbook does not run where
-    ``items`` run, or its run's ``run_verdict`` refuses, where a run of the
-    update's own (``row``) is never in its way."""
+    ``items`` run, or a run of it could not be asked (``runnable``)."""
 
     try:
         manifest = applier()
@@ -909,19 +973,12 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, row: W
         return Approval(held, clears=refused.clears, run=refused.run, waits=refused.waits)
     try:
         hosts = applied_on(manifest, items)
-        in_way = run_verdict(manifest, hosts, own=row.runs if row is not None else ())
+        runnable(manifest, hosts)
     except ReleasedElsewhere as refusal:
         return Approval(Refused(str(refusal), settles=False), clears="Released by another playbook")
     except LoginRefused as refusal:
         return Approval(Refused(str(refusal), settles=False), clears="Authorize its run's login", login=True)
     except HostRefusal as refusal:
         return Approval(Refused(str(refusal), settles=False), clears="Check its playbook")
-    if in_way is not None and (busy := held_words(in_way.details)) is not None:
-        return Approval(
-            Refused(busy.sentence, settles=True, details=in_way.details),
-            clears=busy.waits,
-            run=opens(busy.link, busy.href),
-        )
-    interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
-    said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
-    return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)
+    reaches = (f"{label} {answer.short}" for label, answer in reached(items))
+    return Approval(said=" ".join(map(ended, (f"{does} on {get_text_list(list(hosts), 'and')}", *reaches))))

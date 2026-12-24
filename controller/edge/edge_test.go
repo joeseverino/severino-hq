@@ -16,11 +16,9 @@ import (
 	"math/big"
 	"net"
 	"os"
-	"os/user"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,17 +54,13 @@ type edge struct {
 
 func newEdge(t *testing.T) *edge {
 	t.Helper()
-	account, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
 	e := &edge{t: t, dir: t.TempDir(), unit: "active\n", scheduled: `{"type":"(st)","data":["",18446744073709551615]}`, fail: map[int]bool{}}
 	e.host.Answer = e.answer
 	e.Receiver = Receiver{
 		CertDir:        e.dir,
 		RoutesFile:     filepath.Join(e.dir, "hq-routes.caddy"),
-		Owner:          account.Uid,
-		Group:          account.Gid,
+		UID:            os.Getuid(),
+		GID:            os.Getgid(),
 		Command:        e.host.Command,
 		RebootRequired: filepath.Join(e.dir, "reboot-required"),
 		Born:           func(string) (time.Time, error) { return now.Add(-48 * time.Hour), nil },
@@ -167,7 +161,7 @@ func issue(t testing.TB, name string, notAfter time.Time) certificatePair {
 }
 
 func TestAnOperationNotNamedIsRefusedBeforeAnythingRuns(t *testing.T) {
-	for _, args := range [][]string{{"rm-rf"}, {}, {""}, {"routes", "extra"}, {"routes "}, {"ROUTES"}, {"deploy;id"}} {
+	for _, args := range [][]string{{"rm-rf"}, {}, {""}, {"routes", "extra"}, {"routes "}, {"ROUTES"}, {"deploy;id"}, {"certificate"}} {
 		e := newEdge(t)
 		code, out, said := e.run("body", args...)
 		if code != refused || out != "" || !strings.Contains(said, "v"+Version) || len(e.host.Lines()) != 0 {
@@ -315,7 +309,7 @@ func TestEachReadingIsWhatItNames(t *testing.T) {
 	e.adapted = loads(Fullchain, "second.pem", "second.pem")
 	for operation, want := range map[string]string{
 		OperationVersion: Version + "\n", OperationPreflight: "", OperationSnapshot: installed.bundle(), OperationRoutes: e.adapted,
-		OperationCertificate: leaf.chain, OperationCertificates: leaf.chain + second.chain,
+		OperationCertificates: leaf.chain + second.chain,
 	} {
 		if code, out, said := e.run("", operation); code != 0 || out != want {
 			t.Errorf("%s exits %d, printed %q: %s", operation, code, out, said)
@@ -391,25 +385,6 @@ func TestRebootIsWhetherTheMachineWaitsOnARestart(t *testing.T) {
 	e.fail[1] = true
 	if code, out, said := e.run("", OperationReboot); code == 0 || out != "" || !strings.Contains(said, "it failed") {
 		t.Errorf("a silent logind exits %d, printed %q: %s", code, out, said)
-	}
-}
-
-func TestOwnerIsANameOrANumber(t *testing.T) {
-	account, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid, _ := strconv.Atoi(account.Uid)
-	lookup := func(name string) (string, error) {
-		if name == account.Username {
-			return account.Uid, nil
-		}
-		return "", errors.New("unknown")
-	}
-	for name, want := range map[string]int{account.Username: uid, "4242": 4242, "nobody-here": 0, "-1": 0} {
-		if got, err := id(name, lookup); got != want || (err != nil) != (want == 0) {
-			t.Errorf("%s is %d (%v), want %d", name, got, err, want)
-		}
 	}
 }
 

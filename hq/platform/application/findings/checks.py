@@ -17,7 +17,7 @@ from ..ui import ended
 from ..url_query import with_query
 from .derived import raised_findings
 from .model import FindingRule
-from .rules import finding_rules
+from .rules import finding_rules, stood_for
 from .steps import Plays, Remedy, Runs
 lazy from ..capabilities import capability_words
 lazy from ..domains import host_domains
@@ -26,7 +26,8 @@ lazy from ..page_reads import here
 
 @dataclass(frozen=True, slots=True)
 class Check:
-    """One rule, and how many findings it has open for the reader."""
+    """One rule, and how many findings it has open for the reader: those its count's link lists, so one
+    beneath its cause is the cause's."""
 
     rule: FindingRule
     open: int
@@ -53,11 +54,11 @@ def _raised(rule: FindingRule) -> Cell:
 
 
 def _stands_in_for(rule: FindingRule) -> str:
-    """The checks whose findings give way to its own, by title: each this
-    install has the tools for, "" for none."""
+    """The checks whose findings stand beneath its own (``Follows``), by title:
+    each this install has the tools for, "" for none."""
 
     titles = {each.name: f"“{each.title}”" for each in finding_rules() if here(each.tools)}
-    others = [titles[name] for name in rule.subsumes if name in titles]
+    others = [titles[name] for name in stood_for(rule.name) if name in titles]
     return f"Stands in for {get_text_list(others, 'and')}" if others else ""
 
 
@@ -104,9 +105,7 @@ def checks(principal: Principal) -> DataTable:
     has, grouped by the section it raises under, in the order the rules are
     declared."""
 
-    raised = Counter(
-        each.rule for finding in raised_findings(principal=principal) for each in (finding, *finding.consequences)
-    )
+    raised = Counter(finding.rule for finding in raised_findings(principal=principal))
     labels = {domain.id: domain.label for domain in host_domains()}
     grouped: dict[str, list[Row]] = {}
     for rule in finding_rules():

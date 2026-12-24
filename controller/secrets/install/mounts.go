@@ -26,7 +26,7 @@ func within(dir, mount string) bool {
 // absolute, clean path, which no mount point can be said to hold.
 func CheckMountInfo(mountinfo []byte, dir string) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return hostError("Controller secret directory must be an absolute, clean path.")
+		return Refuse("Controller secret directory must be an absolute, clean path.")
 	}
 	type mount struct {
 		point, fstype string
@@ -61,15 +61,15 @@ func CheckMountInfo(mountinfo []byte, dir string) error {
 		}
 	}
 	if scanner.Err() != nil || len(innermost) == 0 {
-		return hostError("Controller secret directory must be on tmpfs.")
+		return Refuse("Controller secret directory must be on tmpfs.")
 	}
 	for _, each := range innermost {
 		if each.fstype != "tmpfs" {
-			return hostError("Controller secret directory must be on tmpfs.")
+			return Refuse("Controller secret directory must be on tmpfs.")
 		}
 	}
 	if slices.Contains(innermost[len(innermost)-1].options, "noswap") {
 		return nil
 	}
-	return hostError("Controller secret directory must be a tmpfs mounted with noswap.")
+	return Refuse("Controller secret directory must be a tmpfs mounted with noswap.")
 }

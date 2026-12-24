@@ -17,7 +17,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalState
 lazy from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, _decision_link
+lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, _decision_link
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import (
@@ -46,7 +46,7 @@ lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.application.security import cli_principal, internal_principal
 lazy from hq.platform.application.short_lists import short_list
 lazy from hq.platform.application.tables import Cell, DataTable, Field, Piece
 lazy from hq.platform.core.models import ServerError
@@ -80,7 +80,7 @@ def _month_gone_by() -> CalendarMonth:
         ("Example", CalendarSource(f"example.series-{slot}", f"Example {slot}", _holding(entry), slot=slot))
         for slot, entry in entries.items()
     )
-    return calendar_month(month, today=today, sources=sources)
+    return calendar_month(month, reader=internal_principal("examples"), today=today, sources=sources)
 
 
 # The thing an example page of problems is about, and its page.
@@ -664,7 +664,7 @@ WORK_QUEUE = Example(
 # Where on the map to look around a row's subject, as every finding about a node carries them.
 _INVESTIGATIONS = (
     read_link("topology", "Map neighborhood", "/example/topology/"),
-    read_link("impact", "Impact", "/example/topology/?direction=outbound"),
+    read_link("impact", "Impact", "/example/topology/?direction=inbound"),
 )
 
 
@@ -830,13 +830,9 @@ ICON_LINKS_STATES = {
 }
 
 
-# What a held request's Approve says while a run holds what it would run on (``approvals._unappliable``).
-RUN_IN_THE_WAY = Linked("Waiting on 6c0017f7", "/jobs/runs/example-running/")
-
-
 def _glance() -> dict[str, Any]:
     """The dashboard's short queue: rows of work titled by what the work is and where, two held
-    ones an agent asked for, the second's Approve refused while a run holds its machine, and
+    ones an agent asked for, the second's Approve refused since what it changes moved, and
     one a person ran in each state its run stands in (waiting,
     running, done, failed), each one line
     whatever its latest word says, then two failing runs, the first being run again, its
@@ -889,14 +885,12 @@ def _glance() -> dict[str, Any]:
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
     first, second, *rest = _rows((asked, waiting, *approved, *failing), stands)
-    in_the_way = Refused(RUN_IN_THE_WAY, settles=False)
+    moved = Refused(MOVED, settles=False)
     items = [
         {**first, "presses": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {
             **second,
-            "presses": [
-                asdict(_decision_link(behind, each, in_the_way if each == APPROVE else None)) for each in DECISIONS
-            ],
+            "presses": [asdict(_decision_link(behind, each, moved if each == APPROVE else None)) for each in DECISIONS],
         },
         *rest,
     ]

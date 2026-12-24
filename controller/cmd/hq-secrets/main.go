@@ -7,14 +7,12 @@ package main
 
 import (
 	"context"
-	"flag"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"syscall"
 	"time"
 
@@ -41,64 +39,40 @@ func main() {
 	os.Exit(code)
 }
 
-var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-
 // fullEvery is the longest an unchanged vault goes without a full read, as
 // HQ's registry declares it beside the findings that judge it.
 var fullEvery = time.Duration(api.MustLimit("RenderFullReadSeconds", "default")) * time.Second
 
-type configError string
-
-func (e configError) Error() string { return string(e) }
-func (configError) Unwrap() error   { return secrets.ErrConfig }
-
 // configure reads the unit's environment. Nothing here is a secret: the token
 // arrives as a credential file, never as a variable.
-func configure(args []string, getenv func(string) string, stderr io.Writer) (secrets.Config, string, error) {
-	options := flag.NewFlagSet("hq-secrets", flag.ContinueOnError)
-	options.SetOutput(stderr)
-	executable, _ := os.Executable()
-	registry := options.String("registry", filepath.Join(filepath.Dir(executable), "..", "..", filepath.FromSlash(project.RegistryFile)),
-		"the connection registry, in the root-owned tree")
-	timeout := options.Duration("connect-timeout", 75*time.Second, "bound on Connect readiness and the whole read of the vault")
-	if err := options.Parse(args); err != nil || options.NArg() != 0 {
-		return secrets.Config{}, "", configError("usage: hq-secrets [-registry FILE] [-connect-timeout DURATION]")
+func configure(args []string, getenv func(string) string) (secrets.Config, error) {
+	if len(args) != 0 {
+		return secrets.Config{}, secrets.RefuseConfig("usage: hq-secrets [" + hostcore.DryRun + "]")
 	}
 	// A token in the environment is a token in /proc and in every child.
 	for _, name := range []string{"OP_CONNECT_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN"} {
 		if getenv(name) != "" {
-			return secrets.Config{}, "", configError("Remove " + name + " from the environment; the token is read from the unit's credentials.")
+			return secrets.Config{}, secrets.RefuseConfig("Remove " + name + " from the environment; the token is read from the unit's credentials.")
 		}
 	}
-	value := func(name, fallback string) string {
-		if found := getenv(name); found != "" {
-			return found
-		}
-		return fallback
-	}
-	runtime := value("SEVERINO_CONTROLLER_SECRET_DIR", hostcore.SecretDir)
-	container := value("HQ_CONTAINER", hostcore.Container)
-	if !containerName.MatchString(container) {
-		return secrets.Config{}, "", configError("HQ_CONTAINER is not a container name.")
-	}
+	// The registry stands beside this program, in the root-owned tree.
+	executable, _ := os.Executable()
 	return secrets.Config{
 		Vault:             getenv("SEVERINO_SECRETS_VAULT"),
 		EnvItem:           getenv("SEVERINO_ENV_ITEM"),
 		Endpoint:          getenv("OP_CONNECT_HOST"),
 		CredentialsDir:    getenv("CREDENTIALS_DIRECTORY"),
 		ConnectCredential: getenv("SEVERINO_CONNECT_CREDENTIAL"),
-		Layout: install.Layout{
-			SecretDir:  value("SEVERINO_HQ_SECRET_DIR", "/opt/apps/severino-hq/secrets"),
-			RuntimeDir: runtime,
-			WebDir:     value("SEVERINO_HQ_WEB_SECRET_DIR", runtime+"/web"),
+		Layout: install.Layout{ //nolint:gosec // G101: directories' paths
+			SecretDir:  "/opt/apps/severino-hq/secrets",
+			RuntimeDir: hostcore.SecretDir,
+			WebDir:     hostcore.SecretDir + "/web",
 			RootUID:    0, RootGID: 0, WebUID: hostcore.WebUID, WebGID: hostcore.WebGID,
 		},
-		RegistryPath:   *registry,
-		ConnectTimeout: *timeout,
+		RegistryPath:   filepath.Join(filepath.Dir(executable), "..", "..", filepath.FromSlash(project.RegistryFile)),
+		ConnectTimeout: 75 * time.Second,
 		FullEvery:      fullEvery,
-		HealthAttempts: 12,
-		HealthInterval: 5 * time.Second,
-	}, container, nil
+	}, nil
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, euid int, portFloor func() (int, error), stderr io.Writer) int {
@@ -120,15 +94,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		}
 		return 0
 	}
-	config, container, err := configure(args, getenv, stderr)
+	config, err := configure(args, getenv)
 	if err != nil {
 		return fail(err)
 	}
 	if euid != 0 {
-		return fail(configError("hq-secrets must run as root."))
+		return fail(secrets.RefuseConfig("hq-secrets must run as root."))
 	}
 	runner := &secrets.Runner{
-		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor, Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Container: container},
+		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor, Web: secrets.UnitWeb{Unit: hostcore.WebUnit},
 		Log: log, Now: time.Now, Sleep: clock.Sleep,
 	}
 	if _, err := runner.Run(ctx); err != nil {

@@ -29,7 +29,8 @@ from .sequence_steps import INSTANCE, PERSON
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, named
 lazy from .action_links import Press
 lazy from .capabilities import command_spec
-lazy from .findings.derived import finding_key, raised_findings, rule_of
+lazy from .findings.derived import finding_key, raised_findings
+lazy from .findings.model import rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 

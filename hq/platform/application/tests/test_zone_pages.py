@@ -120,30 +120,16 @@ class PendingRemovalTests(TestCase):
     """A resource with a deletion in flight is on its way out: an apply queued
     now would race the deletion waiting for the same controller."""
 
-    def test_a_queued_removal_withdraws_the_usual_actions_from_the_page_and_the_topology(self):
+    def test_a_queued_removal_refuses_every_change_on_the_page(self):
         from ..resource_operations import OperationCommand, request_removal
-        from ..topology import derive_topology
 
         managing_everything()
         operator(self.client, "op")
         declare("going", "adguard.rewrite", {"domain": "app.example.com", "answer": "10.0.0.1"})
-
-        def offered():
-            page = self.client.get(reverse("control_plane:detail", kwargs={"key": "going"})).context
-            nodes = derive_topology(principal=cli_principal()).nodes
-            node = next(node for node in nodes if node.id == "resource:going")
-            return (
-                page["view"].record["removal"]["pending"],
-                reverse("control_plane:reconcile", kwargs={"key": "going"})
-                in {each.url for each in page["page"].actions},
-                "reconcile" in {action.name for action in node.actions},
-            )
-
-        self.assertEqual(offered(), (False, True, True))
-
         request_removal(OperationCommand(), consented=consented(cli_principal()), current=managed().record("going"))
 
-        self.assertEqual(offered(), (True, False, False))
+        page = self.client.get(reverse("control_plane:detail", kwargs={"key": "going"})).context["page"]
+        self.assertEqual({each.refusal for each in page.actions if not each.keeps}, {"A removal is in progress."})
 
 
 class PublishAServiceTests(TestCase):

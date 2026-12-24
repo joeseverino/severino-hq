@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/npmapi"
@@ -82,7 +83,7 @@ func npmCertificateList(ctx context.Context, client *npmapi.ClientWithResponses)
 		return nil, session.error
 	}
 	if err != nil {
-		return nil, fmt.Errorf("npm %s: %w", npmCertificatesSource.what, err)
+		return nil, fmt.Errorf("%s: %w", npmCertificatesSource.what, err)
 	}
 	return recordsOf(certificates, func(certificate npmapi.CertificateObject) (npmCertificateSummary, error) {
 		id, err := npmID(certificate.Id, "certificate")
@@ -99,34 +100,23 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.T
 	if err != nil {
 		return 0, runtime.NPMCertificateIdentity{}, err
 	}
-	matches := []npmCertificateSummary{}
-	if knownID != nil {
-		for _, item := range certificates {
-			if item.ID == *knownID {
-				matches = append(matches, item)
-			}
-		}
-	}
+	matches := slices.DeleteFunc(slices.Clone(certificates), func(item npmCertificateSummary) bool { return knownID == nil || item.ID != *knownID })
 	if len(matches) == 0 {
-		for _, item := range certificates {
-			if item.NiceName == niceName {
-				matches = append(matches, item)
-			}
-		}
+		matches = slices.DeleteFunc(slices.Clone(certificates), func(item npmCertificateSummary) bool { return item.NiceName != niceName })
 	}
 	if len(matches) > 1 {
-		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "npm holds more than one HQ-managed certificate for " + niceName}
+		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "NPM holds more than one HQ-managed certificate for " + niceName}
 	}
 	var certificateID int
 	if len(matches) == 1 {
 		if matches[0].Provider != npmCustomProvider {
-			return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "the HQ-managed npm certificate is not a custom certificate"}
+			return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "the HQ-managed NPM certificate is not a custom certificate"}
 		}
 		certificateID = matches[0].ID
 	} else {
 		answer, err := json201(client.CreateCertificateWithResponse(ctx, npmapi.CreateCertificateJSONRequestBody{Provider: npmCustomProvider, NiceName: &niceName}))
 		if err != nil {
-			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm create certificate: %w", err)
+			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("create certificate: %w", err)
 		}
 		if certificateID, err = npmID(answer.Id, "created certificate"); err != nil {
 			return 0, runtime.NPMCertificateIdentity{}, err
@@ -145,10 +135,10 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.T
 		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "the request could not be encoded"}
 	}
 	if _, err := client.ValidateCertificatesWithBodyWithResponse(ctx, contentType, bytes.NewReader(files)); err != nil {
-		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm validate certificate: %w", err)
+		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("validate certificate: %w", err)
 	}
 	if _, err := client.UploadCertificateWithBodyWithResponse(ctx, certificateID, contentType, bytes.NewReader(files)); err != nil {
-		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm upload certificate: %w", err)
+		return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("upload certificate: %w", err)
 	}
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
@@ -158,16 +148,9 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.T
 	certificateNames := nameSet(certificateDomains)
 	matching := []npmapi.ProxyHostObject{}
 	for _, host := range hosts {
-		selected, discovered := false, false
-		for _, domain := range host.DomainNames {
-			if verify[domain] {
-				selected = true
-			}
-			if consumer.DiscoverCoveredHosts && certificateCovers(domain, certificateNames) {
-				discovered = true
-			}
-		}
-		if bool(host.Enabled) && (selected || discovered) {
+		if bool(host.Enabled) && slices.ContainsFunc(host.DomainNames, func(domain string) bool {
+			return verify[domain] || consumer.DiscoverCoveredHosts && certificateCovers(domain, certificateNames)
+		}) {
 			matching = append(matching, host)
 		}
 	}
@@ -186,7 +169,7 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.T
 		}
 	}
 	if len(missing) > 0 {
-		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "npm has no enabled proxy host for verification names " + strings.Join(missing, ", ")}
+		return 0, runtime.NPMCertificateIdentity{}, &ProviderError{Message: "NPM has no enabled proxy host for verification names " + strings.Join(missing, ", ")}
 	}
 	for _, host := range matching {
 		id, err := npmID(host.Id, "proxy host")
@@ -195,7 +178,7 @@ func (r *Registry) npmManagedCertificate(ctx context.Context, consumer runtime.T
 		}
 		// Uploading replaces NPM's files but does not reload nginx; re-applying each host does.
 		if _, err := client.UpdateProxyHostWithResponse(ctx, id, npmapi.UpdateProxyHostJSONRequestBody{CertificateId: new(npmapi.CertificateId(certificateID))}); err != nil {
-			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("npm attach certificate to proxy host %d: %w", id, err)
+			return 0, runtime.NPMCertificateIdentity{}, fmt.Errorf("attach certificate to proxy host %d: %w", id, err)
 		}
 	}
 	return certificateID, runtime.NPMCertificateIdentity{NiceName: niceName}, nil

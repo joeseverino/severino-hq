@@ -22,12 +22,12 @@ from ..tone import Tone
 from ..ui import counted
 from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, Level, LookInto
 from .steps import Do, Yours, on_unit
+from .unit import follows_unit, unit_machine
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshot
 lazy from ..paths import reads_whole
-lazy from .unit import unit_causes, unit_machine
 
 RULE = "offsite-backup-late"
 PROVIDER = "r2"
@@ -50,7 +50,6 @@ class OffSiteCopy:
     set_up_at: datetime
     # Whether the connection's item lets the controller upload.
     manages: bool
-    key: str = ""
     uploaded_at: datetime | None = None
     copies: int = 0
     # When the bucket was last read with an answer.
@@ -89,7 +88,6 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
             connection_ref=row.connection_ref,
             set_up_at=row.created_at,
             manages=row.manages,
-            key=record.key if record else "",
             uploaded_at=record.uploaded_at if record else None,
             copies=record.copies if record else 0,
             read_at=snapshot.observed_at if snapshot else None,
@@ -130,7 +128,6 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                 ),
                 observed_at=copy.read_at,
-                follows=unit_causes(estate, BACKUP_UNIT),
                 look_into=LookInto(machine=unit_machine(estate, BACKUP_UNIT), service_unit=BACKUP_UNIT),
             )
         )
@@ -154,6 +151,7 @@ RULES: tuple[FindingRule, ...] = (
             RUNS_DECLARED_UNITS,
         ),
         clears=f"a copy newer than {_ALLOWED} arrives",
+        follows=follows_unit(lambda _finding: BACKUP_UNIT),
         tools=("r2",),
     ),
 )

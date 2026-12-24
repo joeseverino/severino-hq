@@ -33,6 +33,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/host"
@@ -280,7 +281,7 @@ func (e *estate) connections() runtime.Connections {
 
 // controller is the estate's controller as a run starts it, with nothing read.
 func (e *estate) controller() *Controller {
-	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute})
+	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, must(runtime.Roots(e.env.CAFile)))
 	r.Now = func() time.Time { return estateNow }
 	r.Resolve = func(context.Context, string) (string, error) { return "192.0.2.100", nil }
 	r.Commands = &Commands{Env: e.env, Supplied: e.held,
@@ -448,6 +449,9 @@ func (e *estate) spending() int {
 	return e.asked[len(e.asked)-1].spent
 }
 
+// queries matches each request that is no GET and asks a query.
+var queries = regexp.MustCompile(`/graphql\?|/analytics_engine/sql$|\?SELECT`)
+
 // credentials is each one sent so far and found struck out.
 var credentials sync.Map
 
@@ -459,6 +463,11 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 		_ = req.Body.Close()
 	}
 	ask := asked{request: requestName(req, sent), sent: string(sent), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
+	// A query says it only reads, so a failed one is asked again; a write
+	// never does, since it would be sent twice.
+	if _, marked := req.Header[runtime.OnlyReads]; marked != queries.MatchString(ask.request) {
+		e.t.Errorf("%s is marked as only reading: %t", ask.request, marked)
+	}
 	// What this process reports and logs has every secret it learned struck out.
 	if _, struck := credentials.LoadOrStore(ask.credential, true); !struck {
 		if _, credential, sent := strings.Cut(ask.credential, " "); sent && strings.Contains(mask.Text("refused "+credential), credential) {
@@ -776,7 +785,7 @@ func (e *estate) sweptBadly(group []subject, good map[string]reading, bad spoile
 func (r reading) told(good reading) []runtime.FailureClass {
 	classes := []runtime.FailureClass{}
 	if r.err != nil {
-		class, _, _ := runtime.Classify(r.err)
+		class, _ := runtime.Classify(r.err)
 		classes = append(classes, class)
 	}
 	for _, part := range r.refused {
@@ -887,17 +896,9 @@ func TestARefusedRequestIsSaidAsItsClass(t *testing.T) {
 
 	// Every part the contract declares is one that a refusal costs alone.
 	t.Run("parts", func(t *testing.T) {
-		contract, err := os.ReadFile("../runtime/bridge.gen.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		declared := regexp.MustCompile(`(?m)ReadingPartName = "(\w+)"$`).FindAllSubmatch(contract, -1)
-		if len(declared) == 0 {
-			t.Fatal("the contract declares no part")
-		}
-		for _, part := range declared {
-			if _, seen := alone.Load(runtime.ReadingPartName(part[1])); seen == (otherwiseRefused[string(part[1])] != "") {
-				t.Errorf("a refusal costs %s alone: %v", part[1], seen)
+		for _, part := range api.MustWords("ReadingPartName", "enum") {
+			if _, seen := alone.Load(runtime.ReadingPartName(part)); seen == (otherwiseRefused[part] != "") {
+				t.Errorf("a refusal costs %q alone: %v", part, seen)
 			}
 		}
 	})

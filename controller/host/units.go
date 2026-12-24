@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -94,8 +95,8 @@ func Verified(dir string, shipped []string) ([]string, error) {
 
 // passStarters is each shipped timer and path unit under dir, an instance of
 // a template among them, that starts a controller pass: the unit its Unit=
-// names, its instance for %i, or else the service of its own name, as
-// systemd reads it (systemd.timer(5), systemd.path(5)).
+// names, or else the service of its own name (systemd.timer(5),
+// systemd.path(5)).
 func passStarters(dir string) ([]string, error) {
 	shipped, err := Shipped(dir)
 	if err != nil {
@@ -107,29 +108,16 @@ func passStarters(dir string) ([]string, error) {
 	}
 	var starters []string
 	for _, name := range reported {
-		base, found := strings.CutSuffix(name, ".timer")
-		if !found {
-			base, found = strings.CutSuffix(name, ".path")
-		}
-		if !found {
+		kind := filepath.Ext(name)
+		section := map[string]string{".timer": "[Timer]", ".path": "[Path]"}[kind]
+		if section == "" {
 			continue
 		}
-		file, argument := name, ""
-		if instance(name) {
-			file = template(name)
-			_, argument, _ = strings.Cut(base, "@")
-		}
-		data, err := os.ReadFile(filepath.Join(dir, file))
+		settings, err := unitSettings(dir, name, shipped)
 		if err != nil {
 			return nil, err
 		}
-		started := base + ".service"
-		for line := range strings.Lines(string(data)) {
-			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Unit="); ok {
-				started = strings.ReplaceAll(strings.TrimSpace(value), "%i", argument)
-			}
-		}
-		if started == ControllerUnit {
+		if cmp.Or(ends(settings, section, "Unit"), strings.TrimSuffix(name, kind)+".service") == ControllerUnit {
 			starters = append(starters, name)
 		}
 	}
@@ -146,27 +134,11 @@ func runOnce(dir string, shipped, names []string) ([]string, error) {
 		if !strings.HasSuffix(name, ".service") || strings.Contains(name, "@.") {
 			continue
 		}
-		file := name
-		if instance(name) {
-			file = template(name)
+		settings, err := unitSettings(dir, name, shipped)
+		if err != nil {
+			return nil, err
 		}
-		kind, remains := "", false
-		for _, part := range append([]string{file}, dropInsOf(name, shipped)...) {
-			assignments, err := sectionAssignments(filepath.Join(dir, part), "[Service]")
-			if err != nil {
-				return nil, err
-			}
-			for _, assignment := range assignments {
-				key, value, _ := strings.Cut(assignment, "=")
-				switch key {
-				case "Type":
-					kind = value
-				case "RemainAfterExit":
-					remains = systemdTrue(value)
-				}
-			}
-		}
-		if kind == "oneshot" && !remains {
+		if ends(settings, "[Service]", "Type") == "oneshot" && !systemdTrue(ends(settings, "[Service]", "RemainAfterExit")) {
 			once = append(once, name)
 		}
 	}

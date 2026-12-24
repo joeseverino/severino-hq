@@ -6,13 +6,14 @@ row's detail, warned of in the row only at the cap."""
 from typing import override
 from urllib.parse import parse_qs, urlsplit
 
-from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.command_routes import command_reach
 from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
+from hq.platform.core.testing import thrown_away
+from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
@@ -20,13 +21,14 @@ from tools.browser.gate import BrowserGate
 lazy from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE, device_anchor
 lazy from hq.platform.core import seeds
 lazy from hq.platform.core.example_estate import REQUEST
-lazy from hq.platform.core.example_estate.agents import AGENT, ASSISTANT
+lazy from hq.platform.core.example_estate.agents import AGENT, ASSISTANT as CODING
 lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 lazy from hq.platform.core.models import AgentDevice
+lazy from hq.platform.core.tests.crowding_agents import ASSISTANT
 
 
 class AgentDeviceBrowserTests(BrowserGate):
-    """Approving and blocking an agent's device, on the example estate."""
+    """Approving and blocking an agent's device, on the crowded estate."""
 
     scripted = True
     # The page, the device waiting for the owner, and what HQ answers each press with.
@@ -38,7 +40,7 @@ class AgentDeviceBrowserTests(BrowserGate):
     @classmethod
     @override
     def render(cls):
-        with transaction.atomic(), as_production(), seeds.built("showcase") as owner:
+        with thrown_away(), as_production(), seeds.built(crowding.NAME) as owner:
             client = Client()
             sign_in(client, owner)
             cls.page_path = reverse("agent_policy")
@@ -57,7 +59,6 @@ class AgentDeviceBrowserTests(BrowserGate):
                 if pressed.status_code != 200:
                     raise AssertionError(f"pressing {field} answered {pressed.status_code}")
                 cls.after[field] = answered(pressed)
-            transaction.set_rollback(True)
         return {cls.page_path: before}
 
     @staticmethod
@@ -124,7 +125,7 @@ class AgentDeviceBrowserTests(BrowserGate):
         self.assertEqual(drawn(SELECTORS["agent_streams"]), {ASSISTANT: "full"}, "only a full set is in the row's cell")
         self.assertEqual(
             drawn(SELECTORS["agent_streams_detail"]),
-            {AGENT: "open"},
+            {AGENT: "open", CODING: "open"},
             "an agent holding none shows nothing more",
         )
         for element in self.page.locator(self.css(SELECTORS["agent_streams"])).all():

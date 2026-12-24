@@ -24,7 +24,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/connect/testclient"
 	"github.com/joeseverino/severino-hq/controller/secrets/connecttest"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
-	"github.com/joeseverino/severino-hq/controller/secrets/project"
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
 )
 
@@ -52,8 +51,6 @@ type fakeWeb struct {
 	env, loaded string
 	refuses     error
 	restarts    int
-	health      []string
-	asked       int
 }
 
 func (w *fakeWeb) Installed(context.Context) bool { return w.installed }
@@ -62,18 +59,6 @@ func (w *fakeWeb) Restart(context.Context) error {
 	data, err := os.ReadFile(w.env)
 	w.loaded = string(data)
 	return errors.Join(w.refuses, err)
-}
-
-func (w *fakeWeb) Health(context.Context) string {
-	w.asked++
-	if len(w.health) == 0 {
-		return "healthy"
-	}
-	next := w.health[0]
-	if len(w.health) > 1 {
-		w.health = w.health[1:]
-	}
-	return next
 }
 
 // machine is a machine: a Connect, the directories, the unit's credentials.
@@ -140,7 +125,7 @@ func newHost(t *testing.T, items ...item) *machine {
 			Layout: install.Layout{SecretDir: filepath.Join(root, "secrets"), RuntimeDir: runtime, WebDir: filepath.Join(runtime, "web"),
 				RootUID: os.Getuid(), RootGID: os.Getgid(), WebUID: os.Getuid(), WebGID: os.Getgid()},
 			RegistryPath:   "../../hq/config/controller-connections.json",
-			ConnectTimeout: unreached, FullEvery: 24 * time.Hour, HealthAttempts: 12, HealthInterval: 5 * time.Second,
+			ConnectTimeout: unreached, FullEvery: 24 * time.Hour,
 		},
 		Mounts: func(string) error { return h.mountErr },
 		open: func(endpoint string, token connect.Token) (*connect.Client, error) {
@@ -483,7 +468,7 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 // A refresh that fails changes nothing, says why and leaves the last success
 // on record, and the next that can run does.
 func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
-	key, other := connecttest.Ed25519Key(t), connecttest.Ed25519Key(t)
+	key := connecttest.Ed25519Key(t)
 	vault := func() []item {
 		return []item{apiToken(1, "example", "EXAMPLE"), sshConnection(2),
 			connecttest.KeyItem(id(3), "Edge deploy key", key.PKCS8, key.Public), envItem()}
@@ -506,9 +491,6 @@ func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
 			})
 		}
 	}
-	held := func(change func(items []item) []item) func() {
-		return func() { h.fake.Set(func(s *connecttest.State) { s.Items = change(s.Items) }) }
-	}
 	configured := func(change func(*Config)) func() { return func() { change(&h.runner.Config) } }
 	registry := func(body string) func() {
 		return func() {
@@ -530,6 +512,14 @@ func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
 		{"empty token", "config", func() { h.credential("\n") }},
 		{"malformed token", "config", func() { h.credential("two words\n") }},
 		{"missing credential", "config", func() { os.Remove(filepath.Join(h.creds, "op_connect_example")) }},
+		{"a credential past its bound", "config", func() { h.credential(strings.Repeat("a", 64<<10+1)) }},
+		{"a credential others can write", "config", func() { h.put(filepath.Join(h.creds, "op_connect_example"), connecttest.Token, 0o420) }},
+		{"a linked credential", "config", func() {
+			path := filepath.Join(h.creds, "op_connect_example")
+			if err := errors.Join(os.Rename(path, path+".linked"), os.Symlink(filepath.Base(path)+".linked", path)); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"no credentials directory", "config", configured(func(c *Config) { c.CredentialsDir = "" })},
 		{"credential name leaves the directory", "config", configured(func(c *Config) { c.ConnectCredential = "../op_connect_example" })},
 		{"remote endpoint", "config", configured(func(c *Config) { c.Endpoint = "https://example.com" })},
@@ -565,15 +555,6 @@ func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
 				s.ExtraVaults = []map[string]any{{"id": "not-an-identifier", "name": "Another"}}
 			})
 		}},
-		{"no connections", "content", held(func(items []item) []item { return items[3:] })},
-		{"no environment item", "content", held(func(items []item) []item { return items[:3] })},
-		{"a required variable missing", "content", held(func(items []item) []item { items[3].Fields = items[3].Fields[:3]; return items })},
-		{"duplicate connection", "content", held(func(items []item) []item { return append(items, apiToken(5, "example", "OTHER")) })},
-		{"identity halves differ", "content", held(func(items []item) []item {
-			items[2] = connecttest.KeyItem(id(3), "Edge deploy key", key.PKCS8, other.Public)
-			return items
-		})},
-		{"a credential too large for the controller to read", "content", func() { h.hold(id(1), strings.Repeat("a", connections.MaxBytes)) }},
 		{"a multi-line credential", "content", func() { h.hold(id(1), secretToken+"\nINJECTED=x") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -675,11 +656,7 @@ func TestAnUnsafeHostIsRefused(t *testing.T) {
 			}
 			return nil
 		}},
-		"runtime open to others": {change: func(h *machine, _ string) error { return os.Chmod(h.layout().RuntimeDir, 0o755) }},
-		"shared with the doorbell": {change: func(h *machine, _ string) error {
-			h.runner.Config.Layout.RuntimeDir = "/run/severino-hq"
-			return nil
-		}},
+		"runtime open to others":    {change: func(h *machine, _ string) error { return os.Chmod(h.layout().RuntimeDir, 0o755) }},
 		"a symlinked environment":   {func(h *machine, system string) error { return os.Symlink(system, h.appEnv()) }, true},
 		"a hard-linked environment": {func(h *machine, system string) error { return os.Link(system, h.appEnv()) }, true},
 	} {
@@ -720,10 +697,9 @@ func TestARestartIsOwedUntilTheContainerIsHealthy(t *testing.T) {
 		owed     bool
 	}{
 		{"no container to restart", h.rotate, "", 0, false},
-		{"slow to come back", func() { h.web.installed, h.web.health = true, []string{"starting", "starting", "healthy"}; h.rotate() }, "", 1, false},
-		{"never healthy", func() { h.web.health = []string{"unhealthy"}; h.rotate() }, "web_unhealthy", 1, true},
+		{"a container that comes back", func() { h.web.installed = true; h.rotate() }, "", 1, false},
+		{"one that does not", func() { h.web.refuses = errors.New("the job failed"); h.rotate() }, "web_unhealthy", 1, true},
 		{"still not healthy, with nothing changed", func() {}, "web_unhealthy", 1, true},
-		{"a unit that refuses", func() { h.web.refuses, h.web.health = errors.New("no such unit"), nil }, "web_unhealthy", 1, true},
 		{"healthy again while Connect is down", func() {
 			h.web.refuses, h.runner.Config.ConnectTimeout = nil, 20*time.Millisecond
 			h.fake.Set(func(s *connecttest.State) { s.Unavailable = 1 << 30 })
@@ -736,7 +712,6 @@ func TestARestartIsOwedUntilTheContainerIsHealthy(t *testing.T) {
 		{"the container gone", func() { h.web.installed = false; h.rotate() }, "", 0, false},
 	} {
 		restarts := h.web.restarts
-		h.web.asked = 0
 		step.change()
 		result, err := h.run()
 		if Class(err) != step.class || h.web.restarts != restarts+step.restarts || h.owed() != step.owed || result.Restarted != (step.restarts > 0) {
@@ -744,9 +719,6 @@ func TestARestartIsOwedUntilTheContainerIsHealthy(t *testing.T) {
 		}
 		if status := h.status(); status.LastAttempt.Failure != string(step.class) {
 			t.Fatalf("%s: status %+v", step.why, status.LastAttempt)
-		}
-		if h.web.asked > h.runner.Config.HealthAttempts || step.why == "never healthy" && h.web.asked != h.runner.Config.HealthAttempts {
-			t.Fatalf("%s: health was read %d times", step.why, h.web.asked)
 		}
 	}
 }
@@ -830,10 +802,10 @@ func TestNothingInstalledIsTouchedWhileALauncherHoldsTheLock(t *testing.T) {
 	}
 	h.rotate()
 	h.hold(id(1), secretToken+"-rotated")
-	// The run's first wait is on the launcher's lock, and ends the run there.
+	// The run is stopped once the vault is read, so its wait for the launcher's lock ends it.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h.runner.Sleep = func(context.Context, time.Duration) error { cancel(); return nil }
+	h.runner.fault = func(string) error { cancel(); return nil }
 	if _, err := h.runner.Run(ctx); Class(err) != "host" {
 		t.Fatalf("the renderer went ahead under a launcher's lock: %v", err)
 	}
@@ -843,6 +815,7 @@ func TestNothingInstalledIsTouchedWhileALauncherHoldsTheLock(t *testing.T) {
 	if err := syscall.Flock(int(launcher.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
+	h.runner.fault = nil
 	if result := h.ok(); !result.WebChanged || !result.Restarted {
 		t.Fatalf("after the launcher let go: %+v", result)
 	}
@@ -895,13 +868,13 @@ func TestConcurrentRunsDoNotInterleave(t *testing.T) {
 	var log bytes.Buffer
 	second.Log = slog.New(slog.NewTextHandler(&log, nil))
 	if _, err := second.Run(context.Background()); !errors.Is(err, install.ErrBusy) || Class(err) != "busy" {
-		t.Fatalf("a second renderer ran beside the first: %v", err)
+		t.Errorf("a second renderer ran beside the first: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(h.layout().RuntimeDir, secretstatus.Name)); err == nil {
-		t.Fatal("the refused renderer wrote the status document under the running one")
+		t.Error("the refused renderer wrote the status document under the running one")
 	}
 	if len(h.staging()) != 0 {
-		t.Fatal("the refused renderer touched staging")
+		t.Error("the refused renderer touched staging")
 	}
 	close(release)
 	if err := <-first; err != nil {
@@ -1010,57 +983,40 @@ func TestTheConnectPortMustBeOneOnlyRootCanListenOn(t *testing.T) {
 	}
 }
 
-func TestClassesAreDistinct(t *testing.T) {
-	for class, err := range map[Failure]error{
-		"config": ErrConfig, "busy": install.ErrBusy, "host": install.ErrHost, "connect_denied": connect.ErrDenied,
-		"connect_unavailable": connect.ErrUnavailable, "connect_response": connect.ErrResponse, "content": project.ErrContent,
-		"web_unhealthy": ErrUnhealthy, "internal": errors.New("anything else"),
-	} {
-		if Class(err) != class {
-			t.Errorf("%v is filed under %q, not %q", err, Class(err), class)
-		}
-	}
-	if Class(nil) != "" || Class(connect.ErrRedirect) != "connect_response" || Class(connect.ErrNotLoopback) != "connect_response" ||
-		Class(connect.ErrEndpoint) != "config" || Class(project.ErrRegistry) != "config" {
-		t.Fatal("classes")
-	}
-}
-
 func TestUnitWebDrivesHQThroughItsUnit(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"docker", "systemctl"} {
-		script := `#!/bin/sh
-printf '%s %s\n' "` + name + `" "$*" >> "` + dir + `/calls"
+	script := `#!/bin/sh
+echo "$*" >> "` + dir + `/calls"
 env > "` + dir + `/env"
-case "$1" in
-    inspect) [ "$2" = --format ] && echo healthy; exit 0 ;;
-    show) echo activating; exit 0 ;;
-    restart) exit 0 ;;
-esac
-exit 1
+case "$1" in show) echo activating ;; restart) exit "$(cat "` + dir + `/exit")" ;; *) exit 1 ;; esac
 `
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	exits := func(code string) error { return os.WriteFile(filepath.Join(dir, "exit"), []byte(code), 0o600) }
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o700), exits("0")); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/example")
 	t.Setenv("SEVERINO_SECRETS_VAULT", connecttest.VaultName)
-	web := UnitWeb{Unit: "severino-hq-web.service", Container: "severino-hq"}
-	if !web.Installed(context.Background()) || web.Restart(context.Background()) != nil || web.Health(context.Background()) != "healthy" {
+	web := UnitWeb{Unit: "severino-hq-web.service"}
+	if !web.Installed(context.Background()) || web.Restart(context.Background()) != nil {
 		t.Fatal("HQ was not driven")
 	}
-	want := "systemctl show --property ActiveState --value severino-hq-web.service\n" +
-		"systemctl restart severino-hq-web.service\n" +
-		"docker inspect --format {{.State.Health.Status}} severino-hq\n"
+	want := "show --property ActiveState --value severino-hq-web.service\nrestart severino-hq-web.service\n"
 	if calls := read(t, filepath.Join(dir, "calls")); calls != want {
 		t.Fatalf("called: %s", calls)
 	}
 	if env := read(t, filepath.Join(dir, "env")); strings.Contains(env, "CREDENTIALS_DIRECTORY") || strings.Contains(env, "SEVERINO_") {
 		t.Fatalf("the child inherited the renderer's environment: %s", env)
 	}
+	// systemctl exits non-zero when the start it waited for failed.
+	if err := exits("1"); err != nil {
+		t.Fatal(err)
+	}
+	if web.Restart(context.Background()) == nil {
+		t.Fatal("a unit that did not come back was taken for a healthy HQ")
+	}
 	t.Setenv("PATH", t.TempDir())
-	if web.Installed(context.Background()) || web.Health(context.Background()) != "" {
-		t.Fatal("a host without systemd or docker reported HQ up")
+	if web.Installed(context.Background()) {
+		t.Fatal("a host without systemd reported HQ up")
 	}
 }

@@ -220,15 +220,6 @@ OPENINGS = {
         ("agent_asks_a_run_no_workflow_takes",),
         ("time_passes", 25 * 60),
     ),
-    # The check its worker went quiet on is safe to repeat, so it waits again and still holds the machine.
-    "a run asked while a quiet worker's check waits again": (
-        ("machine_reads_its_restart", "waiting"),
-        ("worker_arrives",),
-        ("portainer_reads_the_container", "new"),
-        ("agent_asks_to_free_space",),
-        ("time_passes", 16),
-        ("person_runs_a_playbook_no_workflow_takes",),
-    ),
     "a finding that came back, whose request is taken back": (
         ("machine_reads_its_disk", True),
         ("person_presses_the_first", "finding_run:"),

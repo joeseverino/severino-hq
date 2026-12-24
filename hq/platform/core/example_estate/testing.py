@@ -11,7 +11,7 @@ from django.test import override_settings
 from hq.domains.receipts.models import Receipt
 
 from . import doors
-from .names import HQ, HQ_PULL_HEAD, HQ_SOURCE, LAN, SSO, container_id
+from .names import HQ, HQ_PULL_HEAD, HQ_SOURCE, LAN, SIGN_IN, SSO, container_id
 
 __all__ = ("as_production", "sign_in", "throwaway_media")
 
@@ -42,6 +42,7 @@ def as_production():
                 SEVERINO_HQ_SOURCE=HQ_SOURCE,
                 # The resource its agents' tokens are for, which turns on the MCP endpoint.
                 SEVERINO_API_RESOURCE=f"https://{HQ}/api",
+                OIDC_ISSUER=f"https://{SIGN_IN}",
             )
         )
         # Facts about the host HQ runs on, which no database row holds.

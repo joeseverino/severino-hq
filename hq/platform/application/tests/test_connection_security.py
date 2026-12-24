@@ -5,9 +5,8 @@ from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
-from ..checks import Reading, Standing
-from ..connections.security import connection_security_posture, estate_readings, tailnet_policy_reading
-from ..posture import Inputs, posture
+from ..checks import Standing
+from ..connections.security import estate_readings, tailnet_policy_reading
 
 HOST = "hq.example.test"
 
@@ -20,7 +19,7 @@ def read(kind, **record):
 
 @override_settings(SEVERINO_ENFORCE_TRUSTED_NETWORK=True, ALLOWED_HOSTS=[HOST])
 class JudgedReadingTests(TestCase):
-    def test_a_widened_proxy_policy_degrades_the_whole_posture(self):
+    def test_a_widened_proxy_policy_is_unmet(self):
         read(
             "npm.proxy_host",
             domain_names=[HOST],
@@ -37,12 +36,8 @@ class JudgedReadingTests(TestCase):
             },
         )
         edge, _firewall = estate_readings(HOST)
-        inputs = Inputs(edge=edge, firewall=Reading.unavailable("Not read"), groups=())
 
-        with override_settings(SEVERINO_POSTURE="advanced"):
-            found = connection_security_posture(inputs, posture(inputs))
-
-        self.assertEqual((edge.standing, found.state), (Standing.UNMET, "serious"))
+        self.assertEqual(edge.standing, Standing.UNMET)
 
     def test_an_allow_all_tailnet_rule_is_unmet_although_read(self):
         read("tailscale.policy", record="policy", grants=[{"src": ["*"], "dst": ["*"], "ip": ["*"]}])

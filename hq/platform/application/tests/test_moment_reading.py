@@ -6,7 +6,7 @@ runner). It is a development tool the image lacks, so there they are skipped.
 """
 
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from unittest import mock, skipUnless
+from unittest import skipUnless
 
 from django.test import SimpleTestCase
 
@@ -114,26 +114,9 @@ class CorrectedCallSiteTests(SimpleTestCase):
     """Call sites held to the correct answer at their edges."""
 
     def test_a_stamp_no_reader_can_parse_is_left_as_its_provider_wrote_it(self):
-        from hq.domains.content.content_sync import _parse_date
         from hq.domains.control_plane.provider_spec import expiry_phrase
 
         zero = "0001-01-01T00:00:00Z"
-        for read, value, said in (
-            (expiry_phrase, "soon", "soon"),
-            (expiry_phrase, None, ""),
-            (expiry_phrase, zero, zero),
-            (_parse_date, zero, None),
-            (_parse_date, None, None),
-            (_parse_date, "2026-07-25T23:30:00Z", date(2026, 7, 25)),
-        ):
-            with self.subTest(read=read.__name__, value=value):
-                self.assertEqual(read(value), said)
-
-    def test_a_non_text_pushed_at_is_a_metadata_error_not_a_crash(self):
-        from hq.domains.projects import github
-
-        with (
-            mock.patch.object(github, "get", return_value={"pushed_at": 12345}),
-            self.assertRaises(github.GitHubMetadataError),
-        ):
-            github.fetch_last_push("https://github.com/example/example")
+        for value, said in (("soon", "soon"), (None, ""), (zero, zero)):
+            with self.subTest(value=value):
+                self.assertEqual(expiry_phrase(value), said)

@@ -3,6 +3,7 @@
 from functools import cache, partial
 from typing import Any, override
 
+from django.db.models import QuerySet
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.models import REFERENCE_COLUMNS, ManagedResource, OperationRequest
@@ -28,7 +29,7 @@ from .adoption import (
     adopt_service,
     adopting_service,
 )
-from .answers.managed import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
+from .answers.managed import ManagedResourceListed, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
@@ -47,7 +48,7 @@ from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of
 from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
-from .security import Capability
+from .security import Capability, Principal
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, ROUTES_WAITING, TAILNET_KIND
 lazy from .topology_estate import machine_nodes, stood_for
 
@@ -361,6 +362,10 @@ class ResourceSearchDefinition(SearchDefinition):
         return page_url(entity.kind, entity.identity) if entity else services.home_url(instance)
 
     @override
+    def untold(self, principal: Principal) -> QuerySet[ManagedResource] | None:
+        return resource_context.untold_resources(principal)
+
+    @override
     def listed(self, instance: Any) -> bool:
         provider = PROVIDERS.get(instance.kind)
         return provider is None or not provider.retired(instance)
@@ -467,9 +472,10 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ),
                 ),
             ),
-            detail=DetailRead(resource_context.get_managed_resource, ManagedResourceRecord, example="hq-dns"),
+            detail=DetailRead(resource_context.get_managed_resource, example="hq-dns"),
             identifier="key",
             search=SEARCH,
             web_route="control_plane:list",
+            pass_principal=True,
         ),
     )

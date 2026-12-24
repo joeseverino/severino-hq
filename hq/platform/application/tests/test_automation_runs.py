@@ -9,7 +9,6 @@ from typing import Annotated
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from django.db import transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -18,13 +17,15 @@ from pydantic import Field
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     CapabilityRule,
+    InboundSource,
     OperationRequest,
     WorkflowInstance,
 )
-from hq.platform.application.markup_testing import links, select, text, within
-from hq.platform.core.models import AgentIdentity
+from hq.platform.application.markup_testing import links, select, within
+from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import AGENT, operator
 
+from .. import readings
 from ..capabilities import command_spec, run_capability
 from ..capability_policy import Rule, matrix, set_rule
 from ..command_fields import RequiredText
@@ -32,6 +33,7 @@ from ..command_forms import command_form_class
 from ..command_targets import record_options
 from ..contracts import Closed
 from ..controller import claim_next_operation
+from ..inbound_events import channel
 from ..instance_rows import close_ended
 from ..integration_specs import capability_schema
 from ..machines import Machine
@@ -85,7 +87,7 @@ class QueuedRunTests(RunTestCase):
             },
         )
 
-    def test_hq_runs_each_read_that_states_a_reading_only_a_run_takes_on_every_machine_it_reaches(self):
+    def test_hq_runs_each_read_that_states_a_reading_only_a_run_takes_on_every_machine_and_the_newest_waits_alone(self):
         from hq.platform.application.contracts import Closed
 
         from ..outbound_work import run_for_host
@@ -105,7 +107,7 @@ class QueuedRunTests(RunTestCase):
         run_for_host("automation.reads")
 
         self.assertEqual(ran["state"], "succeeded", ran)
-        run = OperationRequest.objects.get()
+        run = OperationRequest.objects.exclude(state=OperationRequest.State.CANCELLED).get()
         self.assertEqual((run.input["operation"], run.input["hosts"]), ("example.host_health", [APP, DB, EDGE]))
         self.assertFalse(ApprovalRequest.objects.exists())
 
@@ -122,7 +124,7 @@ class QueuedRunTests(RunTestCase):
         marker.unlink()
 
         with self.captureOnCommitCallbacks(execute=True):
-            self.refused(run_payload(DB), "precondition", key="example-refused")
+            self.refused(run_payload("unknown.example.com"), "not_found", key="example-refused")
             self.ask(run_payload())
 
         self.assertFalse(marker.exists(), "A refused run or a retry rang it.")
@@ -162,6 +164,7 @@ class AgentAskedRunTests(RunTestCase):
                 self.assertFalse(OperationRequest.objects.exists())
 
     def test_approving_an_agent_s_preview_only_previews_and_a_run_is_never_sent_as_one(self):
+        operator(username=OPERATOR.actor)
         self.ask(run_payload(check=True), principal=AGENT)
         decided(ApprovalRequest.objects.get())
 
@@ -218,6 +221,7 @@ class RefusedRunTests(RunTestCase):
                 self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_run_goes_only_where_a_login_reaches_each_machine_it_acts_on_as_its_own_profile(self):
+        operator(username=OPERATOR.actor)
         privileged = "example.package_upgrade"
         self.supply(
             manifest(delegates_to=(EDGE,)),
@@ -247,46 +251,6 @@ class RefusedRunTests(RunTestCase):
         self.assertEqual((claimed["resource"]["spec"]["delegates_to"], claimed["input"]["hosts"]), ([EDGE], [APP]))
 
 
-class OneWriterTests(RunTestCase):
-    """One run at a time writes to a machine, and one of each playbook runs."""
-
-    def setUp(self):
-        super().setUp()
-        self.supply(manifest(), manifest(id=LOGS))
-        self.first = self.ask(run_payload(APP, DB))["operation"]
-
-    def leased(self, until):
-        OperationRequest.objects.update(
-            state=OperationRequest.State.CLAIMED,
-            claimed_by="example-worker",
-            claimed_at="2025-12-31T23:55:00Z",
-            lease_expires_at=until,
-        )
-
-    def test_a_playbook_and_its_machines_are_held_until_their_run_ends_or_its_lease_does(self):
-        cases = (
-            ("waiting", lambda: None, True),
-            ("working", lambda: self.leased("2999-01-01T00:00:00Z"), True),
-            ("its worker gone", lambda: self.leased("2026-01-01T00:00:00Z"), False),
-            ("ended", lambda: self.ended("failed"), False),
-        )
-        for case, stands, holds in cases:
-            for name, host in ((RESTART_RUN, EDGE), (f"automation.{LOGS}.run", DB)):
-                with self.subTest(case, asked=name), transaction.atomic():
-                    stands()
-                    answer = self.ask(run_payload(host), name=name, key="example-run-2")
-                    self.assertEqual(answer["ok"], not holds, answer)
-                    if holds:
-                        self.assertEqual(answer["error"]["details"]["holding"]["id"], self.first["id"])
-                    first = OperationRequest.objects.get(pk=self.first["id"])
-                    if case == "its worker gone":
-                        self.assertEqual(first.result["outcome"]["ending"], "unknown")
-                    transaction.set_rollback(True)
-
-    def test_a_run_on_other_machines_is_queued(self):
-        self.assertTrue(self.ask(run_payload(EDGE), name=f"automation.{LOGS}.run", key="example-run-2")["queued"])
-
-
 class Window(Closed):
     start: RequiredText
     hours: Annotated[int, Field(ge=1, le=12)] = 2
@@ -311,17 +275,6 @@ class RunPageTests(RunTestCase):
     def post(self, name, *hosts, **sent):
         asked = {"hosts": list(hosts), "parameters.service": "web", "__retry_key": name, **sent}
         return self.client.post(reverse("command", args=[name]), asked, follow=True)
-
-    def test_a_held_machine_names_it_and_the_run_on_it_with_a_link(self):
-        first = self.ask(run_payload(APP, DB))["operation"]
-
-        page = self.post(f"automation.{LOGS}.run", DB, __confirm_effect="on")
-
-        self.assertEqual(page.status_code, 409)
-        self.assertIn(f"{DB} is busy with a run of", text(page))
-        self.assertNotIn("details.holding", text(page))
-        (holder,) = [href for words, href in links(page.content) if words == "See that run"]
-        self.assertEqual(holder, reverse("jobs:run", kwargs={"pk": first["id"]}))
 
     def test_only_a_run_that_changes_things_asks_a_confirmation(self):
         self.assertEqual(self.post(RESTART_RUN, APP).status_code, 400)
@@ -380,10 +333,32 @@ class FindingInvestigationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         from hq.platform.core import seeds
+        from hq.platform.core.example_estate import infra, work
         from hq.platform.core.example_estate.testing import throwaway_media
 
         with throwaway_media(), seeds.built("showcase") as owner:
             cls.owner = owner
+            infra.root_filled()
+            # A service HQ does not ship, which systemd keeps restarting.
+            began, ended = (work.stamp(timedelta(seconds=ago)) for ago in (40, 10))
+            work.units(
+                {
+                    "unit": cls.SERVICE,
+                    "title": "Example log upload",
+                    "load": "loaded",
+                    "file_state": "enabled",
+                    "active": "activating",
+                    "sub": "auto-restart",
+                    "result": "exit-code",
+                    "main_code": 1,
+                    "main_status": 1,
+                    "restarts": 8641,
+                    "active_at": began,
+                    "ended_at": ended,
+                    "foreign": True,
+                    "read_at": work.stamp(),
+                }
+            )
 
     def setUp(self):
 
@@ -462,6 +437,8 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(self.opens_on(self.Mount, "filesystem-nearly-full"), {"parameters.mount": "/"})
         # A worker that stopped reporting is about no machine; the one its unit runs on is the one read.
         events = "severino-hq-events.service"
+        heard = UpstreamReading.objects.filter(key=readings.heartbeat(channel(InboundSource.HOST)))
+        heard.update(observed_at=timezone.now() - timedelta(days=1))
         self.restarts(events, active="active", sub="running")
         self.assertEqual(self.opens_on(self.Unit, "event-channel-silent"), {"parameters.service_unit": events})
         # Two that restart leave which one to the person.

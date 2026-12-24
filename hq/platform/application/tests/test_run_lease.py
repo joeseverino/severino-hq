@@ -20,7 +20,7 @@ from hq.platform.core.testing import AGENT, declare, managing_everything
 
 from ..automation_logins import ask_logins
 from ..capabilities import execute_capability
-from ..controller import ControllerReport, claim_next_operation, peek_next_operation, renew_operation, report_operation
+from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_reconcile, request_removal
 from ..run_outcome import Ending, ended_as
@@ -144,9 +144,7 @@ class ClaimTests(LeasedRunTestCase):
         for refused in ({}, {"profile": self.privilege}, {"capability": run}, {"capability": run, "profile": "other"}):
             with self.subTest(refused):
                 self.assertIsNone(self.ask(**refused)["operation"])
-        self.assertIsNone(peek_next_operation(capabilities=())["operation"])
-        # A peek names no input, and neither does a claim of work that is no run.
-        self.assertNotIn("input", peek_next_operation(capabilities=RUNS))
+        # A claim of work that is no run names no input.
         rewrite = declare("example-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
         enqueue(OperationRequest.Action.RECONCILE, lambda: (rewrite, {"input": {"generation": 1}}))
         other = claim_next_operation("example-controller", capabilities=(("adguard.rewrite", "reconcile"),))
@@ -294,7 +292,6 @@ class SwitchedOffTests(TestCase):
 
     def test_the_controller_is_handed_nothing(self):
         self.switch_off()
-        self.assertIsNone(peek_next_operation(capabilities=((self.REWRITE, "reconcile"),))["operation"])
         self.assertIsNone(claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),))["operation"])
 
     def rate_limited(self, operation):

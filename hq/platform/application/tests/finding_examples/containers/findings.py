@@ -79,7 +79,7 @@ def pinned(claim: str, pin: str) -> Raised:
 
 
 ADVISED = "ghcr.io/example/app:v1.2.0 has 1 known vulnerability"
-OWN = "v1.3.0 has a known vulnerability of its own"
+OWN = "the update to v1.3.0 has a known vulnerability of its own"
 # The target, v1.3.0, is still affected by one; affected by the other alone.
 UNFIXED = {**HIGH, "id": "GHSA-unfixed", "vulnerabilities": [["< 2.0.0", ""]]}
 BROUGHT = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}

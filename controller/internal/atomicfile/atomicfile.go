@@ -132,7 +132,17 @@ func WriteFile(path string, data []byte, mode fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return write(file, data)
+	return write(file, data, file.Replace)
+}
+
+// WriteNew is WriteFile for a path that must not exist yet: it fails, and
+// writes nothing there, where a file or a link holds it.
+func WriteNew(path string, data []byte, mode fs.FileMode) error {
+	file, err := Create(path, mode)
+	if err != nil {
+		return err
+	}
+	return write(file, data, file.Link)
 }
 
 // WriteFileIn replaces name beneath root with data, readable by mode.
@@ -141,15 +151,15 @@ func WriteFileIn(root *os.Root, name string, data []byte, mode fs.FileMode) erro
 	if err != nil {
 		return err
 	}
-	return write(file, data)
+	return write(file, data, file.Replace)
 }
 
-func write(file *File, data []byte) error {
+func write(file *File, data []byte, place func() error) error {
 	if _, err := file.Write(data); err != nil {
 		file.Discard()
 		return err
 	}
-	return file.Replace()
+	return place()
 }
 
 // SyncDir makes the names in dir durable: a rename into it, or out of it,

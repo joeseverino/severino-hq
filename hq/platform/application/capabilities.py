@@ -28,6 +28,7 @@ from .default_hold import kind_waits
 from .describe import Describe, listed
 from .held_answer import HeldCall
 from .integration_specs import (
+    ASKED_KEYWORD,
     CHANGE_KEYWORD,
     CONSENT_KEYWORD,
     IDEMPOTENCY_FIELD,
@@ -56,7 +57,6 @@ from .security import (
     is_interactive,
 )
 lazy from . import agent_registry, automation_runs, history
-lazy from .automation_verdict import held_words
 lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
 lazy from .record_needs import declaring
@@ -119,13 +119,9 @@ def refusal(
     )
     key = sorted(named.items()) if isinstance(named, Mapping) else named
 
-    def answer() -> Refused | None:
-        found = refused_now(spec, named, cli_principal(), drawn=True)
-        # A run in the way is named as a page names it.
-        held = held_words(found.details) if found is not None else None
-        return replace(found, said=held.sentence) if found is not None and held is not None else found
-
-    return read_once(f"capabilities.refusal:{name}:{key}", answer)
+    return read_once(
+        f"capabilities.refusal:{name}:{key}", lambda: refused_now(spec, named, cli_principal(), drawn=True)
+    )
 
 
 class UndeclaredRefusal(ImproperlyConfigured):
@@ -169,7 +165,9 @@ def unmet(
             return Refused(spec.addressed.missing, settles=False, code=Code.NOT_FOUND)
     found = broken(spec.needs, current)
     try:
-        change = spec.change(command, current) if found is None and spec.change is not None else None
+        # A press of a command that acts on no record says what it can of the one it makes.
+        about = named if command is None and not (spec.target or spec.addressed) else current
+        change = spec.change(command, about) if found is None and spec.change is not None else None
     except HostRefusal as refused:
         if command is not None and not isinstance(refused, PolicyError):
             raise
@@ -179,7 +177,8 @@ def unmet(
     for each in change.declares if change is not None else ():
         found = found or broken(declaring(each), each)
     if found is not None:
-        return Refused(found.said, settles=found.reading.settles, details=found.reading.details)
+        read = found.reading
+        return Refused(found.said, settles=read.settles, details=read.details, fix_url=read.fix_url)
     if change is not None and change.already:
         return Refused(f"{f'The {spec.target.noun}' if spec.target else 'It'} is already set this way.", settles=False)
     return None
@@ -550,6 +549,8 @@ def _authorized_run(
     if not isinstance(consented, Consented):
         return Ran({**consented})
 
+    asked = spec.asks(command) if spec.asks is not None else None
+
     def act() -> dict[str, Any]:
         return _run(
             spec,
@@ -558,6 +559,7 @@ def _authorized_run(
             target=target,
             expected_updated_at=expected_updated_at,
             sent=frozenset(payload),
+            asked=asked,
         )
 
     # Every capability is one transaction, holding the write lock only from
@@ -784,6 +786,7 @@ def _run(
     target: str | int | None,
     expected_updated_at: str | None,
     sent: frozenset[str],
+    asked: Any = None,
 ) -> dict[str, Any]:
     """Bind the target and run the handler, in one place.
 
@@ -803,6 +806,7 @@ def _run(
         "principal": principal,
         CONSENT_KEYWORD: consented,
         SENT_KEYWORD: sent,
+        ASKED_KEYWORD: asked,
     }
     if spec.change is not None and CHANGE_KEYWORD in spec.takes:
         # Worked out from the record, which it is handed in place of.
@@ -814,7 +818,7 @@ def _run(
         bindings.audit_operation(operation=spec.name, principal=principal),
         audit_connection(getattr(command, "connection_ref", "") or ""),
         tallied() as written,
-        ringing() as asked,
+        ringing() as rung,
     ):
         try:
             with read_at(current, expected_updated_at):
@@ -850,7 +854,7 @@ def _run(
             # the next minute's ask; whether a pass is due is still
             # `pass_due`'s alone, asked on the doorbell's thread so the request
             # pays for none of it.
-            asked.add("controller")
+            rung.add("controller")
     if Capability.GOVERN_AGENTS in spec.required_capabilities:
         # Every brake a person sets on an agent is such a capability, so a
         # stream held back an event while its agent was refused hears of it

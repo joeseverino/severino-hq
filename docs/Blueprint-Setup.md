@@ -34,7 +34,7 @@ fork changes them in every place listed.
 | Path | Declared in |
 | :--- | :--- |
 | `/usr/local/lib/severino-hq`, `/var/lib/severino-hq`, `/run/severino-hq-secrets`, `/run/severino-hq`, `/var/log/severino-hq` | [`controller/host/layout.go`](../controller/host/layout.go) and, for the two under `/run`, [`controller/internal/hostcore/hostcore.go`](../controller/internal/hostcore/hostcore.go); `controller/cmd/hq-host/main.go`, `deploy/systemd/` |
-| `/opt/apps/severino-hq/secrets` (renderer lock, ACME state) | `ACMEDir` in `layout.go`; `SEVERINO_HQ_SECRET_DIR` default in `controller/cmd/hq-secrets/main.go`; `severino-hq-secrets.service`, `severino-hq-controller.service` |
+| `/opt/apps/severino-hq/secrets` (ACME state) | `ACMEDir` in `layout.go`; `SecretDir` in `controller/cmd/hq-secrets/main.go`; `severino-hq-secrets.service`, `severino-hq-controller.service` |
 | `/srv/severino-hq/backups` (backup archives) | `BackupDir` in `controller/host/backup.go`, `severino-hq-backup.service`, `deploy/tmpfiles/severino-hq.conf` |
 | The web account, UID/GID `10001` | `WebUID` in `controller/internal/hostcore/hostcore.go`, the `Dockerfile`, `deploy/tmpfiles/severino-hq.conf` |
 

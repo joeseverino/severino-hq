@@ -52,7 +52,7 @@ func (r *Registry) adguardClients(ctx context.Context) ([]runtime.AdGuardClientR
 	return eachConnection(ctx, r.refs(runtime.ConnectionProviderAdGuard), func(ref string) ([]runtime.AdGuardClientRecord, error) {
 		payload, err := json200(r.adguard(ref).ClientsStatusWithResponse(ctx))
 		if err != nil {
-			return nil, fmt.Errorf("adguard client list: %w", err)
+			return nil, fmt.Errorf("client list: %w", err)
 		}
 		return clientRecords(payload, ref), nil
 	})
@@ -105,7 +105,7 @@ func (r *Registry) adguardPosture(ctx context.Context, ref string) (runtime.AdGu
 	client := r.adguard(ref)
 	status, err := json200(client.StatusWithResponse(ctx))
 	if err != nil {
-		return runtime.AdGuardDNSRecord{}, fmt.Errorf("adguard status: %w", err)
+		return runtime.AdGuardDNSRecord{}, fmt.Errorf("status: %w", err)
 	}
 	// Null, absent and [] all mean AdGuard listens on no address.
 	addresses := deref(status.DnsAddresses)

@@ -1,5 +1,6 @@
-"""The estate's automation: the example procedures adopted, weeks of runs
-ending each way, and a run working and one waiting now.
+"""The estate's automation: the example procedures adopted and weeks of runs
+(``runs``), and, for a set that draws them, a run ending each way, one working
+and one waiting (``unsettled``).
 
 Each is carried out through the paths a real one takes. The repository is
 synthetic, three ``homelab.*`` procedures with a default for every input, so a
@@ -53,9 +54,10 @@ from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
+from hq.platform.application.resource_operations import cancel_waiting
 from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
-from hq.platform.application.run_outcome import Ending, ended_as
+from hq.platform.application.run_outcome import OUTCOME, Ending, ended_as
 from hq.platform.application.security import (
     MCP_INTERFACE,
     Principal,
@@ -69,7 +71,7 @@ from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
 
 from . import doors
-from .agents import CLAIMS, assistant_claims, ruled, signed_in
+from .agents import CLAIMS, assistant_claims, placed, ruled, signed_in
 from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
 from .preview import PREVIEW
 from .sweep import amend
@@ -84,7 +86,7 @@ _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 _APPROVED = uuid5(NAMESPACE_URL, "https://example.com/approved")
-_IN_THE_WAY = uuid5(NAMESPACE_URL, "https://example.com/in-the-way")
+_FLUSHING = uuid5(NAMESPACE_URL, "https://example.com/flushing-cache")
 _ELSEWHERE = uuid5(NAMESPACE_URL, "https://example.com/released-elsewhere")
 
 CACHE_FLUSH = "homelab.cache_flush"
@@ -117,10 +119,7 @@ PROCEDURES = (
             "effect": "infrastructure_change",
             "timeout_seconds": 300,
             "retry": "observe_first",
-            # An author's placeholder, which reads as markup.
-            "recovery": [
-                "The cache refills as it is read. If it stays empty, journalctl -u cache@<name>.service says why."
-            ],
+            "recovery": ["The cache refills as it is read. If it stays empty, its service's journal says why."],
         },
         title="Empty a cache",
         preconditions=["The cache's service is running on the machine."],
@@ -370,15 +369,15 @@ def adopted(person: Principal) -> None:
     """The example repository scanned by its worker, and what it found
     adopted by ``person``."""
 
-    _adopt(_scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=20)), person)
+    _adopt(_scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=45)), person)
 
 
 def _adopt(scan: OperationRequest, person: Principal) -> None:
     """What ``scan`` found, adopted by ``person`` the day it was read."""
 
-    with doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
     adopted_at = scan.created_at + timedelta(hours=1)
+    with stamped(lambda *_: {"created_at": adopted_at}), doors.page("command", name="automation.source.adopt"):
+        _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
     AdoptedCatalog.objects.filter(proposal_id=scan.result["proposal"]).update(
         created_at=adopted_at, updated_at=adopted_at
     )
@@ -476,7 +475,6 @@ def restarts(person: Principal) -> None:
     _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
-SCHEDULE_REVISION = _commit("Schedule a restart for a quiet hour.")
 _SCHEDULE_RESTART = _procedure(
     "restart_schedule",
     "reboot",
@@ -497,41 +495,6 @@ _SCHEDULE_RESTART = _procedure(
         "options": {"restart_schedule_at": {"type": "str", "required": True, "description": "When, as hh:mm."}},
     },
 )
-
-
-def schedules_restarts(person: Principal) -> None:
-    """A later commit of the example repository that adds the playbook
-    scheduling a machine's restart at a time it asks, scanned and adopted by ``person``."""
-
-    found = catalog((*PROCEDURES, _SCHEDULE_RESTART), SCHEDULE_REVISION)
-    _adopt(_scanned("example-scan-schedule", found, "Read the playbooks.", timedelta(days=2)), person)
-
-
-TAILSCALE_REVISION = _commit("Update the Tailscale client.")
-_UPDATE_TAILSCALE = _procedure(
-    "tailscale_update",
-    "tailscale",
-    {
-        "id": "homelab.tailscale_update",
-        "effect": "infrastructure_change",
-        "timeout_seconds": 600,
-        "retry": "observe_first",
-        "recovery": ["Sign in to the machine over its LAN address if it leaves the tailnet."],
-        "fixes": ["tailnet-client-update"],
-    },
-    title="Update the Tailscale client",
-    preconditions=["The machine's packages come from Tailscale's repository."],
-    verification=["The machine is back on the tailnet, running the newest client."],
-    argument_spec={"short_description": "Update the Tailscale client", "options": {}},
-)
-
-
-def updates_tailscale(person: Principal) -> None:
-    """A later commit of the example repository that adds the playbook
-    updating a machine's Tailscale client, scanned and adopted by ``person``."""
-
-    found = catalog((*PROCEDURES, _UPDATE_TAILSCALE), TAILSCALE_REVISION)
-    _adopt(_scanned("example-scan-tailscale", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
 def _applying(person: Principal, host: str) -> None:
@@ -582,14 +545,14 @@ def released_elsewhere(person: Principal, app: str) -> None:
         )
 
 
-def in_the_way(person: Principal) -> None:
-    """The cache flush asked on the server by ``person`` a minute ago, once
+def flushing_cache(person: Principal) -> None:
+    """The cache flush asked on the server by ``person`` six minutes ago, once
     the runs there ended, and taken by its worker, so an update applied
-    there waits for it. Claimed by name: the worker's next claim may be
+    there waits behind it. Claimed by name: the worker's next claim may be
     another machine's run."""
 
     def taken(run: OperationRequest) -> None:
-        claimed = timezone.now() - timedelta(seconds=50)
+        claimed = timezone.now() - timedelta(minutes=5, seconds=50)
         OperationRequest.objects.filter(pk=run.pk).update(
             state=OperationRequest.State.CLAIMED,
             claimed_by=WORKER,
@@ -598,17 +561,19 @@ def in_the_way(person: Principal) -> None:
         )
 
     _freed(MACHINE)
-    with numbered(_IN_THE_WAY):
-        _asked(operation_registry()[CACHE_FLUSH], MACHINE, person, timedelta(minutes=1), taken, approver=person)
+    with numbered(_FLUSHING):
+        _asked(operation_registry()[CACHE_FLUSH], MACHINE, person, timedelta(minutes=6), taken, approver=person)
 
 
 def _freed(host: str) -> None:
-    """The estate's working and waiting runs on ``host`` ended, so the next one asked there is its worker's next claim."""
+    """The estate's run working on ``host`` ended and those waiting there
+    called off, so the next one asked there is its worker's next claim."""
 
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
+    on_host = OperationHost.objects.filter(host=host).select_related("operation")
+    for held in on_host.filter(operation__state=OperationRequest.State.CLAIMED):
         _reported(DONE)(held.operation)
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
-        finished(held.operation)
+    for held in on_host.filter(operation__state=OperationRequest.State.QUEUED):
+        cancel_waiting(held.operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
 
 
 HOST_APPLY = "homelab.host_apply"
@@ -868,14 +833,12 @@ def proposed() -> None:
 
 def fixed_from_finding(owner) -> None:
     """The newest commit adopted by ``owner``, and its disk cleanup run from
-    the finding that a disk of the machine is nearly full, once the run
-    working there outlived its lease; HQ's next look still finds it
-    (``finding_flow``)."""
+    the finding that a disk of the machine is nearly full; HQ's next look
+    still finds it (``finding_flow``)."""
 
     person = web_principal(owner)
+    proposed()
     _adopt_widened(person)
-    for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
-        _outlived(working)
     # Pressed from the finding's row, whose link names it.
     found = f"finding_run:finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["homelab.disk_cleanup"]
@@ -900,15 +863,14 @@ def asked_from_finding(owner) -> None:
 
 
 def moved_since_asked(owner) -> None:
-    """The agent's run of the cache flush held for ``owner``, then the newest
-    commit adopted, which escalates the flush and retires the upgrade: the
-    held flush no longer measures as it was asked, nor does the held upgrade
-    the estate's agent asked for."""
+    """The agent's runs of the cache flush and the package upgrade held for
+    ``owner``, then the newest commit adopted, which escalates the flush and
+    retires the upgrade: neither measures as it was asked."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
-    # Asked once the runs there ended, as an ask behind one is refused.
-    _freed(MACHINE)
-    _held(operation_registry()[CACHE_FLUSH], MACHINE, agent, owner)
+    proposed()
+    for operation in (PACKAGE_UPGRADE, CACHE_FLUSH):
+        _held(operation_registry()[operation], MACHINE, agent, owner)
     _adopt_widened(web_principal(owner))
 
 
@@ -961,13 +923,6 @@ def read_changed(person: Principal) -> None:
     _adopt(_scanned("example-scan-read-changed", found, "Read the playbooks.", timedelta(hours=1)), person)
 
 
-def rescanned() -> None:
-    """A scan after the estate's that found the commit adopted now, so
-    nothing waits to be adopted."""
-
-    _scanned("example-scan-again", catalog(), "Read the playbooks.")
-
-
 def unadoptable() -> None:
     """A scan after the estate's that read the commit HQ can't adopt again,
     so it is the one that waits."""
@@ -998,9 +953,6 @@ def unattended() -> None:
 
 # The id the agent's runs are found by, as an investigation's would be.
 CORRELATION = "incident-7"
-# Where the run that waits acts, and where the read last ran, which a
-# person can run it on again: the edge, the other machine HQ manages.
-WAITING_ON = READ_ON = EDGE
 # How long the working run's worker holds it from the moment the estate is
 # built: as long as anyone browses it, so the run reads as working throughout.
 WORKING_LEASE = timedelta(hours=8)
@@ -1122,22 +1074,22 @@ RELEASES = [
         (
             "forgejo",
             "forgejo",
-            "codeberg.org/forgejo/forgejo:9.0.2",
+            "codeberg.org/forgejo/forgejo:9.0.1",
             {"health": "healthy", "result": "ok", "changed": True},
         ),
         (
             "immich",
             "immich",
-            "ghcr.io/immich-app/immich-server:v1.120.1",
+            "ghcr.io/immich-app/immich-server:v1.120.0",
             {"health": "healthy", "result": "ok", "changed": True},
         ),
         (
             "immich",
             "machine-learning",
-            "ghcr.io/immich-app/immich-machine-learning:v1.120.1",
+            "ghcr.io/immich-app/immich-machine-learning:v1.120.0",
             {"health": "healthy", "result": "ok", "changed": False},
         ),
-        ("jellyfin", "jellyfin", "jellyfin/jellyfin:10.10.1", {"health": "healthy", "result": "ok", "changed": False}),
+        ("jellyfin", "jellyfin", "jellyfin/jellyfin:10.10.0", {"health": "healthy", "result": "ok", "changed": False}),
         # A pull names every app its machine releases, so each other app is left as it ran.
         *(
             (app, app, image, {"health": "healthy", "result": "ok", "changed": False})
@@ -1176,7 +1128,22 @@ UPGRADE_FAILED = Ended(
     ),
 )
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
-ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED, APPS_APPLY: APPLIED}
+
+
+def _came_back(uptime: timedelta) -> Ended:
+    """A check of a machine that started ``uptime`` ago, with nothing failed."""
+
+    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
+    return Ended(Ending.SUCCEEDED, readings={"host.boot": [{**boot, "uptime_seconds": int(uptime.total_seconds())}]})
+
+
+ENDS_WELL = {
+    CACHE_FLUSH: DONE,
+    DISK_REPORT: REPORTED,
+    PACKAGE_UPGRADE: UPGRADED,
+    APPS_APPLY: APPLIED,
+    "homelab.reboot_verify": _came_back(timedelta(days=40)),
+}
 # HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
 HOST_PREVIEW_FAILED = Ended(
     Ending.TASK_FAILED,
@@ -1212,31 +1179,66 @@ def procedures() -> list[OperationManifest]:
     ]
 
 
-def runs(
-    owner=None,
-    *,
-    server: str = MACHINE,
-    read_on: str = READ_ON,
-    waiting_on: str = WAITING_ON,
-    past: int | None = None,
-) -> None:
-    """The example procedures adopted, then past runs of the first on
-    ``server``, a finished run of the second on ``read_on``, and one run
-    working and one waiting now.
+def _askers(owner) -> tuple[Principal, Principal, Principal | None]:
+    """Who asks for the estate's runs, ``owner`` and the agent, and who
+    approves an agent's held ask: only a person, never the shell."""
+
+    owner = owner or get_user_model().objects.order_by("pk").first()
+    agent = token_principal(CLAIMS, MCP_INTERFACE)
+    if owner is None:
+        return cli_principal(), agent, None
+    person = web_principal(owner)
+    return person, agent, person
+
+
+# The weeks behind the estate: what ran, where, how many days ago and how it
+# ended, asked by the agent where it says so. The server's packages failed to
+# upgrade once, and did the next day.
+_WEEKS = (
+    (PACKAGE_UPGRADE, MACHINE, 33, UPGRADED, False),
+    (PACKAGE_UPGRADE, EDGE, 32, UPGRADED, False),
+    (CACHE_FLUSH, MACHINE, 29, DONE, True),
+    (PACKAGE_UPGRADE, MACHINE, 26, UPGRADED, False),
+    (PACKAGE_UPGRADE, EDGE, 25, UPGRADED, False),
+    (DISK_REPORT, EDGE, 22, REPORTED, True),
+    (PACKAGE_UPGRADE, MACHINE, 19, UPGRADE_FAILED, False),
+    (PACKAGE_UPGRADE, MACHINE, 18, UPGRADED, False),
+    (PACKAGE_UPGRADE, EDGE, 17, UPGRADED, False),
+    (CACHE_FLUSH, MACHINE, 14, DONE, True),
+    (PACKAGE_UPGRADE, MACHINE, 12, UPGRADED, False),
+    (PACKAGE_UPGRADE, EDGE, 11, UPGRADED, False),
+    (CACHE_FLUSH, MACHINE, 8, DONE, False),
+    (PACKAGE_UPGRADE, MACHINE, 5, UPGRADED, False),
+    (PACKAGE_UPGRADE, EDGE, 4, UPGRADED, False),
+    (DISK_REPORT, EDGE, 1, REPORTED, True),
+)
+
+
+def runs(owner=None) -> None:
+    """The example procedures adopted, their logins tried, and the weeks of
+    runs behind them (``_WEEKS``), every one ended."""
+
+    person, agent, approver = _askers(owner)
+    agent = placed(agent, MACHINE)
+    adopted(person)
+    logins()
+    registry = operation_registry()
+    for operation, host, days, ended, by_agent in _WEEKS:
+        asker = agent if by_agent else person
+        _asked(registry[operation], host, asker, timedelta(days=days), _reported(ended), approver=approver)
+
+
+def unsettled(owner=None, *, server: str = MACHINE, read_on: str = EDGE, waiting_on: str = EDGE, past: int = 9) -> None:
+    """The commits after the one adopted (``proposed``), ``past`` runs of the
+    first procedure on ``server`` ending each way in turn, a finished run of
+    the second on ``read_on``, and one run held, one working and one waiting now.
 
     Every other machine and the second procedure, a read, stay free to run.
     """
 
-    owner = owner or get_user_model().objects.order_by("pk").first()
-    person = web_principal(owner) if owner is not None else cli_principal()
-    agent = token_principal(CLAIMS, MCP_INTERFACE)
-    # Only a person approves an agent's held ask; the shell may not.
-    approver = person if owner is not None else None
-    adopted(person)
+    person, agent, approver = _askers(owner)
     proposed()
     supplied = procedures()
-    # Their logins tried, before any run here waits to be claimed.
-    logins()
     first, *others = supplied
     endings: tuple[tuple[Principal, Callable[[OperationRequest], None], str], ...] = (
         (person, _reported(DONE), ""),
@@ -1249,10 +1251,9 @@ def runs(
         (person, _reported(KEY_REFUSED), ""),
         (agent, _reported(CANCELLED), ""),
     )
-    count = len(endings) if past is None else past
-    for index in range(count):
+    for index in range(past):
         asker, carried_out, correlation = endings[index % len(endings)]
-        ago = timedelta(days=2 + 3 * (count - 1 - index))
+        ago = timedelta(days=2 + 3 * (past - 1 - index), hours=2)
         _asked(first, server, asker, ago, carried_out, approver=approver, correlation=correlation)
     _asked(first, server, person, timedelta(days=1), _reported(PREVIEWED), approver=approver, check=True)
     if others:
@@ -1264,9 +1265,24 @@ def runs(
     # Now: one run working on the server, one waiting. Both are the operator's
     # own: a run an agent asked for and a person approved stands on its card
     # until its outcome has been shown, which a saved copy never ends.
-    _asked(first, server, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
+    working(owner, server)
     if len(others) > 1:
-        _asked(others[1], waiting_on, person, timedelta(minutes=1), lambda _run: None, approver=approver)
+        waiting(owner, waiting_on)
+
+
+def working(owner=None, host: str = MACHINE) -> None:
+    """The first procedure ``owner`` asked for on ``host`` three minutes ago, its worker at it."""
+
+    person, _agent, approver = _askers(owner)
+    _asked(procedures()[0], host, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
+
+
+def waiting(owner, host: str = EDGE) -> None:
+    """A package upgrade ``owner`` asked for on ``host`` a minute ago, which no worker has taken."""
+
+    person, _agent, approver = _askers(owner)
+    upgrade = operation_registry()[PACKAGE_UPGRADE]
+    _asked(upgrade, host, person, timedelta(minutes=1), lambda _run: None, approver=approver)
 
 
 def _held(manifest, host, agent, owner) -> None:
@@ -1350,17 +1366,24 @@ def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[O
     _dated(run.pk, queued)
 
 
-def finished(run: OperationRequest) -> None:
-    """``run`` claimed, if no worker holds it yet, and reported as its
-    procedure ends well (``ENDS_WELL``), dated from when it was queued."""
+def finished(run: OperationRequest, ended: Ended | None = None) -> None:
+    """``run`` claimed, if no worker holds it yet, and reported as ``ended``,
+    or as its procedure ends well (``ENDS_WELL``), dated from when it was queued."""
 
-    _carry_out(run, run.created_at, _reported(ENDS_WELL[run.input["operation"]]))
+    _carry_out(run, run.created_at, _reported(ended or ENDS_WELL[run.input["operation"]]))
 
 
-def ran_again(manifest: OperationManifest, host: str, person: Principal) -> None:
-    """``manifest`` asked again on ``host`` by ``person`` a quarter hour ago, and finished."""
+def released(app: str) -> Ended:
+    """The applier's pull that released ``app`` alone, each other app left as it ran."""
 
-    _asked(manifest, host, person, timedelta(minutes=15), _reported(ENDS_WELL[manifest.id]), approver=person)
+    return Ended(
+        Ending.SUCCEEDED,
+        events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
+        readings={
+            "apps.pull": [{**release, "changed": release["project"] == app} for release in RELEASES],
+            "apps.receipt": APPLIED.readings["apps.receipt"] if APPLIED.readings else [],
+        },
+    )
 
 
 def _ran(
@@ -1606,13 +1629,6 @@ UNIT_MISSING = Ended(
 _RESTART_KINDS = ("host.reboot", "host.edge_reboot")
 WAITING_SINCE = "2026-12-01T03:00:00Z"
 SCHEDULED_AT = Ended(Ending.SUCCEEDED, "restarts at 03:00 (03:00 on its clock), with 1 delaying shutdown locks")
-
-
-def _came_back(uptime: timedelta) -> Ended:
-    """A check of a machine that started ``uptime`` ago, with nothing failed."""
-
-    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
-    return Ended(Ending.SUCCEEDED, readings={"host.boot": [{**boot, "uptime_seconds": int(uptime.total_seconds())}]})
 
 
 def restarting(owner, stand: str) -> None:

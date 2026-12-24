@@ -9,12 +9,14 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
-from .dashboard import operating_snapshot
+from .answers.page import ResourceCollection
+from .dashboard import Kpis, Upstreams, operating_snapshot
+from .describe import Describe
 from .findings.told import ACTION_ITEM
 from .projection import MAX_PAGE_SIZE, page_of
 from .resources import PageNumber, ResourceQuery, readable, resource_registry
 from .security import Principal
-lazy from .plugins import carried
+lazy from .plugins import DashboardCard, carried
 
 # The queue's first page as a machine is answered it: every domain, an
 # extension's too, raises items into the queue, so the glance and MCP's
@@ -41,10 +43,25 @@ class GlanceQuery(ResourceQuery):
 
 
 class OtherList(TypedDict):
-    """A list the glance leaves to its resource's read: list ``resource`` with ``filters``."""
+    """A list the glance leaves to its resource's read."""
 
-    resource: str
-    filters: dict[str, Any]
+    resource: Annotated[str, Describe("The resource whose list it is.")]
+    filters: Annotated[dict[str, Any], Describe("The query to list it with.")]
+
+
+class DashboardPage(ResourceCollection):
+    """A page of the queue, most urgent first, beside the figures and cards."""
+
+    generated_at: Annotated[str, Describe("When it was asked for, an ISO 8601 date-time.")]
+    upstreams: Upstreams
+    year: Annotated[int, Describe("The fiscal year the expense figures are of.")]
+    kpis: Kpis
+    cards: Annotated[list[DashboardCard], Describe("Each domain's headline readings, in the navigation's order.")]
+    unread: Annotated[list[str], Describe("Each part this caller may not read, and why; empty when none.")]
+    lists: Annotated[
+        dict[str, OtherList],
+        Describe("The read that lists each of the dashboard's other lists; one this caller may not read is left out."),
+    ]
 
 
 # The page's lists another read answers, each by the resource whose list it is.
@@ -65,11 +82,8 @@ def _lists(principal: Principal) -> dict[str, OtherList]:
     }
 
 
-def read_dashboard(*, limit: int, principal: Principal) -> dict[str, Any]:
-    """The ``dashboard`` resource: a page of the queue, most urgent first, its
-    ``total`` counting the whole queue, beside the figures and cards, each part
-    the caller may not read (``unread``), and the resource that reads each of
-    the page's other lists (``lists``), one the caller may not read left out."""
+def read_dashboard(*, limit: int, principal: Principal) -> DashboardPage:
+    """The ``dashboard`` resource, its ``total`` counting the whole queue."""
 
     snapshot = operating_snapshot(principal=principal)
     return {

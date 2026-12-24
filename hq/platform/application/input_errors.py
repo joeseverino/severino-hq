@@ -30,6 +30,8 @@ _NAMED = 5
 
 _PYDANTIC_TYPES = frozenset(get_args(ErrorType))
 _CHOICE = frozenset({"enum", "literal_error"})
+# The pattern of a text that must hold more than spaces.
+_SOMETHING = r"\S"
 _ERROR_CLAUSE = re.compile(r"[,:] ")
 # Pydantic names its subject ("Input should be", "value is not"), which follows the field here.
 _SHOULD = re.compile(r"^\w+ should ")
@@ -80,11 +82,13 @@ def pydantic_refusal(subject: str, errors: Iterable[Mapping[str, Any]]) -> Input
         }
         for error in sent
     ]
-    problems = [
-        (_path(error["loc"]), _pydantic_reason(error, original.get("ctx") or {}, original.get("input")))
-        for error, original in zip(details, sent, strict=True)
-    ]
-    return InputRefusal(_message(subject, problems), details)
+    return InputRefusal(_message(subject, list(map(problem, sent))), details)
+
+
+def problem(error: Mapping[str, Any]) -> tuple[str, str]:
+    """Where a Pydantic-shaped error is, as a path, and the reason that follows its name."""
+
+    return _path(error.get("loc", ())), _pydantic_reason(error)
 
 
 def django_refusal(subject: str, exc: DjangoValidationError) -> InputRefusal:
@@ -162,9 +166,21 @@ def _path(loc: Sequence[Any]) -> str:
     return path
 
 
+def _text_refused(error: Mapping[str, Any]) -> str:
+    """What a text's length or pattern refuses, or "": one sent with nothing in it
+    is required, and a pattern is for a machine, whose schema carries it."""
+
+    kind, context = error.get("type", ""), error.get("ctx") or {}
+    if (kind, context.get("min_length")) == ("string_too_short", 1) or context.get("pattern") == _SOMETHING:
+        return "is required"
+    return "is not in the form its schema's pattern gives" if kind == "string_pattern_mismatch" else ""
+
+
 def _said(error: Mapping[str, Any]) -> str:
     """What an error says: a declared reason's words, or Pydantic's own."""
 
+    if refused := _text_refused(error):
+        return refused
     kind = error.get("type", "")
     msg = str(error.get("msg", ""))
     declared = declared_words(kind)
@@ -181,16 +197,13 @@ def _said(error: Mapping[str, Any]) -> str:
     return _ERROR_CLAUSE.split(msg, maxsplit=1)[0]
 
 
-def _pydantic_reason(error: Mapping[str, Any], context: Mapping[str, Any], sent: object = None) -> str:
-    kind = error["type"]
+def _pydantic_reason(error: Mapping[str, Any]) -> str:
+    kind, context, sent = error.get("type", ""), error.get("ctx") or {}, error.get("input")
     if kind == "missing":
         return "is required"
     if kind == "extra_forbidden":
         return "is not a known field"
-    if kind == "string_pattern_mismatch":
-        # The pattern is for a machine; its details and the schema carry it.
-        return "is not in the form its schema's pattern gives"
-    msg = error["msg"]
+    msg = _said(error)
     if kind in _CHOICE and msg.startswith("Input should be "):
         # Pydantic phrases the declared choices as "'a', 'b' or 'c'".
         choices = [

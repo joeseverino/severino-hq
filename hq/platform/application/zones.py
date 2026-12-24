@@ -32,7 +32,7 @@ lazy from hq.platform.application.resource_capabilities import offered_changes
 from .absence import Absent
 from .adoption import ADOPTABLE, NOTHING_LIVE_CHANGED, Unmanaged, adopting, find_unmanaged, unmanaged
 from .answer_fields import CallMessage
-from .answers.domain import DomainRecord, DomainRow, InsightRowPart
+from .answers.domain import DomainRow, InsightRowPart
 from .answers.managed import ManagedResourceItem
 from .command_fields import Describe
 from .command_target import Addressed
@@ -115,7 +115,7 @@ class ZoneRecord:
     def edit(self, here: str) -> PageAction | None:
         """The control that edits its declaration and comes back to ``here``, where that is offered."""
 
-        return self.offered.edit(self.resource_key, next=here) if self.offered else None
+        return self.offered.edit_in_row(self.resource_key, here) if self.offered else None
 
     @property
     def managed(self) -> bool:
@@ -656,7 +656,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every domain HQ manages or has read, its services and registration.",
             Capability.READ,
             listing=ListRead(derived_reads.list_domains, BoundedQuery, DomainRow),
-            detail=DetailRead(derived_reads.get_domain, DomainRecord, example="example.com"),
+            detail=DetailRead(derived_reads.get_domain, example="example.com"),
             identifier="name",
             web_route="zones:index",
         ),

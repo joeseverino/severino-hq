@@ -8,7 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -35,7 +35,7 @@ lazy from . import dashboard
 lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
 lazy from .findings.model import Finding
-lazy from .findings.told import Told
+lazy from .findings.told import Told, standing_rows
 lazy from .workflow_contracts import ActionLink
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
@@ -129,23 +129,38 @@ def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> l
 
     A mark hides the revision it was made at, and only while the item stands
     as it stood then: one raised anew since (its ``since`` after the mark,
-    which a cleared item's return moves) is back in the queue.
+    which a cleared item's return moves) is back in the queue. What follows
+    from one set aside, and was said beneath it, stands by itself
+    (``_released``).
     """
 
     marks = _marks(reader) if has_a_person(reader) else {}
 
+    def aside(item: Mapping[str, Any]) -> bool:
+        return sortable(item) and _hidden(item, marks.get(item["key"]))
+
     def stood(found: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        told = [
-            {
-                **item,
-                "dismissed": sortable(item) and _hidden(item, marks.get(item["key"])),
-                "consequences": stood(item["consequences"]),
-            }
-            for item in found
-        ]
+        told = [{**item, "dismissed": aside(item), "consequences": stood(item["consequences"])} for item in found]
         return [item for item in told if not (item["dismissed"] and (item.get("standing") or {}).get("state") == DONE)]
 
-    return stood(items)
+    def standing(found: Iterable[Mapping[str, Any]]) -> Iterator[Mapping[str, Any]]:
+        for item in found:
+            yield item
+            if aside(item):
+                yield from standing(_released(item))
+
+    return stood(standing(items))
+
+
+def _released(item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What stands by itself once ``item`` is set aside: what follows from it
+    that it said, and any more severe than it is on its own. One that only
+    says it again of one record was answered with it (``Finding.quiet``)."""
+
+    own = item["finding"].own_severity.rank if item["consequences"] else 0
+    return standing_rows(
+        each for each in item["consequences"] if not each["quiet"] or each["finding"].severity.rank < own
+    )
 
 
 def _hidden(item: Mapping[str, Any], mark: tuple[str, datetime] | None) -> bool:
@@ -393,11 +408,12 @@ def filter_items(
     ]
 
 
-def about_urls(item: Mapping[str, Any]) -> tuple[str, ...]:
+def about_urls(item: Mapping[str, Any], *, quiet: bool = False) -> tuple[str, ...]:
     """The pages an item is about: its subject's, and each of what follows
-    from it, so it stands on the page of each and is counted there."""
+    from it and is said beneath it, so it stands on the page of each and is
+    counted there; with ``quiet``, of what follows from it unsaid too."""
 
-    return tuple(_about(item))
+    return tuple(_about(item, quiet=quiet))
 
 
 def about_choices(items: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, str], ...]:
@@ -408,8 +424,9 @@ def about_choices(items: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, str], 
     return tuple(sorted(named.items(), key=lambda choice: choice[1].casefold()))
 
 
-def _about(item: Mapping[str, Any]) -> dict[str, str]:
-    subjects = (item.get("subject"), *(each.get("subject") for each in item.get("consequences", ())))
+def _about(item: Mapping[str, Any], *, quiet: bool = False) -> dict[str, str]:
+    beneath = (each for each in item.get("consequences", ()) if quiet or not each["quiet"])
+    subjects = (item.get("subject"), *(each.get("subject") for each in beneath))
     return {subject["url"]: subject["label"] for subject in subjects if subject and subject.get("url")}
 
 

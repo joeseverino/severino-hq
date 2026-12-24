@@ -100,7 +100,6 @@ var responses = map[string]any{
 	"glance-plan": runtime.GlancePlan{OK: true, Panels: []runtime.GlancePanelID{},
 		Targets: runtime.GlancePlanTargets{Infrastructure: []runtime.GlanceMachineTarget{}}},
 	"claim":       map[string]any{"ok": true, "operation": nil},
-	"peek":        map[string]any{"ok": true, "operation": nil},
 	"sweep-due":   goldenVerdict("nothing swept yet"),
 	"schedule":    map[string]any{"ok": true},
 	"connections": map[string]any{"ok": true},
@@ -114,7 +113,7 @@ var responses = map[string]any{
 // jobs is what the stub answers for each piece of scheduled work asked of it.
 var jobs = map[string]any{
 	"audit.prune":      runtime.JobOutcome{Name: "audit.prune", State: runtime.JobStateSucceeded, Note: "", Job: "7b6c"},
-	"content.sync":     runtime.JobOutcome{Name: "content.sync", State: runtime.JobStateFailed, Note: "The index did not answer."},
+	"events.prune":     runtime.JobOutcome{Name: "events.prune", State: runtime.JobStateFailed, Note: "The database is locked."},
 	"sessions.clear":   runtime.JobOutcome{Name: "sessions.clear", State: runtime.JobStateLost, Note: "The job did not finish."},
 	"registry.refresh": runtime.JobOutcome{Name: "registry.refresh", State: runtime.JobStateRunning, Note: "Already running."},
 }
@@ -206,8 +205,8 @@ func actions(calls []call) []string {
 	return found
 }
 
-// Each pass asks HQ only for what is its own: a plan is a preflight that
-// writes nothing, and a glance claims nothing, sweeps nothing and never counts
+// Each pass asks HQ only for what is its own: a probe asks
+// only the registry, and a glance claims nothing, sweeps nothing and never counts
 // as the controller arriving.
 func TestEachPassCallsOnlyWhatIsItsOwn(t *testing.T) {
 	binary, bridge := setUp(t)
@@ -217,7 +216,7 @@ func TestEachPassCallsOnlyWhatIsItsOwn(t *testing.T) {
 		want []string
 		said string
 	}{
-		{"", 0, []string{"registry", "peek"}, `"mode":"plan"`},
+		{"", 0, []string{"registry"}, `"mode":"probe"`},
 		{"--glance", 0, []string{"registry", "glance-plan"}, ""},
 		{"--glance --apply", 2, []string{}, "usage"},
 		{"--apply", 0, []string{"registry", "claim", "sweep-due", "connections", "inventory", "analytics", "schedule", "claim", "steps"}, `"mode":"apply"`},
@@ -241,26 +240,6 @@ func TestEachPassCallsOnlyWhatIsItsOwn(t *testing.T) {
 			t.Errorf("adguard.rewrite with no connection should be reported unconnected: %+v", report)
 		}
 	}
-}
-
-// A bridge that is not there is one JSON line and exit 1, saying which rule
-// failed: there is no other way to reach HQ to fall back to.
-func TestBridgeFailure(t *testing.T) {
-	binary, bridge := setUp(t)
-	refused := func(want string) {
-		t.Helper()
-		if got := runBinary(t, binary, bridge, "", nil, "--apply"); got.code != 1 || !strings.Contains(got.said(), `"ok":false`) || !strings.Contains(got.said(), want) {
-			t.Errorf("exit %d, output %s, wanted %q", got.code, got.stdout, want)
-		}
-	}
-	os.Remove(bridge.Socket)
-	refused("no socket at its path")
-	if err := os.WriteFile(bridge.Socket, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	refused("not a socket")
-	bridge.Socket = ""
-	refused("SEVERINO_BRIDGE_SOCKET")
 }
 
 // TestReady is the healthcheck: ready only on a 200 from the address itself,
@@ -329,7 +308,7 @@ func TestJob(t *testing.T) {
 	}{
 		{[]string{"job", "audit.prune"}, 0, `"state":"succeeded"`},
 		{[]string{"job", "registry.refresh"}, 0, `"state":"running"`},
-		{[]string{"job", "content.sync"}, 1, "The index did not answer."},
+		{[]string{"job", "events.prune"}, 1, "The database is locked."},
 		{[]string{"job", "sessions.clear"}, 1, `"state":"lost"`},
 		{[]string{"job", "no.such"}, 1, `"ok":false`},
 		{[]string{"job"}, 2, "usage"},

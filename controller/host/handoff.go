@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -117,20 +116,12 @@ func checkRun(run HandoffRun) error {
 	if run.ExpiresAt.IsZero() {
 		return errors.New("it names no expiry")
 	}
-	if len(run.Owner) > ownerLimit || !githubOwner.MatchString(run.Owner) {
-		return errors.New("the owner is not a GitHub account name")
+	owner, err := RepositoriesOwner(run.Repositories)
+	if err != nil {
+		return err
 	}
-	if len(run.Repositories) == 0 {
-		return errors.New("it names no repositories")
-	}
-	for _, repository := range run.Repositories {
-		owner, name, _ := strings.Cut(repository, "/")
-		if owner != run.Owner || !githubName.MatchString(name) || name == "." || name == ".." {
-			return errors.New("a repository is not one of its owner's")
-		}
-	}
-	if sorted := slices.Sorted(slices.Values(run.Repositories)); len(slices.Compact(sorted)) != len(run.Repositories) {
-		return errors.New("a repository is named twice")
+	if owner != run.Owner {
+		return errors.New("a repository is not one of its owner's")
 	}
 	if len(run.Branches) > 0 && len(run.Repositories) != 1 {
 		return errors.New("a run that names branches names one repository")

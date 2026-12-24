@@ -13,7 +13,8 @@ from hq.platform.core.testing import run_ended
 
 from ..capabilities import run_capability
 from ..controller import claim_next_operation
-from ..security import internal_principal
+from ..run_cancel import cancel_run
+from ..security import internal_principal, web_principal
 from .procedures import APP, Supply, manifest
 from .test_app_update_approval import PERSON, WORKER, Revision
 
@@ -34,9 +35,10 @@ def recap(changed):
 
 class HeadApplyTests(TestCase):
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
+        from hq.platform.core.testing import managing_everything, operator
 
         managing_everything()
+        self.person = operator(username=PERSON.actor)
         self.supply = Supply(self, previews())
         patcher = mock.patch("hq.platform.application.automation_sources.source_head", return_value=HEAD)
         patcher.start()
@@ -117,7 +119,7 @@ class HeadApplyTests(TestCase):
         self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
         self.assertIn(str(again.pk), way.next.standing.url)
 
-    def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once(self):
+    def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once_unless_cancelled_before_it_ran(self):
         self.swept()
         preview = self.worked(stated=recap(1))
 
@@ -126,4 +128,12 @@ class HeadApplyTests(TestCase):
 
         applied = self.runs().exclude(input__has_key="check").get()
         self.assertEqual((applied.input["parameters"], applied.input["hosts"]), ({"revision": HEAD}, [APP]))
+        self.assertEqual(self.way().at.title, "Apply")
+
+        # Cancelled while it waited, it changed nothing, so the preview waits on a person again.
+        cancel_run(None, principal=web_principal(self.person), current=applied)
+        self.assertEqual(self.way().at.title, "Approve")
+        again = self.apply(preview, key="example-apply-anew")
+        self.assertTrue(again["queued"], again)
+        self.assertNotEqual(again["operation"]["id"], str(applied.pk))
         self.assertEqual(self.way().at.title, "Apply")
