@@ -116,6 +116,8 @@ render() { sudo sh "$root/deploy/ansible/molecule/shared/render"; }
 # A boot: /run is empty, and the unit starts before the render.
 boot() {
   begins
+  # The drill is the one renderer here, whenever the timer next comes round.
+  sudo systemctl stop severino-hq-secrets.timer severino-hq-secrets.service
   # Gone first, so a request the held port queues starts nothing on it.
   sudo rm -rf "$secrets"
   sudo systemctl stop severino-hq-web.service
@@ -147,10 +149,17 @@ boot "Boot"
 # A pass in the sandbox its unit ships asks systemd for each unit on the system
 # bus, and what it read reaches HQ on its bridge. What else of the pass this
 # host has nothing for (a tailnet, a provider) may fail it, so a reading taken
-# since is what is judged.
+# since is what is judged. HQ is asked for that reading, which it is else due
+# only by its clock, and what starts a pass is held, so the first start here
+# waits out one under way and the second is a pass that knows of the ask.
 passes() {
-  local from
+  local from starters=(severino-hq-controller.timer severino-hq-ring@controller.path)
+  sudo systemctl stop "${starters[@]}"
+  sudo systemctl start severino-hq-controller.service || true
   from=$(date -u '+%Y-%m-%d %H:%M:%S')
+  sudo docker exec --interactive severino-hq python manage.py hq_call >/dev/null <<'EOF' || fail "$1: HQ was not asked for a reading."
+{"tool": "execute_capability", "arguments": {"name": "infrastructure.controller.refresh", "payload": {"kinds": ["host.unit"]}}}
+EOF
   sudo systemctl start severino-hq-controller.service || true
   if [ "$(query "SELECT count(*) FROM control_plane_providerinventory AS held, json_each(held.records) AS unit
     WHERE held.kind = 'host.unit' AND held.reachable AND held.read_at >= '$from'
@@ -159,6 +168,7 @@ passes() {
     sudo journalctl --no-pager --lines 60 --unit severino-hq-controller.service || true
     fail "$1: HQ holds no reading of the running web unit."
   fi
+  sudo systemctl start "${starters[@]}"
   echo "$1: the controller's unit read the host's units from systemd."
 }
 passes "Pass"

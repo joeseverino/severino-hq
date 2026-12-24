@@ -45,6 +45,7 @@ from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
 lazy from hq.platform.core.models import Revision
+lazy from hq.platform.core.unix_server import ANSWERING
 
 logger = logging.getLogger("severino.ahead")
 
@@ -104,20 +105,30 @@ class Keeper:
 
     def start(self, duties: tuple[Duty, ...] = (), *, visits: bool = False) -> None:
         """Start the thread, and return once it has read what it measures later
-        writes from. It then settles ``duties`` and, with ``visits``, visits
-        each listed page (``page_costs.visit_listed``), neither waited for."""
+        writes from. It then settles ``duties``, once this process answers for HQ
+        (``ANSWERING``), since what they ring or start asks HQ, and, with
+        ``visits``, visits each listed page (``page_costs.visit_listed``),
+        neither waited for."""
 
-        self.duties = duties
+        self.duties = ()
         self._visits = visits
         self._stopping.clear()
         self._started.clear()
         self._writes = Watch(Path(connection.settings_dict["NAME"]))
-        for duty in duties:
-            duty.wakes = self._asked
+        ANSWERING.then(lambda: self._take_up(duties))
         self._thread = threading.Thread(target=self._run, args=(self._writes,), name="hq-derive-ahead", daemon=True)
         derived_flight.kept_by(self._thread.is_alive, settles=SETTLES_LONGEST)
         self._thread.start()
         self._started.wait(STOPS_WITHIN)
+
+    def _take_up(self, duties: tuple[Duty, ...]) -> None:
+        if not self.running:
+            return
+        for duty in duties:
+            duty.wakes = self._asked
+        self.duties = duties
+        if self._thread is not None:
+            self.wake()
 
     def stop(self) -> None:
         derived_flight.kept_by(None)

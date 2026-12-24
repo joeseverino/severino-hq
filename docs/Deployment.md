@@ -975,7 +975,7 @@ serves. It starts another beside it on the recorded release and the rendered
 environment, and once that one is healthy gives it the name `severino-hq` and
 the port. The new web answers for HQ from that one moment, on the port and on
 the bridge's sockets alike (`Answering` in `hq/platform/core/unix_server.py`),
-and says so. Only then is the first stopped, which serves a moment longer
+rings for a pass and starts scheduled work from then on, and says so. Only then is the first stopped, which serves a moment longer
 (`LAME_DUCK_SECONDS` in `hq/config/serve.py`), so a request on a connection the
 proxy kept open is answered. Whatever fails before the new web says it answers
 leaves the first with the name, the port and the sockets, and fails the reload

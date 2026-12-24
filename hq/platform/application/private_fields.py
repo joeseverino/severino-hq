@@ -141,14 +141,18 @@ class PrivateValue(DeferredAttribute):
 def private[AnyField](field: AnyField, kind: Kind) -> AnyField:
     """``field``, whose value a demo shows as a stand-in of ``kind``."""
 
-    if isinstance(field, FieldInfo):
+    # A model's field is asked for first: a start declares every model, and
+    # must load no pydantic to do it.
+    if isinstance(field, Field):
+        # Every value on its way to a column, to be saved, checked or compared,
+        # passes ``to_python``, which makes a plain one of a stand-in's amount.
+        vars(field).update(
+            private_kind=kind, descriptor_class=PrivateValue, to_python=partial(_to_python, field.to_python)
+        )
+    elif isinstance(field, FieldInfo):
         field.metadata.append(kind)
-        return field
-    if not isinstance(field, Field):
+    else:
         raise TypeError(f"{field!r} is no field a value is kept in.")
-    # Every value on its way to a column, to be saved, checked or compared,
-    # passes ``to_python``, which makes a plain one of a stand-in's amount.
-    vars(field).update(private_kind=kind, descriptor_class=PrivateValue, to_python=partial(_to_python, field.to_python))
     return field
 
 
