@@ -7,10 +7,10 @@ from hq.platform.api.tests.tokens import ISSUER, RESOURCE
 from ..capabilities import UndeclaredRefusal
 from ..command_testing import walked
 from ..machines import Machine
-from ..plugin_testing import installed
 from ..record_errors import PolicyError
 from .command_examples import EXAMPLES
 from .consent import another_command_writing, pressed
+from .host_only import host_only
 from .procedures import Supply, manifest
 from .test_app_update_approval import APP as UPDATED, applies
 from .test_certificates import SEAL_PUBLIC_KEY
@@ -28,7 +28,7 @@ class CommandNeedsTests(TestCase):
     """The host's own, with no extension installed: an extension walks its commands in its own tests."""
 
     def setUp(self):
-        self.enterContext(installed(alone=True))
+        self.enterContext(host_only())
         supply = Supply(self, manifest(), applies())
         # The machine an app update applies on, beside those the playbook of its own runs on.
         supply.machines = (*supply.machines, Machine(UPDATED))

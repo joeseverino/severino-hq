@@ -75,23 +75,28 @@ def _collects(said: ast.expr | None, module: str) -> bool:
     return bool(fields) and all(_collects(each.annotation, module) for each in fields)
 
 
+def _names(node: ast.AST, home: str) -> set[str]:
+    """Each dotted name ``node`` reads, written in the module that defines ``home``."""
+
+    return {_dotted(each, home.rpartition(".")[0]) for each in ast.walk(node)}
+
+
 @functools.cache
 def _answers_a_collection(name: str) -> bool:
     known = _defined(name)
     return isinstance(known, ast.FunctionDef) and _collects(known.returns, name.rpartition(".")[0])
 
 
-def _reaches(start: str, through: Callable[[str], bool], found: Callable[[str], bool]) -> bool:
-    """Whether ``start`` reads a name ``found`` holds of, itself or by what it reads ``through``."""
+def _reaches(start: set[str], through: Callable[[str], bool], found: Callable[[str], bool]) -> bool:
+    """Whether one of ``start`` is a name ``found`` holds of, or reads one by what it reads ``through``."""
 
-    seen, ahead = {start}, [start]
+    seen: set[str] = set()
+    ahead = start
     while ahead:
-        name = ahead.pop()
-        names = {_dotted(node, name.rpartition(".")[0]) for node in ast.walk(_defined(name))} - seen
-        if any(map(found, names)):
+        if any(map(found, ahead)):
             return True
-        seen |= names
-        ahead += filter(through, names)
+        seen |= ahead
+        ahead = {name for each in filter(through, ahead) for name in _names(_defined(each), each)} - seen
     return False
 
 
@@ -101,7 +106,7 @@ def reads_a_registry(name: str) -> bool:
         return name in INSTALLED
     asks = _defined(name).args
     needs = len(asks.posonlyargs + asks.args) > len(asks.defaults) or None in asks.kw_defaults
-    return not needs and _reaches(name, _answers_a_collection, INSTALLED.__contains__)
+    return not needs and _reaches({name}, _answers_a_collection, INSTALLED.__contains__)
 
 
 def _test_support(name: str) -> bool:
@@ -110,14 +115,20 @@ def _test_support(name: str) -> bool:
 
 @functools.cache
 def goes_over_a_registry(name: str) -> bool:
-    """Whether a test class names a reader itself, in a base or in the test support it calls, and is not set up
-    as the host alone. One this tree does not define, such as a module that failed to load, is held."""
+    """Whether a test class names a reader itself, in a base or in the test support it calls, and is not set up,
+    itself or by that support, as the host alone. One this tree does not define, such as a module that failed to
+    load, is held."""
 
     if (known := _defined(name)) is None:
         return True
-    setup = [each for each in known.body if isinstance(each, ast.FunctionDef) and each.name.startswith("setUp")]
-    alone = any(isinstance(node, ast.Name) and node.id == "host_only" for each in setup for node in ast.walk(each))
-    return not alone and _reaches(name, _test_support, reads_a_registry)
+    setup = {
+        read
+        for each in known.body
+        if isinstance(each, ast.FunctionDef) and each.name.startswith("setUp")
+        for read in _names(each, name)
+    }
+    alone = _reaches(setup, _test_support, lambda read: read.endswith(".host_only"))
+    return not alone and _reaches({name}, _test_support, reads_a_registry)
 
 
 def beside_extensions(tests: Iterable[TestCase]) -> list[TestCase]:

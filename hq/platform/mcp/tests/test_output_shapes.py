@@ -23,6 +23,7 @@ from pydantic import TypeAdapter
 
 from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.projects.models import Project
+from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.security import Principal, operator_capabilities
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -43,6 +44,8 @@ ARGUMENTS = {
     # One kind, with its list's whole query schema.
     "describe_resources": ({}, {"name": "projects"}),
     "execute_capability": ({"name": "project.create", "payload": PROJECT | {"idempotency_key": "example-shaped"}},),
+    # The few it answers with, then all of them, since which are most severe turns on what is installed.
+    "get_findings": ({}, {"limit": MAX_PAGE_SIZE}),
 }
 
 

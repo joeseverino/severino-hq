@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 from dataclasses import replace
 from datetime import timedelta
+from importlib import import_module
 from unittest import mock
 
 from django.apps import apps
@@ -50,12 +51,15 @@ from hq.platform.core.testing import person, thrown_away
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
 
+# The sets only tests build are registered as their modules load, which a lazy
+# import would leave to whichever test read one first.
+import_module("hq.platform.core.tests.crowding")
+import_module("hq.platform.core.tests.test_browser_derived_fixtures")
+
 
 class RegistryTests(SimpleTestCase):
     def test_a_name_is_registered_once_and_an_unknown_one_refused_with_every_known(self):
-        # Read first: the module registers its estate as it loads, which a lazy import waits for.
-        builder = crowding.build
-        self.assertIs(seeds.get("crowded").plant, builder)
+        self.assertIs(seeds.get("crowded").plant, crowding.build)
         with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
             seeds.get("no-such-set")
         with self.assertRaisesMessage(ValueError, "showcase"):
