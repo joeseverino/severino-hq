@@ -42,7 +42,19 @@ const (
 	// given ten. The web unit's TimeoutStopSec is longer, so systemd never
 	// kills the stop and leaves the container running.
 	StopBound = StopGrace + 10*time.Second
+	// HandoverBound is the longest a handover takes to have another web serve:
+	// a render waited for, a release phase and a start. AskBound is how long
+	// one that asked waits for its answer, which comes once the web that
+	// served has stopped. The web unit's start timeout, which bounds a reload
+	// too, is longer, so an ask always ends in words.
+	HandoverBound = RenderBound + ReleaseBound + HealthStartPeriod
+	AskBound      = HandoverBound + StopBound + 5*time.Second
 )
+
+// WebHandoffs are the host directories a web waits for its listener in
+// (port.go): two, so a web that takes over never shares one with the web it
+// takes over from.
+var WebHandoffs = [2]string{"/run/severino-hq-handoff/a", "/run/severino-hq-handoff/b"}
 
 // StartPeriod is the health start period StartPeriodEnv asks for:
 // HealthStartPeriod when unset, and never longer, since the web unit's start
@@ -59,6 +71,15 @@ func StartPeriod(value string) (time.Duration, error) {
 }
 
 const (
+	// WebSocketUnit holds HQ's port from boot to shutdown and hands it to the
+	// web unit (port.go).
+	WebSocketUnit = "severino-hq-web.socket"
+	// WebAsksDir is the web unit's RuntimeDirectory, where it is asked to hand
+	// over (Asks).
+	WebAsksDir = "/run/severino-hq-web"
+	// OverlapFile holds the image a deploy found may serve beside the one
+	// before it, so hand over from it. A handover to any other is refused.
+	OverlapFile = StateDir + "/overlaps"
 	// SecretsUnit renders the application environment from the vault, and
 	// ControllerUnit runs one controller pass: the units HQ's findings tell an
 	// operator to start or read, so HQ declares them.
@@ -166,6 +187,10 @@ const (
 	// holds its timers, and shared by the unit socket while it acts on a unit
 	// the release ships, so HQ never starts one a deploy stopped on purpose.
 	DeployLock = DeployLockDir + "/deploy.lock"
+	// WebLock is held exclusively while a rollback puts HQ's database back,
+	// and taken shared as the web unit starts, so a request the held port
+	// queues cannot start HQ on a database being replaced.
+	WebLock = DeployLockDir + "/web.lock"
 	// ACMEDir is the controller's certificate state on the host.
 	ACMEDir = "/opt/apps/severino-hq/secrets/acme"
 	// SealDir holds the private keys HQ's web seals secrets to: the

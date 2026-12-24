@@ -403,20 +403,13 @@ def a_list_with_its_own_fields(rows: Callable[..., dict[str, Any]]) -> None:
     resources.ListRead(rows, resources.BoundedQuery, dict, fields="name")  # type: ignore[arg-type]
 
 
-def a_list_without_its_query_or_item(rows: Callable[..., dict[str, Any]]) -> None:
-    resources.ListRead(rows)  # type: ignore[call-arg]
+def a_stored_kind_of_no_model(rows: Callable[..., dict[str, Any]]) -> None:
+    resources.StoredRead(rows, rows, "slug")  # type: ignore[arg-type]
+    resources.StoredRead(models.Model, "title", "slug")  # type: ignore[arg-type]
 
 
 def a_list_with_the_deployment_ceiling(rows: Callable[..., dict[str, Any]]) -> None:
     resources.BoundedQuery(limit="many")  # type: ignore[arg-type]
-
-
-def a_list_searched(rows: Callable[..., dict[str, Any]]) -> None:
-    # A list's search says what every searched list's does, and may be left out.
-    class Query(resources.BoundedQuery):
-        query: resources.SearchText = None
-
-    Query(query=["example"])  # type: ignore[arg-type]
 
 
 def a_list_sorted_and_narrowed() -> None:

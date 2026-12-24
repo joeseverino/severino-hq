@@ -10,7 +10,7 @@ from django.db.models import FETCH_PEERS, BigIntegerField, Model
 from .command_fields import REGISTERED_CLIENT_ID
 from .labels import capfirst
 from .projection import projected
-from .record_errors import RecordNotFound, Sentence, worded
+from .record_errors import Sentence, missing, worded
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ class Target[Record]:
         """The record ``name`` names, refused as not found where there is none; for a page, as ``drawn``."""
 
         if (found := (self.drawn if drawn else self.find)(name)) is None:
-            raise RecordNotFound(f"HQ holds no {self.noun} by that {self.named_by}.")
+            raise missing(self.noun, self.named_by)
         return found
 
 

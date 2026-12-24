@@ -118,7 +118,7 @@ class ListPageMixin(DrawnPage):
         filter's several values one list, a page's worth."""
 
         asked: dict[str, Any] = {"limit": self.page_size}
-        for name in self.listing.query.model_fields:
+        for name in self.spec.query.model_fields:
             values = [value.strip() for value in self.request.GET.getlist(_SEARCH if name == SEARCH_FIELD else name)]
             if (value := ",".join(value for value in values if value)) and name != "limit":
                 asked[name] = value
@@ -274,7 +274,7 @@ class ListPageMixin(DrawnPage):
         return {
             "query": query,
             # A box only where the list reads a search: one that sends `q` to nothing narrows nothing.
-            "search_placeholder": self.table_search_placeholder if SEARCH_FIELD in listing.query.model_fields else "",
+            "search_placeholder": self.table_search_placeholder if SEARCH_FIELD in self.spec.query.model_fields else "",
             "filters": filters,
             "toggles": toggles,
             "sorts": offered,

@@ -9,7 +9,7 @@
 # A boot starts HQ before its environment is rendered: the unit must wait,
 # start nothing, and leave the file's path alone, then come up healthy once
 # the file is there. The setup started HQ already, so this boot is a reboot. A
-# crash must bring it back. A release that migrates and cannot serve must
+# crash must bring it back. A restart must refuse no request. A release that migrates and cannot serve must
 # fail its start, and the previous release must come back on the schema it
 # knows, as a deploy's rollback brings it back. The unit runs as the
 # playbook installed it, with the drop-ins every HQ service shares, so the
@@ -49,6 +49,35 @@ query() {
 from contextlib import closing
 with closing(sqlite3.connect("/data/severino.sqlite3")) as db:
     print(db.execute(sys.argv[1]).fetchone()[0])' "$1"
+}
+
+# Ask HQ a few times a second, each request's wait bounded past any restart, and
+# keep how each that was not answered ended, until `answered`.
+asks() {
+  misses=$(mktemp)
+  going=$(mktemp)
+  served=$(mktemp)
+  while [ -e "$going" ]; do
+    if curl --fail --silent --show-error --max-time 120 --output /dev/null \
+      http://127.0.0.1:8000/health/ready/ 2>>"$misses"; then
+      echo answered >>"$served"
+    fi
+    sleep 0.2
+  done &
+  asking=$!
+}
+
+# End the requests, and fail what $1 names if any was refused or failed.
+answered() {
+  sleep 1
+  rm "$going"
+  wait "$asking"
+  [ -s "$served" ] || fail "$1: no request was answered, so the drill proves nothing."
+  if [ -s "$misses" ]; then
+    cat "$misses"
+    fail "$1: a request was refused or failed."
+  fi
+  echo "$1: each of $(wc -l <"$served") requests was answered."
 }
 
 render() { sudo sh "$root/deploy/ansible/molecule/shared/render"; }
@@ -99,6 +128,24 @@ sudo docker kill severino-hq >/dev/null
 await activating 30 || await active 1 || fail "Crash: the unit did not notice the container died."
 await active 180 || fail "Crash: HQ did not come back."
 echo "Crash: the unit brought HQ back."
+
+# systemd holds the port, so what comes while HQ restarts waits for it.
+asks
+sudo systemctl restart severino-hq-web.service || fail "Restart: HQ did not come back."
+answered "Restart"
+
+# The same process hands HQ over to another container, and nothing waits on it.
+serving() { sudo docker inspect --format '{{.Id}}' severino-hq; }
+supervisor() { systemctl show --property MainPID --value severino-hq-web.service; }
+first=$(serving)
+supervised=$(supervisor)
+asks
+sudo systemctl reload severino-hq-web.service || fail "Reload: HQ was not handed over."
+answered "Reload"
+[ "$(serving)" != "$first" ] || fail "Reload: the same container serves."
+[ "$(supervisor)" = "$supervised" ] || fail "Reload: the unit's process was replaced."
+[ "$(sudo docker ps --all --quiet --filter 'name=^/?severino-hq(-next|-retiring)?$' | wc -l)" = 1 ] \
+  || fail "Reload: more than HQ's one container is left."
 
 # A release that changes the schema, then cannot serve: its boot keeps the
 # database before migrating, and a rollback puts that back (as hq-host's

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
@@ -40,7 +41,7 @@ func newDeployer(f *fakeHost) *Deployer {
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 		},
-		Lock: filepath.Join(f.root, "deploy.lock"),
+		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"),
 	}
 }
 
@@ -82,7 +83,8 @@ func TestAForkDeploysItsOwnImagesAndAnUnnamedBuildNone(t *testing.T) {
 
 // release is a host about to deploy next over running: the timers and paths
 // its tree ships are up, HQ is too with a unit that goes with it, and next
-// migrates the database, retires one of the units and adds others.
+// migrates the database, retires one of the units and adds others, the one
+// that holds HQ's port among them, which the web of running binds itself.
 type release struct {
 	f *fakeHost
 	d *Deployer
@@ -122,11 +124,13 @@ func newRelease(t *testing.T) *release {
 	added := "severino-hq-web.service.d/30-added.conf"
 	r.ships = map[string]map[string]string{
 		running: {hostcore.WebUnit: f.installed(hostcore.WebUnit), added: ""},
-		next:    {hostcore.WebUnit: "[Service]\nExecStart=/bin/true next\n", added: "[Service]\n"},
+		next: {hostcore.WebUnit: "[Unit]\nRequires=" + WebSocketUnit + "\n\n[Service]\nExecStart=/bin/true next\n", added: "[Service]\n",
+			WebSocketUnit: "[Socket]\nListenStream=127.0.0.1:8000\n"},
 	}
 	for name, body := range map[string]string{
 		hostcore.WebUnit:          r.ships[next][hostcore.WebUnit],
 		added:                     r.ships[next][added],
+		WebSocketUnit:             r.ships[next][WebSocketUnit],
 		goesWithHQ:                "[Unit]\nPartOf=" + hostcore.WebUnit + "\n\n[Service]\nExecStart=/bin/true next\n",
 		"severino-hq-added.timer": "[Timer]\nOnBootSec=30s\n",
 	} {
@@ -162,19 +166,35 @@ func newRelease(t *testing.T) *release {
 // watch holds what no step may break, whichever failed before it: the
 // registry's token is on no command line, HQ comes up only as the release
 // recorded defines it, with its sealing key made, and a controller pass can
-// start only once every held unit whose state it reads is up.
+// start only once every held unit whose state it reads is up. A web that
+// binds the port itself finds it free, and no request the held port queues
+// starts HQ while its database is put back.
 func (r *release) watch(c hosttest.Call) {
 	f := r.f
 	if strings.Contains(c.Line, "secret-token") {
 		f.t.Errorf("the token reached a command line: %s", c.Line)
 	}
+	starts, _ := flock.Lock{Path: r.d.WebLock}.Shared(context.Background())
+	if starts != nil {
+		starts()
+	}
 	switch c.Line {
+	case "systemctl stop " + hostcore.WebUnit:
+		if starts != nil {
+			f.t.Error("a queued request can start HQ on the database being put back")
+		}
 	case "systemctl restart " + hostcore.WebUnit:
+		if starts == nil {
+			f.t.Error("HQ is restarted while it may not start")
+		}
 		unheld := r.unhealthy && strings.HasPrefix(r.failed, asked) || strings.HasPrefix(r.failed, "systemctl stop")
 		if !unheld && slices.ContainsFunc(f.active, func(unit string) bool { return filepath.Ext(unit) == ".timer" || filepath.Ext(unit) == ".path" }) {
 			f.t.Errorf("HQ restarts with what the hold stops up: %v", f.active)
 		}
 		release := strings.TrimSpace(text(f.machine.ReleasePath()))
+		if release == running && slices.Contains(f.active, WebSocketUnit) && r.failed != "systemctl stop "+WebSocketUnit {
+			f.t.Error("the previous release restarts with its port held by the failed one's unit")
+		}
 		for unit, want := range r.ships[release] {
 			if have := f.installed(unit); have != want {
 				f.t.Errorf("%s restarts under a %s it does not ship: %q", release, unit, have)
@@ -247,7 +267,7 @@ func (f *fakeHost) stands() map[string]string {
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {
 			// The private log, and the registry of runs, which newFakeHost reads.
-			if entry.Name() != filepath.Base(f.machine.LogDir) && entry.Name() != filepath.Base(f.machine.Runs) && entry.Name() != "deploy.lock" {
+			if entry.Name() != filepath.Base(f.machine.LogDir) && entry.Name() != filepath.Base(f.machine.Runs) && filepath.Ext(entry.Name()) != ".lock" {
 				held = append(held, entry.Name())
 			}
 		}
@@ -403,6 +423,22 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	walk(rollback, true)
 	if ended[DeployRollbackFailed] == 0 {
 		t.Error("no rollback failed")
+	}
+}
+
+// Only a restart binds the address a socket lists anew, and one refuses what
+// comes meanwhile, so HQ's port is restarted with HQ only where it changed.
+func TestHQsPortIsBoundAgainOnlyWhereItChanged(t *testing.T) {
+	f := newFakeHost(t)
+	put(t, filepath.Join(f.machine.Systemd, WebSocketUnit), "[Socket]\nListenStream=127.0.0.1:8000\n")
+	d := newDeployer(f)
+	held := unitFiles{WebSocketUnit: []byte(f.installed(WebSocketUnit))}
+	moved := unitFiles{WebSocketUnit: []byte("[Socket]\nListenStream=127.0.0.1:8001\n")}
+	if err := errors.Join(d.restartWeb(t.Context(), held), d.restartWeb(t.Context(), moved)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"systemctl restart " + hostcore.WebUnit, "systemctl restart " + WebSocketUnit + " " + hostcore.WebUnit}; !slices.Equal(f.Lines(), want) {
+		t.Errorf("ran %q, not %q", f.Lines(), want)
 	}
 }
 

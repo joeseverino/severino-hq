@@ -2,6 +2,7 @@ package host
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,6 +45,22 @@ func graceful(t *testing.T) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// The port systemd holds is the one the image's server binds on its own, and
+// only that one: the server says it serves there, and its health asks there.
+func TestSystemdHoldsTheAddressTheImageListensAt(t *testing.T) {
+	found := regexp.MustCompile(`(?m)^LISTENS_AT = \("([^"]+)", (\d+)\)$`).FindStringSubmatch(text(filepath.Join("..", "..", "hq", "config", "serve.py")))
+	if found == nil {
+		t.Fatal("hq/config/serve.py declares no LISTENS_AT")
+	}
+	address := net.JoinHostPort(found[1], found[2])
+	if held, _ := effective(t, shippedUnits, WebSocketUnit, "ListenStream"); held != address || !strings.HasPrefix(readyURL, "http://"+address+"/") {
+		t.Errorf("systemd holds %q and HQ's health asks %s, and the image serves at %s", held, readyURL, address)
+	}
+	if needs, _ := effective(t, shippedUnits, hostcore.WebUnit, "Requires"); needs != WebSocketUnit {
+		t.Errorf("the web unit requires %q, not the unit that holds its port", needs)
+	}
+}
+
 // Each bound that lies within another leaves it room: a boot's steps, a
 // request's, and what a launcher runs before its unit is stopped.
 func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
@@ -66,6 +83,7 @@ func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
 		// Every owner's run ends by its token's expiry, which the hand-off
 		// holds within one token's life.
 		{"Renovate's unit waits out its tokens and a removal", unitSetting(t, RenovateUnit, "TimeoutStartSec"), TokenLife + clockSkew + time.Minute, false},
+		{"a reload is answered before systemd ends it", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), AskBound + time.Second, false},
 		{"a sweep may run longer than a glance", unitSetting(t, ControllerUnit, "TimeoutStartSec"), unitSetting(t, GlanceUnit, "TimeoutStartSec"), false},
 		{"a deploy waits out the longest unit request", deployLockWait, unitSetting(t, "severino-hq-unit@.service", "RuntimeMaxSec"), false},
 		{"a signer's caller waits no longer than a minute", time.Minute + 1, unitSetting(t, "severino-hq-sign-web@.service", "RuntimeMaxSec"), false},
@@ -134,9 +152,11 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 		}
 	}
 	web := fmt.Sprintf("0700 %d %d -", hostcore.WebUID, hostcore.WebGID)
+	handoff := fmt.Sprintf("2710 %d root -", hostcore.WebUID)
 	for rule, want := range map[string]string{
 		"d " + UnitSocketDir: web, "d " + filepath.Dir(LocalEventsSocket): web, "d " + AutomationState: web,
-		"d " + DeployLockDir: "0700 root root -", "f " + DeployLock: "0600 root root -",
+		"d " + filepath.Dir(WebHandoffs[0]): "0700 root root -", "d " + WebHandoffs[0]: handoff, "d " + WebHandoffs[1]: handoff,
+		"d " + DeployLockDir: "0700 root root -", "f " + DeployLock: "0600 root root -", "f " + WebLock: "0600 root root -",
 	} {
 		if rules[rule] != want {
 			t.Errorf("tmpfiles makes %s %q, not %q", rule, rules[rule], want)
@@ -155,6 +175,7 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	// looks again at a file that exists when what it started ends, so a ring
 	// during a pass starts the next; a change it would swallow.
 	holds("severino-hq-ring@.path", map[string]string{"PathExists": hostcore.RunDir + "/%i-doorbell", "Unit": "severino-hq-%i.service", "PathChanged": ""})
+	holds(hostcore.WebUnit, map[string]string{"ExecStart": HostProgram + " run-web", "ExecReload": HostProgram + " hand-over"})
 	holds(GlanceUnit, map[string]string{"ExecStart": HostProgram + " controller --glance", "ExecStartPre": "/bin/rm -f " + hostcore.RunDir + "/glance-doorbell"})
 	holds(AutomationUnit, map[string]string{"ExecStart": HostProgram + " automation", "ExecStartPre": "/bin/rm -f " + AutomationDoorbell})
 	holds("severino-hq-automation.timer", map[string]string{"Unit": AutomationUnit})

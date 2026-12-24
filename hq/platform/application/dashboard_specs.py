@@ -16,7 +16,7 @@ from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, Reso
 from .labels import capfirst
 from .plugins import ATTENTION_ORDER
 from .record_needs import SWITCHED_ON
-from .resources import TEXT_FILTER, BoundedQuery, one_of
+from .resources import BoundedQuery, HeldText, one_of
 from .security import Capability
 
 # What an item of the queue's list keeps where its caller names no field.
@@ -176,7 +176,7 @@ def action_item_query() -> type[BoundedQuery]:
     return create_model(
         "ActionItemQuery",
         __base__=BoundedQuery,
-        query=(str, Field(default="", max_length=200, description=TEXT_FILTER)),
+        query=(HeldText, ""),
         severity=(
             one_of(ATTENTION_ORDER) | None,
             Field(default=None, description="Only the items this urgent; absent, every item."),

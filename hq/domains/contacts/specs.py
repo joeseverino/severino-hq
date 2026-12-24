@@ -15,14 +15,14 @@ from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, Kept, ListRead, ResourceSpec
 from hq.platform.application.records.commands import DELETE
 from hq.platform.application.records.fields import RecordId
-from hq.platform.application.resources import STATUS_FILTER, TEXT_FILTER, BoundedQuery, one_of
+from hq.platform.application.resources import STATUS_FILTER, BoundedQuery, HeldText, one_of
 from hq.platform.application.security import Capability
 
 ContactSubmissionQuery = create_model(
     "ContactSubmissionQuery",
     __base__=BoundedQuery,
     status=(one_of(SubmissionStatus.values) | None, Field(default=None, description=STATUS_FILTER)),
-    query=(str, Field(default="", description=TEXT_FILTER)),
+    query=(HeldText, ""),
 )
 
 
@@ -80,7 +80,9 @@ def resources() -> tuple[ResourceSpec, ...]:
             "The messages sent through the site's contact form, as HQ last read them, each with its review.",
             Capability.MANAGE_CONTACTS,
             listing=ListRead(
-                contact_submissions.list_contact_submissions, ContactSubmissionQuery, ContactSubmissionRow
+                contact_submissions.list_contact_submissions,
+                ContactSubmissionQuery,
+                ContactSubmissionRow,
             ),
             detail=DetailRead(contact_submissions.get_contact_submission, example=1),
             identifier="id",

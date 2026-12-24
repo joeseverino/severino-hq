@@ -2,6 +2,7 @@ package host
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -82,9 +83,10 @@ type Deployer struct {
 	FreeOn    string
 	// Rehearsal is where a release rehearses itself before it is installed.
 	Rehearsal Rehearsal
-	// Lock is the deploy lock (DeployLock), held from the hold to the
-	// deploy's end so the unit socket starts nothing the hold stopped.
-	Lock string
+	// Lock is the deploy lock (DeployLock on a host), held from the hold to the
+	// deploy's end so the unit socket starts nothing the hold stopped, and
+	// WebLock (WebLock on a host) while the database is put back.
+	Lock, WebLock string
 }
 
 // What a deploy runs beside the live app, it runs at the lowest CPU weight
@@ -275,7 +277,8 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	// container of its own, then its web starts (WebRunner.Run): returns once
 	// HQ answers its health check on the new image, or fails, a migration that
 	// failed or ran out of time among the ways.
-	if err := d.run(ctx, "systemctl", "restart", hostcore.WebUnit); err != nil {
+	// systemd holds HQ's port meanwhile, so a request that comes waits.
+	if err := d.restartWeb(ctx, kept.units); err != nil {
 		_ = d.private(context.WithoutCancel(ctx), "Application failure diagnostics", "application-failure",
 			"journalctl", "--unit", hostcore.WebUnit, "--lines", "80", "--no-pager")
 		return fmt.Errorf("the new image did not become healthy: %w", err)
@@ -427,15 +430,21 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	// The failed release's setup may have started its units, some of which the
 	// kept one has not; a tree that cannot be read has the rest put back.
 	_, _ = d.still(ctx)
-	restored, err := d.unitsToRestore(kept.units)
+	failed, err := d.installedUnits()
+	restored := unitsToRestore(kept.units, failed)
 	errs := []error{err, d.Record(kept.image), d.restoreTree(kept.tree), d.putUnits(restored), d.run(ctx, "systemctl", "daemon-reload")}
+	if kept.units[WebSocketUnit] == nil && failed[WebSocketUnit] != nil {
+		// The kept release binds the port itself. This goes once every release
+		// a host would roll back to ships WebSocketUnit.
+		errs = append(errs, d.run(ctx, "systemctl", "stop", WebSocketUnit))
+	}
 	// The previous image knows only the schema it was built with, so the
-	// database goes back first; an error here leaves HQ stopped, not running
-	// on a schema it cannot read.
+	// database goes back first; an error here leaves HQ and its port stopped,
+	// not running on a schema it cannot read.
 	if err := d.restoreSchema(ctx, kept.data); err != nil {
 		errs = append(errs, err)
 	} else {
-		errs = append(errs, d.run(ctx, "systemctl", "restart", hostcore.WebUnit))
+		errs = append(errs, d.restartWeb(ctx, failed))
 	}
 	if err := errors.Join(errs...); err != nil {
 		d.restart(held)
@@ -453,29 +462,42 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	return nil
 }
 
-// unitsToRestore is kept with each unit the failed release added, as it is
-// now: the kept release's setup stops, disables and removes it as a unit it
+// restartWeb restarts HQ, which returns once it serves, or fails. Its port's
+// unit goes with it only where that is not what it was among before, since
+// only a restart binds what a socket lists anew (systemd.socket(5)) and it
+// refuses what comes meanwhile. systemd stops HQ first and starts it last,
+// the socket between.
+func (d *Deployer) restartWeb(ctx context.Context, before unitFiles) error {
+	units := []string{hostcore.WebUnit}
+	if held, shipped := before[WebSocketUnit]; shipped {
+		if now, err := os.ReadFile(filepath.Join(d.Systemd, WebSocketUnit)); err != nil {
+			return err
+		} else if !bytes.Equal(now, held) {
+			units = append([]string{WebSocketUnit}, units...)
+		}
+	}
+	return d.run(ctx, "systemctl", append([]string{"restart"}, units...)...)
+}
+
+// unitsToRestore is kept with each unit the failed release added, as failed
+// holds it: the kept release's setup stops, disables and removes it as a unit it
 // does not ship, which removing its file alone would leave running. A drop-in
 // the failed release added goes, since a setup takes one beside a unit for
 // the host's own.
-func (d *Deployer) unitsToRestore(kept unitFiles) (unitFiles, error) {
-	now, err := d.installedUnits()
-	if err != nil {
-		return kept, err
-	}
+func unitsToRestore(kept, failed unitFiles) unitFiles {
 	restored := maps.Clone(kept)
-	for name, data := range now {
+	for name, data := range failed {
 		if _, ok := restored[name]; !ok && !strings.Contains(name, "/") {
 			restored[name] = data
 		}
 	}
-	return restored, nil
+	return restored
 }
 
 // restoreSchema puts back the database the failed release's release phase
 // kept before migrating it. What that release wrote since is discarded: it
 // never became healthy.
-func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
+func (d *Deployer) restoreSchema(ctx context.Context, data string) (err error) {
 	dir, err := os.OpenRoot(data)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -486,6 +508,17 @@ func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
 	if _, err := dir.Stat(SchemaSnapshot); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	// A request the held port queues starts HQ, which waits for this first.
+	release, err := flock.Lock{Path: d.WebLock, Wait: StopBound}.Exclusive(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, d.run(ctx, "systemctl", "stop", WebSocketUnit))
+		}
+		release()
+	}()
 	if err := d.run(ctx, "systemctl", "stop", hostcore.WebUnit); err != nil {
 		return fmt.Errorf("could not stop HQ to restore its database: %w", err)
 	}

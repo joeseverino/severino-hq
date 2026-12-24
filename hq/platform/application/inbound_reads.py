@@ -11,15 +11,12 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.platform.core.tracing import chain_of
 
 from .answer_fields import DateTime
-from .answers.page import ResourceCollection
 from .describe import Describe, listed
-from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ResourceSpec
+from .integration_specs import ListFilter, ListRead, ListSort, ListSpan, ResourceSpec, StoredRead
 from .labels import field_label
 from .page_reads import here
-from .projection import guarded, iso, page_of
-from .record_errors import RecordNotFound
-from .records.fields import RecordId
-from .resources import BoundedQuery, several_like
+from .projection import iso
+from .resources import several_like
 from .search_contracts import SearchDefinition
 from .security import Capability
 from .tone import words_and_tone
@@ -28,12 +25,6 @@ lazy from .entity_links import provider_label
 lazy from .history import chain_url
 
 INBOUND_EVENTS = "inbound_events"
-
-
-class InboundEventQuery(BoundedQuery):
-    """The events kept, narrowed by what sent them, what they are and are
-    about, and when they arrived, newest first: an event log is read by time,
-    so it is never ranked by a search."""
 
 
 # What each filter whose values are read takes, as the model's columns bound them.
@@ -155,21 +146,6 @@ def _named(names: list[str]) -> Q:
     return named
 
 
-def list_events(*, limit: int = 50) -> ResourceCollection:
-    """The events kept, newest first."""
-
-    return page_of(guarded(InboundEvent.objects.all()), limit, each=item_of)
-
-
-def get_event(identifier: int) -> InboundEventItem:
-    """One event by its id."""
-
-    event = InboundEvent.objects.filter(pk=identifier).first()
-    if event is None:
-        raise RecordNotFound("HQ keeps no event by that id.")
-    return item_of(event)
-
-
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
@@ -179,9 +155,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "newest first: narrowed by provider, event, subject and when HQ received it.",
             Capability.READ,
             listing=ListRead(
-                list_events,
-                InboundEventQuery,
-                InboundEventItem,
+                StoredRead(InboundEvent, item_of, "id", example=1),
                 sorts=ListSort.both("-applied_at", "Newest event", "Oldest event"),
                 filters=(
                     ListFilter(
@@ -224,9 +198,6 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 span=ListSpan("applied_at", "Received"),
             ),
-            detail=DetailRead(get_event, example=1),
-            identifier="id",
-            identifier_type=RecordId,
             web_route="control_plane:events",
             # A delivery id pasted from the provider's log finds its event.
             search=EventSearchDefinition.of(

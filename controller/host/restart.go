@@ -42,8 +42,8 @@ const startedDir = "started"
 // A unit with no digest yet is restarted when it was running before since,
 // when this setup began, since what it started on is unknown, and is
 // otherwise recorded as it is. A oneshot reads what it needs at each run,
-// and the web is restarted by every release (Deployer.Release), so neither
-// is restarted here.
+// and every release brings the web and its port onto its own definitions
+// (Deployer.restartWeb), so none of them is restarted here.
 func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 	shipped, err := Shipped(m.UnitDir())
 	if err != nil {
@@ -63,7 +63,7 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 		for _, unit := range shipped {
 			if !strings.HasSuffix(unit, kind) || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
 				!slices.Contains(installed, unit) ||
-				unit == hostcore.WebUnit {
+				unit == hostcore.WebUnit || unit == WebSocketUnit {
 				continue
 			}
 			settings, err := unitSettings(m.Systemd, unit, installed)

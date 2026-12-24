@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,8 +88,7 @@ const (
 	RehearsalReady = 2 * HealthStartPeriod
 	// rehearsalBound bounds the whole rehearsal, the controller's probe in it;
 	// the Deploy job's timeout allows for it.
-	rehearsalBound    = 10 * time.Minute
-	rehearsalReadyURL = "http://127.0.0.1:8000/health/ready/"
+	rehearsalBound = 10 * time.Minute
 	// rehearsalPagesBound bounds the walk of every page, inside the
 	// rehearsal's own bound.
 	rehearsalPagesBound = 3 * time.Minute
@@ -243,9 +243,15 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		return said
 	}
 	// As live: the release phase migrates the copy before a web starts on it.
-	// Its outcome is the phase's state and its whole seconds ("ok,12").
-	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, r.log)
-	if !said.says(runtime.Migrate, state+","+strconv.Itoa(int(took.Round(time.Second).Seconds())), state == "ok") {
+	// Its outcome is the phase's state and its whole seconds, then whether the
+	// live web could serve meanwhile ("ok,12,overlap=yes").
+	var phase strings.Builder
+	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, io.MultiWriter(r.log, &phase))
+	outcome := state + "," + strconv.Itoa(int(took.Round(time.Second).Seconds()))
+	if state == "ok" {
+		outcome += ",overlap=" + overlap(phase.String())
+	}
+	if !said.says(runtime.Migrate, outcome, state == "ok") {
 		return said
 	}
 	if !said.ok(runtime.Ready, r.startWeb(ctx)) {
@@ -288,6 +294,21 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	pages := r.pages(ctx)
 	said.says(runtime.Pages, pages, pages == "ok" || pages == "unread")
 	return said
+}
+
+// overlapSaid is the release phase's last word (hq/platform/core/management/
+// commands/release.py): "yes", or "no:" and the first reason's word. Where the
+// reason is, a table or a migration, may be an extension's, so it stays in the
+// private log.
+var overlapSaid = regexp.MustCompile(`(?m)^overlap=(yes|no:[a-z-]+)(?: .*)?$`)
+
+// overlap is what the release phase said of the live web serving through its
+// migrations, "unread" where it said nothing, which is no yes.
+func overlap(phase string) string {
+	if said := overlapSaid.FindStringSubmatch(phase); said != nil {
+		return said[1]
+	}
+	return "unread"
 }
 
 // revision is the commit the image is built for, as its OCI label names it;
@@ -729,7 +750,7 @@ func (r *rehearsing) startWeb(ctx context.Context) string {
 	}
 	ready, running := false, true
 	for deadline := time.Now().Add(r.Rehearsal.Ready); time.Now().Before(deadline); {
-		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", rehearsalReadyURL); err == nil {
+		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", "unix:"+ProbeSocket, readyURL); err == nil {
 			r.record.ReadyMs = measured(r.sinceStart(ctx, time.Now()).Milliseconds())
 			r.record.ReadyCPUUs = measured(r.cgroup(ctx, "cpu.stat")["usage_usec"])
 			ready = true

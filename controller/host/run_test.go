@@ -2,10 +2,13 @@ package host
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -17,34 +20,63 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
-// webHost is HQ's container, as Docker holds it apart from its client, and
-// the daemon that answers for it.
+const servedImage = "ghcr.io/example/hq@" + digest
+
+// heldWeb is one web's container, as Docker holds it.
+type heldWeb struct {
+	id, name, image, handoff string
+	// health is what each read of it answers, the last one from then on; ""
+	// is a read that fails.
+	health []string
+	// stopped closes as it stops, and healthy is that it once read healthy.
+	stopped chan struct{}
+	healthy bool
+}
+
+func (w *heldWeb) running() bool {
+	select {
+	case <-w.stopped:
+		return false
+	default:
+		return true
+	}
+}
+
+// webHost is the containers a web runner starts, and the daemon that answers
+// for them.
 type webHost struct {
 	hosttest.Programs
 	runner *WebRunner
 	mu     sync.Mutex
-	// health is what each read of HQ's health answers, the last one from then
-	// on; "" is a read that fails.
+	webs   []*heldWeb
+	// health is each new web's.
 	health []string
-	// release and web are what the client of each container does.
-	release, web func(hosttest.Call) error
-	// stopped closes as Docker stops HQ, and gone as it removes a release
-	// phase still running.
-	stopped, gone chan struct{}
-	running       bool
-	// down is how many calls find no daemon.
-	down  int
-	notes []string
+	// starts is what a new web does as it starts.
+	starts func(*heldWeb)
+	// release is what the client of a release phase does, and gone closes as
+	// Docker removes one still running.
+	release func(hosttest.Call) error
+	gone    chan struct{}
+	// lost ends every client that follows a container, and down is how many
+	// calls then find no daemon.
+	lost chan struct{}
+	down int
+	// port is the webs that hold HQ's port, and refuses why none will.
+	port    []*heldWeb
+	refuses error
+	notes   []string
+	// deaf is that a stop stops nothing.
+	deaf bool
 }
 
 func newWebHost(t *testing.T) *webHost {
 	t.Helper()
 	root := t.TempDir()
-	h := &webHost{health: []string{"starting", "healthy"}, stopped: make(chan struct{}), gone: make(chan struct{})}
+	h := &webHost{health: []string{"starting", "healthy"}, gone: make(chan struct{}), lost: make(chan struct{})}
 	h.release = func(hosttest.Call) error { return nil }
-	h.web = func(hosttest.Call) error { <-h.stopped; return nil }
+	h.starts = func(*heldWeb) {}
 	h.Answer = h.answer
-	put(t, filepath.Join(root, "release"), "ghcr.io/example/hq@"+digest+"\n")
+	put(t, filepath.Join(root, "release"), servedImage+"\n")
 	h.runner = &WebRunner{
 		Release: filepath.Join(root, "release"), SecretDir: filepath.Join(root, "web"), RootUID: os.Getuid(), WebUID: os.Getuid(),
 		Docker: h.Docker,
@@ -54,7 +86,26 @@ func newWebHost(t *testing.T) *webHost {
 			h.notes = append(h.notes, state)
 			return nil
 		},
-		Poll: WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
+		Hand: func(_ context.Context, dir string) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			waits := slices.DeleteFunc(slices.Clone(h.webs), func(web *heldWeb) bool { return !web.running() || web.handoff != dir })
+			if len(waits) != 1 || !waits[0].healthy {
+				t.Errorf("HQ's port is sent through %s, where %d webs wait, not one that is healthy", dir, len(waits))
+				return h.refuses
+			}
+			if h.refuses == nil {
+				h.port = append(h.port, waits[0])
+			}
+			// Among the notes, READY=1 follows it.
+			h.notes = append(h.notes, "serves")
+			return h.refuses
+		},
+		Handoffs: WebHandoffs, Asks: Asks(t.TempDir()), Overlaps: filepath.Join(root, "overlaps"),
+		Again: func(Handover) error { return errors.New("example refusal") },
+		Key:   func() (ClientKey, error) { return ClientKey{}, nil },
+		Lock:  filepath.Join(t.TempDir(), "web.lock"),
+		Poll:  WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
 		Stdout: io.Discard, Stderr: io.Discard, Log: slog.New(slog.DiscardHandler),
 	}
 	if err := os.Mkdir(h.runner.SecretDir, 0o700); err != nil {
@@ -83,7 +134,23 @@ func (h *webHost) answer(c hosttest.Call) error {
 	return c.Says(out)
 }
 
-// held is what the daemon says to c, or the container c starts.
+var (
+	webName    = regexp.MustCompile(` --name (\S+) `)
+	webHandoff = regexp.MustCompile(`source=([^,]+),target=` + WebSocketDir + `\b`)
+	stacksCall = "docker exec " + hostcore.Container + ReleaseSuffix + " sh -c " + stacksScript
+	serveCall  = "docker run --pull never -d --name " + hostcore.Container
+)
+
+// named is the web an argument names, by its id or its name.
+func (h *webHost) named(argument string) *heldWeb {
+	at := slices.IndexFunc(h.webs, func(web *heldWeb) bool { return web.id == argument || web.name == argument })
+	if at < 0 {
+		return nil
+	}
+	return h.webs[at]
+}
+
+// held is what the daemon says to c, or what c does until it ends.
 func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) error, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -91,37 +158,82 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 		h.down--
 		return "", nil, c.Fails("")
 	}
+	words := strings.Fields(c.Line)
+	last := h.named(words[len(words)-1])
 	switch {
 	case c.Is("docker run ") && strings.HasSuffix(c.Line, " release"):
 		return "", h.release, nil
 	case c.Is("docker run "):
-		h.running = true
-		return "", h.web, nil
-	case c.Is("docker attach "):
-		return "", func(hosttest.Call) error { <-h.stopped; return nil }, nil
-	case c.Is("docker container ls ") && h.running:
-		return hostcore.Container + " running\n", nil, nil
+		web := &heldWeb{
+			id: fmt.Sprintf("web%d", len(h.webs)+1), name: webName.FindStringSubmatch(c.Line)[1], image: words[len(words)-1],
+			handoff: webHandoff.FindStringSubmatch(c.Line)[1], health: h.health, stopped: make(chan struct{}),
+		}
+		if h.named(web.name) != nil {
+			return "", nil, c.Fails("the name is in use")
+		}
+		h.webs = append(h.webs, web)
+		h.starts(web)
+		return web.id + "\n", nil, nil
+	case c.Is("docker logs ") || c.Is("docker wait "):
+		if last == nil {
+			return "", nil, c.Fails("no such container")
+		}
+		lost := h.lost
+		return "", func(hosttest.Call) error {
+			select {
+			case <-last.stopped:
+			case <-c.Ctx.Done():
+			case <-lost:
+				return c.Fails("")
+			}
+			return nil
+		}, nil
+	case c.Is("docker container ls "):
+		for _, web := range h.webs {
+			if strings.Contains(c.Line, "id="+web.id+" ") && web.running() {
+				return "running Up 2 seconds\n", nil, nil
+			} else if strings.Contains(c.Line, "id="+web.id+" ") {
+				return "exited Exited (3) 2 seconds ago\n", nil, nil
+			}
+		}
+	case c.Is("docker inspect ") && strings.Contains(c.Line, ".Config.Image"):
+		if last == nil {
+			return "", nil, c.Fails("no such container")
+		}
+		return fmt.Sprintf("running %s %s %s\n", last.id, last.image, last.handoff), nil, nil
 	case c.Is("docker inspect "):
-		health := h.health[0]
-		h.health = h.health[min(1, len(h.health)-1):]
+		health := last.health[0]
+		last.health = last.health[min(1, len(last.health)-1):]
 		if health == "" {
 			return "", nil, c.Fails("")
 		}
+		last.healthy = last.healthy || health == "healthy"
 		return health + "\n", nil, nil
-	case c.Is("docker rm --force --volumes "+hostcore.Container+ReleaseSuffix) && h.called(stacksCall) == 1:
-		close(h.gone)
-	case c.Line == stopCall && h.running:
-		h.running = false
-		close(h.stopped)
+	case c.Is("docker rename "):
+		if last != nil {
+			return "", nil, c.Fails("the name is in use")
+		}
+		h.named(words[2]).name = words[3]
+	case c.Is("docker rm ") && strings.HasSuffix(c.Line, hostcore.Container+ReleaseSuffix):
+		if h.called(stacksCall) == 1 {
+			close(h.gone)
+		}
+	case c.Is("docker stop "), c.Is("docker rm "):
+		for _, word := range words[2:] {
+			web := h.named(word)
+			if web == nil || h.deaf {
+				continue
+			}
+			if web.running() {
+				close(web.stopped)
+			}
+			if words[1] == "rm" {
+				h.webs = slices.DeleteFunc(h.webs, func(held *heldWeb) bool { return held == web })
+			}
+		}
 	}
 	return "", nil, nil
 }
-
-var (
-	stopCall   = "docker " + strings.Join(stopping, " ")
-	stacksCall = "docker exec " + hostcore.Container + ReleaseSuffix + " sh -c " + stacksScript
-	serveCall  = "docker run --pull never --rm --name " + hostcore.Container + " "
-)
 
 // called is how many calls start with start.
 func (h *webHost) called(start string) (times int) {
@@ -145,6 +257,16 @@ func (h *webHost) told(state string) (times int) {
 	return times
 }
 
+// left is the webs still held, by name, for a runner that ended.
+func (h *webHost) left() (names []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, web := range h.webs {
+		names = append(names, web.name)
+	}
+	return names
+}
+
 // during runs HQ for span, until everything waits, before it is stopped,
 // which ends it cleanly.
 func (h *webHost) during(t *testing.T, span time.Duration, then func()) {
@@ -161,6 +283,9 @@ func (h *webHost) during(t *testing.T, span time.Duration, then func()) {
 	if err := <-ended; err != nil {
 		t.Errorf("a requested stop failed the unit: %v", err)
 	}
+	if left := h.left(); len(left) > 0 {
+		t.Errorf("a stop left %q", left)
+	}
 }
 
 // A start removes a container left behind, migrates, then serves, and is
@@ -168,27 +293,34 @@ func (h *webHost) during(t *testing.T, span time.Duration, then func()) {
 func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
+		for _, name := range webNames {
+			h.webs = append(h.webs, &heldWeb{id: "left-" + name, name: name, stopped: make(chan struct{})})
+		}
 		h.during(t, WebPoll*3/2, func() {
 			if h.told("READY=1") != 0 || h.told("WATCHDOG=1") != 0 {
 				t.Errorf("ready before HQ was healthy: %q", h.notes)
 			}
 			time.Sleep(4 * WebPoll)
 			synctest.Wait()
-			if h.told("READY=1") != 1 || h.told("WATCHDOG=1") != 3 {
-				t.Errorf("not ready once, and pinged on each poll after: %q", h.notes)
+			if h.told("serves") != 1 || h.told("READY=1") != 1 || h.told("WATCHDOG=1") != 3 ||
+				slices.Index(h.notes, "serves") > slices.IndexFunc(h.notes, func(note string) bool { return strings.HasPrefix(note, "READY=1") }) {
+				t.Errorf("not handed its port and then ready, once, and pinged on each poll after: %q", h.notes)
+			}
+			if held := h.left(); !slices.Equal(held, []string{hostcore.Container}) {
+				t.Errorf("a stale container stands beside HQ: %q", held)
 			}
 		})
 		calls := h.Lines()
-		if !slices.Equal(calls[:2], []string{stopCall, "docker rm --force --volumes " + hostcore.Container}) || h.called(stopCall) != 2 {
-			t.Errorf("a stale container is not stopped and removed first, or HQ not asked to stop:\n%s", strings.Join(calls, "\n"))
-		}
 		migrated := slices.IndexFunc(calls, func(call string) bool { return strings.HasSuffix(call, " release") })
 		served := slices.IndexFunc(calls, func(call string) bool { return strings.HasPrefix(call, serveCall) })
-		if migrated < 0 || served < migrated {
-			t.Errorf("the web did not start after its release phase:\n%s", strings.Join(calls, "\n"))
+		if migrated < 0 || served < migrated || !strings.Contains(calls[migrated], "SEVERINO_SCHEMA_SNAPSHOT") {
+			t.Errorf("the web did not start after a release phase that keeps the database:\n%s", strings.Join(calls, "\n"))
 		}
 	})
 }
+
+// dies stops a web as it starts.
+func dies(web *heldWeb) { close(web.stopped) }
 
 // A start that cannot go on, and an HQ that ends or turns unhealthy, each fail
 // the unit, which systemd restarts, and leave no container serving. None
@@ -201,13 +333,15 @@ func TestAnHQThatCannotServeFailsItsUnit(t *testing.T) {
 	}{
 		{"its release is a tag", "digest", func(h *webHost) { _ = os.WriteFile(h.runner.Release, []byte("ghcr.io/example/hq:latest\n"), 0o600) }, false, false},
 		{"no environment", ErrNotRendered.Error(), (*webHost).unrender, false, false},
+		{"its host's configuration does not read", "example refusal", func(h *webHost) {
+			h.runner.Key = func() (ClientKey, error) { return ClientKey{}, errors.New("example refusal") }
+		}, false, false},
 		{"it fails to migrate", "did not migrate: failed", func(h *webHost) { h.release = func(c hosttest.Call) error { return c.Fails("") } }, false, false},
 		{"it is still migrating at its bound", "did not migrate: timeout", func(h *webHost) { h.release = func(c hosttest.Call) error { <-h.gone; return c.Fails("") } }, false, false},
 		{"it never becomes healthy", "did not become healthy", func(h *webHost) { h.health = []string{"starting", "unhealthy"} }, true, false},
+		{"it does not serve on its port", "example refusal", func(h *webHost) { h.refuses = errors.New("example refusal") }, true, false},
 		{"it turns unhealthy", "turned unhealthy", func(h *webHost) { h.health = []string{"healthy", "unhealthy"} }, true, true},
-		{"it dies", "stopped on its own", func(h *webHost) {
-			h.web = func(c hosttest.Call) error { h.mu.Lock(); h.running = false; h.mu.Unlock(); return c.Exits(3, "", "") }
-		}, true, false},
+		{"it dies", "Exited (3)", func(h *webHost) { h.starts = dies }, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -223,8 +357,8 @@ func TestAnHQThatCannotServeFailsItsUnit(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.says) {
 					t.Fatalf("ended %v, not %q", err, tc.says)
 				}
-				if h.running || (h.called(serveCall) == 1) != tc.serves || (h.told("READY=1") == 1) != tc.ready {
-					t.Errorf("left serving %v, told %q:\n%s", h.running, h.notes, strings.Join(h.Lines(), "\n"))
+				if len(h.left()) > 0 || (h.called(serveCall) == 1) != tc.serves || (h.told("READY=1") == 1) != tc.ready {
+					t.Errorf("left %q, told %q:\n%s", h.left(), h.notes, strings.Join(h.Lines(), "\n"))
 				}
 				if asked := h.called(stacksCall) == 1; asked != strings.HasSuffix(tc.says, "timeout") {
 					t.Errorf("the release phase's stacks were asked for: %v", asked)
@@ -239,8 +373,7 @@ func TestAnHQThatCannotServeFailsItsUnit(t *testing.T) {
 func TestAContainerThatOutlivesItsStopFailsTheRunWithinTheBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
-		h.web = func(hosttest.Call) error { <-h.gone; return nil }
-		defer close(h.gone)
+		h.deaf = true
 		ctx, stop := context.WithTimeout(t.Context(), 3*WebPoll)
 		defer stop()
 		began := time.Now()
@@ -253,26 +386,23 @@ func TestAContainerThatOutlivesItsStopFailsTheRunWithinTheBound(t *testing.T) {
 	})
 }
 
-// A dockerd restart under live-restore ends the container's client and leaves
+// A dockerd restart under live-restore ends the container's clients and leaves
 // the container running: HQ keeps that container, stays up through the
 // restart, and pings again once Docker answers.
 func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
-		restarted := make(chan struct{})
-		// Its client ends as docker run's does on losing the daemon.
-		h.web = func(c hosttest.Call) error { <-restarted; return c.Exits(125, "", "") }
 		h.during(t, 5*WebPoll, func() {
 			h.mu.Lock()
 			h.down = 3
+			close(h.lost)
+			h.lost = make(chan struct{})
 			h.mu.Unlock()
-			close(restarted)
 			before := h.told("WATCHDOG=1")
 			time.Sleep(10 * WebPoll)
 			synctest.Wait()
-			if h.told("WATCHDOG=1") < before+3 || h.called(stopCall) != 1 ||
-				h.called("docker attach --no-stdin --sig-proxy=false "+hostcore.Container) != 1 {
-				t.Errorf("HQ was not kept, attached again and pinged for across a Docker restart: %q\n%s", h.notes, strings.Join(h.Lines(), "\n"))
+			if h.told("WATCHDOG=1") < before+3 || h.called(serveCall) != 1 || h.called("docker logs --follow --since ") != 1 {
+				t.Errorf("HQ was not kept, followed again and pinged for across a Docker restart: %q\n%s", h.notes, strings.Join(h.Lines(), "\n"))
 			}
 		})
 	})
@@ -303,8 +433,8 @@ func TestAnUnreadableHealthSendsNoPing(t *testing.T) {
 		h := newWebHost(t)
 		h.health = []string{"healthy", ""}
 		h.during(t, 9*WebPoll/2, nil)
-		if reads := h.called("docker inspect "); reads != 4 || h.told("READY=1") != 1 || h.told("WATCHDOG=1") != 0 {
-			t.Errorf("read %d times, told %q", reads, h.notes)
+		if h.told("READY=1") != 1 || h.told("WATCHDOG=1") != 0 {
+			t.Errorf("told %q", h.notes)
 		}
 	})
 }

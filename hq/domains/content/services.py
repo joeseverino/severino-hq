@@ -17,10 +17,9 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.projection import addressable, listing
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, PublishedUrl, RecordId
 from hq.platform.application.records.links import slugs
 from hq.platform.application.records.saves import linked_saver, row
@@ -100,14 +99,7 @@ def serialize_content(item: ContentItem) -> ContentRecord:
     }
 
 
-def list_content(*, limit: int = 50) -> ResourceCollection:
-    return listing(ContentItem, _row, limit=limit)
-
-
-def get_content(slug: str) -> ContentRecord:
-    """One writeup, video or page by its slug, with the records it is linked to."""
-
-    return addressable(ContentItem, serialize_content, slug)
+CONTENT = StoredRead(ContentItem, _row, "slug", record=serialize_content, example="restored-backups")
 
 
 save_content = linked_saver("content", serialize_content)

@@ -18,7 +18,6 @@ from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import one_of
 from .records.saves import row
-from .resources import BoundedQuery
 from .security import Capability
 lazy from .github_estate import pull_checks_of, repositories
 
@@ -118,7 +117,7 @@ def spec() -> ResourceSpec:
         "Every open pull request the GitHub App reads: its checks, each job's conclusion, and why each "
         "failing job failed, with each annotation's path and line. Read-only.",
         Capability.READ,
-        listing=ListRead(list_pull_requests, BoundedQuery, PullRequestRow),
+        listing=ListRead(list_pull_requests, item=PullRequestRow),
         detail=DetailRead(get_pull_request, example="example.photo-library.43"),
         identifier="key",
         web_route="projects:list",

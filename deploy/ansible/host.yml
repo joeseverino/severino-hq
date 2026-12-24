@@ -16,9 +16,9 @@
   gather_facts: false
   vars:
     units: "{{ shipped | reject('search', '/') | list }}"
-    # The drop-ins, the credential mount the renderer requires, the renderer
-    # and HQ: what HQ's restart and the render before it need.
-    first: "{{ shipped | select('search', '/|\\.mount$') | list + [secrets_unit, web_unit] }}"
+    # The drop-ins, the credential mount the renderer requires, the renderer,
+    # HQ and its port: what HQ's restart and the render before it need.
+    first: "{{ shipped | select('search', '/|\\.mount$') | list + [secrets_unit, web_socket_unit, web_unit] }}"
     # The units an earlier release installed and this one dropped, once found.
     retired: "{{ installed.files | map(attribute='path') | map('basename') | difference(units) }}"
     # Each file in a prefix drop-in directory this release does not ship, and

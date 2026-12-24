@@ -14,6 +14,7 @@ from django.core.management import CommandError, call_command
 from django.db import connection, models
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.operations import AddConstraint
+from django.db.models.functions import Lower
 from django.test import TestCase, TransactionTestCase
 
 from hq.domains.calendars.models import Entry
@@ -21,7 +22,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.jobs.models import Job
 from hq.platform.core import database_copy, revisions
 from hq.platform.core.management.commands import constraint_preflight
-from hq.platform.core.rules import Rule, one_of
+from hq.platform.core.rules import Rule, UniqueRule, one_of
 
 DAY = date(2026, 10, 1)
 
@@ -82,6 +83,10 @@ class RuleTests(TestCase):
         self.assertEqual(silent, [])
 
 
+def _apart(*args, **kwargs) -> UniqueRule:
+    return UniqueRule(*args, name="example_apart", violation_error_message="That is already listed.", **kwargs)
+
+
 def _rules() -> set[str]:
     """Every rule the host's models declare, by name."""
 
@@ -90,12 +95,12 @@ def _rules() -> set[str]:
         for model in apps.get_models()
         if model.__module__.startswith("hq.")
         for constraint in model._meta.constraints
-        if isinstance(constraint, Rule)
+        if isinstance(constraint, Rule | UniqueRule)
     }
 
 
 class PreflightTests(TestCase):
-    """The count, on a migrated copy, of the rows each pending check refuses
+    """The count, on a migrated copy, of the rows each pending constraint refuses
     at the point in the plan where it is added."""
 
     BEFORE = ("docs_index", "0009_doc_type_queue_report")
@@ -156,6 +161,26 @@ class PreflightTests(TestCase):
         )
         self.assertIn("1 pending constraint would be refused by a stored row.", report)
 
+    def test_the_rows_a_unique_constraint_refuses_are_counted(self):
+        """Each row alike another the constraint covers, by its own sense of alike."""
+
+        path = self.database(
+            *({"doc_type": "runbook", "system_service": each} for each in ("Edge", "edge", "", "", "Solo"))
+        )
+        for constraint, refused in (
+            (_apart(Lower("system_service"), condition=~models.Q(system_service="")), 2),
+            (_apart(Lower("system_service")), 4),
+            (_apart(fields=("system_service",)), 2),
+            (_apart(fields=("doc_type", "doc_id")), 0),
+        ):
+            with self.subTest(constraint), database_copy.connected(path), connection.cursor() as cursor:
+                adding = AddConstraint("documentationrecord", constraint)
+                check = constraint_preflight._check(
+                    "docs_index", "0010", 1, adding, DocumentationRecord, connection.schema_editor()
+                )
+                cursor.execute(check.counting)
+                self.assertEqual(cursor.fetchone(), (refused,))
+
     def test_a_database_with_nothing_pending_passes_and_counts_money(self):
         path = self.database()
         with database_copy.connected(path):
@@ -168,13 +193,13 @@ class PreflightTests(TestCase):
         self.assertIn("  assets_asset.total_cost below zero: 0", report)
         self.assertNotIn("would be refused", report)
 
-    def test_it_lists_one_line_for_each_added_check_in_migration_order(self):
+    def test_it_lists_one_line_for_each_added_constraint_in_migration_order(self):
         loader = MigrationLoader(None, ignore_no_migrations=True)
         added = [
             (app, name, position, operation.constraint.name)
             for (app, name), migration in sorted(loader.disk_migrations.items())
             for position, operation in enumerate(migration.operations, start=1)
-            if isinstance(operation, AddConstraint) and isinstance(operation.constraint, models.CheckConstraint)
+            if constraint_preflight._counts(operation)
         ]
 
         listed = [(check.app, check.migration, check.position, check.name) for check in constraint_preflight.checks()]

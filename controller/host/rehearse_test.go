@@ -55,6 +55,8 @@ type rehearsal struct {
 	marks   int
 	// visited is that the web's first visits were waited for.
 	visited bool
+	// phase is the last line the release phase prints.
+	phase string
 	// pages is what the walk prints, walked when empty.
 	pages string
 }
@@ -73,9 +75,11 @@ func (r *rehearsal) answer(c hosttest.Call) (held bool, err error) {
 	case r.stalled != nil && c.Is(migrateCall):
 		<-r.stalled
 		return true, c.Fails("")
+	case c.Is(migrateCall) && r.phase != "":
+		return true, c.Says("Applying example.0002_next... OK\n" + r.phase + "\n")
 	case r.stalled != nil && c.Line == "docker exec "+rehearsed+ReleaseSuffix+" sh -c "+stacksScript:
 		close(r.stalled)
-	case c.Line == inside+"hq-controller ready http://127.0.0.1:8000/health/ready/":
+	case c.Line == inside+"hq-controller ready unix:/run/hq-web/ready.sock http://127.0.0.1:8000/health/ready/":
 		return true, passes(!r.notReady && !r.starting)
 	case c.Line == "docker inspect --format {{.State.Running}} "+rehearsed:
 		return true, c.Says(strconv.FormatBool(!r.notReady) + "\n")
@@ -281,6 +285,34 @@ func keptRehearsal(f *fakeHost) (runtime.HostRehearsalRecord, error) {
 // A release that passes its rehearsal goes on to the hold and the rest of the
 // release, its record what the rehearsal read, and the rehearsal ran the
 // verified image alone, at the least share of the CPU.
+func TestTheVerdictSaysWhetherTheLiveWebMayServeMeanwhile(t *testing.T) {
+	for phase, says := range map[string]string{
+		"overlap=yes": "yes",
+		"overlap=no:column-removed example_secret.field": "no:column-removed",
+		"overlap=no": "unread",
+	} {
+		f := newFakeHost(t)
+		f.rehearsal.phase = phase
+		if err := f.machine.Record(running); err != nil {
+			t.Fatal(err)
+		}
+		d := newDeployer(f)
+
+		if err := d.Release(t.Context(), next); err != nil {
+			t.Fatalf("%v\n%s", err, f.out.String())
+		}
+
+		// The deploy's log is public, and a table may be an extension's.
+		if said := f.out.String(); !strings.Contains(said, " migrate=ok,0,overlap="+says+" ") || strings.Contains(said, "example_secret") {
+			t.Errorf("%q: the verdict says %s", phase, said)
+		}
+		kept, err := keptRehearsal(f)
+		if err != nil || !slices.ContainsFunc(kept.Checks, func(check runtime.RehearsedCheck) bool { return check.Outcome == "ok,0,overlap="+says }) {
+			t.Errorf("%q: the record says %+v (%v)", phase, kept, err)
+		}
+	}
+}
+
 func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	f := newFakeHost(t)
 	f.active = []string{"severino-hq-secrets.timer"}
@@ -300,7 +332,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Errorf("a pass during the rehearsal does not read it as under way: %+v (%v)", during, unread)
 	}
 
-	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " sandbox=ok env=ok copy=ok migrate=ok,0 ") ||
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " sandbox=ok env=ok copy=ok migrate=ok,0,overlap=unread ") ||
 		!strings.Contains(f.out.String(), " pages=ok ") {
 		t.Errorf("no passing verdict in the deploy's log:\n%s", f.out.String())
 	}

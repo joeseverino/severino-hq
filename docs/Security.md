@@ -1390,8 +1390,12 @@ nothing leaked.
 - [ ] `DJANGO_DEBUG=0`.
 - [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname and `127.0.0.1`.
 - [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` matches the full origin you actually serve.
-- [ ] Uvicorn binds `127.0.0.1:8000`, so port 8000 answers only loopback and
-      every caller, browser or MCP client, comes through the reverse proxy.
+- [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
+      answers only loopback, every caller, browser or MCP client, comes through
+      the reverse proxy, and no other process can bind it while HQ restarts. No
+      process of root's reads a request: `hq-host` hands the socket on, to the
+      one container it finds healthy. Only root can ask it for a handover, in a
+      directory of root's (`controller/host/handover.go`).
 - [ ] Caddy / Nginx / Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` contains loopback
@@ -1414,7 +1418,8 @@ nothing leaked.
       limit (`controller/host/container.go`), except that a setup's apply is
       root on the host and the rehearsal's copy step keeps two capabilities
       to give its volume away. Outside its volumes the web writes only its
-      `/tmp` and `/run/hq-web` tmpfs and its own spool volume.
+      `/tmp`, its own spool volume and `/run/hq-web`, the directory it is
+      handed HQ's port through.
 - [ ] The host image and the composed image are cosign-signed by this
       repository's own workflows, the composition verifies the host image
       before building on it, and the deploy verifies the composition before

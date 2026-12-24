@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
-from functools import partial
 from typing import Annotated, TypedDict
 
 from django.db.models import QuerySet
@@ -11,15 +10,13 @@ from pydantic import Field
 from hq.domains.assets.services import PaymentMethod
 from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICES, Expense
 from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Day, Describe, Names, Refers
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.labels import Listed
 from hq.platform.application.money import money
-from hq.platform.application.projection import listing
-from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.records.fields import Notes, OneOf, TotalCost
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
@@ -151,13 +148,6 @@ class ExpenseCommand:
 _LINKED = ("related_project", "related_asset", "related_content", "related_documentation")
 
 
-def list_expenses(*, limit: int = 50, principal: Principal | None = None) -> ResourceCollection:
-    """List expense records whole, each doc as ``principal`` may read it."""
-
-    rows = Expense.objects.select_related(*_LINKED)
-    return listing(rows, partial(serialize_expense, principal=principal), order=(), limit=limit)
-
-
 def serialize_expense(expense: Expense, *, principal: Principal | None = None) -> ExpenseRecord:
     """``expense`` whole, with the names its related records are said by, as
     ``principal`` may read it; None is an AI-facing surface's reader."""
@@ -178,13 +168,7 @@ def serialize_expense(expense: Expense, *, principal: Principal | None = None) -
     }
 
 
-def get_expense(identifier: int, *, principal: Principal | None = None) -> ExpenseRecord:
-    """One expense by its id."""
-
-    expense = Expense.objects.select_related(*_LINKED).filter(pk=identifier).first()
-    if expense is None:
-        raise RecordNotFound("No expense has that id.")
-    return serialize_expense(expense, principal=principal)
+EXPENSES = StoredRead(Expense.objects.select_related(*_LINKED), serialize_expense, "id", example=1)
 
 
 save_expense = linked_saver("expenses", serialize_expense)

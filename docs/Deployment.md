@@ -95,8 +95,8 @@ database before migrating it (`SEVERINO_SCHEMA_SNAPSHOT`, at the path
 image on the schema it was built with. What the failed release wrote is lost
 with it. A rollback by hand, to a release that already stood, keeps the
 schema the newer release left: nothing unapplies a migration. So a migration is
-one the release before it can run on (add a table or a column with a default,
-remove one only in a later release), or that rollback starts from a backup
+one the release before it can run on (add a table, or a column that is nullable
+or has a `db_default`, and remove one only in a later release), or that rollback starts from a backup
 ([Backup](Backup.md)). `tools/pipeline/host-boot-drill.sh` deploys a migrating
 release that cannot serve and proves the previous one comes back on its schema.
 
@@ -397,6 +397,8 @@ The security properties:
 | `/var/lib/severino-hq/sign/web/`, `/var/lib/severino-hq/sign/controller/` | each client's key as the TPM wrapped it, its signer account's alone, mode 0700 | `deploy/tmpfiles/severino-hq.conf`, `hq-host sign --provision` and `--renew` |
 | each grant's `path` under `/run` | a host grant's installation token, root's, mode 0400 ([Tokens on the host](#tokens-on-the-host)) | `hq-host controller` |
 | `/run/severino-hq-runs/` | root's, mode 0711: one empty file per hq-host run in flight that starts containers (a pass, a deploy, a worker, a dependency run), named by the nonce its containers carry as `severino-hq.run`, mounted read-only into a pass, which leaves those containers out of what it finds (`controller/host/runs.go`) | `deploy/tmpfiles/severino-hq.conf`, each such run |
+| `/run/severino-hq-deploy/web.lock` | root-only, mounted nowhere: held exclusively while a rollback puts HQ's database back, and taken shared as the web unit starts, so a request waiting on the port starts no web on a database being replaced | `deploy/tmpfiles/severino-hq.conf` |
+| `/run/severino-hq-web/` | a directory for each web container, made by root and HQ's account's alone, which that container alone is given at `/run/hq-web`: its probe's socket, and the one it is handed HQ's port on | `severino-hq-web.service` |
 | `/run/severino-hq-deploy/deploy.lock` | root-only, mounted nowhere: held exclusively by a deploy while it replaces the release, shared by the unit socket while it acts on a unit the release ships | `deploy/tmpfiles/severino-hq.conf` |
 | `/run/severino-hq-renovate/` | root-only: a validated dependency handoff waiting to run, and each run's environment files, removed when it ends | `deploy/tmpfiles/severino-hq.conf`, `hq-host controller`, `hq-host renovate` |
 | `/run/severino-hq-secrets/automation.*/` | one automation worker's lent connections, identities and token, the web account's, removed when it ends | `hq-host automation` |
@@ -417,7 +419,8 @@ no argument, it prints them. A test holds the first column here to it.
 
 | Command | Does |
 | :--- | :--- |
-| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, notifies systemd once HQ is healthy. On a Docker with `"live-restore": true`, a restart of Docker leaves HQ running: the unit wants `docker.service` rather than requiring it, and `run-web` attaches to the container again. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
+| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, hands the container HQ's port once it is healthy, and then notifies systemd. On a Docker with `"live-restore": true`, a restart of Docker leaves HQ running: the unit wants `docker.service` rather than requiring it, and `run-web` follows the container again. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
+| `hand-over` | the web unit's reload: asks `run-web` for a handover and waits for its answer, so `systemctl reload severino-hq-web.service` fails where HQ was not handed over ([Handing over](#handing-over)) |
 | `controller`, `controller --apply`, `controller --glance`, `controller --events` | one controller pass: ask every connection whether it answers, claim and apply queued work (`--apply`), or (`--glance`) read only the dashboard panels HQ is waiting on, or (`--events`) hold the inbound-events Worker's socket until stopped. The listener's container is given what a glance's is, but of the connections only the `cloudflare_events` one; with none configured it starts nothing. A glance's container is given the Portainer and SSH connections from the connections document and their identities, the host's roots, the bridge and the registry of runs, and nothing else a controller pass is given. It gets no certificate state, unit socket, host reading or out directory. A pass is told which of the host's grants are due, and an applying pass may leave a hand-off for each, and for a due dependency run, in its own out directory. Root opens each one without following links and validates it against its grant (each owner's repositories by GitHub's naming rules, a token that expires within the hour, no other key). It moves a dependency run's hand-off to `/run/severino-hq-renovate/` and writes a host grant's token to the grant's path ([Tokens on the host](#tokens-on-the-host)), or logs and drops the hand-off |
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, caps on its memory and processes, no host path to read but `deploy/renovate/config.json`, and the token in an environment file; it first pulls the pinned image where the host lacks it, and records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
@@ -517,6 +520,7 @@ that reads a file of the tree at its start names it as its trigger.
 
 | Unit | Runs |
 | :--- | :--- |
+| `severino-hq-web.socket` | HQ's port, held from boot to shutdown and handed to the web unit. A request that comes while HQ is stopped starts it, so to keep HQ stopped, stop this unit, which stops the web unit too |
 | `severino-hq-web.service` | the web container; the only thing that starts it. Once HQ is ready, a health poll that reads unhealthy stops it and fails the unit, which restarts it, and a supervisor or health read that hangs for 90 seconds misses the watchdog (`WatchdogSec=`), which does the same |
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
@@ -653,7 +657,12 @@ nothing. `hq-host deploy`:
      (`Web` in `controller/host/web.go`, with the rehearsal's differences as
      its `Copy`), within the same three minutes. The verdict says
      `migrate=<state>,<seconds>`: `ok`, `failed`, or `timeout` with the stacks
-     in the private log. Nothing past it runs unless it is `ok`.
+     in the private log. Nothing past it runs unless it is `ok`, which also
+     says whether the live web could serve through these migrations:
+     `overlap=yes` when they only add to the schema it was built with, else
+     `overlap=no:<reason>`, whose table or migration goes to the private log.
+     The release phase judges that from the schema before and after, and from
+     what its migrations ran (`hq/platform/core/schema_overlap.py`).
    - The image's web process boots on the migrated copy with no network,
      from the same `Web` as the live one. It is checked
      for readiness, its bridge socket, the copy's integrity, scheduled work
@@ -688,7 +697,7 @@ nothing. `hq-host deploy`:
    with what it found and whether that held; a check that fails ends the
    checks after it that need it. The public log gets one verdict line, printed
    from the record,
-   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
+   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12,overlap=yes ready=ok ...`, and
    `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
    Rehearsal step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
@@ -702,8 +711,10 @@ nothing. `hq-host deploy`:
    image and restarts `severino-hq-web.service`: the old HQ stops, the new
    image's release phase migrates, and its web starts, and the restart returns
    once HQ is healthy on it. The old HQ cuts a request or stream still open at
-   its graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in `hq/config/serve.py`),
-   so production is down for that, the release phase and the new web's start.
+   its graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in `hq/config/serve.py`).
+   A request that comes from then until the new web is healthy waits on the
+   socket systemd holds and is refused nowhere. The socket is itself restarted,
+   and refuses for that moment, only by a release that changes its unit.
    A release phase that fails or runs out of time fails the restart, and the
    rollback below puts the database back as the release phase found it.
 9. Applies the whole setup, which starts what step 7 stopped among every
@@ -921,8 +932,14 @@ that variable names. `test_settings_env.py` holds this table to the code.
 
 ## Network exposure
 
-The container uses host networking and Uvicorn binds `127.0.0.1:8000`, so
-port 8000 answers only loopback. A co-located reverse proxy terminates TLS and
+systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to
+shutdown, so port 8000 answers only loopback and no other process on the host
+can bind it, a restart included. It hands the listening socket to `hq-host
+run-web`, which accepts nothing on it: once the container is healthy, `run-web`
+sends the socket to HQ's server through a directory that container alone is
+given, and the server takes it only from root (`controller/host/port.go`). While
+no web serves, a request waits in the kernel's queue for the next one. The
+container uses host networking, so HQ sees each caller's own socket peer. A co-located reverse proxy terminates TLS and
 forwards everything to it, the browser UI, `/api/mcp/` and
 `/.well-known/oauth-protected-resource/api` alike. Its address is the only entry
 in `SEVERINO_TRUSTED_PROXIES`, the one source whose forwarded address and
@@ -930,6 +947,19 @@ scheme HQ believes, so `/api/mcp/` sees the tailnet caller the proxy saw. MCP
 clients connect to `https://<hq-host>/api/mcp/`, and `SEVERINO_MCP_ALLOWED_HOSTS`
 names that host. Limit host ingress for 443 to the tailnet interface and
 loopback, and forward it from no router.
+
+### Handing over
+
+`systemctl reload severino-hq-web.service` replaces the web with no request
+refused or waiting. `run-web` starts itself again as the `hq-host` the tree
+holds now, keeping its process and the port, and takes up the container that
+serves. It starts another beside it on the recorded release and the rendered
+environment, sends that one the port once it is healthy, gives it the name
+`severino-hq`, and only then stops the first, which finishes what it was asked.
+Whatever fails before the port is sent leaves the first serving, and fails the
+reload with the reason (`controller/host/handover.go`). A release other than
+the one that serves is refused unless a deploy found that both may run on its
+schema. The renderer reloads HQ this way when its environment changes.
 
 With Nginx Proxy Manager, attach an access list whose client rules allow
 exactly Tailscale's two ranges, `100.64.0.0/10` then `fd7a:115c:a1e0::/48`
@@ -1011,7 +1041,8 @@ you sign in; the audit log records the sign-in.
 
 | Symptom | Cause |
 | :--- | :--- |
-| 502 from the proxy | HQ is not answering on `127.0.0.1:8000`: `journalctl -u severino-hq-web.service` |
+| the proxy times out (504) | HQ is not serving, and requests wait on its port for it: `journalctl -u severino-hq-web.service` |
+| 502 from the proxy | nothing holds `127.0.0.1:8000`: `systemctl status severino-hq-web.socket` |
 | the web unit stays `activating` | the environment has not rendered: `journalctl -u severino-hq-secrets.service` |
 | CSRF errors on sign-in | `DJANGO_CSRF_TRUSTED_ORIGINS` lacks the full origin, scheme and host, or the proxy's address is not in `SEVERINO_TRUSTED_PROXIES`, so HQ does not believe its `X-Forwarded-Proto` |
 | Compose fails in "Resolve the host image" | CI for that commit failed, so the host image was never published |

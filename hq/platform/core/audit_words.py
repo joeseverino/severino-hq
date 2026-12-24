@@ -5,7 +5,8 @@ A row stores what moved as data (``metadata.changes``) and its operation by
 name (``metadata.operation``). The same words are derived from those when the
 row is written and when an older row is read, so every row reads the same way.
 A reader that shows a row reads its words here, never its stored text, so a
-row whose words its reader may not be told (``audit_specs.told``) tells none.
+row whose words its reader may not be told (``audit_specs.told``) tells none,
+and one an extension wrote tells a demo what was done and to what kind of thing.
 """
 
 from typing import Any
@@ -22,8 +23,10 @@ lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
+lazy from hq.platform.application.demo import showing_demo
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.outbound_work import job_names
+lazy from hq.platform.application.plugins import installed_plugin_apps
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
@@ -83,7 +86,10 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
 def changes_said(object_type: str, changes: Any) -> str:
     """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
 
-    rows = change_rows(object_type, changes)
+    return _said(change_rows(object_type, changes))
+
+
+def _said(rows: tuple[ChangeRow, ...]) -> str:
     said = [row.said for row in rows[:FIELDS_SAID]]
     if len(rows) > FIELDS_SAID:
         said.append(counted(len(rows) - FIELDS_SAID, "more field", "more fields"))
@@ -150,11 +156,38 @@ def withheld(row: AuditLog) -> bool:
     return bool(vars(row).get("withheld"))
 
 
-def called(row: AuditLog) -> str:
-    """What a person called the thing ``row`` is about, or that it is a doc
-    this reader is not told the name of."""
+def masked(row: AuditLog) -> bool:
+    """Whether a demo is reading ``row`` and an extension wrote it. The row
+    keeps the words its record had, which no stand-in is made of, and only the
+    extension knows which of them its pages mask, so a demo is told none."""
 
-    return NAME_WITHHELD if withheld(row) else row.object_repr
+    if not showing_demo():
+        return False
+    packages = {name.partition(".")[0] for name in installed_plugin_apps()}
+    return any(
+        label == row.object_type and model.__module__.partition(".")[0] in packages
+        for model, label in audited_labels().items()
+    )
+
+
+def called(row: AuditLog) -> str:
+    """What a person called the thing ``row`` is about, that it is a doc this
+    reader is not told the name of, or its kind to a demo (``masked``)."""
+
+    if withheld(row):
+        return NAME_WITHHELD
+    return row.type_label if masked(row) else row.object_repr
+
+
+def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
+    """What ``row`` changed as its reader may be told it (``change_rows``):
+    each field without its values to a demo (``masked``)."""
+
+    changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
+    if not masked(row):
+        return change_rows(row.object_type, changes)
+    # By its field alone, since an entry within one may be named by its value.
+    return change_rows(row.object_type, {field: [REDACTED, REDACTED] for field in changes or ()})
 
 
 def titled(row: AuditLog) -> str:
@@ -182,6 +215,8 @@ def message_of(row: AuditLog) -> str:
 
     if withheld(row):
         return ""
+    if masked(row):
+        return _said(changed_in(row))
     changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
     if not isinstance(changes, dict):
         return row.message

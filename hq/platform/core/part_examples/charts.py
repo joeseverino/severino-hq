@@ -80,13 +80,16 @@ CADENCE_MARK = Example(
 )
 
 
-def _month(*kinds: str, ahead: int = 0) -> ActivityCalendar:
+def _month(*kinds: str, ahead: int = 0, known: int = 4) -> ActivityCalendar:
     """A month of plan against what was done, paged, with its period: each Friday
     of the plan missed, or, with weeks ``ahead`` still to come, every day due
-    kept and those ahead planned. A day done is drawn in each of ``kinds`` in turn."""
+    kept and those ahead planned. A day done is drawn in each of ``kinds`` in turn,
+    and no day past the first ``known`` weeks holds data."""
 
     def day(at: int, weekday: int) -> CalendarDay:
         when = WEEK + timedelta(days=at * 7 + weekday)
+        if at >= known:
+            return CalendarDay(when, "no-data", detail="No data", planned=weekday in (0, 2, 4))
         if weekday not in (0, 2, 4):
             return CalendarDay(when)
         if at >= 4 - ahead:
@@ -200,6 +203,11 @@ ACTIVITY_CALENDAR_STATES = {
     "kinds": Example(
         '{% include "partials/_activity_calendar.html" %}',
         lambda: {"calendar": _month("Example running", "Example cycling", "Example strength")},
+    ),
+    # Its source ended halfway: no ring past it, and no count of days kept.
+    "ended": Example(
+        '{% include "partials/_activity_calendar.html" %}',
+        lambda: {"calendar": _month("Example running", known=2)},
     ),
 }
 # Whether a thing happened, week by week: hits, a miss, a week counted more

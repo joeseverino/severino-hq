@@ -68,6 +68,7 @@ type setupVars struct {
 	Background     []string `json:"background"`
 	SecretsUnit    string   `json:"secrets_unit"`
 	WebUnit        string   `json:"web_unit"`
+	WebSocketUnit  string   `json:"web_socket_unit"`
 	AutomationUnit string   `json:"automation_unit"`
 	HostProgram    string   `json:"host_program"`
 	Container      string   `json:"container"`
@@ -129,7 +130,7 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 	return json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitPatterns: patterns, PrefixDropIns: prefixes,
-		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
+		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{
 			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: config.Runner,

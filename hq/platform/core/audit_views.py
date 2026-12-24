@@ -22,7 +22,7 @@ from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.references import Kind, resolve
+from hq.platform.application.references import Kind, pages_of, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, Principal, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
@@ -39,7 +39,16 @@ lazy from hq.platform.application.automation_sources import (
 )
 lazy from hq.platform.application.held_answer import awaiting_ids
 
-from .audit_words import change_rows, message_of, operation_title, subject_key, subject_reference, who
+from .audit_words import (
+    called,
+    changed_in,
+    masked,
+    message_of,
+    operation_title,
+    subject_key,
+    subject_reference,
+    who,
+)
 from .models import AuditLog
 
 # ``?about=<key>``: the log narrowed to every row about one record.
@@ -125,7 +134,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
     def _entries(self) -> tuple:
         page = self.records(AuditLog.objects.select_related("user"))
         # As the list read took it, each moment of its span a moment.
-        asked = self.listing.query.model_validate(self.list_query()).model_dump()
+        asked = self.spec.query.model_validate(self.list_query()).model_dump()
         if not asked.get("events"):
             return tuple(history.entries(page))
         # What each operation changed is read from the rows its filters keep.
@@ -317,13 +326,11 @@ class AuditLogDetailView(PageMixin, DetailView):
         event, scan, reader = self.object, self.scan, web_principal(self.request.user)
         metadata = event.metadata or {}
         attributed = who(event)
-        changes = approval_review.ChangePreview(
-            label="Changes", rows=change_rows(event.object_type, metadata.get("changes")), lines=(), made=True
-        )
+        changes = approval_review.ChangePreview(label="Changes", rows=changed_in(event), lines=(), made=True)
         return (
             Section("Event", (*self._facts(attributed), *(_scan_facts(scan) if scan else ()))),
             # Everything else in the metadata, minus what those rows already say.
-            Section("Metadata", metadata_rows(metadata, attributed)),
+            None if masked(event) else Section("Metadata", metadata_rows(metadata, attributed)),
             changed(changes),
             *(self._scanned(scan, reader) if scan else ()),
             Section("Other entries", History(groups=self._other_entries(event))),
@@ -332,6 +339,8 @@ class AuditLogDetailView(PageMixin, DetailView):
     def _facts(self, attributed: Attribution) -> tuple[Fact, ...]:
         event = self.object
         subject = subject_key(event)
+        # The page its record is read on, which for a part of one is the whole's.
+        page = next(iter(pages_of((subject_reference(subject),)).values()), "") if subject else ""
         # A row about the operation itself has its id as its object's, already said there.
         operation_id = Code(event.operation_id) if event.operation_id != event.object_id else None
         return (
@@ -341,7 +350,9 @@ class AuditLogDetailView(PageMixin, DetailView):
                 "Object",
                 event.object_type
                 and Listed(
-                    Quoted(event.object_repr or event.type_label),
+                    Linked(called(event), page)
+                    if page and called(event)
+                    else Quoted(called(event) or event.type_label),
                     Cell(f"#{event.object_id}" if event.object_id else "", muted=True),
                     join="spaced",
                 ),

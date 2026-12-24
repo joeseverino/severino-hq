@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import get_project
+from hq.domains.projects.services import PROJECTS
 from hq.domains.projects.views import run_now_ask
 from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
@@ -117,13 +117,15 @@ class UpdatesSurfaceTests(SignedInTestCase):
                 Project.objects.filter(pk=self.project.pk).update(dependency_updates=opted_in)
                 store(**read)
 
-                self.assertEqual(get_project("alpha")["updates"]["updated_by"], updater)
+                self.assertEqual(PROJECTS.detail.reader("alpha")["updates"]["updated_by"], updater)
                 self.assertEqual(command_url(DEPENDENCY_UPDATES, "alpha") in hrefs(self.page()), switch)
 
     def test_the_page_and_the_record_tell_the_updates_and_the_alerts_none_answers(self):
-        self.assertIsNone(get_project("alpha")["updates"]["open_pulls"], "a repository not read counts nothing")
+        self.assertIsNone(
+            PROJECTS.detail.reader("alpha")["updates"]["open_pulls"], "a repository not read counts nothing"
+        )
         store(pull_requests=[github.UPDATE], dependabot_alerts=None)
-        updates = get_project("alpha")["updates"]
+        updates = PROJECTS.detail.reader("alpha")["updates"]
         self.assertEqual((updates["open_pulls"], updates["unmatched_alerts"]), (1, None))
 
         store(
@@ -138,7 +140,7 @@ class UpdatesSurfaceTests(SignedInTestCase):
         self.assertIn(github.BUMP["url"], hrefs(page))
         with frozen(datetime(2030, 1, 10, tzinfo=UTC)):
             self.assertEqual(
-                get_project("alpha")["updates"],
+                PROJECTS.detail.reader("alpha")["updates"],
                 {"updated_by": "hq", "open_pulls": 1, "oldest_pull_days": 7, "unmatched_alerts": 1, "last_run": None},
             )
 
@@ -151,7 +153,7 @@ class UpdatesSurfaceTests(SignedInTestCase):
                 (run,) = select(self.page(), "data-updates-run")
 
                 self.assertEqual(run.attrs["data-updates-run"], outcome)
-                self.assertEqual(get_project("alpha")["updates"]["last_run"], told)
+                self.assertEqual(PROJECTS.detail.reader("alpha")["updates"]["last_run"], told)
 
     def test_a_run_is_asked_for_from_the_page_of_a_project_opted_in_by_one_who_may(self):
         store()

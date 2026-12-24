@@ -33,7 +33,7 @@ from hq.platform.application.request import context as request_context
 lazy from hq.platform.application import derivations
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.labels import capfirst, plural
-lazy from hq.platform.application.references import Kind, Reference
+lazy from hq.platform.application.references import Kind, Reference, reference_to
 lazy from hq.platform.application.request.identity import signed_in
 
 from . import database, speculation, tracing
@@ -385,15 +385,18 @@ def register_audit(
     `redact` names fields whose values never reach the log, `redact_for` more
     for one instance. `connection` gives an instance's connection_ref,
     `observation` the fields that only record HQ looking, `subject` the thing
-    a row is about, `named` what a person calls an instance whose own name is
+    a row is about (the instance itself where its model declares
+    ``referable``), `named` what a person calls an instance whose own name is
     a key they do not know it by, `own` whether HQ made an instance of its own
-    accord, which is no event: what came of it is. `required` fails the save with its row, for
-    a change that must not commit unrecorded.
+    accord, which is no event: what came of it is. `required` fails the save
+    with its row, for a change that must not commit unrecorded.
     """
 
     if model in _AUDITED_MODELS:
         return
     _AUDITED_MODELS[model] = type_label
+    if subject is None and "referable" in vars(model):
+        subject = lambda row: reference_to(row)  # noqa: E731, PLW0108 - read when a row is written, once every app is loaded
     if subject is not None:
         _SUBJECTS[model] = subject
     if named is not None:

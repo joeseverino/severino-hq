@@ -76,6 +76,23 @@ class PrivateListenerTests(SimpleTestCase):
         ):
             self.bound()
 
+    def test_a_directory_roots_group_may_enter_and_no_more_is_served_in(self):
+        lstat = os.lstat
+
+        def rooted(path):
+            held = lstat(path)
+            return os.stat_result((*held[:5], 0, *held[6:])) if str(path) == str(self.directory) else held
+
+        self.enterContext(patch.object(unix_server.os, "lstat", side_effect=rooted))
+        for mode, served_in in ((0o710, True), (0o2710, True), (0o750, False), (0o711, False)):
+            with self.subTest(oct(mode)):
+                self.directory.chmod(mode)
+                if served_in:
+                    self.bound()
+                else:
+                    with self.assertRaisesMessage(SocketRefused, "open to another account"):
+                        self.bound()
+
     def test_something_else_at_the_path_is_refused_and_left_alone(self):
         target = self.directory / "elsewhere.sock"
         self.bound(target)

@@ -1328,6 +1328,18 @@
         },
         "style": "form"
       },
+      "HeldText": {
+        "description": "Only the records whose text holds this, ignoring case; absent, every record.",
+        "explode": true,
+        "in": "query",
+        "name": "query",
+        "required": false,
+        "schema": {
+          "default": "",
+          "type": "string"
+        },
+        "style": "form"
+      },
       "HopRowPageFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -18503,6 +18515,10 @@
           "data"
         ],
         "type": "object"
+      },
+      "HeldText": {
+        "description": "Only the records whose text holds this, ignoring case; absent, every record.",
+        "type": "string"
       },
       "HistoryRecord": {
         "additionalProperties": false,
@@ -45271,17 +45287,7 @@
         "operationId": "listActionItemsV2",
         "parameters": [
           {
-            "description": "Only the records whose text holds this, ignoring case; absent, every record.",
-            "explode": true,
-            "in": "query",
-            "name": "query",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 200,
-              "type": "string"
-            },
-            "style": "form"
+            "$ref": "#/components/parameters/HeldText"
           },
           {
             "description": "Only the items this urgent; absent, every item.",
@@ -46086,9 +46092,6 @@
         "operationId": "listAuditV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SearchText"
-          },
-          {
             "description": "Only the rows about the record with this key; absent, every row.",
             "explode": true,
             "in": "query",
@@ -46124,6 +46127,9 @@
               "type": "boolean"
             },
             "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/SearchText"
           },
           {
             "description": "Only the records whose where is one of these, comma-separated; absent, every one.",
@@ -46796,16 +46802,7 @@
             "style": "form"
           },
           {
-            "description": "Only the records whose text holds this, ignoring case; absent, every record.",
-            "explode": true,
-            "in": "query",
-            "name": "query",
-            "required": false,
-            "schema": {
-              "default": "",
-              "type": "string"
-            },
-            "style": "form"
+            "$ref": "#/components/parameters/HeldText"
           },
           {
             "$ref": "#/components/parameters/PageLimit"
@@ -48578,6 +48575,9 @@
         "operationId": "listInboundEventsV2",
         "parameters": [
           {
+            "$ref": "#/components/parameters/SearchText"
+          },
+          {
             "description": "Only the events these providers sent, by their names in HQ's declarations (`github`), comma-separated; absent, every provider's.",
             "explode": true,
             "in": "query",
@@ -48703,7 +48703,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, newest event.",
+            "description": "The order the records come in; absent, the best match first for a search, else newest event.",
             "explode": true,
             "in": "query",
             "name": "sort",
@@ -48760,6 +48760,7 @@
                   "query.outcome": "$request.query.outcome",
                   "query.page": "$response.body#/data/next",
                   "query.provider": "$request.query.provider",
+                  "query.query": "$request.query.query",
                   "query.since": "$request.query.since",
                   "query.sort": "$request.query.sort",
                   "query.source": "$request.query.source",
@@ -48904,6 +48905,9 @@
               "type": "string"
             },
             "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/SearchText"
           },
           {
             "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
@@ -49083,7 +49087,8 @@
                   "query.kind": "$request.query.kind",
                   "query.kinds": "$request.query.kinds",
                   "query.limit": "$request.query.limit",
-                  "query.page": "$response.body#/data/next"
+                  "query.page": "$response.body#/data/next",
+                  "query.query": "$request.query.query"
                 }
               },
               "tailnetPolicyLoopbackPortsRemoveV2": {
@@ -52239,7 +52244,7 @@
         "operationId": "listWorkV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/SearchText"
+            "$ref": "#/components/parameters/HeldText"
           },
           {
             "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
@@ -52322,7 +52327,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else still failing first.",
+            "description": "The order the records come in; absent, still failing first.",
             "explode": true,
             "in": "query",
             "name": "sort",

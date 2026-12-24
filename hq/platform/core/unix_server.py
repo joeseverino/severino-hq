@@ -39,11 +39,11 @@ class SocketRefused(RuntimeError):
     """The socket's path cannot be served safely."""
 
 
-def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tuple[int, int]]:
+def private_listener(path: str, *, backlog: int = 64, mode: int = SOCKET_MODE) -> tuple[socket.socket, tuple[int, int]]:
     """Bind and listen on ``path``, or refuse; the listener and the file it bound.
 
     The directory must be this account's, a real directory, and closed to
-    group and other. Whatever is at the path must be this account's own
+    group and other, but for root's group, which may enter it. Whatever is at the path must be this account's own
     socket, left by a previous run; it is replaced. Anything else is refused.
     The file is named by its device and inode, so its server removes that
     file alone, never one a later server bound at the same path.
@@ -61,7 +61,8 @@ def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tu
         raise SocketRefused("The socket's directory is not a directory.")
     if held.st_uid != owner:
         raise SocketRefused("The socket's directory belongs to another account.")
-    if stat.S_IMODE(held.st_mode) & 0o077:
+    # Root enters any directory, and by its group where it holds no capability.
+    if stat.S_IMODE(held.st_mode) & (0o067 if held.st_gid == 0 else 0o077):
         raise SocketRefused("The socket's directory is open to another account.")
     try:
         existing = os.lstat(path)
@@ -76,7 +77,7 @@ def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tu
         # bind refuses a path that exists, so nothing placed here in between is adopted.
         listener.bind(path)
         # Before listen: nothing can connect until the mode is the one served.
-        Path(path).chmod(SOCKET_MODE)
+        Path(path).chmod(mode)
         bound = os.lstat(path)
         listener.listen(backlog)
     except OSError as exc:

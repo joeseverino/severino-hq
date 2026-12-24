@@ -19,7 +19,6 @@ from hq.domains.receipts.validation import (
     validate_receipt_file,
 )
 from hq.platform.application.answer_fields import CallMessage, PageUrl, UpdatedAt
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import (
     Checked,
     Day,
@@ -32,8 +31,7 @@ from hq.platform.application.command_fields import (
 )
 from hq.platform.application.describe import listed
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.projection import listing
-from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.records.fields import Notes, RecordId
 from hq.platform.application.records.saves import Created, held, row, saved, written
 from hq.platform.application.references import Kind
@@ -142,12 +140,9 @@ def served_type(content_type: str) -> str:
     return stored if stored in ALLOWED_RECEIPT_CONTENT_TYPES else "application/octet-stream"
 
 
-def get_receipt(identifier: int) -> ReceiptRecord:
-    """One receipt by its id, with what its page names."""
+def _record(receipt: Receipt) -> ReceiptRecord:
+    """``receipt`` with what its page names."""
 
-    receipt = Receipt.objects.select_related("related_expense", "related_asset").filter(pk=identifier).first()
-    if receipt is None:
-        raise RecordNotFound("No receipt has that id.")
     expense = receipt.related_expense
     return {
         **serialize_receipt(receipt),
@@ -159,12 +154,13 @@ def get_receipt(identifier: int) -> ReceiptRecord:
     }
 
 
-def list_receipts(*, limit: int = 50) -> ResourceCollection:
-    """List receipt metadata without file contents, storage paths, or URLs."""
-
-    rows = Receipt.objects.select_related("related_expense", "related_asset")
-    # In the order its list read asks, the first it declares when none is asked.
-    return listing(rows, serialize_receipt, order=(), limit=limit)
+RECEIPTS = StoredRead(
+    Receipt.objects.select_related("related_expense", "related_asset"),
+    serialize_receipt,
+    "id",
+    record=_record,
+    example=1,
+)
 
 
 def _received(file: ReceiptFile) -> tuple[UploadedFile, str]:

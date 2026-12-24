@@ -27,7 +27,7 @@ from hq.platform.application.integration_specs import ListRead, ResourceSpec, an
 from hq.platform.application.integration_validation import validate_resource_spec
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.projection import page_of
-from hq.platform.application.resources import BoundedQuery, get_resource, list_resource, resource_registry
+from hq.platform.application.resources import get_resource, list_resource, resource_registry
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.names import HQ_SOURCE
@@ -66,7 +66,7 @@ def _host_resources() -> dict[str, ResourceSpec]:
 
 
 def _spec(item: type = dict, fields: tuple[str, ...] = (), **types: Any) -> ResourceSpec:
-    listing = ListRead(_notes, BoundedQuery, item, fields=fields)
+    listing = ListRead(_notes, item=item, fields=fields)
     return ResourceSpec("example.notes", "Notes", "Example notes.", "example.read", listing=listing, **types)
 
 
@@ -145,7 +145,7 @@ class RecordTypeContractTests(SimpleTestCase):
         def counted(*, limit: int = 50) -> ResourceCollection:
             return {**page_of([]), "waiting": 2}  # type: ignore[typeddict-unknown-key]
 
-        listing = ListRead(counted, BoundedQuery, _ExampleNote)
+        listing = ListRead(counted, item=_ExampleNote)
         spec = ResourceSpec("example.notes", "Notes", "Example notes.", Capability.READ, listing=listing)
         with (
             registry_patched({spec.name: spec}),

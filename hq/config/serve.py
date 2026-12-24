@@ -41,6 +41,9 @@ PROBE_SOCKET = "/run/hq-web/ready.sock"
 # The variable naming the socket a listener is handed on. Unset, the server
 # binds LISTENS_AT itself.
 HANDOFF = "SEVERINO_HANDED_LISTENER"
+# Root's supervisor holds no capability, so it reaches the socket as its
+# directory's group (deploy/tmpfiles/severino-hq.conf).
+HANDOFF_MODE = 0o660
 # The account a listener is taken from: root's supervisor, which holds the port.
 HANDED_BY = 0
 
@@ -145,7 +148,7 @@ class Server(uvicorn.Server):
         # Bound before the lifespan starts, so a path that cannot be served
         # safely stops the process before anything runs.
         probe, self.probe_bound = unix_server.private_listener(PROBE_SOCKET)
-        handoff = unix_server.private_listener(self.handoff, backlog=1) if self.handoff else None
+        handoff = unix_server.private_listener(self.handoff, backlog=1, mode=HANDOFF_MODE) if self.handoff else None
         # A list of no sockets is a server that binds none (Server.startup).
         await super().startup(sockets=[] if handoff else sockets)
         self.servers.append(await self.serving(probe, ProbeProtocol))

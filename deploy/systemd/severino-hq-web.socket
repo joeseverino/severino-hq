@@ -1,0 +1,19 @@
+[Unit]
+Description=Severino HQ's port
+Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Deployment.md
+
+[Socket]
+# systemd holds the port from boot to shutdown and hands it to the web unit,
+# so a request that comes while HQ restarts waits for it, and no other
+# process here can bind it meanwhile. The address is the image's own
+# (hq/config/serve.py LISTENS_AT).
+ListenStream=127.0.0.1:8000
+# A request that waits starts HQ, as often as it comes: this paces it to the
+# web unit's own restarts, where a limit on triggers would close the port for
+# good.
+TriggerLimitIntervalSec=0
+PollLimitIntervalSec=5s
+PollLimitBurst=1
+
+[Install]
+WantedBy=sockets.target

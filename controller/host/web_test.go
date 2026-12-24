@@ -19,8 +19,8 @@ const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef012345678
 // directory the container is given for the web's sockets.
 func TestTheHealthcheckAsksTheProbeTheWebIsGivenRoomFor(t *testing.T) {
 	found := regexp.MustCompile(`(?m)^PROBE_SOCKET = "([^"]+)"$`).FindStringSubmatch(text(filepath.Join("..", "..", "hq", "config", "serve.py")))
-	if len(found) != 2 || filepath.Dir(found[1]) != WebSocketDir {
-		t.Fatalf("hq/config/serve.py declares its PROBE_SOCKET as %q, not in %s", found, WebSocketDir)
+	if len(found) != 2 || found[1] != ProbeSocket {
+		t.Fatalf("hq/config/serve.py declares its PROBE_SOCKET as %q, not %s", found, ProbeSocket)
 	}
 	check := regexp.MustCompile(`(?m)^HEALTHCHECK [^\n]*\\\n\s+CMD (\[[^\n]+\])$`).FindString(text(filepath.Join("..", "..", "Dockerfile")))
 	if !strings.Contains(check, `"unix:`+found[1]+`"`) {

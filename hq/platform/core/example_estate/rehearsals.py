@@ -123,7 +123,7 @@ UNSIGNED = Release("unsigned", "Pin the worker's image", 291, 0.02, "refused")
 # The deploy that waits on production's reviewer once one does (``work.awaiting_deploy``).
 APPROVED = Release("approved", "Say who approved each deploy", 288, 0.06, changes=((4, FEWER),))
 # What a check that holds finds, where that is more than "ok".
-_HELD = {"migrate": "ok,12", "live": "untouched"}
+_HELD = {"migrate": "ok,12,overlap=yes", "live": "untouched"}
 # Releases older than any the GitHub reading keeps, newest first, each
 # known by the Mac's report of it alone, which names it by 12 characters.
 MEASURED_ON_THE_MAC = (

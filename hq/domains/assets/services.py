@@ -16,11 +16,10 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Describe, Names, Refers
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.projection import addressable, listing
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.records.fields import Notes, OneOf, Slug
 from hq.platform.application.records.links import newest_expenses, slugs
 from hq.platform.application.records.saves import linked_saver, row
@@ -118,12 +117,7 @@ def serialize_asset(asset: Asset) -> AssetRecord:
     }
 
 
-def list_assets(*, limit: int = 50) -> ResourceCollection:
-    return listing(Asset, _row, limit=limit)
-
-
-def get_asset(slug: str) -> AssetRecord:
-    return addressable(Asset, serialize_asset, slug)
+ASSETS = StoredRead(Asset, _row, "slug", record=serialize_asset, example="hallway-switch")
 
 
 save_asset = linked_saver("assets", serialize_asset)

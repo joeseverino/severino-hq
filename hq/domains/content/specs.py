@@ -3,25 +3,18 @@
 from django.db.models import Q
 
 from hq.domains.content import services as content
-from hq.domains.content.services import ContentRow
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.platform.application.integration_specs import (
-    DetailRead,
     ListFilter,
     ListRead,
     ListSort,
     ListToggle,
     ResourceSpec,
 )
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 
 from .models import ContentItem
-
-
-class ContentQuery(BoundedQuery):
-    query: SearchText = None
 
 
 def _undocumented() -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -62,15 +55,11 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Content records indexed by HQ.",
             Capability.READ,
             listing=ListRead(
-                content.list_content,
-                ContentQuery,
-                ContentRow,
+                content.CONTENT,
                 sorts=SORTS,
                 filters=FILTERS,
                 toggles=(NO_DOCS,),
             ),
-            detail=DetailRead(content.get_content, example="restored-backups"),
-            identifier="slug",
             search=SearchDefinition.of(
                 ContentItem,
                 "slug",

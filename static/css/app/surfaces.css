@@ -87,7 +87,7 @@
   @supports (appearance: base-select) { select:not([multiple], [size])::picker(select) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); } }
   /* A ring round a mark, dashed for what is not known or not yet; a lift with no edge. */
   :where(.figure-dot, .cadence-mark, .calendar-dot:is(.is-missed, .is-planned), .dropzone) { border: 1.5px solid var(--line); }
-  :where(.cadence-mark.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
+  :where(.cadence-mark.is-no-data, .calendar-day.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
   :where(.switch-knob) { box-shadow: var(--shadow-knob); } :where(.menu-theme-option[aria-pressed="true"]) { box-shadow: var(--shadow-sm); }
   /* A menu row that toggles (`{% button look="menu" pressed=... %}`, the
      calendar's sources): its box drawn before its words, in the series color

@@ -16,15 +16,13 @@ from functools import wraps
 from typing import Any, cast, overload
 
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet, Value
+from django.db.models import FETCH_PEERS, FETCH_RAISE, Q, QuerySet, Value
 lazy from django.utils import timezone
 lazy from pydantic import ConfigDict
 
 lazy from hq.platform.core import database
 
 from .answer_clock import Shared, reuse, sharing
-from .record_errors import RecordNotFound
 lazy from .answers.page import ResourceCollection
 
 # The most rows any single read will return, whatever a caller asks for.
@@ -279,32 +277,6 @@ def guarded(queryset: QuerySet) -> QuerySet:
     return queryset.fetch_mode(FETCH_RAISE if settings.SEVERINO_STRICT_FETCH else FETCH_PEERS)
 
 
-def listing(
-    rows: QuerySet[Any] | type[Model],
-    serialize: Callable[[Any], object],
-    *,
-    order: tuple[str, ...] = ("slug",),
-    limit: int = 50,
-) -> ResourceCollection:
-    """One page of a list read.
-
-    Domains differ only in the rows (a model, or a queryset a domain has
-    already narrowed or joined), the serializer and the order. Each item is
-    the serializer's, so a record's list item is the same shape as the record
-    a save or a fetch answers.
-    """
-
-    return page_of(
-        guarded(rows if isinstance(rows, QuerySet) else rows._default_manager.all()), limit, order=order, each=serialize
-    )
-
-
-def matched(rows, page: list[Any], limit: int) -> int:
-    """How many rows the page was cut from: counted only when the page is full."""
-
-    return len(page) if len(page) < page_size(limit) else rows.count()
-
-
 # ----- Paging -------------------------------------------------------------------
 #
 # A list read is asked for a page by its number, 1 first, as GitHub's and
@@ -496,13 +468,3 @@ def page_of(
     }
     # Its totals are typed by what reads them (``ListRead.totals``).
     return cast("ResourceCollection", answer | summed)
-
-
-def addressable[Row: Model, Record](model: type[Row], serialize: Callable[[Row], Record], slug: str) -> Record:
-    """One record by the slug every registered resource is addressed with."""
-
-    try:
-        row = model._default_manager.get(slug=slug)
-    except ObjectDoesNotExist as exc:
-        raise RecordNotFound("No record has that slug.") from exc
-    return serialize(row)

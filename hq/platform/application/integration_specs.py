@@ -5,7 +5,7 @@ import inspect
 from annotationlib import Format
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field, fields as dataclass_fields, is_dataclass, replace
-from functools import cache
+from functools import cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -18,8 +18,10 @@ from typing import (
     get_origin,
     is_typeddict,
 )
+from uuid import UUID
 
-from django.db.models import Q
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Field as ModelField, IntegerField, Model, Q, QuerySet, UUIDField
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
 from .approval_subjects import Declares
@@ -34,11 +36,15 @@ from .search_contracts import SearchDefinition
 from .security import Capability, Principal, Requires
 from .ui import ended
 lazy from . import stored_columns
+lazy from .answers.page import ResourceCollection
 lazy from .capabilities import command_spec
-lazy from .labels import human_label, lower_first
+lazy from .labels import field_label, human_label, lower_first
+lazy from .projection import guarded, page_of
+lazy from .record_errors import Sentence, missing
 lazy from .records import commands as records
+lazy from .records.fields import RecordId
 lazy from .refusal_status import RefusalEnvelope, refuse
-lazy from .resources import PageNumber, WholeLimit, several_of
+lazy from .resources import BoundedQuery, PageNumber, SearchText, WholeLimit, several_of
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest
@@ -664,12 +670,92 @@ class ListSpan:
 
 
 @dataclass(frozen=True, slots=True)
+class StoredRead:
+    """A kind of record HQ stores, as it is listed and read one at a time: its
+    rows, what one row says, whose return annotation is the list's item, and
+    the unique field that names one. A list and a record are read from it
+    alone, so neither can hold a row the other does not, and a name nothing
+    has is refused in one sentence."""
+
+    rows: type[Model] | QuerySet[Any, Any]
+    row: Callable[..., object]
+    # Blank for a kind that is only listed.
+    key: str = ""
+    _: KW_ONLY
+    # What a read of one says, where that is more than its row.
+    record: Callable[..., object] | None = None
+    # Reads the rows at each read, for who asks, where they turn on that or on
+    # what HQ stores: ``rows`` itself is made once, as the kind is declared.
+    read: Callable[[Principal | None], QuerySet[Any, Any]] | None = None
+    # The key of a record the showcase holds, the API document's example.
+    example: str | int | None = None
+
+    def __post_init__(self) -> None:
+        if self.key and not self._column.unique:
+            raise ValueError(f"{self._model.__name__}.{self.key} is not unique, so it names no one record.")
+
+    @property
+    def _model(self) -> type[Model]:
+        return self.rows.model if isinstance(self.rows, QuerySet) else self.rows
+
+    @property
+    def _column(self) -> ModelField[Any, Any]:
+        return cast("ModelField[Any, Any]", self._model._meta.get_field(self.key))
+
+    @property
+    def key_type(self) -> Any:
+        """What a call names one by, from the column that holds it."""
+
+        if isinstance(self._column, UUIDField):
+            return UUID
+        return RecordId if isinstance(self._column, IntegerField) else str
+
+    def _read_by(self, principal: Principal | None) -> QuerySet[Any, Any]:
+        if self.read is not None:
+            return self.read(principal)
+        return self.rows.all() if isinstance(self.rows, QuerySet) else self.rows._default_manager.all()
+
+    def __call__(self, *, limit: int = 50, principal: Principal | None = None) -> ResourceCollection:
+        """One page of the rows, in their own order where the list declares none."""
+
+        rows = guarded(self._read_by(principal))
+        return page_of(
+            rows, limit, order=cast("tuple[str, ...]", rows.query.order_by), each=_said_to(self.row, principal)
+        )
+
+    @property
+    def detail(self) -> DetailRead:
+        """The read of one record."""
+
+        says = self.record or self.row
+
+        # Answers what ``says`` does, so it is annotated as it is.
+        @wraps(says)
+        def one(name: object, *, principal: Principal | None = None) -> object:
+            try:
+                found = self._read_by(principal).get(**{self.key: name})
+            except ObjectDoesNotExist:
+                # The model's and the column's own names, declared in code.
+                noun, named_by = str(self._model._meta.verbose_name), lower_first(field_label(self.key))
+                raise missing(cast("Sentence", noun), cast("Sentence", named_by)) from None
+            return _said_to(says, principal)(found)
+
+        return DetailRead(one, example=self.example)
+
+
+def _said_to(says: Callable[..., object], principal: Principal | None) -> Callable[[Any], object]:
+    return says if principal is None else partial(says, principal=principal)
+
+
+@dataclass(frozen=True, slots=True)
 class ListRead:
-    """A resource's list read, declared whole: the reader that answers it,
-    the query it takes, the TypedDict one item is whole (``fields=*``), and
-    the keys each item keeps when the caller names none, so a page costs what
-    it shows (every key of ``item`` where it names none). A list answers only
-    its item's keys, and the API document types each item by it.
+    """A resource's list read, declared whole: the reader that answers it (a
+    ``StoredRead`` for a kind HQ stores), the fields of its own its query
+    takes, the TypedDict one item is whole (``fields=*``), which a
+    ``StoredRead`` says itself, and the keys each item keeps when the caller
+    names none, so a page costs what it shows (every key of ``item`` where it
+    names none). A list answers only its item's keys, and the API document
+    types each item by it.
 
     A list that declares ``sorts`` takes ``sort``, one of their names, and is
     read in the first where it is asked none and is not searched. Each of its
@@ -680,8 +766,8 @@ class ListRead:
     # It may come from an extension, so its result is checked at the call
     # (application.resources) rather than trusted from the annotation.
     reader: Callable[..., object]
-    query: type[BaseModel]
-    item: type
+    query: type[BaseModel] = field(default_factory=lambda: BoundedQuery)
+    item: type = object
     _: KW_ONLY
     fields: tuple[str, ...] = ()
     sorts: tuple[ListSort, ...] = ()
@@ -697,11 +783,14 @@ class ListRead:
     cut: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
+        if self.item is object:
+            said = answer_type(self.reader.row) if isinstance(self.reader, StoredRead) else None
+            if said is None:
+                raise ValueError(f"A list names the TypedDict each item is: {self.reader!r} says none.")
+            object.__setattr__(self, "item", said)
         if not self.fields and is_typeddict(self.item):
             object.__setattr__(self, "fields", typed_keys(self.item))
         object.__setattr__(self, "cut", "limit" not in self.query.model_fields)
-        if self.sorts or self.filters or self.toggles or self.span or self.cut:
-            object.__setattr__(self, "query", _asked_by(self))
 
     def ordering(self, name: str | None) -> tuple[str, ...]:
         """The ordering ``sort`` names; none for no name."""
@@ -741,12 +830,15 @@ class ListRead:
         )
 
 
-def _asked_by(read: ListRead) -> type[BaseModel]:
+def _asked_by(read: ListRead, *, searched: bool) -> type[BaseModel]:
     """``read``'s query taking a field for each filter and toggle it declares,
-    and ``sort`` where it declares sorts, so the API document says each and any
-    value they do not take is refused."""
+    the text it is ``searched`` by and ``sort`` where it declares sorts, so the
+    API document says each and any value they do not take is refused."""
 
-    asked: dict[str, Any] = {
+    asked: dict[str, Any] = {}
+    if searched:
+        asked[SEARCH_FIELD] = (SearchText, None)
+    asked |= {
         each.name: (
             str | None,
             Field(
@@ -780,8 +872,8 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
         }
     if read.sorts:
         names = tuple(sort.name for sort in read.sorts)
-        searched = "the best match first for a search, else " if SEARCH_FIELD in read.query.model_fields else ""
-        words = ended(f"The order the records come in; absent, {searched}{lower_first(read.sorts[0].label)}")
+        ranked = "the best match first for a search, else " if searched else ""
+        words = ended(f"The order the records come in; absent, {ranked}{lower_first(read.sorts[0].label)}")
         choice: Any = Literal[names]
         asked[SORT_FIELD] = (Annotated[choice | None, Field(description=words)], None)
     if read.cut:
@@ -790,6 +882,8 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
         asked[PAGE_FIELD] = (PageNumber, 1)
     if declared := sorted(asked.keys() & read.query.model_fields.keys()):
         raise ValueError(f"{read.query.__name__} declares {declared}, which its list's declarations derive.")
+    if not asked:
+        return read.query
     return create_model(read.query.__name__, __base__=read.query, __doc__=read.query.__doc__, **asked)
 
 
@@ -819,17 +913,28 @@ class ResourceSpec(Requires):
     identifier: str | None = None
     # A type, or one an ``Annotated`` bounds (``RecordId``).
     identifier_type: Any = str
-    # RecordNotFound is answered as not found without being listed; these are
-    # the other types a detail handler raises for a missing record, such as an
-    # extension model's DoesNotExist.
-    not_found_errors: tuple[type[Exception], ...] = ()
     search: SearchDefinition | None = None
     web_route: str = ""
     # The handlers also take ``principal=``: the answer depends on what the
     # caller may see, not only on whether it may read the resource.
     pass_principal: bool = False
+    # What its list is asked with: ``ListRead.query``, and a field for each
+    # thing the list and its search declare.
+    query: type[BaseModel] = field(init=False, default=BaseModel)
 
     def __post_init__(self) -> None:
+        # A stored kind's list says how one is read.
+        if self.listing and isinstance(stored := self.listing.reader, StoredRead) and stored.key:
+            object.__setattr__(self, "detail", stored.detail)
+            object.__setattr__(self, "identifier", stored.key)
+            object.__setattr__(self, "identifier_type", stored.key_type)
+        if self.listing:
+            # A search finds records by their identifier: a list derived of
+            # items that hold none lists something else, which it cannot narrow.
+            searched = self.search is not None and (
+                isinstance(self.listing.reader, StoredRead) or self.identifier in (None, *typed_keys(self.listing.item))
+            )
+            object.__setattr__(self, "query", _asked_by(self.listing, searched=searched))
         # A search declared through ``SearchDefinition.of`` is this resource's
         # by name and label.
         if isinstance(self.search, SearchDefinition):

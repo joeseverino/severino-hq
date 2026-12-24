@@ -26,7 +26,7 @@ from .describe import Describe, listed
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .labels import short_commit
 from .moments import moment
-from .projection import iso, page_of
+from .projection import iso, page_of, projected
 from .record_errors import RecordNotFound
 from .records.saves import row
 from .release_measures import MEASURES, Testbed, totals
@@ -212,6 +212,7 @@ def held() -> Timeline:
     return Timeline(tuple(found.releases), web_url(found.url), found.reviewed) if found is not None else Timeline()
 
 
+@projected
 def timeline() -> Timeline:
     """Production's deployments, as the GitHub reading last held them, then
     each release older than those that HQ kept a snapshot of."""

@@ -45,12 +45,7 @@ class UnsupportedResourceOperation(HostRefusal, ResourceError):
     code = Code.UNSUPPORTED_OPERATION
 
 
-# What a missed identifier adds to its refusal's sentence.
-FOUND_BY: Final = (
-    " details.identifier names the field this resource's records are addressed by, and details.next "
-    "the listing that finds a record's value."
-)
-# And what a refusal adds where it names the nearest.
+# What a refusal adds where it names the nearest.
 NEAREST_RECORDS: Final = " details.closest reads each record whose identifier is nearest the one asked for."
 NEAREST_RESOURCES: Final = " details.closest describes each resource whose name is nearest the one asked for."
 

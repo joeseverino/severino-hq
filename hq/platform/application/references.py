@@ -8,7 +8,7 @@ with neither naming the other.
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from functools import cache
@@ -24,6 +24,7 @@ from django.db.models.functions import Cast
 from django.utils.choices import normalize_choices
 
 from hq.platform.core.columns import column, longest
+lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .projection import projected
@@ -31,7 +32,7 @@ from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
 lazy from .demo import showing_demo
-lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
+lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name, page_url
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 lazy from .findings.steps import Do, Yours
 lazy from .labels import capfirst, dotted, lower_first, plural, say
@@ -406,37 +407,65 @@ def _found(references: Iterable[Reference], *, principal: Principal) -> dict[Ref
     for reference in wanted:
         by_kind[reference.kind].add(reference.identity)
     known = targets()
-    kinds = [kind for kind in by_kind if kind in known and _may_name(known[kind], principal)]
-    parts = [
-        (
-            known[kind].model,
-            known[kind].columns,
-            Q(**{f"{known[kind].declared.key}__in": _keys(known[kind], by_kind[kind])}),
-        )
-        for kind in kinds
-    ]
-    for kind, rows in zip(kinds, _rows(parts), strict=True):
-        target = known[kind]
-        for row in rows:
-            identity = str(getattr(row, target.declared.key))
-            # A record the link builder already names keeps its one page and noun.
-            found[Reference(kind, identity)] = (
-                entity_link(kind, identity, label=target.name_of(row))
-                if kind in NODE_KINDS
-                else entity_links.EntityLink(
-                    label=target.name_of(row),
-                    url=entity_links.page_of(row),
-                    kind=kind,
-                    kind_label=capfirst(target.noun),
-                    identity=identity,
-                )
+    named = [known[kind] for kind in by_kind if kind in known and _may_name(known[kind], principal)]
+    for reference, target, row in _named_rows(named, by_kind):
+        kind, identity = reference.kind, reference.identity
+        # A record the link builder already names keeps its one page and noun.
+        found[reference] = (
+            entity_link(kind, identity, label=target.name_of(row))
+            if kind in NODE_KINDS
+            else entity_links.EntityLink(
+                label=target.name_of(row),
+                url=entity_links.page_of(row),
+                kind=kind,
+                kind_label=capfirst(target.noun),
+                identity=identity,
             )
+        )
     if any(kind not in known for kind in by_kind):
         estate = _estate(principal)
         for reference in wanted:
             name = estate.get(reference.kind, {}).get(reference.identity)
             if name is not None:
                 found[reference] = entity_link(reference.kind, reference.identity, label=name)
+    return found
+
+
+def _named_rows(
+    asked: Sequence[Target], identities: Mapping[str, Iterable[str]]
+) -> Iterator[tuple[Reference, Target, models.Model]]:
+    """Each row that ``identities`` names of the models ``asked``, read in one
+    statement, with the reference that names it."""
+
+    parts = [
+        (target.model, target.columns, Q(**{f"{target.declared.key}__in": _keys(target, identities[target.kind])}))
+        for target in asked
+    ]
+    for target, rows in zip(asked, _rows(parts), strict=True):
+        for row in rows:
+            yield Reference(target.kind, str(getattr(row, target.declared.key))), target, row
+
+
+def pages_of(references: Iterable[Reference]) -> dict[Reference, str]:
+    """The page of each reference that names one, whoever asks: a page answers
+    its own reader. A record HQ holds as a row is read, in one statement for
+    every kind together, so one since removed has none, as has a kind that no
+    installed model or registry declares."""
+
+    found: dict[Reference, str] = {}
+    by_kind: dict[str, set[str]] = defaultdict(set)
+    for reference in references:
+        by_kind[reference.kind].add(reference.identity)
+    known = targets()
+    for reference, _target, row in _named_rows([known[kind] for kind in by_kind if kind in known], by_kind):
+        found[reference] = entity_links.page_of(row)
+    declared = by_kind.pop(Kind.RESOURCE, set())
+    if declared:
+        held = ManagedResource.objects.filter(key__in=declared).values_list("key", flat=True)
+        found.update({Reference(Kind.RESOURCE, key): page_url(Kind.RESOURCE, key) for key in held})
+    for kind, identities in by_kind.items():
+        if kind in NODE_KINDS and kind not in known:
+            found.update({Reference(kind, each): page_url(kind, each) for each in identities})
     return found
 
 

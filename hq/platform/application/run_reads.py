@@ -36,7 +36,7 @@ from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListT
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
-from .resources import BoundedQuery, SearchText, several_like
+from .resources import BoundedQuery, HeldText, several_like
 from .run_evidence import RunEvidence, TaskOutcome
 from .security import CONTROLLER_INTERFACE, Capability
 from .tone import Tone
@@ -310,10 +310,10 @@ def get_run(run_id: str) -> RunItem:
     }
 
 
-def list_work(*, query: str | None = None, limit: int = 50) -> ResourceCollection:
+def list_work(*, query: str = "", limit: int = 50) -> ResourceCollection:
     """HQ's jobs and the automation runs it queued, as one list, a page at a time."""
 
-    return page_of(work(query or ""), limit, together=lambda rows: [work_item(run) for run in hydrated(rows)])
+    return page_of(work(query), limit, together=lambda rows: [work_item(run) for run in hydrated(rows)])
 
 
 def get_work(work_id: str) -> WorkItem:
@@ -329,7 +329,7 @@ def get_work(work_id: str) -> WorkItem:
 
 
 class WorkQuery(BoundedQuery):
-    query: SearchText = None
+    query: HeldText = ""
 
 
 def _jobs(*made: tuple[str, str, JobState, int]) -> list[str]:

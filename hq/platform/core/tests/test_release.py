@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.db import OperationalError
+from django.db.migrations import Migration
 from django.test import TransactionTestCase
 
 from hq.platform.core.management.commands import release
@@ -23,7 +24,10 @@ class ReleaseTests(TransactionTestCase):
 
     def release(self, *, pending: bool, named: str | None = None):
         environ = {"SEVERINO_SCHEMA_SNAPSHOT": str(self.kept) if named is None else named}
-        with patch.dict("os.environ", environ), patch.object(release, "pending", return_value=pending):
+        with (
+            patch.dict("os.environ", environ),
+            patch.object(release, "pending", return_value=[Migration("0002", "example")] if pending else []),
+        ):
             call_command("release", stdout=StringIO(), stderr=StringIO())
 
     def tables(self, path: Path) -> set[str]:
@@ -72,7 +76,7 @@ class ReleaseTests(TransactionTestCase):
                 self.subTest(case),
                 patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=recorded),
             ):
-                self.assertEqual(release.pending(), pending)
+                self.assertEqual(bool(release.pending()), pending)
 
 
 class ReleaseReprojectionTests(TransactionTestCase):
@@ -91,8 +95,10 @@ class ReleaseReprojectionTests(TransactionTestCase):
         call_command("migrate", "search_index", "0008", verbosity=0)
         row.update(body="harbor")
 
-        call_command("release", stdout=StringIO(), stderr=StringIO())
+        said = StringIO()
+        call_command("release", stdout=said, stderr=StringIO())
 
+        self.assertRegex(said.getvalue().splitlines()[-1], r"^overlap=(yes|no:[a-z-]+ \S+)$")
         self.assertEqual(row.get().body, "harbor")
         with held_jobs() as jobs:
             outbound_work.start_due_at_start()

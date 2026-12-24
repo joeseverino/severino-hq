@@ -109,9 +109,7 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
 
     def test_every_paged_kind_names_the_page_past_a_full_one(self):
         paged = {
-            name
-            for name, spec in resource_registry().items()
-            if spec.listing and PAGE_FIELD in spec.listing.query.model_fields
+            name for name, spec in resource_registry().items() if spec.listing and PAGE_FIELD in spec.query.model_fields
         }
         rows = tuple({"id": n, "name": f"Example {n}", "email": "a@example.com", "status": "new"} for n in range(3))
         self.assertTrue(paged)

@@ -12,18 +12,21 @@ from hq.platform.application.projection import page_of
 from hq.platform.core.testing import NOBODY, OPERATOR, READER, declare, managing_everything
 
 from ..command_center import command_center
-from ..integration_specs import DetailRead, ListRead
+from ..integration_specs import DetailRead, ListRead, StoredRead
 from ..integrations import held_graph
 from ..plugin_testing import offering
 from ..record_errors import RecordNotFound
 from ..records.saves import row
 from ..resources import (
+    BoundedQuery,
     EmptyQuery,
+    HeldText,
     InvalidResourceInput,
     ResourceSpec,
     get_resource,
     list_resource,
 )
+from ..search_contracts import SearchDefinition
 from ..security import AuthorizationError, Capability
 
 # Distinctive enough that finding it in a message can only mean it was echoed.
@@ -270,6 +273,33 @@ class ResourceRegistrationTests(SimpleTestCase):
             self.assertRaisesRegex(ImproperlyConfigured, "must refuse a filter it does not declare"),
         ):
             held_graph()
+
+    def test_a_read_that_could_not_answer_is_refused_as_it_is_declared(self):
+        def named(project) -> _ExampleRecord:
+            return {"name": project.name}
+
+        class Texted(BoundedQuery):
+            query: HeldText = ""
+
+        read = ListRead(StoredRead(Project, named, "slug"), Texted)
+        self.assertIs(read.item, _ExampleRecord)
+        for why, make in (
+            ("is not unique", lambda: StoredRead(Project, named, "status")),
+            ("says none", lambda: ListRead(StoredRead(Project, lambda project: {}, "slug"))),
+            (
+                "declarations derive",
+                lambda: ResourceSpec(
+                    "example.records",
+                    "Records",
+                    "A searched kind whose reader would find the text itself.",
+                    Capability.READ,
+                    listing=read,
+                    search=SearchDefinition.of(Project, "slug", ("notes",)),
+                ),
+            ),
+        ):
+            with self.subTest(why), self.assertRaisesRegex(ValueError, why):
+                make()
 
     def test_nested_django_namespaces_are_valid_web_routes(self):
         nested = ResourceSpec(

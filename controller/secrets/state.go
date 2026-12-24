@@ -204,7 +204,7 @@ func (r *Runner) settle(ctx context.Context, tree *install.Tree, result *Result)
 		if r.Web.Restart(ctx) != nil {
 			return ErrUnhealthy
 		}
-		r.Log.Info("Severino HQ restarted on its new environment.", slog.String("event", "secrets.web.restarted"))
+		r.Log.Info("Severino HQ serves on its new environment.", slog.String("event", "secrets.web.restarted"))
 	}
 	if ctx.Err() != nil {
 		return nil
