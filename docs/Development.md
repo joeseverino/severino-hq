@@ -996,12 +996,19 @@ holds still is the same file byte for byte: any change is a pixel that moved,
 however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey and the bands a tall shot is cut into,
-so that list is the whole report.
+so that list is the whole report. Both sides start their clock when the base was
+committed, so one base draws the same pictures in every look. `--keep-base <dir>`
+keeps them there, and the next look at the same base for the same pages reads
+them and draws only this checkout.
 
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. Nothing waits for it, and a
+the `layout-changes` artifact the summary links. The base is drawn once: the
+Browser base job draws each commit of main and caches it, and a pull request's
+run that finds no copy (its base is minutes old, or another branch) draws it
+itself. That job holds the commit against itself, so any shot its summary lists
+draws two ways and is fixed there. Nothing waits for either, and a
 shot that differs fails nothing, since a change may mean to move a layout. A
 page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists

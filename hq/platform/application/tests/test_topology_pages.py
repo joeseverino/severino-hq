@@ -42,7 +42,7 @@ class TopologyPageTests(TestCase):
 
     def body(self, node_id):
         with host_only():
-            return self.client.get(reverse("control_plane:topology_node"), {"node": node_id})
+            return self.client.get(reverse("control_plane:topology_node", args=[node_id]))
 
     def test_a_node_states_each_edge_from_where_it_stands(self):
         """Which end depends on which is the half of an edge a neighbor list throws away."""

@@ -13,10 +13,10 @@ PLAYBOOK = "example.host_apply"
 HEAD = "a" * 40
 
 
-def previewed(changed: int, *, outdated: bool = False) -> Example:
+def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Example:
     """A playbook that previews each head, whose preview at the head passed,
-    saying ``changed`` tasks would change on its machine, of the playbook as
-    adopted now unless ``outdated``."""
+    saying ``changed`` tasks would change on ``machine``, of the playbook as
+    adopted now unless ``outdated``. It runs on ``APP`` alone."""
 
     def given() -> ExitStack:
         from ...automation_runs import resource_key
@@ -41,7 +41,11 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
             result={
                 "stated": {
                     "readings": {
-                        APP: {"host.recap": [{"host": APP, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
+                        APP: {
+                            "host.recap": [
+                                {"host": machine, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}
+                            ]
+                        }
                     }
                 }
             },
@@ -59,15 +63,15 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
 
     return Example(
         given=given,
-        raises=(Raised(on(PLAYBOOK, "Approve")),) if changed and not outdated else (),
+        raises=(Raised(on(PLAYBOOK, "Approve")),) if (changed or machine != APP) and not outdated else (),
     )
 
 
 EXAMPLES = (
     Examples(
         "head-change-waits",
-        # Its preview says a task would change: the apply is yours to approve.
-        fires=(previewed(2),),
+        # Its preview says a task would change, or tells of another machine and not its own: the apply is yours to approve.
+        fires=(previewed(2), previewed(0, machine="example-other")),
         # Nothing would change, or its playbook was adopted anew since: nothing waits on anyone.
         quiet=(previewed(0), previewed(2, outdated=True)),
     ),

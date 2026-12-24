@@ -52,10 +52,12 @@ ROW_TOGGLES = "main button[data-row-toggle]:not([data-fold-toggle])"
 _PRESS_SHOWN = "(toggles) => document.querySelectorAll(toggles).forEach((t) => t.checkVisibility() && t.click())"
 
 
-# The page's extent once it has held still for three polls running: a shot
+# The page's extent once it has held still for three frames running: a shot
 # and its bands are cut from one reading, so a page still laying itself out
 # (a viewer drawing what nears the view) would leave a band outside the image.
-# Each shot keeps its own count, by the shot's name.
+# Read frame by frame, since a page moves only as a frame is drawn, and once
+# every request has been answered (`InFlight`), so no wait is a guess at how
+# long an answer takes. Each shot keeps its own count, by the shot's name.
 _EXTENT_HELD = """(shot) => {
   const now = [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
   const held = (window.lookExtent ??= {});
@@ -63,9 +65,6 @@ _EXTENT_HELD = """(shot) => {
   held[shot] = {now, runs: String(last.now) === String(now) ? last.runs + 1 : 0};
   return held[shot].runs >= 3 && now;
 }"""
-
-
-_EXTENT_POLL = 100
 
 
 # Every dialog the page declares, by the id after `modal-` (partials/_modal.html).
@@ -526,9 +525,10 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         if not self.runs_script:
             return self.in_bands(shot, extent_of(self.page), shows)
         try:
-            held = self.page.wait_for_function(_EXTENT_HELD, arg=shot.name, polling=_EXTENT_POLL)
+            self.in_flight.settle(f"{name} at {width}px")
+            held = self.page.wait_for_function(_EXTENT_HELD, arg=shot.name, polling="raf")
             wide, tall = held.json_value()
-        except BrowserError as moving:
+        except (BrowserError, TimeoutError) as moving:
             wide, tall = extent_of(self.page)
             shows = ", ".join(filter(None, [shows, f"its height never held still ({str(moving).splitlines()[0]})"]))
         return self.in_bands(shot, (wide, tall), shows)

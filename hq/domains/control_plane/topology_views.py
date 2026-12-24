@@ -360,8 +360,8 @@ class TopologyView(PageMixin, TemplateView):
                     "focus_url": cls._focus_link(node.id, lens_name),
                     "body_url": (
                         with_query(
-                            reverse("control_plane:topology_node"),
-                            {"node": node.id, **({"lens": lens_name} if lens_name else {})},
+                            reverse("control_plane:topology_node", args=[node.id]),
+                            {"lens": lens_name} if lens_name else {},
                         )
                     ),
                 }
@@ -475,8 +475,7 @@ class TopologyNodeView(TemplateView):
         active_lens = lens_for(self.request.GET.get("lens", "").strip())
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)
-        asked = self.request.GET.get("node", "").strip()
-        item = TopologyView.detail(topology, asked, active_lens.name if active_lens else "")
+        item = TopologyView.detail(topology, self.kwargs["node"], active_lens.name if active_lens else "")
         if item is None:
             raise Http404("No such node.")
         context.update(item=item)

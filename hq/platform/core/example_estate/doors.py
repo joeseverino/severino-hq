@@ -9,9 +9,10 @@ or an agent's call is.
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
-from uuid import uuid7
+from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
+from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.platform.application.approvals import is_held
@@ -28,10 +29,20 @@ from hq.platform.core.middleware import request_operation
 SIGN_IN = "oidc_authentication_callback"
 
 
+_REQUESTS = uuid5(NAMESPACE_URL, "https://example.com/requests")
+
+
+def _request_id(door: str) -> str:
+    """The id of a request through ``door`` now: its door and its moment, so an
+    estate built twice on one clock shows the same ids."""
+
+    return uuid5(_REQUESTS, f"{door} {timezone.now().isoformat()}").hex
+
+
 def request(path: str) -> AbstractContextManager[None]:
     """A request for ``path``, through the web or the machine API, named by its route."""
 
-    return request_operation(path, operation_id=uuid7().hex)
+    return request_operation(path, operation_id=_request_id(path))
 
 
 def page(route: str, /, **kwargs: Any) -> AbstractContextManager[None]:
@@ -43,7 +54,7 @@ def page(route: str, /, **kwargs: Any) -> AbstractContextManager[None]:
 def mcp() -> AbstractContextManager[None]:
     """A request to the MCP server, as its mount binds one."""
 
-    return doorway.opened(interface=MCP_INTERFACE, operation=MCP_OPERATION, operation_id=uuid7().hex)
+    return doorway.opened(interface=MCP_INTERFACE, operation=MCP_OPERATION, operation_id=_request_id(MCP_OPERATION))
 
 
 def seeding(command: str) -> AbstractContextManager[None]:
@@ -75,7 +86,7 @@ def controller(action: str) -> Iterator[None]:
 
     operation = f"bridge.{action}"
     with (
-        doorway.opened(interface=CONTROLLER_INTERFACE, operation=operation, operation_id=uuid7().hex),
+        doorway.opened(interface=CONTROLLER_INTERFACE, operation=operation, operation_id=_request_id(operation)),
         bindings.operation_context(interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=operation),
     ):
         yield

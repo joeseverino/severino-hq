@@ -485,12 +485,12 @@ if HYPOTHESIS:
             self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
 
         @precondition(lambda self: self._held_runs())
-        @rule(ending=sampled_from(("succeeded", "otherwise", "task_failed")))
+        @rule(ending=sampled_from(("succeeded", "otherwise", "unstated", "task_failed")))
         def worker_reports_a_run(self, ending):
             """The worker's report of the run it holds, as its playbook states
             what it found: a check, the locks that hold off a restart (one
             blocking ``otherwise``), and the machine's start (long before
-            ``otherwise``); the apply, what it released."""
+            ``otherwise``); the apply, what it released; or nothing, ``unstated``."""
 
             run = self._held_runs()[0]
             if ending == "task_failed":
@@ -505,6 +505,8 @@ if HYPOTHESIS:
                 # What its play would change, or did: nothing ``otherwise``.
                 HOST_APPLY.id: {"stated": recap(int(not otherwise))},
             }.get(run.input["operation"], {})
+            if ending == "unstated":
+                stated = {}
             self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
 
         # What the machine says of its restart.

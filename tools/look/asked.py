@@ -81,6 +81,10 @@ _CLOCK = "clock_at"
 _SHOTS = "shots_into"
 
 
+# The flag that names the folder a base's shots are kept in between looks.
+KEEP_BASE = "keep_base"
+
+
 def _asked() -> Usage:
     """What the task was given. Without the task's environment every flag would read as unset."""
 
@@ -477,6 +481,9 @@ def refuse_early() -> None:
         _script(_asked().text("eval"))
     except AssertionError as refused:
         said.append(str(refused))
+    # Neither is the ref's own, so what a base drew with it is no other look's.
+    if _asked().given(KEEP_BASE) and (outside := [flag for flag in ("eval", "composed") if _asked().given(flag)]):
+        said.append(f"--keep-base keeps no base drawn with --{' or --'.join(outside)}")
     if not _asked().switch("composed") and (theirs := _not_the_hosts(_asked().repeated("pages"))):
         said.append(
             f"No page of the host alone is {', '.join(theirs)}: an extension's page is drawn with --composed,"

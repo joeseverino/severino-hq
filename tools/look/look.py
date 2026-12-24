@@ -69,6 +69,8 @@ from tools.look.base import (
     DRAWN_ONLY_HERE,
     BaseUnfit,
     _its_own,
+    commit_asked,
+    committed_at,
     drawn_at_base,
     look_at,
 )
@@ -218,7 +220,12 @@ class Look(States):
     @classmethod
     @override
     def setUpClass(cls):
-        cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
+        ref = _asked().text("base")
+        try:
+            began = committed_at(commit_asked(ref)) if ref else round(time.time())
+        except AssertionError as refused:
+            cls.refuse(str(refused))
+        cls.clock_at = float(_asked().text(_CLOCK) or began)
         # Django's clock starts where the browser's is held, so a base and
         # this run draw the same moments.
         clock_from(datetime.fromtimestamp(cls.clock_at, UTC))
@@ -242,7 +249,7 @@ class Look(States):
             asked.probe_source,
             asked.probe_arg,
         )
-        if ref := _asked().text("base"):
+        if ref:
             try:
                 cls.base_look = cls.enterClassContext(look_at(ref, cls.rule_asked(), cls.clock_at))
             except AssertionError as refused:

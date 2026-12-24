@@ -1877,7 +1877,8 @@ so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while that preview's `host.recap` says a task would change
+stands at Approve while that preview's `host.recap` says a task would change,
+or tells nothing of a machine the preview ran on (`host_recap.would_change`),
 and it is still a preview of the playbook as adopted now
 (`automation_verdict.outdated`), and raises a finding until the apply queued
 once for that preview runs. A preview of a playbook adopted anew since offers

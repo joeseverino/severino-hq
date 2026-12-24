@@ -582,6 +582,7 @@ EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+_UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 # An app's Compose file, which the pull releases and no playbook reads, and
@@ -686,6 +687,14 @@ def head_applying(person: Principal) -> None:
         run = OperationRequest.objects.get(pk=answer["operation"]["id"])
         OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
         _carry_out(run, at, _working((("Start the host unit for the revision and wait for it to end", "started", ""),)))
+
+
+def head_untold(person: Principal) -> None:
+    """HQ's preview of the newest head passed (``_heads_previewed``), its
+    recap left out of its worker's report, so nothing says what would change."""
+
+    with numbered(_UNTOLD_HEAD):
+        _heads_previewed(person, HOST_UNTOLD)
 
 
 def head_superseded(person: Principal) -> None:
@@ -984,6 +993,8 @@ class Ended:
     readings: dict[str, list[dict[str, Any]]] | None = None
     # What its playbook wrote of what it changes on its machine (``RunPreview``).
     preview: str = ""
+    # What its worker's report left out (``run_outcome.LEFT_OUT``).
+    left_out: str = ""
 
 
 def _events(host: str, events: Events) -> list[RunEvent]:
@@ -1174,6 +1185,13 @@ HOST_CHANGES = Ended(
     Ending.SUCCEEDED,
     events=HOST_IN_SYNC.events,
     readings={"host.recap": [{"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0}]},
+)
+# HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
+HOST_UNTOLD = Ended(
+    Ending.SUCCEEDED,
+    events=HOST_IN_SYNC.events,
+    preview=PREVIEW,
+    left_out="1 part of what the playbook stated is not reported: 1 past the bridge's bounds.",
 )
 
 
@@ -1501,6 +1519,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
             ),
             stated={"readings": {host: ended.readings}} if ended.readings else MISSING,
             preview={host: ended.preview} if ended.preview else MISSING,
+            message=ended.left_out,
         )
         with doors.controller("report"):
             report_operation(str(run.pk), report, controller_id=WORKER)

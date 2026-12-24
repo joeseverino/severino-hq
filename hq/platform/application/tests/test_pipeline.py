@@ -373,8 +373,8 @@ class ReleaseTests(SimpleTestCase):
         self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
-# The jobs in ci.yml that gate nothing: the three cache writers, the layout report and the two verdicts.
-NOT_GATES = {"build-cache", "caches", "upgrade-estate", "browser-changes", "ready", "release"}
+# The jobs in ci.yml that gate nothing: the four cache writers, the layout report and the two verdicts.
+NOT_GATES = {"build-cache", "caches", "upgrade-estate", "browser-base", "browser-changes", "ready", "release"}
 # Gates Ready waits for and Release does not: code scanning holds a merge, not a release.
 MERGE_ONLY = {"scan"}
 
